@@ -306,7 +306,7 @@ TEST_F(TaaDepthWitnessTest, GpuFrustumEstimateKeepsTheFirstCullingReasonWhenOccl
     context.occlusionCuller = &culler;
     context.occlusionCullingEnabled = true;
     context.renderInputs=Scene();
-    renderer::PrepareViewOcclusion(context);
+    renderer::PrepareViewOcclusion(renderer::ViewVisibility{context}, context);
     culler.RasterQuad({-3,-3,2},{-3,3,2},{3,3,2},{3,-3,2});
     ASSERT_FALSE(culler.TestAndRaster({0,0,20},0.5f));
     outputs.statsTotalObjects=1;

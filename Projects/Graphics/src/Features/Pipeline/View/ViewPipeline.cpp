@@ -10,6 +10,7 @@
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/Features/Pipeline/Geometry/GeometryPipeline.hpp>
 #include <Graphics/Frame/Culling/GpuHiZ.hpp>
+#include <Graphics/Frame/Passes/ViewVisibility.hpp>
 #include <Graphics/Features/Pipeline/View/ViewPreparation.hpp>
 #include <Graphics/Features/Geometry/Effects/DecalDepthCopyPass.hpp>
 #include <Graphics/Features/Geometry/Effects/DecalPass.hpp>
@@ -90,7 +91,7 @@ void DeclareGpuOcclusionResources(RenderPipeline& pipeline, const RenderViewInpu
     const bool occlusionPassesEnabled = !HasDisabledPassOverride(settings, DEPTH_PREPASS)
         && !HasDisabledPassOverride(settings, BUILD_OCCLUSION_HIZ)
         && !HasDisabledPassOverride(settings, CULL_OCCLUDED_MESHES);
-    if (!occlusionPassesEnabled || !SupportsViewGpuOcclusion(context)) {
+    if (!occlusionPassesEnabled || !SupportsViewGpuOcclusion(ViewVisibility{context})) {
         return;
     }
     auto& resources = context.resources;

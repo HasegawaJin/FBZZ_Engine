@@ -24,7 +24,6 @@ class IRenderContext;
 class IRendererInfo;
 class ResourceManager;
 struct DrawCall;
-struct RenderViewInputs;
 struct RenderPassOutputs;
 struct ViewVisibility;
 
@@ -83,8 +82,10 @@ struct HiZViewport {
     ResourceManager& resources,
     ResourceHandle<RenderTargetTag> source, const HiZViewport& viewport = {});
 
-/// @brief このビューで GPU による遮蔽判定を使えるか。ビューを組む側 (RenderPipeline・ViewPipeline) が ctx を渡して呼ぶ。
-[[nodiscard]] bool SupportsViewGpuOcclusion(const RenderViewInputs& ctx);
+/// @brief このビューで GPU による遮蔽判定を使えるか。ビューを組む側 (RenderPipeline・ViewPipeline) が呼ぶ。
+/// @param[in] visibility このビューの可視性の部品の束 (遮蔽の設定・描画方式・表示モード・解像度・シーン入力・デバイスの能力を読む)。
+/// @return 遮蔽カリングが有効で、間接描画で GPU 駆動かメッシュシェーダーの描画方式のときだけ true。
+[[nodiscard]] bool SupportsViewGpuOcclusion(const ViewVisibility& visibility);
 
 /// @brief 大きな不透明物を、遮蔽判定に使う深度として先に描く。
 /// @param[in] visibility このビューの可視性の部品の束。

@@ -2034,7 +2034,7 @@ TEST_F(MaterialExtractionSharingTest, FiltersOpaqueCoverageInForwardAndGBufferOc
             context.resourceRegistry.BindTarget("GBuffer", target);
             context.cullingView = r::MakeRenderCullingView(context.camera, nullptr, context.taaJitterNdcX, context.taaJitterNdcY);
             context.cullingView.frustum.reset(); // このテストは視錐台で落とさない。判定ビューは遮蔽を準備するカメラだけに使う。
-            r::PrepareViewOcclusion(context);
+            r::PrepareViewOcclusion(r::ViewVisibility{context}, context);
             const auto before = m_backend.drawSubmits;
 
             if (gbuffer) {
@@ -2135,7 +2135,7 @@ TEST_F(MaterialExtractionSharingTest, CpuOcclusionUsesTheDrawnSurfaceOfOpenOpaqu
         context.resourceRegistry.BindTarget("HDR", target);
         context.cullingView = r::MakeRenderCullingView(context.camera, nullptr, context.taaJitterNdcX, context.taaJitterNdcY);
         context.cullingView.frustum.reset(); // このテストは視錐台で落とさない。判定ビューは遮蔽を準備するカメラだけに使う。
-        r::PrepareViewOcclusion(context);
+        r::PrepareViewOcclusion(r::ViewVisibility{context}, context);
         r::DeferredForwardOpaquePass opaquePass;
         renderer_test::ExecutePassOutsideGraph(opaquePass, context, outputs);
         counts.emplace_back(outputs.statsOcclusionCulled, outputs.statsDrawCalls);
@@ -2210,7 +2210,7 @@ TEST_F(MaterialExtractionSharingTest, InvalidatesCpuAndGpuOcclusionWitnessAfterV
         context.frustumCullingEnabled = false;
         context.cullingView = r::MakeRenderCullingView(context.camera, nullptr, context.taaJitterNdcX, context.taaJitterNdcY);
         context.cullingView.frustum = frustum;
-        r::PrepareViewOcclusion(context);
+        r::PrepareViewOcclusion(r::ViewVisibility{context}, context);
         ASSERT_TRUE(r::IsViewOcclusionCurrent(r::ViewVisibility{context}));
         ASSERT_TRUE(r::IsViewOccluded(r::ViewVisibility{context}, {0, 0, 20}, 0.01f));
         auto target = math::Matrix4::Identity();
@@ -3910,6 +3910,17 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandRechecksResourceFrameAfterNo
     EXPECT_FALSE(original->items[0].material.valid);
 }
 
+/// @brief 入力 context から RequiresComputedSkinning が読む部品を取り出して呼ぶ (Extraction の NeedsCurrentOutput と同じ渡し方)。
+/// @param[in] context ビューの入力。設定は参照なので、呼ぶたびに今の値を読む。
+/// @param[in] object 調べる物。
+/// @param[in] unknownConsumers 出力を読む側が分からないか。
+/// @return 出力が要るなら true。
+bool RequiresSkinningOutput(const scene::RenderViewInputs& context, const r::RenderObject& object, bool unknownConsumers = false)
+{
+    return r::RequiresComputedSkinning(r::ViewVisibility{context}, context, r::ReadPart<r::ShadowSettings>(context),
+        r::ReadPart<r::VolumetricLightSettings>(context), object, unknownConsumers);
+}
+
 /// @brief Computed skinning demand keeps off camera shadow casters.
 TEST_F(MaterialExtractionSharingTest, ComputedSkinningDemandKeepsOffCameraShadowCasters)
 {
@@ -3927,12 +3938,12 @@ TEST_F(MaterialExtractionSharingTest, ComputedSkinningDemandKeepsOffCameraShadow
     object.boundsCenter = {3, 0, 0.5f};
     object.boundsRadius = 0.25f;
     object.castShadows = true;
-    EXPECT_TRUE(r::RequiresComputedSkinning(context, object));
+    EXPECT_TRUE(RequiresSkinningOutput(context, object));
     object.castShadows = false;
-    EXPECT_FALSE(r::RequiresComputedSkinning(context, object));
+    EXPECT_FALSE(RequiresSkinningOutput(context, object));
     object.castShadows = true;
     settings.shadow.enabled = false;
-    EXPECT_FALSE(r::RequiresComputedSkinning(context, object));
+    EXPECT_FALSE(RequiresSkinningOutput(context, object));
 }
 
 /// @brief Computed skinning demand keeps punctual shadows when directional strength is zero.
@@ -3954,9 +3965,9 @@ TEST_F(MaterialExtractionSharingTest, ComputedSkinningDemandKeepsPunctualShadows
     object.boundsCenter = {3, 0, 0.5f};
     object.boundsRadius = 0.25f;
     object.castShadows = true;
-    EXPECT_TRUE(r::RequiresComputedSkinning(context, object));
+    EXPECT_TRUE(RequiresSkinningOutput(context, object));
     context.cullMaxDistance = 1;
-    EXPECT_FALSE(r::RequiresComputedSkinning(context, object));
+    EXPECT_FALSE(RequiresSkinningOutput(context, object));
 }
 
 /// @brief Computed skinning demand preserves unknown consumers and unavailable bounds.
@@ -3969,23 +3980,23 @@ TEST_F(MaterialExtractionSharingTest, ComputedSkinningDemandPreservesUnknownCons
     r::RenderObject object;
     object.boundsCenter = {3, 0, 0.5f};
     object.boundsRadius = 0.25f;
-    EXPECT_FALSE(r::RequiresComputedSkinning(context, object));
-    EXPECT_TRUE(r::RequiresComputedSkinning(context, object, true));
+    EXPECT_FALSE(RequiresSkinningOutput(context, object));
+    EXPECT_TRUE(RequiresSkinningOutput(context, object, true));
     context.objectMaskEnabled = true;
-    EXPECT_TRUE(r::RequiresComputedSkinning(context, object));
+    EXPECT_TRUE(RequiresSkinningOutput(context, object));
     context.objectMaskEnabled = false;
     context.selectionOutlineEnabled = true;
     object.selected = true;
-    EXPECT_TRUE(r::RequiresComputedSkinning(context, object));
+    EXPECT_TRUE(RequiresSkinningOutput(context, object));
     object.selected = false;
     context.experimentalFeaturesEnabled = true;
     settings.modeRequest.mode = r::RenderMode::PATH_TRACING;
     context.extensionDemands = r::RayTracingExtensionDemands(context.experimentalFeaturesEnabled, context.settings);
-    EXPECT_TRUE(r::RequiresComputedSkinning(context, object));
+    EXPECT_TRUE(RequiresSkinningOutput(context, object));
     context.experimentalFeaturesEnabled = false;
     context.extensionDemands = r::RayTracingExtensionDemands(context.experimentalFeaturesEnabled, context.settings);
     object.boundsRadius = std::numeric_limits<float>::quiet_NaN();
-    EXPECT_TRUE(r::RequiresComputedSkinning(context, object));
+    EXPECT_TRUE(RequiresSkinningOutput(context, object));
 }
 
 } /// @note namespace fbzz::tests

@@ -248,7 +248,7 @@ protected:
         if (m_occlusion && !shadow) {
             ctx.cullingView = r::MakeRenderCullingView(ctx.camera, nullptr, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
             ctx.cullingView.frustum.reset(); // このテストは視錐台で落とさない。判定ビューは遮蔽を準備するカメラだけに使う。
-            r::PrepareViewOcclusion(ctx);
+            r::PrepareViewOcclusion(r::ViewVisibility{ctx}, ctx);
             if (m_occlusionSetup) {
                 m_occlusionSetup(*m_occlusion);
             }

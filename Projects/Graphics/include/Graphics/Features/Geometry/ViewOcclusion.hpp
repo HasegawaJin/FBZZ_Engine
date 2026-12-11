@@ -4,7 +4,6 @@
 /// @date    2026-12-07
 #pragma once
 #include <Graphics/Api.hpp>
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Passes/ViewVisibility.hpp>
 namespace fbzz::renderer {
 struct RenderObject;
@@ -14,8 +13,12 @@ struct OcclusionPasses {
     bool terrainGBuffer = true;  ///< 地形の G-Buffer パスでオクルージョンを使うか。
     bool terrainForward = true;  ///< 地形の Forward パスでオクルージョンを使うか。
 };
+/// @brief ビューの遮蔽用の深度を、判定ビューのカメラで作り直し、準備したときの条件を occlusion へ記録する。
+/// @param[in] visibility このビューの可視性の部品の束 (判定ビュー・カリング設定・シーン入力・資源・設定の節を読む)。
+/// @param[in,out] occlusion 遮蔽の状態の書き込み口。visibility.occlusion と同じ部品 (ビューの入力が持つ 1 つ) を渡すこと。準備の記録 (occlusionPrepared) だけを書く。
+/// @param[in] passes 確定した実行計画で深度を描くパス。
 /// @note 確定した実行計画の色・深度パスだけを登録する。影・別カメラへ深度を流用しない。
-FBZZ_GRAPHICS_API void PrepareViewOcclusion(RenderViewInputs& ctx, OcclusionPasses passes = {});
+FBZZ_GRAPHICS_API void PrepareViewOcclusion(const ViewVisibility& visibility, RenderOcclusionState& occlusion, OcclusionPasses passes = {});
 /// @param[in] visibility このビューの可視性の部品の束。
 FBZZ_GRAPHICS_API void RasterTerrainOccluders(const ViewVisibility& visibility);
 /// @param[in] view このビューの可視性の部品の束。

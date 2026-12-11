@@ -27,6 +27,7 @@
 #include <Math/Geometry/Frustum.hpp>
 #include <algorithm>
 #include <bit>
+#include <cassert>
 #include <cmath>
 #include <cstring>
 #include <map>
@@ -42,15 +43,17 @@ using occluder_detail::UsesClusteredDepth;
 using occluder_detail::CaptureOcclusionView;
 using occluder_detail::OccluderMeshScratch;
 
-bool SupportsViewGpuOcclusion(const RenderViewInputs& ctx)
+bool SupportsViewGpuOcclusion(const ViewVisibility& visibility)
 {
     // このビューで GPU による遮蔽判定 (GPU が深度の階層 Hi-Z を読んで見えない物を描かない) を使えるかを返す。
     // 遮蔽カリングが有効で、ワイヤーフレームではなく、間接描画 (GPU が描画命令を作る方式) に対応し、描画モードが GPU 駆動かメッシュシェーダーのときだけ真。
-    const auto mode = ctx.settings.geometry.drawMode;
-    return ctx.occlusionCullingEnabled && ctx.occlusionCuller && !ctx.settings.IsWireframe()
-        && ctx.width != 0 && ctx.height != 0 && ctx.renderInputs && ctx.info.SupportsIndirectDraw()
+    const auto mode = visibility.geometry.drawMode;
+    const RenderViewLayout& layout = visibility.core.Layout();
+    const auto& scene = visibility.core.PassInputs().renderInputs;
+    return visibility.culling.occlusionCullingEnabled && visibility.occlusion.occlusionCuller && !visibility.plan.IsWireframe()
+        && layout.width != 0 && layout.height != 0 && scene && visibility.core.Info().SupportsIndirectDraw()
         && (mode == GeometryDrawMode::GPU_INDIRECT || mode == GeometryDrawMode::MESH_SHADER)
-        && (!ctx.renderInputs->items.empty() || HasTerrainHiZInstanceCandidates(ViewVisibility{ctx}));
+        && (!scene->items.empty() || HasTerrainHiZInstanceCandidates(visibility));
 }
 
 bool IsViewOcclusionCurrent(const ViewVisibility& view)
@@ -482,12 +485,12 @@ namespace {
 /// @brief 準備の途中で、遮蔽器が準備を始めた時のままかを確かめる見張り。
 /// @note 資源の取得などで待ちが入ると、その間に別のビューが同じ遮蔽器を初期化する場合がある。
 struct OcclusionCullerGuard {
-    RenderViewInputs& ctx; ///< 描画の文脈。
+    const ViewVisibility& visibility; ///< このビューの可視性の部品の束。
     OcclusionCuller* culler; ///< 準備を始めた遮蔽器。
     uint64_t version; ///< 準備を始めた時の深度リセット回数。
 
     /// @brief 同じ遮蔽器が、リセットされずに残っているか。
-    bool Same() const { return ctx.occlusionCuller == culler && culler->GetDepthResetCount() == version; }
+    bool Same() const { return visibility.occlusion.occlusionCuller == culler && culler->GetDepthResetCount() == version; }
 };
 
 /// @brief 資源の確認結果。LOST は確認中に遮蔽器が変わったことを表す。
@@ -497,7 +500,7 @@ enum class OccluderReady { LOST, MISSING, READY };
 template<class Handle>
 OccluderReady CheckOccluderReady(const OcclusionCullerGuard& guard, const Handle& handle)
 {
-    const bool ready = guard.ctx.resources.Get(handle) != nullptr;
+    const bool ready = guard.visibility.core.Resources().Get(handle) != nullptr;
     if (!guard.Same()) {
         return OccluderReady::LOST;
     }
@@ -508,30 +511,30 @@ OccluderReady CheckOccluderReady(const OcclusionCullerGuard& guard, const Handle
 bool RegisterMeshOccluder(const OcclusionCullerGuard& guard, const OcclusionPasses& passes, const RenderObject& object,
                           const RenderMeshItem& item, OccluderMeshScratch& meshScratch)
 {
-    auto& ctx = guard.ctx;
+    const ViewVisibility& visibility = guard.visibility;
     if (!HasColorGeometry(item) || item.Geometry().indexCount == 0 || item.Geometry().vertexCount == 0) {
         return true;
     }
-    const auto route = ResolveGeometryRoute(item.material.capabilities, ctx.isDeferred);
+    const auto route = ResolveGeometryRoute(item.material.capabilities, visibility.core.Layout().isDeferred);
     const bool gbuffer = route == GeometryRoute::GBuffer;
     if (route == GeometryRoute::ForwardTransparent || (gbuffer ? !passes.meshGBuffer : !passes.meshForward)) {
         return true;
     }
     const auto& material = item.material;
     if (!IsOpaqueBlend(material.capabilities.blend) || material.depthBias != 0
-        || material.depthBiasSlope != 0 || !HasOpaqueOccluderCoverage(ctx.settings.plan, object, material)) {
+        || material.depthBiasSlope != 0 || !HasOpaqueOccluderCoverage(visibility.plan, object, material)) {
         return true;
     }
-    const auto bounds = RenderBounds(ctx, object);
-    if (EvaluateVisibility(MakeVisibilityQuery(ViewVisibility{ctx}), {bounds.center, bounds.radius, DrawDistance(ctx, object)})
+    const auto bounds = RenderBounds(visibility.culling, object);
+    if (EvaluateVisibility(MakeVisibilityQuery(visibility), {bounds.center, bounds.radius, DrawDistance(visibility.culling, object)})
         != VisibilityResult::VISIBLE) {
         return true;
     }
     // 内接球の半径が無い (0 以下) 形状は、三角形を直接書き込む。内接球がある形状は、下で球として登録する。
-    const auto shader = gbuffer ? ReadPart<DeferredResources>(ctx).gbufferShader : material.shader;
+    const auto shader = gbuffer ? visibility.core.Owner<DeferredResources>().gbufferShader : material.shader;
     const float interior = item.Geometry().occluderRadius;
     if (interior <= 0) {
-        RasterMeshOccluder(ViewVisibility{ctx}, object, item, bounds, shader, meshScratch);
+        RasterMeshOccluder(visibility, object, item, bounds, shader, meshScratch);
         return guard.Same();
     }
     // Get は CPU 描画の完了待ちを伴うことがある。被覆を確かめられない候補と、画面外の候補には呼ばない。
@@ -558,9 +561,9 @@ bool RegisterMeshOccluders(const OcclusionCullerGuard& guard, const OcclusionPas
 {
     // 作業用配列と、射影の縮尺 (画面上の大きさの概算に使う) を用意する。
     OccluderMeshScratch meshScratch;
-    meshScratch.projectionScaleY = guard.ctx.cullingView.projectionScaleY;
+    meshScratch.projectionScaleY = guard.visibility.culling.cullingView.projectionScaleY;
     for (const auto& object : input.Objects()) {
-        if (!object.colorEligible || !MatchesView(guard.ctx.cullingMask, object)) {
+        if (!object.colorEligible || !MatchesView(guard.visibility.core.CullingMask(), object)) {
             continue;
         }
         if (object.firstItem > input.items.size() || object.itemCount > input.items.size() - object.firstItem) {
@@ -577,17 +580,20 @@ bool RegisterMeshOccluders(const OcclusionCullerGuard& guard, const OcclusionPas
 
 } // namespace
 
-void PrepareViewOcclusion(RenderViewInputs& ctx, OcclusionPasses passes)
+void PrepareViewOcclusion(const ViewVisibility& visibility, RenderOcclusionState& occlusion, OcclusionPasses passes)
 {
     // フレームの描画準備で、ビューの遮蔽用の深度画像を作り直す。地形・メッシュの遮蔽物を CPU の低解像度深度へ書き、後続の可視判定がそれを使う。
     // 最後に「この準備は今のビューに有効」と記録する (IsViewOcclusionCurrent が参照する)。
+    // 書き込み口 occlusion は visibility が読む遮蔽の状態と同じ物。別の物を渡すと、記録と照合が食い違う。
+    assert(&occlusion == &visibility.occlusion && "occlusion は visibility.occlusion と同じ部品を渡すこと");
+    OcclusionPreparationStamp& prepared = occlusion.occlusionPrepared;
     // 前回の準備結果を捨て、遮蔽器があって有効なときだけ続ける。
-    ctx.occlusionPrepared.scene.reset();
-    ctx.occlusionPrepared.culler = nullptr;
+    prepared.scene.reset();
+    prepared.culler = nullptr;
     // 判定ビューを組み立てていない (判定のカメラが無い) ビューでは、どのカメラで深度を作るか決まらないので準備しない。物は隠れていない扱いで描かれる。
-    auto* const culler = ctx.occlusionCuller;
-    const RenderCullingView& cullingView = ctx.cullingView;
-    if (!culler || !ctx.occlusionCullingEnabled || !cullingView.camera) {
+    auto* const culler = occlusion.occlusionCuller;
+    const RenderCullingView& cullingView = visibility.culling.cullingView;
+    if (!culler || !visibility.culling.occlusionCullingEnabled || !cullingView.camera) {
         return;
     }
     FBZZ_PROFILE_SCOPE("ViewOcclusion::Prepare");
@@ -595,36 +601,38 @@ void PrepareViewOcclusion(RenderViewInputs& ctx, OcclusionPasses passes)
     culler->Reset(*cullingView.camera, cullingView.jitterNdcX, cullingView.jitterNdcY);
     const uint64_t cullerVersion = culler->GetDepthResetCount();
     // 資源の取得などで待ちが入ると、その間に別のビューが同じ遮蔽器を初期化する場合がある。そのたびに、遮蔽器が準備を始めた時のままかを確かめる。
-    const OcclusionCullerGuard guard{ctx, culler, cullerVersion};
+    const OcclusionCullerGuard guard{visibility, culler, cullerVersion};
     const auto sameCuller = [&guard] { return guard.Same(); };
-    ctx.occlusionPrepared.cullerVersion = cullerVersion;
-    const auto input = ctx.renderInputs;
-    if (!input || ctx.settings.IsWireframe()) {
+    prepared.cullerVersion = cullerVersion;
+    const auto& sceneInput = visibility.core.PassInputs().renderInputs;
+    const auto input = sceneInput;
+    if (!input || visibility.plan.IsWireframe()) {
         return;
     }
     // 準備の条件 (描画データ・通し番号・視点・設定・資源の世代) を記録する。IsViewOcclusionCurrent が後で照合する。
-    ctx.occlusionPrepared.scene = input;
-    ctx.occlusionPrepared.serial = input->snapshotSerial;
-    ctx.occlusionPrepared.sceneGeneration = input->sceneGeneration;
-    ctx.occlusionPrepared.frame = input->frameStamp;
-    ctx.occlusionPrepared.view = CaptureOcclusionView(ViewVisibility{ctx});
-    ctx.occlusionPrepared.passOverrides = ctx.settings.graph.passOverrides;
-    ctx.occlusionPrepared.resourceEpoch = ctx.resources.Lifetime().CurrentEpoch();
-    ctx.occlusionPrepared.resourceFrame = ctx.resources.Lifetime().FrameStamp();
-    auto& terrainRaster = ctx.resources.Lifetime().AcquireOwnedSystem<TerrainRasterResources>();
+    ResourceManager& resources = visibility.core.Resources();
+    prepared.scene = input;
+    prepared.serial = input->snapshotSerial;
+    prepared.sceneGeneration = input->sceneGeneration;
+    prepared.frame = input->frameStamp;
+    prepared.view = CaptureOcclusionView(visibility);
+    prepared.passOverrides = visibility.graph.passOverrides;
+    prepared.resourceEpoch = resources.Lifetime().CurrentEpoch();
+    prepared.resourceFrame = resources.Lifetime().FrameStamp();
+    auto& terrainRaster = resources.Lifetime().AcquireOwnedSystem<TerrainRasterResources>();
     if (!sameCuller()) {
         return;
     }
     // 地形が深度を描くパスを使うなら、地形の遮蔽物を先に書き込む。判定ビューが地形を遮蔽物に載せないときは書かない。
     const bool terrainEnabled = cullingView.terrainOccluders
-        && (ctx.isDeferred ? passes.terrainGBuffer : passes.terrainForward);
-    const auto terrainShader = ctx.isDeferred ? terrainRaster.terrainGBufferShader : terrainRaster.terrainShader;
-    const bool terrainReady = terrainEnabled && ctx.resources.Get(terrainShader);
+        && (visibility.core.Layout().isDeferred ? passes.terrainGBuffer : passes.terrainForward);
+    const auto terrainShader = visibility.core.Layout().isDeferred ? terrainRaster.terrainGBufferShader : terrainRaster.terrainShader;
+    const bool terrainReady = terrainEnabled && resources.Get(terrainShader);
     if (!sameCuller()) {
         return;
     }
     if (terrainReady) {
-        RasterTerrainOccluders(ViewVisibility{ctx});
+        RasterTerrainOccluders(visibility);
         if (!sameCuller()) {
             return;
         }
@@ -634,9 +642,8 @@ void PrepareViewOcclusion(RenderViewInputs& ctx, OcclusionPasses passes)
     if (!RegisterMeshOccluders(guard, passes, *input)) {
         return;
     }
-    if (ctx.occlusionPrepared.scene == input && ctx.renderInputs == input
-        && sameCuller()) {
-        ctx.occlusionPrepared.culler = culler;
+    if (prepared.scene == input && sceneInput == input && sameCuller()) {
+        prepared.culler = culler;
     }
 }
 

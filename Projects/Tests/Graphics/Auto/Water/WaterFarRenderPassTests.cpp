@@ -643,7 +643,7 @@ TEST_F(WaterFarRenderPassTest, RejectsUnprovenOccludersBeforeResolvingNativeMesh
     warmup.occlusionCullingEnabled = true;
     warmup.cullingView = renderer::MakeRenderCullingView(warmup.camera, nullptr, warmup.taaJitterNdcX, warmup.taaJitterNdcY);
     warmup.cullingView.frustum.reset(); // このテストは視錐台で落とさない。判定ビューは遮蔽を準備するカメラだけに使う。
-    renderer::PrepareViewOcclusion(warmup, passes);
+    renderer::PrepareViewOcclusion(renderer::ViewVisibility{warmup}, warmup, passes);
     // Producer-side buffer resolution must expose its native-frame wait, while all input resources are already live.
     backend.renderThread = false;
     const std::array<const char*, 16> cases{{"opaque", "no-interior", "wind", "skinned", "alpha-cutout",
@@ -740,7 +740,7 @@ TEST_F(WaterFarRenderPassTest, RejectsUnprovenOccludersBeforeResolvingNativeMesh
         }
         backend.cpuFrameWaits = backend.threadChecks = 0;
 
-        renderer::PrepareViewOcclusion(context, activePasses);
+        renderer::PrepareViewOcclusion(renderer::ViewVisibility{context}, context, activePasses);
 
         if (index == 0) {
             EXPECT_TRUE(renderer::IsViewOcclusionCurrent(renderer::ViewVisibility{context}));
@@ -790,7 +790,7 @@ TEST_F(WaterFarRenderPassTest, RejectsSameVersionCullerReplacementDuringNativePr
     warmup.occlusionCullingEnabled = true;
     warmup.cullingView = renderer::MakeRenderCullingView(warmup.camera, nullptr, warmup.taaJitterNdcX, warmup.taaJitterNdcY);
     warmup.cullingView.frustum.reset(); // このテストは視錐台で落とさない。判定ビューは遮蔽を準備するカメラだけに使う。
-    renderer::PrepareViewOcclusion(warmup, passes);
+    renderer::PrepareViewOcclusion(renderer::ViewVisibility{warmup}, warmup, passes);
     auto snapshot = std::make_shared<renderer::RenderInputs>();
     renderer::RenderObject object;
     object.itemCount = 1;
@@ -847,7 +847,7 @@ TEST_F(WaterFarRenderPassTest, RejectsSameVersionCullerReplacementDuringNativePr
 
         context.cullingView = renderer::MakeRenderCullingView(context.camera, nullptr, context.taaJitterNdcX, context.taaJitterNdcY);
         context.cullingView.frustum.reset(); // このテストは視錐台で落とさない。判定ビューは遮蔽を準備するカメラだけに使う。
-        renderer::PrepareViewOcclusion(context, passes);
+        renderer::PrepareViewOcclusion(renderer::ViewVisibility{context}, context, passes);
 
         backend.afterCpuFrameWait = {};
         backend.renderThread = true;
@@ -1561,7 +1561,7 @@ TEST_F(WaterFarRenderPassTest, HeightFieldBoxFacesPreserveTheSixFaceDepthReferen
                     context.taaJitterNdcY = JITTERS[jitter].y;
                     context.cullingView = renderer::MakeRenderCullingView(context.camera, nullptr, context.taaJitterNdcX, context.taaJitterNdcY);
                     context.cullingView.frustum.reset(); // このテストは視錐台で落とさない。判定ビューは遮蔽を準備するカメラだけに使う。
-                    renderer::PrepareViewOcclusion(context);
+                    renderer::PrepareViewOcclusion(renderer::ViewVisibility{context}, context);
                     ASSERT_TRUE(renderer::IsViewOcclusionCurrent(renderer::ViewVisibility{context}));
                     reference->Reset(camera, context.taaJitterNdcX, context.taaJitterNdcY);
                     // The independent reference submits all six fixed box faces and deliberately performs no facing optimization.
@@ -1665,7 +1665,7 @@ TEST_F(WaterFarRenderPassTest, OverlappingHeightFieldColumnsPreserveTheSixFaceDe
                 context.taaJitterNdcY = jitter.y;
                 context.cullingView = renderer::MakeRenderCullingView(context.camera, nullptr, context.taaJitterNdcX, context.taaJitterNdcY);
                 context.cullingView.frustum.reset(); // このテストは視錐台で落とさない。判定ビューは遮蔽を準備するカメラだけに使う。
-                renderer::PrepareViewOcclusion(context);
+                renderer::PrepareViewOcclusion(renderer::ViewVisibility{context}, context);
                 ASSERT_TRUE(renderer::IsViewOcclusionCurrent(renderer::ViewVisibility{context}));
                 reference->Reset(camera,jitter.x,jitter.y);
                 for (size_t column = 0; column < columns.size(); ++column) {
@@ -2162,7 +2162,7 @@ TEST_F(WaterFarRenderPassTest, OccludedRiverPatchesSkipSubmissionAndKeepDisplace
     context.occlusionCullingEnabled = true;
     context.cullingView = renderer::MakeRenderCullingView(context.camera, nullptr, context.taaJitterNdcX, context.taaJitterNdcY);
     context.cullingView.frustum.reset(); // このテストは視錐台で落とさない。判定ビューは遮蔽を準備するカメラだけに使う。
-    renderer::PrepareViewOcclusion(context);
+    renderer::PrepareViewOcclusion(renderer::ViewVisibility{context}, context);
     culler.RasterQuad({-10, -10, 2}, {-10, 10, 2}, {10, 10, 2}, {10, -10, 2});
     backend.draws.clear();
     pass.Execute(passResources, context, outputs);
@@ -2246,7 +2246,7 @@ TEST_F(WaterFarRenderPassTest, AdaptiveOceanAndHorizonPatchesUseOcclusionAndReap
         context.occlusionCullingEnabled = true;
         context.cullingView = renderer::MakeRenderCullingView(context.camera, nullptr, context.taaJitterNdcX, context.taaJitterNdcY);
         context.cullingView.frustum.reset(); // このテストは視錐台で落とさない。判定ビューは遮蔽を準備するカメラだけに使う。
-        renderer::PrepareViewOcclusion(context);
+        renderer::PrepareViewOcclusion(renderer::ViewVisibility{context}, context);
         culler.RasterQuad({-10000,-10000,2},{-10000,10000,2},{10000,10000,2},{10000,-10000,2});
         outputs.statsTotalObjects = outputs.statsOcclusionCulled = 0;
         backend.draws.clear();
@@ -2312,7 +2312,7 @@ TEST_F(WaterFarRenderPassTest, GpuCandidatesOutsideTheCpuViewDoNotIncreaseOcclus
     context.occlusionCullingEnabled = true;
     context.cullingView = renderer::MakeRenderCullingView(context.camera, nullptr, context.taaJitterNdcX, context.taaJitterNdcY);
     context.cullingView.frustum.reset(); // このテストは視錐台で落とさない。判定ビューは遮蔽を準備するカメラだけに使う。
-    renderer::PrepareViewOcclusion(context);
+    renderer::PrepareViewOcclusion(renderer::ViewVisibility{context}, context);
     culler.RasterQuad({-10,-10,2},{-10,10,2},{10,10,2},{10,-10,2});
     ASSERT_FALSE(culler.TestAabb(water.aabbMin,water.aabbMax));
     renderer::WaterRenderPass concretePass;

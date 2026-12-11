@@ -366,7 +366,7 @@ protected:
         context.occlusionCuller = m_occlusion;
         context.occlusionCullingEnabled = m_occlusion != nullptr;
         if (m_occlusion) {
-            r::PrepareViewOcclusion(context);
+            r::PrepareViewOcclusion(r::ViewVisibility{context}, context);
             if (m_occlusionSeed) {
                 m_occlusion->TestAndRaster(camera.m_position + camera.GetForward() * 10.0f, 9.0f, 9.0f);
             }

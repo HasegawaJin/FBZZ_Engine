@@ -255,7 +255,7 @@ TEST_F(OcclusionCameraTest, CpuOcclusionDepthIsBuiltFromTheCullingView)
         r::RenderViewInputs context{{}, {m_device, m_resources, m_sceneCamera, m_settings, {}, UINT32_MAX}};
         Configure(context, snapshot, culler, verification);
 
-        r::PrepareViewOcclusion(context);
+        r::PrepareViewOcclusion(r::ViewVisibility{context}, context);
 
         // ゲームカメラから見ると立方体の陰になり、描くカメラから見ると隠れない。
         ASSERT_TRUE(r::IsViewOcclusionCurrent(r::ViewVisibility{context}));
@@ -281,7 +281,7 @@ TEST_F(OcclusionCameraTest, UnassembledViewDoesNotPrepareOcclusion)
     Configure(context, snapshot, culler, false);
     context.cullingView = {};
 
-    r::PrepareViewOcclusion(context);
+    r::PrepareViewOcclusion(r::ViewVisibility{context}, context);
 
     EXPECT_FALSE(r::IsViewOcclusionCurrent(r::ViewVisibility{context}));
 }
@@ -299,7 +299,7 @@ TEST_F(OcclusionCameraTest, GpuMeshCullConstantsUseTheCullingView)
         Configure(context, snapshot, culler, verification);
         context.frustumCullingEnabled = true;
         context.gpuFrustumCulling = true;
-        r::PrepareViewOcclusion(context);
+        r::PrepareViewOcclusion(r::ViewVisibility{context}, context);
         ASSERT_TRUE(r::IsViewOcclusionCurrent(r::ViewVisibility{context}));
 
         // 偽の描画器は Dispatch を受け付けないが、ビューの定数は Dispatch の前に書かれるので記録に残る。

@@ -288,7 +288,7 @@ std::vector<size_t> RenderPipeline::CollectEnabledSetups(RenderViewInputs& ctx)
     const std::string_view opaquePassName = ctx.isDeferred ? passname::DEFERRED_GBUFFER : passname::FORWARD_OPAQUE;
     // GPU によるオクルージョンカリング (GPU 側で「他の物に隠れて見えない物」を除く処理) は、深度のターゲットと、必要な 4 つのパス + 不透明描画のパスが全部揃っているときだけ有効にする。
     ctx.gpuOcclusionEnabled = ctx.resourceRegistry.Target(OCCLUDER_DEPTH).IsValid()
-        && SupportsViewGpuOcclusion(ctx)
+        && SupportsViewGpuOcclusion(ViewVisibility{ctx})
         && registeredAndEnabled(DEPTH_PREPASS) && registeredAndEnabled(BUILD_OCCLUSION_HIZ)
         && registeredAndEnabled(CULL_OCCLUDED_MESHES)
         && registeredAndEnabled(opaquePassName);
@@ -636,7 +636,7 @@ void RenderPipeline::PrepareOcclusionForPlan(RenderViewInputs& ctx, const std::v
         ctx.gpuOcclusionTerrain = depthPrepass
             && (ctx.isDeferred ? occlusionPasses.terrainGBuffer : occlusionPasses.terrainForward);
     }
-    PrepareViewOcclusion(ctx, occlusionPasses);
+    PrepareViewOcclusion(ViewVisibility{ctx}, ctx, occlusionPasses);
 }
 
 bool RenderPipeline::BeginGpuProfilerView(const GpuViewRecording* gpuView, bool topologyChanged)

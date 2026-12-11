@@ -30,6 +30,9 @@
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Features/Geometry/Lighting/ProbeCaptureResources.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Frame/Passes/ViewVisibility.hpp>
+#include <Graphics/Frame/View/Settings/AdvancedGraphicsSettings.hpp>
+#include <Graphics/Frame/View/Settings/ShadowSettings.hpp>
 
 namespace fbzz::scene {
 
@@ -597,7 +600,9 @@ bool NeedsCurrentOutput(const RenderViewInputs& context, GameObject& object,
     captured.colorEligible = true;
     captured.boundsCenter = bounds.center;
     captured.boundsRadius = bounds.radius;
-    return renderer::RequiresComputedSkinning(context, captured);
+    // 判定が読む部品 (可視性の束・選択の状態・影と体積光の設定) だけを渡す。
+    return renderer::RequiresComputedSkinning(renderer::ViewVisibility{context}, context,
+        renderer::ReadPart<renderer::ShadowSettings>(context), renderer::ReadPart<renderer::VolumetricLightSettings>(context), captured);
 }
 
 GpuOutputDemandScope::GpuOutputDemandScope(RenderViewInputs& context, renderer::RenderPassOutputs& out, const renderer::IRenderer& device) : m_previous(s_gpuDemandState)
