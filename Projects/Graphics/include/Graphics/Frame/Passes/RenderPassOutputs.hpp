@@ -104,15 +104,9 @@ inline void SeedStaticShadowKeys(const RenderViewInputs& in, RenderPassOutputs& 
 /// @note ジオメトリ系パス共通の Submit ラッパー。カメラ視点の描画統計を同時に加算する。
 /// @note Stats パネルは「実際に GPU へ投げた描画」の数値でなければ意味がない。各パスが
 /// @note このヘルパーを使うことで、パスを増やしても統計が自動的に追従する。
-inline void SubmitCounted(const RenderViewInputs& in, RenderPassOutputs& out, const renderer::DrawCall& call)
-{
-    in.commands.Submit(call, in.resources);
-    ++out.statsDrawCalls;
-    out.statsVertexCount   += DrawCallVertexCount(call);
-    out.statsTriangleCount += DrawCallTriangleCount(call);
-}
-
-/// @note RenderPassWith のパス用の SubmitCounted。ViewCore (全パス共通の窓口) だけで描画と統計の加算を行う。
+/// @param[in] core 描画の記録先と資源の管理器を引く共通の窓口 (ViewCore)。
+/// @param[in,out] out 統計の書き込み先。
+/// @param[in] call 提出する描画コール。
 inline void SubmitCounted(const ViewCore& core, RenderPassOutputs& out, const renderer::DrawCall& call)
 {
     core.Commands().Submit(call, core.Resources());
@@ -122,9 +116,12 @@ inline void SubmitCounted(const ViewCore& core, RenderPassOutputs& out, const re
 }
 
 /// @note シャドウマップ用 Submit ラッパー。光源視点の描画をカメラ統計と分けて集計する。
-inline void SubmitCountedShadow(const RenderViewInputs& in, RenderPassOutputs& out, const renderer::DrawCall& call)
+/// @param[in] core 描画の記録先と資源の管理器を引く共通の窓口 (ViewCore)。
+/// @param[in,out] out 統計の書き込み先。
+/// @param[in] call 提出する描画コール。
+inline void SubmitCountedShadow(const ViewCore& core, RenderPassOutputs& out, const renderer::DrawCall& call)
 {
-    in.commands.Submit(call, in.resources);
+    core.Commands().Submit(call, core.Resources());
     ++out.statsShadowDrawCalls;
     out.statsShadowTriangleCount += DrawCallTriangleCount(call);
 }

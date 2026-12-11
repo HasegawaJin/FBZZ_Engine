@@ -1248,7 +1248,7 @@ TEST_F(RaySkinningTest, DeformedMaskBatchMatchesIndependentDrawsAndDitherFallsBa
         renderer::RenderViewInputs ctx{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, maskTarget, ~0u, m_handles}};
         renderer::RenderPassOutputs ctxOutputs;
         {
-            renderer::InstanceBatcher batch(ctx, ctxOutputs, objectMaskShader, enable ? instanced : renderer::ResourceHandle<renderer::ShaderTag>{}, false);
+            renderer::InstanceBatcher batch(renderer::ViewVisibility{ctx}, ctxOutputs, objectMaskShader, enable ? instanced : renderer::ResourceHandle<renderer::ShaderTag>{}, false);
             for (size_t i = 0; i < entities.size(); ++i) {
                 auto* smr = m_scene.GetComponent<scene::SkinnedMeshRenderer>(entities[i]);
                 renderer::DrawCall call;
@@ -1331,7 +1331,7 @@ TEST_F(RaySkinningTest, DeformedIndexedShadowAndAllGbufferTargetsMatchAfterFrust
         ctx.frustumCullingEnabled = true;
         const auto shader = shadow ? m_resources->Lifetime().AcquireOwnedSystem<renderer::ShadowResources>().shadowShader : m_resources->Lifetime().AcquireOwnedSystem<renderer::DeferredResources>().gbufferShader;
         {
-            renderer::InstanceBatcher batch(ctx, ctxOutputs, shader, enable ? (shadow ? shadowInstanced : gbufferInstanced)
+            renderer::InstanceBatcher batch(renderer::ViewVisibility{ctx}, ctxOutputs, shader, enable ? (shadow ? shadowInstanced : gbufferInstanced)
                 : renderer::ResourceHandle<renderer::ShaderTag>{}, shadow, &frustum);
             for (size_t i = 0; i < entities.size(); ++i) {
                 if (!enable && i == 3) {

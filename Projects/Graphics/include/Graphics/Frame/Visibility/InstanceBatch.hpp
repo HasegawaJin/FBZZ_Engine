@@ -10,6 +10,7 @@
 #include <Graphics/RHI/Commands/DrawCall.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/ViewVisibility.hpp>
 #include <Graphics/Frame/Constants/ObjectConstantsCB.hpp>
 #include <Graphics/Frame/Constants/TerrainConstantsCB.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
@@ -51,6 +52,7 @@ static_assert(sizeof(PerObjectCB) == 144, "PerObjectCB must have no padding inse
 /// @note (Docs/design/gpu-instancing.md «やらないこと»)。
 class InstanceBatcher {
 public:
+    /// @param[in] view このビューの可視性の部品の束。読むのは、描画の記録先・資源・GPU インスタンス化の設定・描画方式・視錐台カリングの有効。束は複製して持つ。
     /// @param[in] out 描画命令数などの統計の書き込み先。
     /// @param[in] baseShader 束ねてよい描画が使っているシェーダー。
     /// @param[in] instancedShader baseShader の変種。無効なら束ねず 1 件ずつ出す。
@@ -58,7 +60,7 @@ public:
     /// @note baseShader を受けるのは、同じループに別のシェーダーで描く物体が混ざるため
     /// @note (影の列には VS スキニングへ落ちた caster が混ざる)。シェーダーを見ずに差し替えると、
     /// @note 変種が想定していない頂点入力のまま描いてジオメトリが壊れる。
-    FBZZ_GRAPHICS_API InstanceBatcher(const RenderViewInputs& ctx, RenderPassOutputs& out,
+    FBZZ_GRAPHICS_API InstanceBatcher(const ViewVisibility& view, RenderPassOutputs& out,
                     renderer::ResourceHandle<renderer::ShaderTag> baseShader,
                     renderer::ResourceHandle<renderer::ShaderTag> instancedShader,
                     bool shadow, const math::Frustum* gpuFrustum = nullptr);
@@ -79,7 +81,7 @@ public:
     FBZZ_GRAPHICS_API void Flush();
 
     /// @brief 「b1 に何を載せたか」の記憶を捨てる。
-    /// @note 呼び出し側が handles.objectCB を自分で書き換えたときに呼ぶこと。載せ直しの省略は
+    /// @note 呼び出し側が CommonRenderResources::objectCB を自分で書き換えたときに呼ぶこと。載せ直しの省略は
     /// @note «最後に載せたのは自分» という前提に立っているので、外から書かれると次の単体描画が
     /// @note 更新を飛ばし、前の物体の姿勢で描かれる。
     void InvalidateObjectConstants() { m_hasLastObject = false; }
@@ -97,7 +99,7 @@ private:
     /// @brief b1 を更新する。直前に載せた内容と同じなら何もしない。
     FBZZ_GRAPHICS_API void BindObjectConstants(renderer::DrawCall& call, const PerObjectCB& object);
 
-    const RenderViewInputs&                            m_ctx; ///< 現在記録中の描画パスのコンテキスト。
+    ViewVisibility                               m_view; ///< 現在記録中のビューの部品への参照の束 (参照先は呼び出し側が所有する)。
     RenderPassOutputs&                           m_out; ///< 統計と提出数の書き込み先。
     renderer::ResourceHandle<renderer::ShaderTag> m_baseShader; ///< 単体描画に使うシェーダーのハンドル。
     renderer::ResourceHandle<renderer::ShaderTag> m_instancedShader; ///< 複数のインスタンスをまとめて描くシェーダーのハンドル。

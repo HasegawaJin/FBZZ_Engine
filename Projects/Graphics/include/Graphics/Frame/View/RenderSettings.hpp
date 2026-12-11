@@ -99,17 +99,6 @@ struct RenderSettings {
         clustered.forceAllLights      = source.clustered.forceAllLights;
     }
 
-    /// @brief エディターで選択中か (selection.selectedObjects は選択の子孫も含む)。
-    [[nodiscard]] bool IsSelected(uint32_t index, uint32_t generation) const
-    {
-        for (const RenderSelectionID& selected : selection.selectedObjects) {
-            if (selected.index == index && selected.generation == generation) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     /// @note 排他的な論理スロットを正規化し、修正した競合をビットで返す。
     /// @note TOML・Inspector・ランタイムで別々の排他規則を持つと、設定経路によって
     /// @note       FXAA/TAA や SSAO/GTAO が二重に有効化されるため、判定をここへ集約する。

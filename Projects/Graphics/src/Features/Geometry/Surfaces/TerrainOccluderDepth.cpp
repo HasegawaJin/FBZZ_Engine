@@ -64,7 +64,7 @@ bool SubmitOccluderPatch(const RenderViewInputs& ctx, RenderPassOutputs& out, co
     if (!HasTerrainBuffer(ctx.resources, draw.vertexBuffer) || !HasTerrainBuffer(ctx.resources, draw.indexBuffer)) {
         return false;
     }
-    SubmitCounted(ctx, out, draw);
+    SubmitCounted(ViewCore{ctx}, out, draw);
     return true;
 }
 
@@ -100,14 +100,14 @@ bool DrawTerrainOccluderDepth(const RenderViewInputs& ctx, RenderPassOutputs& ou
         resources.Update(terrainRaster.terrainObjectCB, &constants, sizeof(constants));
         for (const auto& patch : input.patches) {
             // 遮蔽用の深度の準備が古くなったら、続けても意味がないので、途中でやめる。
-            if (!IsViewOcclusionCurrent(ctx)) {
+            if (!IsViewOcclusionCurrent(ViewVisibility{ctx})) {
                 return false;
             }
             // 視錐台の外の区画と、すでに手前の物に隠れている区画は描かない。
             if (ctx.frustumCullingEnabled && !IsTerrainChunkVisible(frustum, world, patch.aabbMin, patch.aabbMax)) {
                 continue;
             }
-            if (IsViewAabbOccluded(ctx, world, patch.aabbMin, patch.aabbMax)) {
+            if (IsViewAabbOccluded(ViewVisibility{ctx}, world, patch.aabbMin, patch.aabbMax)) {
                 continue;
             }
             // カメラとの距離から、区画の LOD (詳細度) を選ぶ。インデックスの無い LOD は飛ばす。

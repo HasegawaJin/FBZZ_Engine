@@ -109,7 +109,7 @@ void DrawCpuParticleEmitter(const RenderParticleInput& emitter, const RenderView
     if (selfShadowReady) {
         draw.textures[srv::PARTICLE_DENSITY] = context.resources.RenderTargets().GetColorTexture(particles.particleSelfShadowRT, 0);
     }
-    SubmitCounted(context, out, draw);
+    SubmitCounted(ViewCore{context}, out, draw);
     // 描いた内容を、ブラックボード (パス間で共有する記録置き場) へ残す。後続のパス (反応マスクや重なり表示) が同じ内容を描き直せる。
     context.Res().Blackboard(bbkey::PARTICLE_VIEW_DRAWS).billboards.push_back(record);
 

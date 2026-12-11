@@ -32,6 +32,7 @@
 #include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
 #include <Graphics/Features/PostProcess/PostProcessResources.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 namespace fbzz::renderer {
 
 using probe_capture_detail::CaptureCandidate;
@@ -51,9 +52,9 @@ bool PrepareSurfaceCaptureLighting(const RenderViewInputs& context, const Atmosp
         return false;
     }
 
-    const auto& handles = context.handles;
+    const auto& common = ReadPart<CommonRenderResources>(context);
     auto& resources = context.resources;
-    resources.Update(handles.lightCB, &context.Lighting().lightData, sizeof(context.Lighting().lightData));
+    resources.Update(common.lightCB, &context.Lighting().lightData, sizeof(context.Lighting().lightData));
     PostProcCB post{};
     post.exposure = 1.0f;
     post.time = context.time;

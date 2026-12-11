@@ -222,9 +222,9 @@ TEST_F(RenderSettingsTest, IsSelectedMatchesIndexAndGeneration)
     RenderSettings settings;
     settings.selection.selectedObjects.push_back({ 7u, 3u });
 
-    EXPECT_TRUE(settings.IsSelected(7u, 3u));
-    EXPECT_FALSE(settings.IsSelected(7u, 4u));
-    EXPECT_FALSE(settings.IsSelected(8u, 3u));
+    EXPECT_TRUE(settings.selection.IsSelected(7u, 3u));
+    EXPECT_FALSE(settings.selection.IsSelected(7u, 4u));
+    EXPECT_FALSE(settings.selection.IsSelected(8u, 3u));
 }
 
 /// @brief Strip debug visualization keeps look settings.

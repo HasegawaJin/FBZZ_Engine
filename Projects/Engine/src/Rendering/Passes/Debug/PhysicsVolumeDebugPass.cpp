@@ -60,7 +60,7 @@ struct TriggerShape {
 };
 
 template<typename T>
-void CollectTrigger(const RenderViewInputs& ctx, GameObject& go, const math::Vector4& color,
+void CollectTrigger(const DebugLineInputs& in, GameObject& go, const math::Vector4& color,
                     const physics::ColliderDebugView& view, TriggerShape& shape)
 {
     T* col = go.GetComponent<T>();
@@ -74,7 +74,7 @@ void CollectTrigger(const RenderViewInputs& ctx, GameObject& go, const math::Vec
 
     const physics::ColliderDebugGeometry geometry = physics::BuildColliderDebugGeometry(*col->collider, view);
     for (const physics::DebugLine& line : geometry.lines) {
-        ctx.debugDraw->Line(line.from, line.to, color);
+        in.Draw().Line(line.from, line.to, color);
     }
 
     const physics::AABB aabb = col->collider->GetAABB();
@@ -83,20 +83,20 @@ void CollectTrigger(const RenderViewInputs& ctx, GameObject& go, const math::Vec
     shape.supported = shape.supported && IsVolumeShapeSupported(col->collider->GetType());
 }
 
-TriggerShape DrawTriggers(const RenderViewInputs& ctx, GameObject& go, const math::Vector4& color)
+TriggerShape DrawTriggers(const DebugLineInputs& in, GameObject& go, const math::Vector4& color)
 {
     physics::ColliderDebugView view;
-    view.cameraPosition = ctx.camera.m_position;
+    view.cameraPosition = in.core.GetCamera().m_position;
     view.enabled        = true;
 
     TriggerShape shape;
-    CollectTrigger<AabbColliderComponent>(ctx, go, color, view, shape);
-    CollectTrigger<BoxColliderComponent>(ctx, go, color, view, shape);
-    CollectTrigger<SphereColliderComponent>(ctx, go, color, view, shape);
-    CollectTrigger<CapsuleColliderComponent>(ctx, go, color, view, shape);
-    CollectTrigger<CylinderColliderComponent>(ctx, go, color, view, shape);
-    CollectTrigger<MeshColliderComponent>(ctx, go, color, view, shape);
-    CollectTrigger<ConvexHullColliderComponent>(ctx, go, color, view, shape);
+    CollectTrigger<AabbColliderComponent>(in, go, color, view, shape);
+    CollectTrigger<BoxColliderComponent>(in, go, color, view, shape);
+    CollectTrigger<SphereColliderComponent>(in, go, color, view, shape);
+    CollectTrigger<CapsuleColliderComponent>(in, go, color, view, shape);
+    CollectTrigger<CylinderColliderComponent>(in, go, color, view, shape);
+    CollectTrigger<MeshColliderComponent>(in, go, color, view, shape);
+    CollectTrigger<ConvexHullColliderComponent>(in, go, color, view, shape);
     return shape;
 }
 
@@ -233,17 +233,17 @@ std::string_view PhysicsVolumeDebugPass::Name() const
     return "PhysicsVolumeDebug";
 }
 
-bool PhysicsVolumeDebugPass::IsEnabled(const RenderViewInputs& ctx) const
+bool PhysicsVolumeDebugPass::IsEnabled(const Inputs& in) const
 {
-    return ctx.debugView.showPhysicsVolumes;
+    return in.view.debugView.showPhysicsVolumes;
 }
 
-void PhysicsVolumeDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void PhysicsVolumeDebugPass::Run(renderer::PassResources&, const Inputs& in, renderer::RenderPassOutputs&)
 {
-    ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
-    for (EntityID id : ctx.scene.GetEntities<VolumeComponent>()) {
-        GameObject* go = ctx.scene.GetGameObject(id);
-        const VolumeComponent* volume = ctx.scene.GetComponent<VolumeComponent>(id);
+    in.BeginLines();
+    for (EntityID id : in.view.scene.GetEntities<VolumeComponent>()) {
+        GameObject* go = in.view.scene.GetGameObject(id);
+        const VolumeComponent* volume = in.view.scene.GetComponent<VolumeComponent>(id);
         if (go == nullptr || volume == nullptr || !go->activeInHierarchy()) {
             continue;
         }
@@ -251,26 +251,26 @@ void PhysicsVolumeDebugPass::Execute(renderer::PassResources&, const RenderViewI
         // PhysicsSystem と同じ «効いているか» の判定。無効・期限切れは灰色で形だけ残す。
         const bool expired = volume->duration >= 0.0f && volume->elapsed >= volume->duration;
         const bool active  = volume->enabled && !expired;
-        const float alpha  = IsSelectedForDebug(*go, ctx) ? 1.0f : kUnselectedAlpha;
+        const float alpha  = IsSelectedForDebug(*go, in.selection) ? 1.0f : kUnselectedAlpha;
         const math::Vector4 color = DebugColorWithAlpha(active ? VolumeColor(volume->type) : kInactiveColor, alpha);
 
-        const TriggerShape shape = DrawTriggers(ctx, *go, color);
+        const TriggerShape shape = DrawTriggers(in, *go, color);
         if (!shape.found) {
-            DrawMissingTrigger(*ctx.debugDraw, go->transform.worldPosition);
+            DrawMissingTrigger(in.Draw(), go->transform.worldPosition);
             continue;
         }
         if (!shape.supported) {
-            ctx.debugDraw->Line(shape.bounds.min, shape.bounds.max, kWarningColor);
-            ctx.debugDraw->Line({ shape.bounds.min.x, shape.bounds.max.y, shape.bounds.min.z },
+            in.Draw().Line(shape.bounds.min, shape.bounds.max, kWarningColor);
+            in.Draw().Line({ shape.bounds.min.x, shape.bounds.max.y, shape.bounds.min.z },
                 { shape.bounds.max.x, shape.bounds.min.y, shape.bounds.max.z }, kWarningColor);
         }
 
-        DrawEffect(*ctx.debugDraw, *volume, shape.bounds, color);
+        DrawEffect(in.Draw(), *volume, shape.bounds, color);
         const math::Vector3 ext = shape.bounds.Extents();
-        DrawRemainingTime(*ctx.debugDraw, *volume, shape.bounds,
+        DrawRemainingTime(in.Draw(), *volume, shape.bounds,
                           (std::max)((std::min)(ext.x, ext.z) * 0.3f, 0.2f), color);
     }
-    ctx.debugDraw->Flush();
+    in.Draw().Flush();
 }
 
 } // namespace fbzz::scene

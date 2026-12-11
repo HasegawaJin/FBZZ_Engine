@@ -144,7 +144,7 @@ protected:
                 const uint32_t count = mode == 0 ? 2 : 130;
                 Begin();
                 {
-                    r::InstanceBatcher batch(ctx, ctxOutputs, m_directInstance, m_instance, false, &frustum);
+                    r::InstanceBatcher batch(r::ViewVisibility{ctx}, ctxOutputs, m_directInstance, m_instance, false, &frustum);
                     for (uint32_t i = 0; i < count; ++i) {
                         const bool left = i == 0, right = i == count - 1;
                         const float x = left ? -0.45f : right ? 0.45f

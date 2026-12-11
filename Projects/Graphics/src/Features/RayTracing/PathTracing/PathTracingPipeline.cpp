@@ -81,7 +81,7 @@ RayPathLighting MakePathLighting(const RenderViewInputs& context)
     if (blackSky) {
         result.environmentRadiance = {};
     }
-    result.supported = context.rayPathLightingSupported
+    result.supported = !context.weatherAltersSurfaces
         && IsPathSceneLightingSupported(context, result.useSceneLights)
         && IsPathSkyEnvironmentSupported(environment, blackSky)
         && (!context.settings.ibl.enabled || raw.requested) && (!raw.requested || raw.ready)
@@ -423,7 +423,6 @@ bool PrepareRayPathView(RenderViewInputs& context, RenderViewResources& view, Co
     state.dispatchSucceeded = false;
     rayView.pathCovered = false;
     rayView.pathPrepared = false;
-    context.rayPathPlanned = false;
     const auto& request = context.settings.modeRequest;
     if (!IsPathViewRequested(context)) {
         return false;
@@ -476,7 +475,6 @@ bool PrepareRayPathView(RenderViewInputs& context, RenderViewResources& view, Co
     if (state.gameProfile && !PrepareGameResources(context, view, shared)) {
         return false;
     }
-    context.rayPathPlanned = true;
     rayView.pathPrepared = true;
     return true;
 }

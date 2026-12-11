@@ -39,7 +39,6 @@ struct RenderViewInputs :
     RenderCullingState,
     RenderOcclusionState,
     RenderScreenSpaceState,
-    RenderRayTracingState,
     RenderWaterState,
     RenderShadowState,
     RenderEnvironmentState,

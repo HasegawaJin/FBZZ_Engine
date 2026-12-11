@@ -37,21 +37,21 @@ std::string_view RagdollDebugPass::Name() const
     return "RagdollDebug";
 }
 
-bool RagdollDebugPass::IsEnabled(const RenderViewInputs& ctx) const
+bool RagdollDebugPass::IsEnabled(const Inputs& in) const
 {
-    return ctx.debugView.showRagdoll;
+    return in.view.debugView.showRagdoll;
 }
 
-void RagdollDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void RagdollDebugPass::Run(renderer::PassResources&, const Inputs& in, renderer::RenderPassOutputs&)
 {
-    const auto entities = ctx.scene.GetEntities<RagdollComponent>();
+    const auto entities = in.view.scene.GetEntities<RagdollComponent>();
     if (entities.empty()) {
         return;
     }
 
-    ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
+    in.BeginLines();
     for (EntityID id : entities) {
-        GameObject* object = ctx.scene.GetGameObject(id);
+        GameObject* object = in.view.scene.GetGameObject(id);
         if (!object || !object->activeInHierarchy()) {
             continue;
         }
@@ -68,10 +68,10 @@ void RagdollDebugPass::Execute(renderer::PassResources&, const RenderViewInputs&
         m_lines.clear();
         ragdoll->runtime.rig->BuildDebugLines(m_lines);
         for (const RagdollDebugLine& line : m_lines) {
-            ctx.debugDraw->Line(line.from, line.to, ColorOf(line.kind));
+            in.Draw().Line(line.from, line.to, ColorOf(line.kind));
         }
     }
-    ctx.debugDraw->Flush();
+    in.Draw().Flush();
 }
 
 } // namespace fbzz::scene

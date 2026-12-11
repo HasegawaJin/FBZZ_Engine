@@ -335,7 +335,7 @@ protected:
         renderer::RayReflectionReconstructionPass spatial(view, spatialShader, true);
         const auto execute = [&](renderer::RayReflectionReconstructionPass& pass) {
             renderer::PassBuilder builder;
-            pass.Setup(builder, context);
+            static_cast<const renderer::IRenderPass&>(pass).Setup(builder, context);
             renderer::PassResources resources(context.resourceRegistry, builder.Accesses(), pass.Name(), context.outsideGraphBlackboard.get());
             context.passResources = &resources;
             pass.Execute(resources, context, outputs);

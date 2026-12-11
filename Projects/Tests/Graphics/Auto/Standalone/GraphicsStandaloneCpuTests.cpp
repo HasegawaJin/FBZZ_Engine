@@ -308,7 +308,7 @@ TEST_F(TaaDepthWitnessTest, GpuFrustumEstimateKeepsTheFirstCullingReasonWhenOccl
     renderer::RenderObject object;
     object.boundsCenter = {0, 0, 20};
     object.boundsRadius = 0.5f;
-    EXPECT_FALSE(renderer::IsRenderObjectVisible(context, outputs,object,true));
+    EXPECT_FALSE(renderer::IsRenderObjectVisible(renderer::ViewVisibility{context}, outputs,object,true));
     EXPECT_EQ(outputs.statsFrustumCulled,1);
     EXPECT_EQ(outputs.statsOcclusionCulled,0);
     EXPECT_EQ(outputs.statsTotalObjects-outputs.statsFrustumCulled-outputs.statsOcclusionCulled,0);

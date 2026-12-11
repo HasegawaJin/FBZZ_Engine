@@ -17,22 +17,22 @@ std::string_view DecalDebugPass::Name() const
     return "DebugDecalBounds";
 }
 
-bool DecalDebugPass::IsEnabled(const RenderViewInputs& ctx) const
+bool DecalDebugPass::IsEnabled(const Inputs& in) const
 {
-    return ctx.debugView.showDecalBounds;
+    return in.view.debugView.showDecalBounds;
 }
 
-void DecalDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void DecalDebugPass::Run(renderer::PassResources&, const Inputs& in, renderer::RenderPassOutputs&)
 {
     constexpr math::Vector4 kBoxColor   = { 1.0f, 0.5f, 0.0f, 1.0f };
     constexpr math::Vector4 kArrowColor = { 1.0f, 0.8f, 0.0f, 1.0f };
 
-    ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
-    for (auto& go : ctx.scene.GameObjects()) {
+    in.BeginLines();
+    for (auto& go : in.view.scene.GameObjects()) {
         if (!go.activeInHierarchy()) {
             continue;
         }
-        if (!fbzz::Layer::Contains(ctx.cullingMask, go.layer)) {
+        if (!fbzz::Layer::Contains(in.core.CullingMask(), go.layer)) {
             continue;
         }
         const auto* dc = go.GetComponent<DecalComponent>();
@@ -44,14 +44,14 @@ void DecalDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& c
         //       (ローカル値を混ぜると親の下に置いたデカールで箱だけずれる)。
         const Transform& tf = go.transform;
         const math::Vector3 halfExtents = tf.worldScale * 0.5f;
-        ctx.debugDraw->Box(tf.worldPosition, halfExtents, tf.worldRotation, kBoxColor);
+        in.Draw().Box(tf.worldPosition, halfExtents, tf.worldRotation, kBoxColor);
 
         const math::Vector3 tip =
             tf.worldPosition - tf.worldRotation * math::Vector3{ 0.0f, halfExtents.y, 0.0f };
-        ctx.debugDraw->Arrow(tf.worldPosition, tip,
+        in.Draw().Arrow(tf.worldPosition, tip,
                                    halfExtents.y * 0.2f, halfExtents.y * 0.06f, kArrowColor);
     }
-    ctx.debugDraw->Flush();
+    in.Draw().Flush();
 }
 
 } // namespace fbzz::scene

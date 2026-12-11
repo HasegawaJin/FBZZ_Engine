@@ -21,6 +21,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 
 namespace fbzz::renderer {
 
@@ -32,21 +35,30 @@ namespace fbzz::renderer {
 ResourceHandle<PipelineStateTag> GetOrCreateOpaqueShadowPSO(
     ResourceManager& resources, bool doubleSided, int32_t depthBias, float depthBiasSlope);
 
-inline const renderer::RenderInputs& SceneInput(const RenderViewInputs& ctx)
+/// @brief 抽出済みのシーン入力を返す。
+/// @param[in] inputs パスが読む入力データ (シーン入力を持つ)。
+/// @return シーン入力への参照。抽出前 (null) で呼ぶと assert で止まる。
+inline const renderer::RenderInputs& SceneInput(const RenderPassInputs& inputs)
 {
-    assert(ctx.renderInputs && "RenderInputs must be extracted after skinning and before drawing");
-    return *ctx.renderInputs;
+    assert(inputs.renderInputs && "RenderInputs must be extracted after skinning and before drawing");
+    return *inputs.renderInputs;
 }
 
-inline bool MatchesView(const RenderViewInputs& ctx, const renderer::RenderObject& object)
+/// @brief オブジェクトがこのビューの描画対象のレイヤーにあり、LOD でも見えているか。
+/// @param[in] cullingMask このビューで描画を許すレイヤーのビット集合 (ViewCore::CullingMask)。
+/// @param[in] object 調べるオブジェクト。
+inline bool MatchesView(uint32_t cullingMask, const renderer::RenderObject& object)
 {
-    return object.lodVisible && (object.layer < 32 && (ctx.cullingMask & (uint32_t{1} << object.layer)) != 0);
+    return object.lodVisible && (object.layer < 32 && (cullingMask & (uint32_t{1} << object.layer)) != 0);
 }
 
-inline WorldBounds RenderBounds(const RenderViewInputs& ctx, const renderer::RenderObject& object)
+/// @brief カリングに使う境界球。半径が正のときだけビューの余白 (cullingBoundsPadding) を足す。
+/// @param[in] culling ビューのカリング設定。
+/// @param[in] object 境界球を持つオブジェクト。
+inline WorldBounds RenderBounds(const RenderCullingState& culling, const renderer::RenderObject& object)
 {
     return { object.boundsCenter, object.boundsRadius > 0.0f
-        ? object.boundsRadius + (std::max)(ctx.cullingBoundsPadding, 0.0f) : 0.0f };
+        ? object.boundsRadius + (std::max)(culling.cullingBoundsPadding, 0.0f) : 0.0f };
 }
 
 /// @note 実形状内部でも切り抜き・変形・フェード・深度移動があれば不透明被覆の証明には使えない。
@@ -82,23 +94,34 @@ inline bool HasOpaqueOccluderCoverage(const RenderViewInputs& ctx, const RenderO
     return true;
 }
 
-inline renderer::RenderCullingView CullingView(const RenderViewInputs& ctx)
+/// @brief カメラ・視錐台・カリング設定を、カリング判定が読む形 (RenderCullingView) にまとめる。
+/// @param[in] visibility このビューの可視性の部品の束。
+inline renderer::RenderCullingView CullingView(const ViewVisibility& visibility)
 {
-    return { ctx.camera.m_position, ctx.cullCameraForward,
-        ctx.frustumCullingEnabled ? ctx.cameraFrustum : nullptr,
-        ctx.cullProjScaleY, ctx.smallObjectScreenHeight, ctx.cullDistanceSpherical, ctx.cullOrthographic };
+    const auto& culling = visibility.culling;
+    return { visibility.core.GetCamera().m_position, culling.cullCameraForward,
+        culling.frustumCullingEnabled ? visibility.core.Layout().cameraFrustum : nullptr,
+        culling.cullProjScaleY, culling.smallObjectScreenHeight, culling.cullDistanceSpherical, culling.cullOrthographic };
 }
 
-inline float DrawDistance(const RenderViewInputs& ctx, const renderer::RenderObject& object)
+/// @brief オブジェクトの描画距離の上限。レイヤー別の上限があればそれ、なければビュー全体の上限。0 は無制限。
+/// @param[in] culling ビューのカリング設定。
+/// @param[in] object 距離を調べるオブジェクト。
+inline float DrawDistance(const RenderCullingState& culling, const renderer::RenderObject& object)
 {
-    const float layerDistance = ctx.cullLayerDistances[object.layer & (32 - 1)];
-    return ctx.hasLayerCullDistances && layerDistance > 0.0f ? layerDistance : ctx.cullMaxDistance;
+    const float layerDistance = culling.cullLayerDistances[object.layer & (32 - 1)];
+    return culling.hasLayerCullDistances && layerDistance > 0.0f ? layerDistance : culling.cullMaxDistance;
 }
 
-inline bool IsRenderObjectVisible(const RenderViewInputs& ctx, RenderPassOutputs& out, const renderer::RenderObject& object, bool gpuFrustum = false)
+/// @brief オブジェクトがこのビューに見えるか (距離・極小・視錐台・遮蔽の順に判定) を調べ、外れた理由の統計を加算する。
+/// @param[in] visibility このビューの可視性の部品の束。
+/// @param[in,out] out 外れた理由の統計の書き込み先。
+/// @param[in] object 調べるオブジェクト。
+/// @param[in] gpuFrustum true なら視錐台の判定は GPU に任せ、CPU は推定値だけを統計に記録する。
+inline bool IsRenderObjectVisible(const ViewVisibility& visibility, RenderPassOutputs& out, const renderer::RenderObject& object, bool gpuFrustum = false)
 {
-    const auto bounds = RenderBounds(ctx, object);
-    auto view = CullingView(ctx);
+    const auto bounds = RenderBounds(visibility.culling, object);
+    auto view = CullingView(visibility);
     bool gpuEstimateOutside = false;
     // インスタンスバッチが GPU 上で視錐台を判定し、CPU カウンターは推定値だけを記録する。
     if (gpuFrustum && view.frustum) {
@@ -106,7 +129,7 @@ inline bool IsRenderObjectVisible(const RenderViewInputs& ctx, RenderPassOutputs
         view.frustum = nullptr;
     }
     switch (renderer::EvaluateVisibility(view,
-        { bounds.center, bounds.radius, DrawDistance(ctx, object) })) {
+        { bounds.center, bounds.radius, DrawDistance(visibility.culling, object) })) {
     case renderer::VisibilityResult::DISTANCE_CULLED:
         ++out.statsDistanceCulled;
         return false;
@@ -120,7 +143,7 @@ inline bool IsRenderObjectVisible(const RenderViewInputs& ctx, RenderPassOutputs
         if (gpuEstimateOutside) {
             ++out.statsFrustumCulled;
         }
-        if (IsViewOccluded(ctx, bounds.center, bounds.radius)) {
+        if (IsViewOccluded(visibility, bounds.center, bounds.radius)) {
             if (!gpuEstimateOutside) {
                 ++out.statsOcclusionCulled;
             }
@@ -186,13 +209,13 @@ inline bool HasColorGeometry(const renderer::RenderMeshItem& item)
 /// @see https://github.com/microsoft/STL/blob/main/stl/inc/xstring basic_string の短い文字列の格納と string_view からの構築。
 inline DrawCall ForwardPassBindings(const RenderViewInputs& ctx, bool bindIbl = true)
 {
-    const auto& h = ctx.handles;
+    const auto& common = ReadPart<CommonRenderResources>(ctx);
     DrawCall draw;
-    draw.constantBuffers[cb::CAMERA] = h.frameCB;
-    draw.constantBuffers[cb::OBJECT] = h.objectCB;
-    draw.constantBuffers[cb::LIGHT] = h.lightCB;
+    draw.constantBuffers[cb::CAMERA] = common.frameCB;
+    draw.constantBuffers[cb::OBJECT] = common.objectCB;
+    draw.constantBuffers[cb::LIGHT] = common.lightCB;
     draw.constantBuffers[cb::SHADOW] = ReadPart<ShadowResources>(ctx).shadowCB;
-    draw.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
+    draw.constantBuffers[cb::ADVANCED_GRAPHICS] = ReadPart<RenderViewResources>(ctx).advancedGraphicsCB;
     BindForwardShadingResources(draw, ctx);
     draw.textures[srv::SHADOW] = ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
     if (bindIbl) {

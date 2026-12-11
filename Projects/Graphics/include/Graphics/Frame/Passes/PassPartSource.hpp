@@ -4,7 +4,7 @@
 /// @date    2026-12-07
 
 /// @note 部品とは、パスが読む入力の 1 かたまり。取り出し先は別の対応表を持たず、既にある保存先をそのまま引く。
-/// @note   (a) RenderViewInputs の基底型 (RenderViewLayout など) … static_cast
+/// @note   (a) 入力の基底型 (RenderViewLayout・派生入力が足した SceneViewState など) … static_cast (Graphics が派生側を知らずに Engine の部品を読む拡張口)
 /// @note   (b) 資源の持ち主 (IGpuResourceOwner の派生)           … ResourceLifetime::AcquireOwnedSystem (型ごとの番号で O(1))
 /// @note   (c) ビューごとの資源 (RenderViewResources)             … 入力の viewResources (ViewPipeline が組み立て時に代入する借用ポインター) の指す先
 /// @note   (d) 設定の節 (ShadowSettings など)                     … 設定の節の一覧 (RENDER_SETTINGS_SECTIONS) から型で探す

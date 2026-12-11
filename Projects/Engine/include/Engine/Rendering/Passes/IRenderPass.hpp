@@ -13,6 +13,8 @@
 #pragma once
 #include "Graphics/Frame/Resources/PassResources.hpp"
 
+#include <cstddef>
+#include <span>
 #include <string_view>
 
 namespace fbzz::renderer { struct RenderPassOutputs; }
@@ -41,6 +43,16 @@ public:
 
     /// false のとき、出力から到達できなくてもカリングされない (外部副作用が目的のパス)。
     virtual bool AllowCulling() const { return true; }
+
+    /// @brief 計画 (IsEnabled と Setup) が読む入力の中身を、比較できるバイト列で保存できるパスかどうか。
+    /// @return 既定は false (毎フレーム IsEnabled と Setup を呼ぶ)。scene::RenderPassWith で Plan を持つパスだけ true。
+    virtual bool HasPlanSnapshot() const { return false; }
+
+    /// @brief Plan が指す各部品の中身を、順にバイト列へ写す。HasPlanSnapshot が true のパスだけ実装する。
+    /// @param[in] ctx このビューの実行文脈。
+    /// @param[out] out 書き込み先。足りなければ書ける所までを書く。
+    /// @return 全部を書くのに必要なバイト数 (snprintf と同じ約束。Graphics の IRenderPass::WritePlanSnapshot と同じ)。
+    virtual size_t WritePlanSnapshot(const RenderViewInputs& /*ctx*/, std::span<std::byte> /*out*/) const { return 0; }
 
     /// @brief Setup で申告した名前からだけ資源を引いて描画を記録する。
     /// @param[in,out] resources 申告済みの資源の窓口。

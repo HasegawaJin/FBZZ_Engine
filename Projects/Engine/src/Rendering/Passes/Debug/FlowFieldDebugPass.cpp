@@ -167,22 +167,22 @@ std::string_view FlowFieldDebugPass::Name() const
     return "FlowFieldDebug";
 }
 
-bool FlowFieldDebugPass::IsEnabled(const RenderViewInputs& ctx) const
+bool FlowFieldDebugPass::IsEnabled(const Inputs& in) const
 {
-    return ctx.debugView.showFlowFields;
+    return in.view.debugView.showFlowFields;
 }
 
-void FlowFieldDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void FlowFieldDebugPass::Run(renderer::PassResources&, const Inputs& in, renderer::RenderPassOutputs&)
 {
-    ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
-    for (EntityID id : ctx.scene.GetEntities<FlowField>()) {
-        GameObject* go = ctx.scene.GetGameObject(id);
-        const FlowField* component = ctx.scene.GetComponent<FlowField>(id);
+    in.BeginLines();
+    for (EntityID id : in.view.scene.GetEntities<FlowField>()) {
+        GameObject* go = in.view.scene.GetGameObject(id);
+        const FlowField* component = in.view.scene.GetComponent<FlowField>(id);
         if (go == nullptr || component == nullptr || !go->activeInHierarchy()) {
             continue;
         }
 
-        const float alpha = IsSelectedForDebug(*go, ctx) ? 1.0f : kUnselectedAlpha;
+        const float alpha = IsSelectedForDebug(*go, in.selection) ? 1.0f : kUnselectedAlpha;
         const math::Quaternion& rotation = go->transform.worldRotation;
         for (const FlowFieldSettings& settings : component->forces) {
             if (!settings.enabled) {
@@ -191,11 +191,11 @@ void FlowFieldDebugPass::Execute(renderer::PassResources&, const RenderViewInput
             const ActiveFlowField field = ResolveFlowField(settings, go->transform.worldPosition, rotation);
             // channels を絞った場は一部のエミッターにしか効かないので破線にする。
             const bool restricted = settings.channels != 0xFFFFFFFFu;
-            DrawField(*ctx.debugDraw, field, rotation, DebugColorWithAlpha(FlowFieldColor(settings.fieldType), alpha),
+            DrawField(in.Draw(), field, rotation, DebugColorWithAlpha(FlowFieldColor(settings.fieldType), alpha),
                       restricted);
         }
     }
-    ctx.debugDraw->Flush();
+    in.Draw().Flush();
 }
 
 } // namespace fbzz::scene

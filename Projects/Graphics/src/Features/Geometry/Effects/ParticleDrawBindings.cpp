@@ -22,14 +22,14 @@ namespace fbzz::renderer::particle_draw {
 void BindParticleLighting(DrawCall& dc, const RenderParticleInput& emitter, const RenderViewInputs& ctx)
 {
     // 粒子の描画命令へ、ライティングに必要なものを割り当てる関数。ライトの定数、six-way ライティング (6 方向の照明をテクスチャで持つ方式) のテクスチャ、IBL、フロクセル霧、点光源とその影を束縛する。
-    auto& h = ctx.handles;
+    const auto& common = ReadPart<CommonRenderResources>(ctx);
     auto& resources = ctx.resources;
-    dc.constantBuffers[cb::LIGHT] = h.lightCB;
+    dc.constantBuffers[cb::LIGHT] = common.lightCB;
     dc.textures[srv::PARTICLE_NEGATIVE]        = emitter.runtime.sixWayNegativeTexture;
     dc.textures[kParticleSixWayAlbedoColorSlot] = emitter.runtime.sixWayAlbedoColorTexture;
     dc.textures[kParticleSixWayEmissionColorSlot] = emitter.runtime.sixWayEmissionColorTexture;
     // b8 + t16: 空の照度 (IBL)。iblIntensity が 0 なら PS は読まずに ambientColor を使う。
-    dc.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
+    dc.constantBuffers[cb::ADVANCED_GRAPHICS] = ReadPart<RenderViewResources>(ctx).advancedGraphicsCB;
     dc.textures[srv::IBL_IRRADIANCE]       = ctx.iblIrradiance;
     // b13 + t23: フロクセル霧。粒子の奥行きの霧を逆算するのに使う (無効なら froxelGridZ = 0 で素通り)。
     const auto froxelFogCB = ReadPart<FroxelFogResources>(ctx).froxelFogCB;
@@ -74,7 +74,7 @@ namespace {
 void BindParticleInputs(DrawCall& draw, const ParticleViewDraws::Bindings& bindings, const RenderViewInputs& ctx)
 {
     // 全粒子の描画に共通する束縛 (カメラ定数・粒子の描画定数・テクスチャ) を割り当てる。
-    draw.constantBuffers[cb::CAMERA] = ctx.handles.frameCB;
+    draw.constantBuffers[cb::CAMERA] = ReadPart<CommonRenderResources>(ctx).frameCB;
     draw.constantBuffers[kParticleConstantSlot] = bindings.renderCB;
     draw.textures[srv::ALBEDO] = bindings.texture;
 }

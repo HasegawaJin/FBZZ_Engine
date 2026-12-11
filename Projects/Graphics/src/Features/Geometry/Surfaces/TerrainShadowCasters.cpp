@@ -127,7 +127,7 @@ void SubmitTerrainShadowChunks(const RenderViewInputs& ctx, RenderPassOutputs& o
         auto dc = MakeTerrainShadowDrawCall(handles, chunk, lod);
         if (state.meshView.Bind(ctx.resources, dc)) {
             FBZZ_PROFILE_SCOPE("TerrainMeshlet::Submit");
-            SubmitCountedShadow(ctx, out, dc);
+            SubmitCountedShadow(ViewCore{ctx}, out, dc);
             continue;
         }
         if (state.gpu) {
@@ -135,7 +135,7 @@ void SubmitTerrainShadowChunks(const RenderViewInputs& ctx, RenderPassOutputs& o
         } else {
             BindTerrainStrip(ctx, chunk, lod, dc);
         }
-        SubmitCountedShadow(ctx, out, dc);
+        SubmitCountedShadow(ViewCore{ctx}, out, dc);
     }
 }
 

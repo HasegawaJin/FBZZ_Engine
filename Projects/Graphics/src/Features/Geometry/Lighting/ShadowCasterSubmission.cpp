@@ -21,6 +21,7 @@
 #include <vector>
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 
 namespace fbzz::renderer::shadow_detail {
 
@@ -111,7 +112,8 @@ const ShadowCaster& PickOrderedCaster(const std::vector<ShadowCaster>& casters, 
 }
 
 /// 描画命令の頂点・インデックス・シェーダー・カメラ定数を設定する。スキンの準備済み出力が使えなければ描けないので false。
-bool BindCasterGeometry(const RenderPassHandles& h, const ShadowCaster& caster, DrawCall& dc)
+/// common は既定の PSO とカメラ定数を持つフレーム共通の資源。
+bool BindCasterGeometry(const CommonRenderResources& common, const ShadowCaster& caster, DrawCall& dc)
 {
     dc.vertexBuffer       = caster.vertexBuffer;
     dc.vsBuffers[VertexBufferIndex(vsSlot::BUFFER0)] = caster.gpuBones.current;
@@ -127,8 +129,8 @@ bool BindCasterGeometry(const RenderPassHandles& h, const ShadowCaster& caster, 
     dc.indexBuffer        = caster.indexBuffer;
     dc.indexCount         = caster.indexCount;
     dc.shader             = caster.shader;
-    dc.pipelineState      = h.defaultPSO;
-    dc.constantBuffers[cb::CAMERA] = h.frameCB;
+    dc.pipelineState      = common.defaultPSO;
+    dc.constantBuffers[cb::CAMERA] = common.frameCB;
     return true;
 }
 
@@ -198,8 +200,8 @@ bool TrySubmitCasterMeshlet(ShadowEmitState& state, const ShadowCaster& caster, 
         return false;
     }
     state.FlushAll();
-    ctx.resources.Update(ctx.handles.objectCB, &objData, sizeof(objData));
-    meshCall.constantBuffers[cb::OBJECT] = ctx.handles.objectCB;
+    ctx.resources.Update(ReadPart<CommonRenderResources>(ctx).objectCB, &objData, sizeof(objData));
+    meshCall.constantBuffers[cb::OBJECT] = ReadPart<CommonRenderResources>(ctx).objectCB;
     SubmitMeshletDraw(ctx, out, meshCall, meshPass);
     state.InvalidateAll();
     return true;
@@ -218,7 +220,7 @@ void EmitOneCaster(ShadowEmitState& state, const ShadowCaster& caster)
 
     // ここから 1 件ぶんの描画命令 (DrawCall) を組み立てる。
     renderer::DrawCall dc;
-    if (!BindCasterGeometry(ctx.handles, caster, dc)) {
+    if (!BindCasterGeometry(ReadPart<CommonRenderResources>(ctx), caster, dc)) {
         return;
     }
     // アルファ切り抜き、または風で揺れる材質かを調べる。この 2 つは通常の深度のみの描画ができず、材質専用の処理が要る (maskedSurface)。
@@ -262,9 +264,9 @@ void EmitShadowCasters(const RenderViewInputs& ctx, RenderPassOutputs& out, cons
     auto& masked=MaskedShadows(ctx.resources);
     // インスタンス描画のまとめ役 (InstanceBatcher) を 2 つ作る。1 つは切り抜き材質用、もう 1 つは通常の材質用。
     // 同じメッシュと材質の描画を束ね、1 回の命令で複数個を描けるようにする。GPU インスタンシングの設定が無効なら、インスタンス用シェーダーは渡さない。
-    InstanceBatcher maskedBatch(ctx, out, masked.shaders[0],ctx.settings.geometry.gpuInstancing ? masked.shaders[1] : ResourceHandle<ShaderTag>{},true,&gpuFrustum);
+    InstanceBatcher maskedBatch(ViewVisibility{ctx}, out, masked.shaders[0],ctx.settings.geometry.gpuInstancing ? masked.shaders[1] : ResourceHandle<ShaderTag>{},true,&gpuFrustum);
     const auto& shadow = ReadPart<ShadowResources>(ctx);
-    InstanceBatcher batcher(ctx, out, shadow.shadowShader,
+    InstanceBatcher batcher(ViewVisibility{ctx}, out, shadow.shadowShader,
                             ctx.settings.geometry.gpuInstancing
                                 ? shadow.shadowInstancedShader
                                 : renderer::ResourceHandle<renderer::ShaderTag>{},

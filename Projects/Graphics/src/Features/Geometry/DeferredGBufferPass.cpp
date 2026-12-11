@@ -40,6 +40,7 @@
 #include <vector>
 #include <optional>
 #include <tuple>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 namespace fbzz::renderer {
 
 using deferred_detail::MeshEntry;
@@ -86,7 +87,7 @@ std::vector<MeshEntry> CollectGBufferQueue(const GBufferPassState& s, bool skinn
     auto& out = s.out;
     std::vector<MeshEntry> queue;
     for (const auto& object : s.input.Objects()) {
-        if (object.skinned != skinned || !object.colorEligible || !MatchesView(ctx, object)) {
+        if (object.skinned != skinned || !object.colorEligible || !MatchesView(ctx.cullingMask, object)) {
             continue;
         }
         if (!skinned) {
@@ -97,7 +98,7 @@ std::vector<MeshEntry> CollectGBufferQueue(const GBufferPassState& s, bool skinn
             }
             ++out.statsTotalObjects;
         }
-        if (!IsRenderObjectVisible(ctx, out, object, CanCullFrustumOnGpu(ctx, object, skinned, s.arguments.IsValid()))) {
+        if (!IsRenderObjectVisible(ViewVisibility{ctx}, out, object, CanCullFrustumOnGpu(ctx, object, skinned, s.arguments.IsValid()))) {
             continue;
         }
         for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
@@ -165,7 +166,7 @@ void BindGBufferMaterial(GBufferPassState& s, InstanceBatcher& batcher, const Me
 {
     const auto& material = entry.item->material;
     dc.pipelineState = MaterialPipeline(s.ctx, material);
-    dc.constantBuffers[cb::CAMERA] = s.ctx.handles.frameCB;
+    dc.constantBuffers[cb::CAMERA] = ReadPart<CommonRenderResources>(s.ctx).frameCB;
     if (!material.valid) {
         return;
     }
@@ -195,7 +196,7 @@ void BindGBufferObjectInputs(const RenderViewInputs& ctx, const MeshEntry& entry
     if (entry.object->leafWindBoundsPadding > 0.0f) {
         dc.constantBuffers[cb::POSTPROC] = MeshletWindFrame(ctx);
     }
-    dc.constantBuffers[cb::ADVANCED_GRAPHICS] = ctx.handles.advancedGraphicsCB;
+    dc.constantBuffers[cb::ADVANCED_GRAPHICS] = ReadPart<RenderViewResources>(ctx).advancedGraphicsCB;
     // 材質のテクスチャ (色・法線など) をスロットへ結び付ける。
     const auto& material = entry.item->material;
     for (size_t i = 0; i < material.textures.size(); ++i) {
@@ -213,10 +214,10 @@ bool TrySubmitGBufferIndirect(GBufferPassState& s, InstanceBatcher& batcher, con
     auto& out = s.out;
     batcher.Flush();
     const auto constants = ObjectConstants(*entry.object);
-    ctx.resources.Update(ctx.handles.objectCB, &constants, sizeof(constants));
-    dc.constantBuffers[cb::OBJECT] = ctx.handles.objectCB;
+    ctx.resources.Update(ReadPart<CommonRenderResources>(ctx).objectCB, &constants, sizeof(constants));
+    dc.constantBuffers[cb::OBJECT] = ReadPart<CommonRenderResources>(ctx).objectCB;
     (void)BindMeshOcclusionArguments(ctx, out, s.input, itemIndex, s.arguments, dc);
-    SubmitCounted(ctx, out, dc);
+    SubmitCounted(ViewCore{ctx}, out, dc);
     batcher.InvalidateObjectConstants();
     return true;
 }
@@ -247,8 +248,8 @@ bool TrySubmitGBufferMeshlet(GBufferPassState& s, InstanceBatcher& batcher, cons
     }
     batcher.Flush();
     const renderer::PerObjectCB objectCB = ObjectConstants(*entry.object);
-    ctx.resources.Update(ctx.handles.objectCB, &objectCB, sizeof(objectCB));
-    meshCall.constantBuffers[cb::OBJECT] = ctx.handles.objectCB;
+    ctx.resources.Update(ReadPart<CommonRenderResources>(ctx).objectCB, &objectCB, sizeof(objectCB));
+    meshCall.constantBuffers[cb::OBJECT] = ReadPart<CommonRenderResources>(ctx).objectCB;
     SubmitMeshletDraw(ctx, out, meshCall, MeshletDrawPass::GBUFFER);
     batcher.InvalidateObjectConstants();
     return true;
@@ -282,7 +283,7 @@ void ExecuteGBufferPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
     // GBuffer パス。Deferred 描画で、不透明なメッシュの色・法線・粗さなどを、画面と同じ大きさの複数のテクスチャ (GBuffer) へ書き込む。
     // 後のライティングパスが GBuffer を読み、画素ごとに光を計算する。フレームの描画の前半で 1 回実行される。
     auto& resources = ctx.resources;
-    auto& h = ctx.handles;
+    const auto& common = ReadPart<CommonRenderResources>(ctx);
     const auto& deferred = ReadPart<DeferredResources>(ctx);
     const auto sceneOwner = ctx.renderInputs;
     const auto& input = sceneOwner ? *sceneOwner : SceneInput(ctx);
@@ -308,8 +309,8 @@ void ExecuteGBufferPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
         }
     }
     // フレーム・ライト・影の定数を GPU へ書き込む。後の描画コールは、これらを定数バッファとして読む。
-    resources.Update(h.frameCB, &state.frame, sizeof(state.frame));
-    resources.Update(h.lightCB, &ctx.Lighting().lightData, sizeof(renderer::LightConstantsCB));
+    resources.Update(common.frameCB, &state.frame, sizeof(state.frame));
+    resources.Update(common.lightCB, &ctx.Lighting().lightData, sizeof(renderer::LightConstantsCB));
     UpdateShadowConstants(ctx);
     UpdatePunctualShadowConstants(ctx);
     // GBuffer シェーダーが無ければ描けない。材質定数用の 96 バイトの定数バッファも無ければ作る。
@@ -334,7 +335,7 @@ void ExecuteGBufferPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
         SortGBufferQueue(queue, skinned);
         // インスタンシングのバッチ処理器を用意する。同じ設定の描画を溜めて、まとめて 1 回で描く。
         const auto gpuFrustum = math::Frustum::FromViewProjection(state.frame.viewProjection);
-        InstanceBatcher batcher(ctx, out, deferred.gbufferShader,
+        InstanceBatcher batcher(ViewVisibility{ctx}, out, deferred.gbufferShader,
             ctx.settings.geometry.gpuInstancing ? deferred.gbufferInstancedShader : renderer::ResourceHandle<renderer::ShaderTag>{}, false, &gpuFrustum);
         // 並べたメッシュ項目ごとに、描画コールを組み立てて提出する。
         for (const auto& entry : queue) {
@@ -357,7 +358,7 @@ void ExecuteDeferredDepthCopyPass(const RenderViewInputs& ctx)
     // GBuffer が持つ深度を、HDR バッファの深度へ複写する。Deferred の途中で、Forward 描画の物が GBuffer の物と正しく前後関係を判定できるようにするため。
     auto& renderer  = ctx.commands;
     auto& resources = ctx.resources;
-    auto& h         = ctx.handles;
+    const auto& common = ReadPart<CommonRenderResources>(ctx);
 
     // hdrRT をクリア (カラー・深度を最遠 = Reversed-Z の 0 にリセット) してから GBuffer 深度を転写する。
     // この深度は Sky (DEPTH_SKY) と DeferredForwardOpaque (DEPTH_ON) が参照する。
@@ -365,13 +366,13 @@ void ExecuteDeferredDepthCopyPass(const RenderViewInputs& ctx)
     renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
     ClearForCamera(renderer, ctx.camera);
 
-    if (!h.depthCopyShader.IsValid() || !ctx.Res().Target(resname::GBUFFER).IsValid()) {
+    if (!common.depthCopyShader.IsValid() || !ctx.Res().Target(resname::GBUFFER).IsValid()) {
         return;
     }
 
     renderer::DrawCall dc;
-    dc.shader        = h.depthCopyShader;
-    dc.pipelineState = h.defaultPSO;
+    dc.shader        = common.depthCopyShader;
+    dc.pipelineState = common.defaultPSO;
     dc.vertexCount   = 3;
     dc.textures[srv::DEPTH]   = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::GBUFFER));
     // ライティングの描画を提出する。続いて、ステンシルシャドウ (形から作る影) があれば、その影を重ね、最後に直接ライトマップを加算する。

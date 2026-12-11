@@ -2208,11 +2208,11 @@ TEST_F(MaterialExtractionSharingTest, InvalidatesCpuAndGpuOcclusionWitnessAfterV
         context.frustumCullingEnabled = false;
         context.cameraFrustum = &frustum;
         r::PrepareViewOcclusion(context);
-        ASSERT_TRUE(r::IsViewOcclusionCurrent(context));
-        ASSERT_TRUE(r::IsViewOccluded(context, {0, 0, 20}, 0.01f));
+        ASSERT_TRUE(r::IsViewOcclusionCurrent(r::ViewVisibility{context}));
+        ASSERT_TRUE(r::IsViewOccluded(r::ViewVisibility{context}, {0, 0, 20}, 0.01f));
         auto target = math::Matrix4::Identity();
         target.m[2][3] = 20;
-        ASSERT_TRUE(r::IsViewAabbOccluded(context, target, {-0.01f, -0.01f, -0.01f}, {0.01f, 0.01f, 0.01f}));
+        ASSERT_TRUE(r::IsViewAabbOccluded(r::ViewVisibility{context}, target, {-0.01f, -0.01f, -0.01f}, {0.01f, 0.01f, 0.01f}));
         r::RenderPassOutputs outputs;
         outputs.occlusionGpuRows = {77, 1};
         switch (mutation) {
@@ -2301,9 +2301,9 @@ TEST_F(MaterialExtractionSharingTest, InvalidatesCpuAndGpuOcclusionWitnessAfterV
         default:
             break;
         }
-        EXPECT_FALSE(r::IsViewOcclusionCurrent(context));
-        EXPECT_FALSE(r::IsViewOccluded(context, {0, 0, 20}, 0.01f));
-        EXPECT_FALSE(r::IsViewAabbOccluded(context, target, {-0.01f, -0.01f, -0.01f}, {0.01f, 0.01f, 0.01f}));
+        EXPECT_FALSE(r::IsViewOcclusionCurrent(r::ViewVisibility{context}));
+        EXPECT_FALSE(r::IsViewOccluded(r::ViewVisibility{context}, {0, 0, 20}, 0.01f));
+        EXPECT_FALSE(r::IsViewAabbOccluded(r::ViewVisibility{context}, target, {-0.01f, -0.01f, -0.01f}, {0.01f, 0.01f, 0.01f}));
         // GPU consumers use the same publication/view proof even if an earlier uploaded row handle remains present.
         EXPECT_TRUE(outputs.occlusionGpuRows.IsValid());
     }
@@ -2418,7 +2418,7 @@ TEST_F(MaterialExtractionSharingTest, OccludersFollowExecutedPassesAcrossPlanCac
         pipeline.AddPass<ForwardOpaqueRoleTestPass>([&] { ++sourceRuns; });
         const auto observer = [&] {
             ++observerRuns;
-            occluded = r::IsViewOccluded(context, snapshot->Objects()[1].boundsCenter, snapshot->Objects()[1].boundsRadius);
+            occluded = r::IsViewOccluded(r::ViewVisibility{context}, snapshot->Objects()[1].boundsCenter, snapshot->Objects()[1].boundsRadius);
         };
         if (stage.readSource) {
             pipeline.AddRawPass("OcclusionObserver", {"UnusedSource"}, {"ObserverOutput"}, observer, false);

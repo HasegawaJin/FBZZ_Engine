@@ -31,6 +31,7 @@
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 
 namespace fbzz::renderer {
 
@@ -80,7 +81,7 @@ std::shared_ptr<const RenderInputs> CollectShadowCasters(const RenderViewInputs&
     std::shared_ptr<const RenderInputs> spatialSnapshot;
     spatial_detail::CandidateBatch candidates;
     if (spatial_detail::MeshSpatialQueriesEnabled()) {
-        candidates = spatial_detail::CollectShadowCandidates(ctx, directionalUpdateMask);
+        candidates = spatial_detail::CollectShadowCandidates(ctx, ctx.outputRT, ctx, directionalUpdateMask);
         spatialSnapshot = candidates.snapshot;
     }
     const auto* validCandidates = candidates.snapshot ? &candidates : nullptr;
@@ -274,13 +275,13 @@ StaticShadowInputs ResolveStaticShadowInputs(const RenderViewInputs& ctx, Resour
     bool needDirectional, int cascadeCount)
 {
     auto& resources = ctx.resources;
-    auto& h = ctx.handles;
+    const auto& common = ReadPart<CommonRenderResources>(ctx);
     StaticShadowInputs inputs;
     // ベイク済みの方向光の影 (静的メッシュを事前に描いた深度) の情報。最も遠いカスケードに使う。
     const auto& baked = ctx.directionalShadowBake;
     // ベイク済みの深度を最も遠いカスケードへ書き戻して使えるか。カスケードが 2 つ以上あり、深度・復元用シェーダー・復元用 PSO・物体定数バッファーがそろっているときだけ true。
     const bool restoreStaticDepth = needDirectional && cascadeCount > 1 && resources.Get(baked.depth)
-        && resources.Get(baked.restoreShader) && resources.Get(baked.restorePipeline) && resources.Get(h.objectCB);
+        && resources.Get(baked.restoreShader) && resources.Get(baked.restorePipeline) && resources.Get(common.objectCB);
     inputs.bakedCascadeIndex = restoreStaticDepth ? static_cast<size_t>(cascadeCount - 1) : SIZE_MAX;
     inputs.bakedCascadeBit = restoreStaticDepth && baked.includesStaticMeshes ? (1u << inputs.bakedCascadeIndex) : 0u;
     // 静的な影のキャッシュ (動かない物体の影を毎フレーム描き直さずに済ませる仕組み)。
@@ -291,8 +292,8 @@ StaticShadowInputs ResolveStaticShadowInputs(const RenderViewInputs& ctx, Resour
     // 静的キャッシュを使えるか。キャッシュするカスケードがあり、必要なテクスチャ・シェーダー・定数バッファーがそろっていて、
     // GPU が深度の領域クリア (depthRegionClear) に対応しているときだけ true。
     const bool useStaticCache = needDirectional && cache.cascadeMask != 0 && resources.Get(inputs.staticDepth)
-        && resources.Get(h.depthCopyShader) && resources.Get(ReadPart<ShadowResources>(ctx).shadowShader) && resources.Get(h.defaultPSO)
-        && resources.Get(h.frameCB) && resources.Get(h.objectCB) && ctx.info.GetCapabilities().depthRegionClear;
+        && resources.Get(common.depthCopyShader) && resources.Get(ReadPart<ShadowResources>(ctx).shadowShader) && resources.Get(common.defaultPSO)
+        && resources.Get(common.frameCB) && resources.Get(common.objectCB) && ctx.info.GetCapabilities().depthRegionClear;
     inputs.cascadeMask = useStaticCache ? cache.cascadeMask : 0;
     return inputs;
 }
@@ -304,7 +305,7 @@ void ExecuteShadowPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
     // シャドウマップは「光の側から見た深度 (距離) の絵」で、後のライティングで「この点は光から遮られているか」を調べるのに使う。
     // ここでは、影を落とす物体 (caster) の収集、静的な影のキャッシュの更新、カスケード (方向光) とライト (点光源・スポット) ごとのタイル描画を行う。
     auto& resources = ctx.resources;
-    auto& h         = ctx.handles;
+    const auto& common = ReadPart<CommonRenderResources>(ctx);
     const auto& rs  = ctx.settings;
 
     // 点光源・スポットライトの静的な影のキャッシュ状態を、毎フレーム「何も準備できていない」に戻す。この後の処理で、使えるタイルだけを立て直す。

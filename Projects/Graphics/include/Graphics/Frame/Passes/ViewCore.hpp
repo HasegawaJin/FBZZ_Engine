@@ -11,6 +11,8 @@
 
 namespace fbzz::renderer {
 
+struct ViewVisibility;
+
 /// @brief RenderViewInputs のうち、全パスが共通で使う部分だけを読む窓口。値は持たず、元の入力を指すだけ。
 /// @note 持ち主は RenderPassWith の呼び出しの間だけ生きる呼び出し側。パスは ViewCore を保存しない。
 /// @note 今は RenderPassBinding の settings と handles が残っているため、そこだけ見せない形にしてある。
@@ -46,6 +48,8 @@ public:
     [[nodiscard]] const RenderPassInputs& PassInputs() const { return m_ctx; }
     /// @return 申告した名前から資源を引く窓口。パス実行中は申告済みの名前しか引けない。
     [[nodiscard]] PassResources Res() const { return m_ctx.Res(); }
+    /// @return 可視性の判定 (遮蔽・視錐台・距離) と描画の束ねが読む部品への参照の束。定義は ViewVisibility.hpp (使うときはそれを include する)。
+    [[nodiscard]] ViewVisibility Visibility() const;
 
 private:
     const RenderViewInputs& m_ctx; ///< 読み取り元の入力。非所有。

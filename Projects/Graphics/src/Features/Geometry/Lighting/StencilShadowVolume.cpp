@@ -11,6 +11,8 @@
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/RHI/Materials/Material.hpp>
 #include <limits>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 
 namespace fbzz::renderer {
 namespace {
@@ -78,14 +80,14 @@ bool DrawCaster(const RenderViewInputs& context, const RenderObject& object, con
     const math::Vector4 light{context.Lighting().stencilLight.x, context.Lighting().stencilLight.y, context.Lighting().stencilLight.z, context.Lighting().stencilLightRange};
     const VolumeConstants constants{object.world, light, vertices->GetStride(),
         item.Geometry().vertexPositionOffset, item.Geometry().vertexCount};
-    context.resources.Update(context.handles.objectCB, &constants, sizeof(constants));
+    context.resources.Update(ReadPart<CommonRenderResources>(context).objectCB, &constants, sizeof(constants));
     // 描画命令を組み立てる。頂点バッファーは使わず、頂点・インデックスのバッファーを生のバッファー (vsRawBuffers) としてシェーダーへ渡す。
     // 頂点数は 三角形数 x 24 で、シェーダーが番号から三角形と柱の頂点を割り出す。
     DrawCall draw;
     draw.shader = shadow.stencilVolumeShader;
     draw.pipelineState = shadow.stencilCountPso;
-    draw.constantBuffers[cb::CAMERA] = context.handles.frameCB;
-    draw.constantBuffers[cb::OBJECT] = context.handles.objectCB;
+    draw.constantBuffers[cb::CAMERA] = ReadPart<CommonRenderResources>(context).frameCB;
+    draw.constantBuffers[cb::OBJECT] = ReadPart<CommonRenderResources>(context).objectCB;
     draw.vsRawBuffers = {item.Geometry().vertexBuffer, item.Geometry().indexBuffer};
     draw.vertexCount = triangles * PRISM_VERTICES;
     context.commands.Submit(draw, context.resources);
@@ -115,7 +117,7 @@ bool DrawStencilShadowVolumes(const RenderViewInputs& context)
             continue;
         }
         const auto& object = objects[item.Geometry().objectIndex];
-        if (!object.castShadows || !object.colorEligible || object.skinned || !MatchesView(context, object)) {
+        if (!object.castShadows || !object.colorEligible || object.skinned || !MatchesView(context.cullingMask, object)) {
             continue;
         }
         const float reach = context.Lighting().stencilLightRange + item.Geometry().boundsRadius;

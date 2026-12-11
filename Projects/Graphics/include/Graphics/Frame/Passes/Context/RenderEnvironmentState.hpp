@@ -49,6 +49,9 @@ struct RenderEnvironmentState {
     /// @note 照明プローブボリューム。[0] = 内側 (t22)、[1] = 外側 (t21)。無効ハンドルなら束縛しない。
     ResourceHandle<TextureTag> lightProbeSH[2];  ///< このフレームのライティングが引く SH ボリューム。
     ResourceHandle<TextureTag> lightProbeVisibility[2];  ///< ライトプローブ可視性テクスチャ (2 枚)。
+    /// @note 濡れ・水たまりのある天候は、材質を決まった式で照らすだけの経路 (レイトレーシングの参照パスなど) では再現できない。
+    /// @note ビューの描画の準備 (PrepareAdvancedConstants) が、拡張グラフィックスの定数を作るときに天候の入力から決めて書く。
+    bool weatherAltersSurfaces = false; ///< 天候 (濡れ・水たまり) が材質の見え方を変えるビューかどうか。変えるなら true。
 
     /// @brief 別のビューの IBL とライトプローブのテクスチャ (上の 4 項目) を、そのまま引き継ぐ。
     /// @note 撮影用の文脈 (MakeCaptureInputs) と、テストが文脈へ環境を渡すときに使う。公開記録や面撮影の定数バッファーは引き継がない。

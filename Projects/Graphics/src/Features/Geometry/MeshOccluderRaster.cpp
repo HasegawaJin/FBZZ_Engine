@@ -33,9 +33,9 @@
 namespace fbzz::renderer::occluder_detail {
 
 /// @brief 遮蔽判定に使うカメラ。検証用の別カメラ (occlusionCamera) があればそれ、なければ描くカメラ。
-const Camera& OcclusionCamera(const RenderViewInputs& ctx)
+const Camera& OcclusionCamera(const ViewVisibility& view)
 {
-    return ctx.occlusionCamera ? *ctx.occlusionCamera : ctx.camera;
+    return view.occlusion.occlusionCamera ? *view.occlusion.occlusionCamera : view.core.GetCamera();
 }
 
 
@@ -46,7 +46,7 @@ PerFrameCB MakeOcclusionFrameCB(const RenderViewInputs& ctx)
         : MakeCameraFrameCB(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
 }
 
-std::array<uint32_t, 96> CaptureOcclusionView(const RenderViewInputs& ctx)
+std::array<uint32_t, 96> CaptureOcclusionView(const ViewVisibility& view)
 {
     // 遮蔽判定 (オクルージョンカリング: 手前の物に隠れて見えない物を描かない処理) の準備時点の「視点と設定」を、96 個の uint32 の配列へ写し取る。
     // 後で IsViewOcclusionCurrent が今の値と見比べ、準備した後にカメラや設定が変わっていないか (深度画像がまだ使えるか) を判定する。
@@ -55,24 +55,26 @@ std::array<uint32_t, 96> CaptureOcclusionView(const RenderViewInputs& ctx)
     size_t offset = 0;
     // float を整数のビット列へ変えて、配列へ順に書き込む小さな関数。
     const auto put = [&](float value) { result[offset++] = std::bit_cast<uint32_t>(value); };
-    const auto& camera = OcclusionCamera(ctx);
+    const auto& camera = OcclusionCamera(view);
+    const auto& layout = view.core.Layout();
+    const auto& culling = view.culling;
     // カメラの位置・回転・画角・クリップ距離・TAA ジッター (時間方向のアンチエイリアス用に毎フレームずらす画素の微小量)・カリング距離などを順に書く。
     for (float value : {camera.m_position.x, camera.m_position.y, camera.m_position.z,
         camera.m_rotation.x, camera.m_rotation.y, camera.m_rotation.z, camera.m_rotation.w,
         camera.m_fovY, camera.m_aspect, camera.m_near, camera.m_far, camera.m_orthoHeight,
-        ctx.taaJitterNdcX, ctx.taaJitterNdcY, ctx.cullingBoundsPadding, ctx.cullMaxDistance,
-        ctx.smallObjectScreenHeight, ctx.cullProjScaleY,
-        ctx.cullCameraForward.x, ctx.cullCameraForward.y, ctx.cullCameraForward.z}) {
+        layout.taaJitterNdcX, layout.taaJitterNdcY, culling.cullingBoundsPadding, culling.cullMaxDistance,
+        culling.smallObjectScreenHeight, culling.cullProjScaleY,
+        culling.cullCameraForward.x, culling.cullCameraForward.y, culling.cullCameraForward.z}) {
         put(value);
     }
     // レイヤーごとの描画距離の上限も、結果に影響するので含める。
-    for (float distance : ctx.cullLayerDistances) {
+    for (float distance : culling.cullLayerDistances) {
         put(distance);
     }
     // 視錐台 (カメラに見える空間を囲む 6 枚の平面) の各平面を、法線と距離で書く。視錐台が無いときは、位置を進めるだけで 0 のままにする。
-    if (ctx.cameraFrustum) {
+    if (layout.cameraFrustum) {
         for (int index = 0; index < math::Frustum::PLANE_COUNT; ++index) {
-            const auto plane = ctx.cameraFrustum->GetPlane(index);
+            const auto plane = layout.cameraFrustum->GetPlane(index);
             put(plane.normal.x);
             put(plane.normal.y);
             put(plane.normal.z);
@@ -82,23 +84,23 @@ std::array<uint32_t, 96> CaptureOcclusionView(const RenderViewInputs& ctx)
         offset += math::Frustum::PLANE_COUNT * 4;
     }
     // 解像度・投影方式・描画設定などの整数値を書く。
-    result[offset++] = ctx.cullingMask;
-    result[offset++] = ctx.width;
-    result[offset++] = ctx.height;
+    result[offset++] = view.core.CullingMask();
+    result[offset++] = layout.width;
+    result[offset++] = layout.height;
     result[offset++] = static_cast<uint32_t>(camera.m_projection);
-    result[offset++] = static_cast<uint32_t>(ctx.settings.plan.pipeline);
-    result[offset++] = static_cast<uint32_t>(ctx.settings.geometry.drawMode);
-    result[offset++] = static_cast<uint32_t>(ctx.settings.geometry.rasterMode);
-    result[offset++] = static_cast<uint32_t>(ctx.settings.plan.viewMode);
+    result[offset++] = static_cast<uint32_t>(view.plan.pipeline);
+    result[offset++] = static_cast<uint32_t>(view.geometry.drawMode);
+    result[offset++] = static_cast<uint32_t>(view.geometry.rasterMode);
+    result[offset++] = static_cast<uint32_t>(view.plan.viewMode);
     // 真偽値の設定は、1 ビットずつ 1 つの整数へ詰める (視錐台カリング・遮蔽カリング・Deferred かどうか等)。
-    result[offset++] = static_cast<uint32_t>(ctx.frustumCullingEnabled)
-        | (static_cast<uint32_t>(ctx.occlusionCullingEnabled) << 1)
-        | (static_cast<uint32_t>(ctx.hasLayerCullDistances) << 2)
-        | (static_cast<uint32_t>(ctx.cullDistanceSpherical) << 3)
-        | (static_cast<uint32_t>(ctx.cullOrthographic) << 4)
-        | (static_cast<uint32_t>(ctx.isDeferred) << 5)
-        | (static_cast<uint32_t>(ctx.cameraFrustum != nullptr) << 6)
-        | (static_cast<uint32_t>(ctx.waterMediumPlanned) << 7);
+    result[offset++] = static_cast<uint32_t>(culling.frustumCullingEnabled)
+        | (static_cast<uint32_t>(culling.occlusionCullingEnabled) << 1)
+        | (static_cast<uint32_t>(culling.hasLayerCullDistances) << 2)
+        | (static_cast<uint32_t>(culling.cullDistanceSpherical) << 3)
+        | (static_cast<uint32_t>(culling.cullOrthographic) << 4)
+        | (static_cast<uint32_t>(layout.isDeferred) << 5)
+        | (static_cast<uint32_t>(layout.cameraFrustum != nullptr) << 6)
+        | (static_cast<uint32_t>(view.water.waterMediumPlanned) << 7);
     return result;
 }
 
@@ -220,7 +222,7 @@ void RasterMeshOccluder(const RenderViewInputs& ctx, const RenderObject& object,
 
     // 画面上の大きさ (深度画像のセル数) を概算する。小さすぎる物はセルをほとんど埋められないので、三角形の予算を大きい遮蔽物へ回す。
     // ごく小さい投影はセルを十分に埋めにくいため、大きい遮蔽物へ三角形予算を使う。
-    const Camera& occlusionCamera = OcclusionCamera(ctx);
+    const Camera& occlusionCamera = OcclusionCamera(ViewVisibility{ctx});
     const math::Vector3 occlusionForward = ctx.occlusionCamera ? occlusionCamera.GetForward() : ctx.cullCameraForward;
     const float viewDepth = math::Vector3::Dot(bounds.center - occlusionCamera.m_position, occlusionForward);
     const float nearestDepth = IsOrthographicProjection(occlusionCamera.m_projection)

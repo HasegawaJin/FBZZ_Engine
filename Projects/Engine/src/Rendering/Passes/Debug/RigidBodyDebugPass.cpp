@@ -19,40 +19,40 @@ std::string_view RigidBodyDebugPass::Name() const
 }
 
 /// @note 全剛体に矢印を出すと群衆や瓦礫で画面が埋まるので、選択中だけに絞る。
-bool RigidBodyDebugPass::IsEnabled(const RenderViewInputs& ctx) const
+bool RigidBodyDebugPass::IsEnabled(const Inputs& in) const
 {
-    return ctx.debugView.showRigidBodies && !ctx.settings.selection.selectedObjects.empty();
+    return in.view.debugView.showRigidBodies && !in.selection.selectedObjects.empty();
 }
 
-void RigidBodyDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void RigidBodyDebugPass::Run(renderer::PassResources&, const Inputs& in, renderer::RenderPassOutputs&)
 {
     constexpr math::Vector4 kVelocityColor = { 1.00f, 0.45f, 0.20f, 1.0f };
     constexpr math::Vector4 kAngularColor  = { 0.55f, 0.55f, 1.00f, 1.0f };
     constexpr math::Vector4 kCenterColor   = { 1.00f, 1.00f, 1.00f, 1.0f };
     constexpr math::Vector4 kSleepColor    = { 0.50f, 0.50f, 0.55f, 1.0f };
 
-    ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
-    for (EntityID id : ctx.scene.GetEntities<RigidBodyComponent>()) {
-        GameObject* go = ctx.scene.GetGameObject(id);
-        auto* rb = ctx.scene.GetComponent<RigidBodyComponent>(id);
+    in.BeginLines();
+    for (EntityID id : in.view.scene.GetEntities<RigidBodyComponent>()) {
+        GameObject* go = in.view.scene.GetGameObject(id);
+        auto* rb = in.view.scene.GetComponent<RigidBodyComponent>(id);
         if (!go || !rb || !rb->enabled || !go->activeInHierarchy()) {
             continue;
         }
-        if (!IsSelectedForDebug(*go, ctx)) {
+        if (!IsSelectedForDebug(*go, in.selection)) {
             continue;
         }
 
         // 剛体の実体は Play 中しか無い。編集中は重心の代わりに Transform の位置だけ示す。
         const physics::RigidBody* body = rb->rigidBody.get();
         const math::Vector3 center = body ? body->GetPosition() : go->transform.worldPosition;
-        const float distance = (center - ctx.camera.m_position).Length();
+        const float distance = (center - in.core.GetCamera().m_position).Length();
         const float marker = std::clamp(distance * 0.01f, 0.03f, 0.5f);
         const math::Vector4 centerColor = (body && body->IsSleeping()) ? kSleepColor : kCenterColor;
-        ctx.debugDraw->Line(center - math::Vector3{ marker, 0, 0 },
+        in.Draw().Line(center - math::Vector3{ marker, 0, 0 },
                                   center + math::Vector3{ marker, 0, 0 }, centerColor);
-        ctx.debugDraw->Line(center - math::Vector3{ 0, marker, 0 },
+        in.Draw().Line(center - math::Vector3{ 0, marker, 0 },
                                   center + math::Vector3{ 0, marker, 0 }, centerColor);
-        ctx.debugDraw->Line(center - math::Vector3{ 0, 0, marker },
+        in.Draw().Line(center - math::Vector3{ 0, 0, marker },
                                   center + math::Vector3{ 0, 0, marker }, centerColor);
         if (!body || body->IsStatic()) {
             continue;
@@ -61,7 +61,7 @@ void RigidBodyDebugPass::Execute(renderer::PassResources&, const RenderViewInput
         const math::Vector3 velocity = body->GetVelocity();
         const float speed = velocity.Length();
         if (speed > 1e-3f) {
-            ctx.debugDraw->Arrow(center, center + velocity,
+            in.Draw().Arrow(center, center + velocity,
                                        (std::min)(speed * 0.2f, 0.4f), (std::min)(speed * 0.06f, 0.12f),
                                        kVelocityColor);
         }
@@ -70,12 +70,12 @@ void RigidBodyDebugPass::Execute(renderer::PassResources&, const RenderViewInput
         const math::Vector3 angular = body->GetAngularVelocity();
         const float spin = angular.Length();
         if (spin > 1e-3f) {
-            ctx.debugDraw->Arrow(center, center + angular * 0.25f,
+            in.Draw().Arrow(center, center + angular * 0.25f,
                                        (std::min)(spin * 0.05f, 0.2f), (std::min)(spin * 0.015f, 0.06f),
                                        kAngularColor);
         }
     }
-    ctx.debugDraw->Flush();
+    in.Draw().Flush();
 }
 
 } // namespace fbzz::scene

@@ -11,7 +11,7 @@
 
 namespace fbzz::renderer {
 
-void RayGameReconstructionPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
+void RayGameReconstructionPass::Setup(PassBuilder& builder) const
 {
     using Purpose = RenderResourceAccessPurpose;
     builder.Read(resname::RAY_GAME_TRANSPORT, Purpose::SHADER_READ);
@@ -25,11 +25,11 @@ void RayGameReconstructionPass::Setup(PassBuilder& builder, const RenderViewInpu
     }
 }
 
-void RayGameReconstructionPass::Execute(PassResources& resources, const RenderViewInputs& context, RenderPassOutputs&)
+void RayGameReconstructionPass::Run(PassResources& resources, const Inputs& in, RenderPassOutputs&)
 {
     auto& game = m_state.game;
-    if (!m_state.dispatchSucceeded || !context.resources.Get(m_shader)
-        || !context.resources.Get(game.reconstructionConstants)) {
+    auto& gpu = in.core.Resources();
+    if (!m_state.dispatchSucceeded || !gpu.Get(m_shader) || !gpu.Get(game.reconstructionConstants)) {
         return;
     }
     if (m_spatial && !game.temporalSucceeded) {
@@ -54,17 +54,17 @@ void RayGameReconstructionPass::Execute(PassResources& resources, const RenderVi
     for (const uint32_t slot : {m_spatial ? srv::RAY_SPATIAL_HISTORY : srv::RAY_RECON_FRAME,
                                m_spatial ? srv::RAY_SPATIAL_FRAME : srv::RAY_RECON_SURFACE,
                                m_spatial ? srv::RAY_SPATIAL_SURFACE : srv::RAY_RECON_HISTORY}) {
-        if (!context.resources.Get(call.srvBuffers[slot])) {
+        if (!gpu.Get(call.srvBuffers[slot])) {
             return;
         }
     }
-    if (m_spatial ? !context.resources.Get(call.uavOutputs[uav::RAY_RESULT]) : !context.resources.Get(call.uavBuffers[StructuredUavIndex(uav::RAY_RECON_HISTORY)])) {
+    if (m_spatial ? !gpu.Get(call.uavOutputs[uav::RAY_RESULT]) : !gpu.Get(call.uavBuffers[StructuredUavIndex(uav::RAY_RECON_HISTORY)])) {
         return;
     }
-    context.resources.Update(game.reconstructionConstants, &constants, sizeof(constants));
-    call.dispatchX = (context.width + 7) / 8;
-    call.dispatchY = (context.height + 7) / 8;
-    context.commands.Dispatch(call, context.resources);
+    gpu.Update(game.reconstructionConstants, &constants, sizeof(constants));
+    call.dispatchX = (in.layout.width + 7) / 8;
+    call.dispatchY = (in.layout.height + 7) / 8;
+    in.core.Commands().Dispatch(call, gpu);
     if (!m_spatial) {
         game.temporalSucceeded = true;
     }
@@ -72,9 +72,11 @@ void RayGameReconstructionPass::Execute(PassResources& resources, const RenderVi
         game.historyReadIndex ^= 1u;
         game.historyValid = true;
         game.reconstructed = true;
-        game.previousCamera = context.camera;
-        game.lastFrameStamp = context.frameStamp;
+        game.previousCamera = in.core.GetCamera();
+        game.lastFrameStamp = in.passInputs.frameStamp;
     }
 }
+
+FBZZ_DEFINE_PASS_WITH(RayGameReconstructionPass, FBZZ_GRAPHICS_API);
 
 } // namespace fbzz::renderer

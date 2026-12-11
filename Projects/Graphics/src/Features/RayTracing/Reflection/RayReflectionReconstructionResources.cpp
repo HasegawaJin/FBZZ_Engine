@@ -216,7 +216,7 @@ void AppendEnvironmentKey(std::vector<uint32_t>& key, RenderViewInputs& context,
     AppendTexture(key, reflection.environment, resources, knownContent);
     const bool rasterEnvironmentUsed = !reflection.environment.IsValid()
         && !reflection.constantEnvironmentKnown;
-    const bool iblBound = resources.Get(context.handles.advancedGraphicsCB)
+    const bool iblBound = resources.Get(ReadPart<RenderViewResources>(context).advancedGraphicsCB)
         && resources.Get(context.iblIrradiance) && resources.Get(context.iblPrefilter)
         && resources.Get(ReadPart<SkyResources>(context).iblBrdfLut);
     if (rasterEnvironmentUsed && iblBound && !view.advancedGraphicsSnapshotValid) {
@@ -262,7 +262,7 @@ void AppendDiffuseIndirectKey(std::vector<uint32_t>& key, RenderViewInputs& cont
     if (!diffuseIndirect) {
         return;
     }
-    if (!view.advancedGraphicsSnapshotValid || !resources.Get(context.handles.advancedGraphicsCB)
+    if (!view.advancedGraphicsSnapshotValid || !resources.Get(ReadPart<RenderViewResources>(context).advancedGraphicsCB)
         || !resources.Get(context.iblIrradiance)) {
         knownContent = false;
     }

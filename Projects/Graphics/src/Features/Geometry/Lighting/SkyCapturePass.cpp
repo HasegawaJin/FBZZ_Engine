@@ -21,6 +21,8 @@
 #include <cstdint>
 #include <algorithm>
 #include <chrono>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 
 namespace fbzz::renderer {
 

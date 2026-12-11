@@ -17,12 +17,12 @@ namespace fbzz::scene {
 
 namespace {
 
-void DrawEmitterShapes(const RenderViewInputs& ctx)
+void DrawEmitterShapes(const DebugLineInputs& in)
 {
     constexpr math::Vector4 kShapeColor    = { 0.40f, 0.95f, 0.80f, 1.0f };
     constexpr math::Vector4 kVelocityColor = { 1.00f, 0.72f, 0.30f, 1.0f };
 
-    for (auto& object : ctx.scene.GameObjects()) {
+    for (auto& object : in.view.scene.GameObjects()) {
         if (!object.activeInHierarchy()) {
             continue;
         }
@@ -35,7 +35,7 @@ void DrawEmitterShapes(const RenderViewInputs& ctx)
 
         switch (emitter->settings.shape) {
         case ParticleEmitterShape::Sphere:
-            ctx.debugDraw->Sphere(origin,
+            in.Draw().Sphere(origin,
                                         (std::max)(emitter->settings.sphereRadius, 0.001f), kShapeColor);
             break;
         case ParticleEmitterShape::Cone: {
@@ -45,17 +45,17 @@ void DrawEmitterShapes(const RenderViewInputs& ctx)
             const float height = (std::max)(emitter->settings.coneRadius, 0.5f);
             const float baseRadius = emitter->settings.coneRadius
                 + std::tan((std::max)(emitter->settings.coneAngleDegrees, 0.0f) * kDeg2Rad) * height;
-            ctx.debugDraw->Cone(origin, axis, height, baseRadius, kShapeColor);
+            in.Draw().Cone(origin, axis, height, baseRadius, kShapeColor);
             break;
         }
         case ParticleEmitterShape::Box:
-            ctx.debugDraw->Box(origin, emitter->settings.boxExtents,
+            in.Draw().Box(origin, emitter->settings.boxExtents,
                                      object.transform.worldRotation, kShapeColor);
             break;
         case ParticleEmitterShape::Point:
         case ParticleEmitterShape::MeshSurface:
         default:
-            ctx.debugDraw->Sphere(origin, 0.06f, kShapeColor);
+            in.Draw().Sphere(origin, 0.06f, kShapeColor);
             break;
         }
 
@@ -65,7 +65,7 @@ void DrawEmitterShapes(const RenderViewInputs& ctx)
         if (speed <= 1.0e-4f) {
             continue;
         }
-        ctx.debugDraw->Arrow(origin, origin + velocity,
+        in.Draw().Arrow(origin, origin + velocity,
                                    (std::min)(speed * 0.18f, 0.4f),
                                    (std::min)(speed * 0.06f, 0.12f), kVelocityColor);
     }
@@ -78,16 +78,16 @@ std::string_view VFXGizmoDebugPass::Name() const
     return "VFXGizmoDebug";
 }
 
-bool VFXGizmoDebugPass::IsEnabled(const RenderViewInputs& ctx) const
+bool VFXGizmoDebugPass::IsEnabled(const Inputs& in) const
 {
-    return ctx.debugView.showVFXGizmos;
+    return in.view.debugView.showVFXGizmos;
 }
 
-void VFXGizmoDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void VFXGizmoDebugPass::Run(renderer::PassResources&, const Inputs& in, renderer::RenderPassOutputs&)
 {
-    ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
-    DrawEmitterShapes(ctx);
-    ctx.debugDraw->Flush();
+    in.BeginLines();
+    DrawEmitterShapes(in);
+    in.Draw().Flush();
 }
 
 } // namespace fbzz::scene

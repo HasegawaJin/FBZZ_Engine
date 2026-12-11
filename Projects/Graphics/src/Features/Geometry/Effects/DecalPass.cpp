@@ -23,6 +23,7 @@
 #include "../RenderScenePassHelpers.hpp"
 #include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 #include <algorithm>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 namespace fbzz::renderer {
 namespace {
 bool ContainsLayer(uint32_t mask, uint32_t layer)
@@ -34,7 +35,7 @@ bool ContainsLayer(uint32_t mask, uint32_t layer)
 bool IsStaticSiblingMarked(const RenderViewInputs& ctx, const RenderInputs& input, const RenderObject& object)
 {
     for (const auto& sibling : input.Objects()) {
-        if (!sibling.skinned && sibling.sourceIndex == object.sourceIndex && MatchesView(ctx, sibling)) {
+        if (!sibling.skinned && sibling.sourceIndex == object.sourceIndex && MatchesView(ctx.cullingMask, sibling)) {
             const auto& mesh = input.items[sibling.firstItem];
             return mesh.Geometry().vertexBuffer.IsValid() && mesh.Geometry().indexBuffer.IsValid();
         }
@@ -46,7 +47,7 @@ bool IsStaticSiblingMarked(const RenderViewInputs& ctx, const RenderInputs& inpu
 void SubmitDecalMaskItems(const RenderViewInputs& ctx, const RenderInputs& input, const RenderObject& object,
                           ResourceHandle<TextureTag> depthTex)
 {
-    auto& h = ctx.handles;
+    const auto& common = ReadPart<CommonRenderResources>(ctx);
     const auto& decal = ReadPart<DecalResources>(ctx);
     for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
         const auto& item = input.items[i];
@@ -60,8 +61,8 @@ void SubmitDecalMaskItems(const RenderViewInputs& ctx, const RenderInputs& input
         // スキンメッシュ用のマスクシェーダーと静的メッシュ用を使い分ける。深度テクスチャを読み、隠れる画素は描かない。
         dc.shader = object.skinned ? decal.decalMaskSkinnedShader : decal.decalMaskShader;
         dc.pipelineState = decal.decalMaskPso;
-        dc.constantBuffers[cb::CAMERA] = h.frameCB;
-        dc.constantBuffers[cb::OBJECT] = h.objectCB;
+        dc.constantBuffers[cb::CAMERA] = common.frameCB;
+        dc.constantBuffers[cb::OBJECT] = common.objectCB;
         if (object.skinned) {
             dc.constantBuffers[cb::SKINNING] = object.skinningPalette;
             BindGpuBonePalette(dc, object);
@@ -78,7 +79,7 @@ bool RenderDecalReceiverLayers(const RenderViewInputs& ctx, uint32_t markMask)
     // 物体ごとにレイヤー番号を色として書き、デカール描画時にそれを読んで貼る・貼らないを判断する。描けたら true。
     auto& r         = ctx.commands;
     auto& resources = ctx.resources;
-    auto& h         = ctx.handles;
+    const auto& common = ReadPart<CommonRenderResources>(ctx);
     const auto& decal = ReadPart<DecalResources>(ctx);
     const auto& view = ReadPart<RenderViewResources>(ctx);
 
@@ -102,11 +103,11 @@ bool RenderDecalReceiverLayers(const RenderViewInputs& ctx, uint32_t markMask)
     // シーンの物体を 1 つずつ見て、マスクに描く対象かを決める。
     for (const auto& object : input.Objects()) {
         // このビューに映らない物体は飛ばす。
-        if (!MatchesView(ctx, object)) {
+        if (!MatchesView(ctx.cullingMask, object)) {
             continue;
         }
         const auto bounds = RenderBounds(ctx, object);
-        if (IsViewOccluded(ctx, bounds.center, bounds.radius)) {
+        if (IsViewOccluded(ViewVisibility{ctx}, bounds.center, bounds.radius)) {
             continue;
         }
         // スキンしない物体は、固定のレイヤー 9 として、マスクの対象かどうかを調べる。
@@ -122,7 +123,7 @@ bool RenderDecalReceiverLayers(const RenderViewInputs& ctx, uint32_t markMask)
         // 物体の定数 (ワールド行列など) と、書き込むレイヤー番号の定数を更新する。レイヤーは 0 を「無し」にするため +1 して保存する。
         auto constants = ObjectConstants(object);
         constants.objectParams.x = 0.0f;
-        resources.Update(h.objectCB, &constants, sizeof(constants));
+        resources.Update(common.objectCB, &constants, sizeof(constants));
         DecalReceiverCB layerData{};
         const int receiverLayer = markStatic ? 9 : static_cast<int>(object.layer);
         layerData.layerEncoded = static_cast<float>((receiverLayer & 31) + 1);
@@ -137,7 +138,7 @@ bool RenderDecalReceiverLayers(const RenderViewInputs& ctx, uint32_t markMask)
 void ExecuteDecalPass(const RenderViewInputs& ctx, RenderPassOutputs& out) {
     auto& r = ctx.commands;
     auto& resources = ctx.resources;
-    auto& h = ctx.handles;
+    const auto& common = ReadPart<CommonRenderResources>(ctx);
     const auto& decal = ReadPart<DecalResources>(ctx);
     const auto& view = ReadPart<RenderViewResources>(ctx);
     r.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
@@ -160,7 +161,7 @@ void ExecuteDecalPass(const RenderViewInputs& ctx, RenderPassOutputs& out) {
         }
         ++out.statsTotalObjects;
         // デカールの箱 (1 の立方体をデカールの行列で変換したもの) が、他の物体に完全に隠れているなら描かない。
-        if (IsViewAabbOccluded(ctx, math::Matrix4::Inverse(input.projection.invDecalWorld),
+        if (IsViewAabbOccluded(ViewVisibility{ctx}, math::Matrix4::Inverse(input.projection.invDecalWorld),
                 {-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f})) {
             ++out.statsOcclusionCulled;
             continue;
@@ -189,8 +190,8 @@ void ExecuteDecalPass(const RenderViewInputs& ctx, RenderPassOutputs& out) {
         // デカールが持つ描画命令 (シェーダー・材質のバインド) に、頂点数 3 (全画面三角形)、カメラ・ライト・デカールの定数、深度、(必要なら) マスクを足す。
         auto drawCall = input->binding;
         drawCall.vertexCount = 3;
-        drawCall.constantBuffers[cb::CAMERA] = h.frameCB;
-        drawCall.constantBuffers[cb::LIGHT] = h.lightCB;
+        drawCall.constantBuffers[cb::CAMERA] = common.frameCB;
+        drawCall.constantBuffers[cb::LIGHT] = common.lightCB;
         drawCall.constantBuffers[cb::DECAL] = decal.decalCB;
         drawCall.textures[srv::DEPTH] = depthTex;
         if (filtered) {
@@ -203,7 +204,7 @@ void ExecuteDecalPass(const RenderViewInputs& ctx, RenderPassOutputs& out) {
         else if (!input->materialParameters.empty()) {
             resources.Update(drawCall.constantBuffers[cb::MATERIAL], input->materialParameters.data(), input->materialParameters.size());
         }
-        SubmitCounted(ctx, out, drawCall);
+        SubmitCounted(ViewCore{ctx}, out, drawCall);
     }
 }
 void DecalDepthCopyPass::Setup(PassBuilder& builder, const Plan& plan) const

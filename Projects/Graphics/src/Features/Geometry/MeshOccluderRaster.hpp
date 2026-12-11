@@ -12,7 +12,7 @@
 namespace fbzz::renderer::occluder_detail {
 
 /// @brief 遮蔽判定に使うカメラ。検証用の別カメラ (occlusionCamera) があればそれ、なければ描くカメラ。
-const Camera& OcclusionCamera(const RenderViewInputs& ctx);
+const Camera& OcclusionCamera(const ViewVisibility& view);
 
 /// @brief GPU の遮蔽判定シェーダーへ渡す、候補メッシュ 1 件ぶんの入力。HLSL 側の構造体と同じ並びで、32 バイト固定。
 struct MeshOcclusionCandidate {
@@ -41,7 +41,7 @@ struct OccluderMeshScratch {
     size_t remainingTriangles = MESH_OCCLUDER_TRIANGLE_BUDGET; ///< このビューで通常メッシュから検査できる残り三角形数。
 };
 
-std::array<uint32_t, 96> CaptureOcclusionView(const RenderViewInputs& ctx)
+std::array<uint32_t, 96> CaptureOcclusionView(const ViewVisibility& view)
 ;
 
 /// @brief 遮蔽判定に使うカメラ定数。検証用の別カメラは描画しないので、描画の TAA ジッターを掛けない。

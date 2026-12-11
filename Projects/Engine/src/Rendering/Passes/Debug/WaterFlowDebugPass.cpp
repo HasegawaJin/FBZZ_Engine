@@ -63,7 +63,7 @@ struct WaterRect {
 };
 
 /// @brief スプライン水面: 輪郭 (ゾーンなら境界の辺) を描き、間引いた頂点で流速の矢印と浮力の深さの線を描く。
-void DrawGeometryWater(const RenderViewInputs& ctx, const WaterComponent& water, float alpha)
+void DrawGeometryWater(const DebugLineInputs& in, const WaterComponent& water, float alpha)
 {
     const auto* geometry = WaterSurfaceGeometry(water, WaterSurfaceReadView::SIMULATION);
     if (!geometry) {
@@ -71,7 +71,7 @@ void DrawGeometryWater(const RenderViewInputs& ctx, const WaterComponent& water,
     }
     const auto& vertices = geometry->vertices;
     const auto drawEdge = [&](size_t a, size_t b) {
-        ctx.debugDraw->Line(vertices[a].worldPosition, vertices[b].worldPosition,
+        in.Draw().Line(vertices[a].worldPosition, vertices[b].worldPosition,
             DebugColorWithAlpha(kOutlineColor, alpha));
     };
     const WaterZoneSnapshot* zoneSnapshot = water.simulationReadEnabled
@@ -93,18 +93,18 @@ void DrawGeometryWater(const RenderViewInputs& ctx, const WaterComponent& water,
         const float speed = vertex.worldVelocity.Length();
         if (speed > 1.0e-3f) {
             const auto offset = vertex.worldVelocity * ((std::min)(speed, 4.0f) / speed);
-            ctx.debugDraw->Arrow(vertex.worldPosition, vertex.worldPosition + offset,
+            in.Draw().Arrow(vertex.worldPosition, vertex.worldPosition + offset,
                 offset.Length() * 0.3f, offset.Length() * 0.1f, DebugColorWithAlpha(kCurrentColor, alpha));
         }
         if (water.buoyancyEnabled) {
-            ctx.debugDraw->Line(vertex.worldPosition,
+            in.Draw().Line(vertex.worldPosition,
                 vertex.worldPosition - math::Vector3{0.0f, vertex.depth, 0.0f}, DebugColorWithAlpha(kDepthColor, alpha));
         }
     }
 }
 
 /// @brief 流れの矢印: 水面全体の流れの向きを、波の高さに乗せた格子状の矢印で描く。
-void DrawWaterCurrentArrows(const RenderViewInputs& ctx, const WaterComponent& water, const WaterRect& rect)
+void DrawWaterCurrentArrows(const DebugLineInputs& in, const WaterComponent& water, const WaterRect& rect)
 {
     const float halfX = rect.halfX;
     const float halfZ = rect.halfZ;
@@ -125,17 +125,17 @@ void DrawWaterCurrentArrows(const RenderViewInputs& ctx, const WaterComponent& w
             const float x = center.x - halfX + halfX * 2.0f * (static_cast<float>(ix) + 0.5f) / nx;
             const float z = center.z - halfZ + halfZ * 2.0f * (static_cast<float>(iz) + 0.5f) / nz;
             // 波に乗せて描く。基準面に置くと高い波の下へ矢印が沈んで見えない。
-            const float y = center.y + water.GetSurfaceHeightAt(x, z, ctx.time,
+            const float y = center.y + water.GetSurfaceHeightAt(x, z, in.core.PassInputs().time,
                 WaterSurfaceReadView::SIMULATION) + 0.05f;
             const math::Vector3 p = { x, y, z };
-            ctx.debugDraw->Arrow(p - dir * (length * 0.5f), p + dir * (length * 0.5f),
+            in.Draw().Arrow(p - dir * (length * 0.5f), p + dir * (length * 0.5f),
                                        head, head * 0.35f, color);
         }
     }
 }
 
 /// @brief 局所的な流れ: 半径を持つ流れを円で描き、渦と高さの向きも添える。
-void DrawSurfaceFlows(const RenderViewInputs& ctx, const WaterComponent& water, const WaterRect& rect)
+void DrawSurfaceFlows(const DebugLineInputs& in, const WaterComponent& water, const WaterRect& rect)
 {
     const math::Vector3& center = rect.center;
     const math::Vector4 flowColor = DebugColorWithAlpha(kSurfaceFlowColor, rect.alpha);
@@ -148,39 +148,39 @@ void DrawSurfaceFlows(const RenderViewInputs& ctx, const WaterComponent& water, 
             continue;
         }
         const math::Vector3 c = { flow.center.x, center.y, flow.center.y };
-        DrawDebugCircle(*ctx.debugDraw, c, math::Vector3::UP, flow.radius, DebugColorWithAlpha(flowColor, 0.5f), true);
+        DrawDebugCircle(in.Draw(), c, math::Vector3::UP, flow.radius, DebugColorWithAlpha(flowColor, 0.5f), true);
         // 渦の speed は回転軸 y の符号つき。SampleFlow と同じ «軸まわり右回り» で描く。
         if (flow.kind == FlowFieldType::Vortex) {
-            DrawDebugSwirl(*ctx.debugDraw, c, math::Vector3::UP, flow.radius * 0.5f,
+            DrawDebugSwirl(in.Draw(), c, math::Vector3::UP, flow.radius * 0.5f,
                            flow.speed >= 0.0f ? 1.0f : -1.0f, flowColor);
         }
         // 形の向き。穴は下、盛り上がりは上へ矢印を出す。
         if (std::abs(flow.height) > 0.0f) {
             const math::Vector3 tip = c + math::Vector3{ 0.0f, flow.height, 0.0f };
             const float head = std::abs(flow.height) * 0.25f;
-            ctx.debugDraw->Arrow(c, tip, head, head * 0.32f, flowColor);
+            in.Draw().Arrow(c, tip, head, head * 0.32f, flowColor);
         }
     }
 }
 
 /// @brief 矩形水面: 範囲を描き、浮力が有効なら深さの下限の矩形も描く。続けて流れの矢印と局所的な流れを描く。
-void DrawRectangularWater(const RenderViewInputs& ctx, const WaterComponent& water, const WaterRect& rect)
+void DrawRectangularWater(const DebugLineInputs& in, const WaterComponent& water, const WaterRect& rect)
 {
-    DrawRect(*ctx.debugDraw, rect.center, rect.halfX, rect.halfZ, DebugColorWithAlpha(kOutlineColor, rect.alpha), false);
+    DrawRect(in.Draw(), rect.center, rect.halfX, rect.halfZ, DebugColorWithAlpha(kOutlineColor, rect.alpha), false);
     if (water.buoyancyEnabled && water.buoyancyDepth > 0.0f) {
         // 浮力はここより深くへ届かない。水面の下に洞窟を置いたときの切り分け用。
-        DrawRect(*ctx.debugDraw, rect.center - math::Vector3{ 0.0f, water.buoyancyDepth, 0.0f },
+        DrawRect(in.Draw(), rect.center - math::Vector3{ 0.0f, water.buoyancyDepth, 0.0f },
                  rect.halfX, rect.halfZ, DebugColorWithAlpha(kDepthColor, rect.alpha), true);
     }
-    DrawWaterCurrentArrows(ctx, water, rect);
-    DrawSurfaceFlows(ctx, water, rect);
+    DrawWaterCurrentArrows(in, water, rect);
+    DrawSurfaceFlows(in, water, rect);
 }
 
 /// @brief 水面 1 枚の流れの表示。スプライン水面は輪郭と頂点の流れ、矩形水面は範囲と矢印を描く。
-void DrawWaterFlow(const RenderViewInputs& ctx, EntityID id)
+void DrawWaterFlow(const DebugLineInputs& in, EntityID id)
 {
-    GameObject* go = ctx.scene.GetGameObject(id);
-    const WaterComponent* water = ctx.scene.GetComponent<WaterComponent>(id);
+    GameObject* go = in.view.scene.GetGameObject(id);
+    const WaterComponent* water = in.view.scene.GetComponent<WaterComponent>(id);
     if (go == nullptr || water == nullptr || !go->activeInHierarchy()
         || WaterSurfaceZoneOwner(*water, WaterSurfaceReadView::SIMULATION).IsValid()) {
         return;
@@ -192,23 +192,23 @@ void DrawWaterFlow(const RenderViewInputs& ctx, EntityID id)
     const WaterRect rect{ tf.worldPosition,
         localExtent.x * 0.5f * std::abs(tf.worldScale.x),
         localExtent.y * 0.5f * std::abs(tf.worldScale.z),
-        (IsSelectedForDebug(*go, ctx) ? 1.0f : kUnselectedAlpha) * (water->enabled ? 1.0f : 0.4f) };
+        (IsSelectedForDebug(*go, in.selection) ? 1.0f : kUnselectedAlpha) * (water->enabled ? 1.0f : 0.4f) };
 
     // スプライン水面を描き終えたら矩形用の表示へは進まない。
     if (UsesWaterSurfaceGeometry(*water, WaterSurfaceReadView::SIMULATION)) {
-        DrawGeometryWater(ctx, *water, rect.alpha);
+        DrawGeometryWater(in, *water, rect.alpha);
         return;
     }
-    DrawRectangularWater(ctx, *water, rect);
+    DrawRectangularWater(in, *water, rect);
 }
 
 /// @brief 除外領域: 位置と回転が有効で、寸法が正の箱だけを描く。
-void DrawWaterExclusion(const RenderViewInputs& ctx, EntityID id)
+void DrawWaterExclusion(const DebugLineInputs& in, EntityID id)
 {
-    GameObject* go = ctx.scene.GetGameObject(id);
-    const WaterExclusionComponent* exclusion = ctx.scene.GetComponent<WaterExclusionComponent>(id);
+    GameObject* go = in.view.scene.GetGameObject(id);
+    const WaterExclusionComponent* exclusion = in.view.scene.GetComponent<WaterExclusionComponent>(id);
     if (!go || !exclusion || !go->activeInHierarchy()
-        || (!ctx.debugView.showWaterFlow && !IsSelectedForDebug(*go, ctx))) {
+        || (!in.view.debugView.showWaterFlow && !IsSelectedForDebug(*go, in.selection))) {
         return;
     }
     const Transform& transform = go->transform;
@@ -232,7 +232,7 @@ void DrawWaterExclusion(const RenderViewInputs& ctx, EntityID id)
         exclusion->size.z * std::abs(transform.worldScale.z) * 0.5f
     };
     const float alpha = exclusion->enabled ? 1.0f : 0.35f;
-    ctx.debugDraw->Box(transform.worldPosition, halfExtent,
+    in.Draw().Box(transform.worldPosition, halfExtent,
         transform.worldRotation, DebugColorWithAlpha(kExclusionColor, alpha));
 }
 
@@ -243,31 +243,33 @@ std::string_view WaterFlowDebugPass::Name() const
     return "WaterFlowDebug";
 }
 
-bool WaterFlowDebugPass::IsEnabled(const RenderViewInputs& ctx) const
+bool WaterFlowDebugPass::IsEnabled(const Inputs& in) const
 {
-    if (ctx.debugView.showWaterFlow) {
+    if (in.view.debugView.showWaterFlow) {
         return true;
     }
-    for (EntityID id : ctx.scene.GetEntities<WaterExclusionComponent>()) {
-        const GameObject* go = ctx.scene.GetGameObject(id);
-        if (go && go->activeInHierarchy() && IsSelectedForDebug(*go, ctx)) {
+    for (EntityID id : in.view.scene.GetEntities<WaterExclusionComponent>()) {
+        const GameObject* go = in.view.scene.GetGameObject(id);
+        if (go && go->activeInHierarchy() && IsSelectedForDebug(*go, in.selection)) {
             return true;
         }
     }
     return false;
 }
 
-void WaterFlowDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void WaterFlowDebugPass::Run(renderer::PassResources&, const Inputs& in, renderer::RenderPassOutputs&)
 {
-    PrepareWaterSceneSurfaces(ctx.scene);
-    ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
-    if (ctx.debugView.showWaterFlow) for (EntityID id : ctx.scene.GetEntities<WaterComponent>()) {
-        DrawWaterFlow(ctx, id);
+    PrepareWaterSceneSurfaces(in.view.scene);
+    in.BeginLines();
+    if (in.view.debugView.showWaterFlow) {
+        for (EntityID id : in.view.scene.GetEntities<WaterComponent>()) {
+            DrawWaterFlow(in, id);
+        }
     }
-    for (EntityID id : ctx.scene.GetEntities<WaterExclusionComponent>()) {
-        DrawWaterExclusion(ctx, id);
+    for (EntityID id : in.view.scene.GetEntities<WaterExclusionComponent>()) {
+        DrawWaterExclusion(in, id);
     }
-    ctx.debugDraw->Flush();
+    in.Draw().Flush();
 }
 
 } // namespace fbzz::scene

@@ -96,25 +96,25 @@ std::string_view AnimatorDebugPass::Name() const
     return "AnimatorDebug";
 }
 
-bool AnimatorDebugPass::IsEnabled(const RenderViewInputs& ctx) const
+bool AnimatorDebugPass::IsEnabled(const Inputs& in) const
 {
-    if (!ctx.debugView.showSkeleton) {
+    if (!in.view.debugView.showSkeleton) {
         return false;
     }
-    return !ctx.debugView.skeletonSelectedOnly || !ctx.settings.selection.selectedObjects.empty();
+    return !in.view.debugView.skeletonSelectedOnly || !in.selection.selectedObjects.empty();
 }
 
-void AnimatorDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void AnimatorDebugPass::Run(renderer::PassResources&, const Inputs& in, renderer::RenderPassOutputs&)
 {
-    ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
+    in.BeginLines();
 
     // 入口は SkinnedMeshRenderer。コントローラ未割り当てのリグもセットアップ中に見たい。
     std::vector<math::Matrix4> globals;
-    for (auto& go : ctx.scene.GameObjects()) {
+    for (auto& go : in.view.scene.GameObjects()) {
         if (!go.activeInHierarchy()) {
             continue;
         }
-        if (!fbzz::Layer::Contains(ctx.cullingMask, go.layer)) {
+        if (!fbzz::Layer::Contains(in.core.CullingMask(), go.layer)) {
             continue;
         }
         auto* smr = go.GetComponent<SkinnedMeshRenderer>();
@@ -133,8 +133,8 @@ void AnimatorDebugPass::Execute(renderer::PassResources&, const RenderViewInputs
 
         GameObject& owner = FindAnimatorOwner(go);
         // キャラクターのルート (Animator 側) を選んでも、メッシュの子を選んでも出す。
-        if (ctx.debugView.skeletonSelectedOnly
-            && !IsSelectedForDebug(go, ctx) && !IsSelectedForDebug(owner, ctx)) {
+        if (in.view.debugView.skeletonSelectedOnly
+            && !IsSelectedForDebug(go, in.selection) && !IsSelectedForDebug(owner, in.selection)) {
             continue;
         }
 
@@ -161,9 +161,9 @@ void AnimatorDebugPass::Execute(renderer::PassResources&, const RenderViewInputs
 
             // 関節は距離でスケールし、画面上でおおよそ一定の大きさに見せる。
             if (node.boneIndex >= 0) {
-                const float dist = (childPos - ctx.camera.m_position).Length();
+                const float dist = (childPos - in.core.GetCamera().m_position).Length();
                 const float r = std::clamp(dist * 0.004f, 0.005f, 0.25f);
-                ctx.debugDraw->Box(childPos, { r, r, r }, jointColor);
+                in.Draw().Box(childPos, { r, r, r }, jointColor);
             }
 
             if (node.parentIndex < 0 ||
@@ -172,10 +172,10 @@ void AnimatorDebugPass::Execute(renderer::PassResources&, const RenderViewInputs
             }
             const math::Vector3 parentPos =
                 jointWorldPos(globals[static_cast<size_t>(node.parentIndex)]);
-            ctx.debugDraw->Line(parentPos, childPos, boneColor);
+            in.Draw().Line(parentPos, childPos, boneColor);
         }
     }
-    ctx.debugDraw->Flush();
+    in.Draw().Flush();
 }
 
 } // namespace fbzz::scene

@@ -11,6 +11,7 @@
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/RHI/Geometry/GeometryRoute.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 
 namespace fbzz::renderer {
 
@@ -30,7 +31,7 @@ void MeshTrailRenderPass::Execute(PassResources&, const RenderViewInputs& ctx, R
 {
     // メッシュの残像を 1 つずつ HDR バッファーへ描くパス。
     auto& resources = ctx.resources;
-    const auto& handles = ctx.handles;
+    const auto& common = ReadPart<CommonRenderResources>(ctx);
     const auto& trailResources = ReadPart<TrailResources>(ctx);
     if (!ctx.renderInputs) {
         return;
@@ -57,13 +58,13 @@ void MeshTrailRenderPass::Execute(PassResources&, const RenderViewInputs& ctx, R
         const float paddedBoundsRadius = input.boundsRadius > 0.0f
             ? input.boundsRadius + std::max(ctx.cullingBoundsPadding, 0.0f)
             : 0.0f;
-        if (IsViewOccluded(ctx, input.boundsCenter, paddedBoundsRadius)) {
+        if (IsViewOccluded(ViewVisibility{ctx}, input.boundsCenter, paddedBoundsRadius)) {
             ++out.statsOcclusionCulled;
             continue;
         }
 
         // 共有のオブジェクト定数と、残像固有の色を描画直前に更新する。
-        resources.Update(handles.objectCB, &input.object, sizeof(input.object));
+        resources.Update(common.objectCB, &input.object, sizeof(input.object));
         resources.Update(input.colorBuffer, &input.color, sizeof(input.color));
 
         DrawCall call;
@@ -78,13 +79,13 @@ void MeshTrailRenderPass::Execute(PassResources&, const RenderViewInputs& ctx, R
         }
         call.pipelineState = input.doubleSided ? trailResources.meshTrailDoubleSidedPSO : trailResources.meshTrailPSO;
         call.layer = RenderLayer::TRANSPARENT_LAYER;
-        call.constantBuffers[cb::CAMERA] = handles.frameCB;
-        call.constantBuffers[cb::OBJECT] = handles.objectCB;
+        call.constantBuffers[cb::CAMERA] = common.frameCB;
+        call.constantBuffers[cb::OBJECT] = common.objectCB;
         call.constantBuffers[cb::MATERIAL] = input.material;
         call.constantBuffers[cb::MESHTRAIL] = input.colorBuffer;
         call.constantBuffers[cb::SKINNING] = input.skin;
         call.textures[srv::ALBEDO] = input.texture;
-        SubmitCounted(ctx, out, call);
+        SubmitCounted(ViewCore{ctx}, out, call);
     }
 }
 

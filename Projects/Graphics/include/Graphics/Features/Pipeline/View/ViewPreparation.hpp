@@ -117,7 +117,6 @@ struct AdvancedViewInput {
     float weatherWetness = 0.0f; ///< 天候による表面の濡れの度合い。
     float weatherDarkening = 0.0f; ///< 濡れた面の色を暗くする強さ。
     float weatherPuddle = 0.0f; ///< 水たまりの見え方に適用する天候の寄与。
-    bool reflectionProbeSelected = false; ///< このビューに適用する反射プローブが選ばれたか。
 };
 /// @note Probe のアセット更新はホスト側で同期実行する。コールバックは保持しない。
 FBZZ_GRAPHICS_API void PrepareAdvancedConstants(RenderViewInputs& context, RenderViewResources& view,

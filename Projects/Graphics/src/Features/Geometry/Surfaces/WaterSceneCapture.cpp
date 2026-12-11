@@ -48,7 +48,7 @@ bool WaterSceneCapture::Capture(const RenderViewInputs& ctx, const WaterDrawReso
     if (handles.depthCopyShader.IsValid()) {
         renderer::DrawCall depthDC;
         depthDC.shader = handles.depthCopyShader;
-        depthDC.pipelineState = ctx.handles.defaultPSO;
+        depthDC.pipelineState = ReadPart<CommonRenderResources>(ctx).defaultPSO;
         depthDC.vertexCount = 3;
         depthDC.textures[srv::DEPTH] = ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
         ctx.commands.Submit(depthDC, ctx.resources);

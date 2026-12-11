@@ -26,26 +26,26 @@ std::string_view TerrainCollisionDebugPass::Name() const
     return "TerrainCollisionDebug";
 }
 
-bool TerrainCollisionDebugPass::IsEnabled(const RenderViewInputs& ctx) const
+bool TerrainCollisionDebugPass::IsEnabled(const Inputs& in) const
 {
-    return ctx.debugView.showTerrainCollision;
+    return in.view.debugView.showTerrainCollision;
 }
 
 /// @note 入口は TerrainColliderComponent。見た目 (heightData) ではなく、BVH がワールドに持つ当たり判定を描く。
-void TerrainCollisionDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void TerrainCollisionDebugPass::Run(renderer::PassResources&, const Inputs& in, renderer::RenderPassOutputs&)
 {
     constexpr math::Vector4 kDetailColor = { 0.1f, 1.0f, 0.35f, 1.0f };
     constexpr math::Vector4 kCoarseColor = { 0.2f, 0.8f, 0.2f, 0.6f };
 
     physics::ColliderDebugView view;
-    view.cameraPosition = ctx.camera.m_position;
+    view.cameraPosition = in.core.GetCamera().m_position;
     view.detailRadius   = kDetailRadius;
     view.enabled        = true;
 
-    ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
-    for (EntityID id : ctx.scene.GetEntities<TerrainColliderComponent>()) {
-        GameObject* go  = ctx.scene.GetGameObject(id);
-        auto*       col = ctx.scene.GetComponent<TerrainColliderComponent>(id);
+    in.BeginLines();
+    for (EntityID id : in.view.scene.GetEntities<TerrainColliderComponent>()) {
+        GameObject* go  = in.view.scene.GetGameObject(id);
+        auto*       col = in.view.scene.GetComponent<TerrainColliderComponent>(id);
         if (!go || !col || !col->enabled || !go->activeInHierarchy()) {
             continue;
         }
@@ -58,11 +58,11 @@ void TerrainCollisionDebugPass::Execute(renderer::PassResources&, const RenderVi
             physics::BuildColliderDebugGeometry(*col->collider, view);
         for (std::size_t i = 0; i < geometry.lines.size(); ++i) {
             const physics::DebugLine& line = geometry.lines[i];
-            ctx.debugDraw->Line(line.from, line.to,
+            in.Draw().Line(line.from, line.to,
                                       i < geometry.detailLineCount ? kDetailColor : kCoarseColor);
         }
     }
-    ctx.debugDraw->Flush();
+    in.Draw().Flush();
 }
 
 } // namespace fbzz::scene

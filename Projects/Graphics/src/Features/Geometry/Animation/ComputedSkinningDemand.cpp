@@ -34,13 +34,13 @@ bool RequiresComputedSkinning(const RenderViewInputs& context,
         return true;
     }
     // このオブジェクトが現在の描画ビュー (レイヤーやカメラの対象) に属さないなら、色も影も使われないので省く。
-    if (!MatchesView(context, object)) {
+    if (!MatchesView(context.cullingMask, object)) {
         return false;
     }
 
     // 色の描画側で見えるかを視錐台との判定で調べる。見えるなら必ず実行する。
     // Skinning 時点では材質を同期しないため、可視な色候補の route は狭めない。
-    if (EvaluateVisibility(CullingView(context),
+    if (EvaluateVisibility(CullingView(ViewVisibility{context}),
         { bounds.center, bounds.radius, DrawDistance(context, object) }) == VisibilityResult::VISIBLE) {
         return true;
     }
@@ -49,7 +49,7 @@ bool RequiresComputedSkinning(const RenderViewInputs& context,
         return false;
     }
     // 影の描画にも描画距離の上限がある。距離外なら影も描かれないので省く。
-    if (!IsWithinDrawDistance(CullingView(context),
+    if (!IsWithinDrawDistance(CullingView(ViewVisibility{context}),
         { bounds.center, bounds.radius, DrawDistance(context, object) })) {
         return false;
     }

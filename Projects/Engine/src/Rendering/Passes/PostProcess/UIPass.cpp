@@ -13,43 +13,43 @@
 
 namespace fbzz::scene {
 
-void UIPass::Execute(renderer::PassResources&, const RenderViewInputs& context, renderer::RenderPassOutputs&)
+void UIPass::Run(renderer::PassResources&, const Inputs& in, renderer::RenderPassOutputs&)
 {
-    const RenderSystemUIOptions* ui = context.uiOptions;
+    const RenderSystemUIOptions* ui = in.view.uiOptions;
     if (!ui || !ui->enabled || !ui->context) {
         return;
     }
 
-    context.commands.SetRenderTarget(context.outputRT, context.resources);
+    in.core.Commands().SetRenderTarget(in.core.OutputRT(), in.core.Resources());
     // ポストプロセスの最終 RT はシーン深度を持たない。実寸へ転写してから UI をテストする。
     // Output と HDR の解像度は renderScale によって異なるため、画素番号ではなく UV で写す。
-    auto* output = context.resources.Get(context.outputRT);
+    auto* output = in.core.Resources().Get(in.core.OutputRT());
     ui->context->reversedDepth = output && output->IsReversedZ();
-    const bool outputHasDepth = !context.outputRT.IsValid() || context.resources.RenderTargets().GetDepthTexture(context.outputRT).IsValid();
-    ui->context->sceneDepthAvailable = outputHasDepth && UICopySceneDepth(context.commands, context.resources, *ui->context,
-        context.resources.RenderTargets().GetDepthTexture(context.Res().Target(renderer::resname::HDR)), ui->context->reversedDepth);
+    const bool outputHasDepth = !in.core.OutputRT().IsValid() || in.core.Resources().RenderTargets().GetDepthTexture(in.core.OutputRT()).IsValid();
+    ui->context->sceneDepthAvailable = outputHasDepth && UICopySceneDepth(in.core.Commands(), in.core.Resources(), *ui->context,
+        in.core.Resources().RenderTargets().GetDepthTexture(in.core.Res().Target(renderer::resname::HDR)), ui->context->reversedDepth);
 
     // UI はポストプロセス後に outputRT へ直接描くので描画スケールの影響を受けない。
     // 内部解像度を使うと renderScale < 1 でレイアウトだけ縮み、UI が左上に寄る。
     const float uiWidth = ui->viewportWidth > 0.0f
         ? ui->viewportWidth
-        : static_cast<float>(context.outputWidth);
+        : static_cast<float>(in.core.Layout().outputWidth);
     const float uiHeight = ui->viewportHeight > 0.0f
         ? ui->viewportHeight
-        : static_cast<float>(context.outputHeight);
+        : static_cast<float>(in.core.Layout().outputHeight);
 
     // デバッグ表示の可否は RenderSettings が持つ。UISystem は設定の
     // 所有者を知らない自由関数なので、知っている側が毎フレーム入れる。
-    ui->context->showRects = context.debugView.showUIRects;
+    ui->context->showRects = in.view.debugView.showUIRects;
     ui->context->gameplayInput = ui->gameplayInput;
 
-    UISystem(context.scene,
-             context.commands,
-             context.resources,
+    UISystem(in.view.scene,
+             in.core.Commands(),
+             in.core.Resources(),
              *ui->context,
-             { uiWidth, uiHeight, context.camera.m_position, context.camera.m_rotation,
-               context.camera.GetViewProjection(), ui->targetView },
-             { ui->mouseInCanvasSpace, ui->mousePressed, context.frameCount, context.unscaledDeltaTime });
+             { uiWidth, uiHeight, in.core.GetCamera().m_position, in.core.GetCamera().m_rotation,
+               in.core.GetCamera().GetViewProjection(), ui->targetView },
+             { ui->mouseInCanvasSpace, ui->mousePressed, in.view.frameCount, in.core.PassInputs().unscaledDeltaTime });
 }
 
 } // namespace fbzz::scene

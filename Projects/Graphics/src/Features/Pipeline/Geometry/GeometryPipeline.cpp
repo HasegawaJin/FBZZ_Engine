@@ -46,7 +46,7 @@ public:
         // 遮蔽用の深度 (オクルーダー深度) を作る。後の「隠れている物を描かない」判定 (オクルージョンカリング) で使う、簡易な深度画像。
         // 描画先が無い、またはビューの状態が古いときは何もしない。
         const auto target = resources.Target(OCCLUDER_DEPTH);
-        if (!ctx.resources.Get(target) || !IsViewOcclusionCurrent(ctx)) {
+        if (!ctx.resources.Get(target) || !IsViewOcclusionCurrent(ViewVisibility{ctx})) {
             return;
         }
         // 深度を最も遠い値で塗りつぶしてから、地形と不透明メッシュの深度だけを描く (色は描かない)。
@@ -54,7 +54,7 @@ public:
         const bool terrainSubmitted = DrawTerrainOccluderDepth(ctx, out);
         const bool meshSubmitted = DrawOpaqueOccluderDepth(ctx, out);
         // 何か描けたときだけ「深度が使える」という合図 (ブラックボード) を立てる。後続のパスはこの合図を見て実行を決める。
-        resources.Blackboard(bbkey::OCCLUDER_DEPTH_READY) = (terrainSubmitted || meshSubmitted) && IsViewOcclusionCurrent(ctx);
+        resources.Blackboard(bbkey::OCCLUDER_DEPTH_READY) = (terrainSubmitted || meshSubmitted) && IsViewOcclusionCurrent(ViewVisibility{ctx});
     }
 };
 
@@ -73,14 +73,14 @@ public:
     {
         // 作れなかったフレームに前回のハンドルが残らないよう、先に無効へ戻す。
         resources.Blackboard(bbkey::OCCLUSION_HIZ_BUFFER) = {};
-        if (!resources.Blackboard(bbkey::OCCLUDER_DEPTH_READY) || !IsViewOcclusionCurrent(ctx)) {
+        if (!resources.Blackboard(bbkey::OCCLUDER_DEPTH_READY) || !IsViewOcclusionCurrent(ViewVisibility{ctx})) {
             return;
         }
         // Hi-Z (階層的な深度) を作る。深度画像を縮小しながら各階層に「その領域で最も手前の距離」を持たせた表で、物体が隠れているかを素早く判定できる。
         // 画面サイズが一致しているときだけ、結果をブラックボード (OCCLUSION_HIZ_BUFFER) へ公開する。
         const auto hierarchy = BuildGpuHiZ(ctx.commands, ctx.info, ctx.resources, resources.Target(OCCLUDER_DEPTH));
         if (hierarchy.reversedZ && hierarchy.width == ctx.width && hierarchy.height == ctx.height
-            && hierarchy.depths.IsValid() && IsViewOcclusionCurrent(ctx)) {
+            && hierarchy.depths.IsValid() && IsViewOcclusionCurrent(ViewVisibility{ctx})) {
             resources.Blackboard(bbkey::OCCLUSION_HIZ_BUFFER) = hierarchy.depths;
         }
     }

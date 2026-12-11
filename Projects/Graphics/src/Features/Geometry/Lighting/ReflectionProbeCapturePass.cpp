@@ -35,6 +35,7 @@
 #include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
 #include <Graphics/Features/PostProcess/PostProcessResources.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 namespace fbzz::renderer {
 
 using probe_capture_detail::CaptureCandidate;
@@ -63,7 +64,7 @@ std::vector<CaptureCandidate> CollectCaptureCandidates(const RenderViewInputs& c
     std::vector<CaptureCandidate> candidates;
     for (const auto& object : scene.Objects()) {
         // 色を描けない物体、このビューに映らない物体、(補助ビューでないときの) スキンメッシュは候補にしない。
-        if ((!auxiliary && object.skinned) || !object.colorEligible || !MatchesView(context, object)) {
+        if ((!auxiliary && object.skinned) || !object.colorEligible || !MatchesView(context.cullingMask, object)) {
             continue;
         }
         // 物体が持つメッシュ項目 (サブメッシュと材質の組) を 1 つずつ調べる。
@@ -244,7 +245,7 @@ PreparedCaptureDraw PrepareCaptureDraw(const RenderViewInputs& ctx, const Captur
     const auto& object = *candidate.object;
     const auto& item = *candidate.mesh;
     const auto& material = *candidate.material;
-    const auto& h = ctx.handles;
+    const auto& common = ReadPart<CommonRenderResources>(ctx);
 
     PreparedCaptureDraw prepared{};
     prepared.constants = ObjectConstants(object);
@@ -260,9 +261,9 @@ PreparedCaptureDraw PrepareCaptureDraw(const RenderViewInputs& ctx, const Captur
     draw = object.skinned ? PrepareCaptureDrawBindings(ctx, input) : ResolveStaticCaptureDraw(ctx, input, object, geometry);
 
     // カメラ・物体・ライトの定数バッファーを割り当てる。中身は面ごと・物体ごとに書き換えて使い回す。
-    draw.constantBuffers[cb::CAMERA] = h.frameCB;
-    draw.constantBuffers[cb::OBJECT] = h.objectCB;
-    draw.constantBuffers[cb::LIGHT] = h.lightCB;
+    draw.constantBuffers[cb::CAMERA] = common.frameCB;
+    draw.constantBuffers[cb::OBJECT] = common.objectCB;
+    draw.constantBuffers[cb::LIGHT] = common.lightCB;
     // スキンメッシュには、骨の行列 (スキニングパレット) も渡す。
     if (object.skinned) {
         draw.constantBuffers[cb::SKINNING] = object.skinningPalette;
@@ -286,11 +287,11 @@ void RenderSceneFace(const RenderViewInputs& ctx, const CaptureFaceScene& scene)
     const auto excludedIndices = scene.excludedIndices;
     // 1 つの面ぶんの周辺メッシュを描く関数。見える物を選んで並べ、1 つずつ描く。インスタンス描画 (同じメッシュをまとめて描く方式) も、
     // 不透明の後・透明の前の位置で 1 回だけ差し込む。
-    auto& h = ctx.handles;
+    const auto& common = ReadPart<CommonRenderResources>(ctx);
     auto& resources = ctx.resources;
     const auto& position = frame.cameraPos;
     // この面のカメラ情報 (行列など) を定数バッファーへ書く。
-    resources.Update(h.frameCB, &frame, sizeof(frame));
+    resources.Update(common.frameCB, &frame, sizeof(frame));
     SelectVisibleCaptureItems(scene);
     if (cache && cache->commands.empty()) {
         cache->commands.reserve(items.size());
@@ -308,7 +309,7 @@ void RenderSceneFace(const RenderViewInputs& ctx, const CaptureFaceScene& scene)
         camera.m_rotation = math::Quaternion::LookRotation(faceBasis.forward, faceBasis.up);
         ExecuteInstanceCapture(ctx, surfaceCamera ? *surfaceCamera : camera, probeObject.resolution,
             probeObject.sourceIndex, probeObject.sourceGeneration, excludedIndices);
-        resources.Update(h.frameCB, &frame, sizeof(frame));
+        resources.Update(common.frameCB, &frame, sizeof(frame));
         instancesDrawn = true;
     };
     // 並べ終えた順に 1 つずつ描く。
@@ -321,7 +322,7 @@ void RenderSceneFace(const RenderViewInputs& ctx, const CaptureFaceScene& scene)
         // キャッシュが無いときは、毎回準備して描く。
         if (!cache) {
             const auto prepared = PrepareCaptureDraw(ctx, *entry.candidate);
-            resources.Update(h.objectCB, &prepared.constants, sizeof(prepared.constants));
+            resources.Update(common.objectCB, &prepared.constants, sizeof(prepared.constants));
             ctx.commands.Submit(prepared.draw, resources);
             continue;
         }
@@ -334,7 +335,7 @@ void RenderSceneFace(const RenderViewInputs& ctx, const CaptureFaceScene& scene)
             cache->commands.push_back(PrepareCaptureDraw(ctx, *entry.candidate));
         }
         const auto& prepared = cache->commands[row];
-        resources.Update(h.objectCB, &prepared.constants, sizeof(prepared.constants));
+        resources.Update(common.objectCB, &prepared.constants, sizeof(prepared.constants));
         ctx.commands.Submit(prepared.draw, resources);
     }
     // 透明物が 1 つも無かったときも、インスタンス描画を最後に 1 回行う。
@@ -387,13 +388,13 @@ bool CaptureReflectionProbe(const RenderViewInputs& ctx, const RenderReflectionP
 {
     // リフレクションプローブ 1 つぶんを撮影する関数。空 (と、必要なら周辺メッシュ) を 6 面へ描き、拡散用・鏡面用の IBL テクスチャへ畳み込む。
     // IBL は、空や周囲の光を事前に処理したテクスチャを使い、環境光と反射を安く計算する方式。
-    auto& h = ctx.handles;
+    const auto& common = ReadPart<CommonRenderResources>(ctx);
     auto& resources = ctx.resources;
     if (input.captureScene && !PrepareProbeCaptureShadowConstants(ctx)) {
         return false;
     }
     // 撮影で使う定数 (ライト・ポストプロセス・大気) を書く。露出 (exposure) は 1 に固定する。
-    resources.Update(h.lightCB, &ctx.Lighting().lightData, sizeof(ctx.Lighting().lightData));
+    resources.Update(common.lightCB, &ctx.Lighting().lightData, sizeof(ctx.Lighting().lightData));
     PostProcCB post{};
     post.exposure = 1;
     post.time = ctx.time;

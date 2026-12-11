@@ -40,6 +40,7 @@
 #include <vector>
 #include <optional>
 #include <tuple>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 namespace fbzz::renderer {
 
 using deferred_detail::MeshEntry;
@@ -128,9 +129,9 @@ bool IsForwardObjectVisible(const RenderViewInputs& ctx, RenderPassOutputs& out,
 {
     if (route == renderer::GeometryRoute::ForwardTransparent && (!ctx.isDeferred || object.skinned)) {
         CullStatsRollback rollback(out);
-        return IsRenderObjectVisible(ctx, out, object);
+        return IsRenderObjectVisible(ViewVisibility{ctx}, out, object);
     }
-    return IsRenderObjectVisible(ctx, out, object);
+    return IsRenderObjectVisible(ViewVisibility{ctx}, out, object);
 }
 
 /// Forward の描画物を集めるときの条件。経路 (不透明か透明か) と、滝だけを集めるかどうか。
@@ -145,7 +146,7 @@ void AppendForwardObject(const RenderViewInputs& ctx, RenderPassOutputs& out, co
 {
     const renderer::GeometryRoute route = filter.route;
     const bool waterfalls = filter.waterfalls;
-    if ((object.waterfallFarIndexStart != 0) != waterfalls || !object.colorEligible || !MatchesView(ctx, object)) {
+    if ((object.waterfallFarIndexStart != 0) != waterfalls || !object.colorEligible || !MatchesView(ctx.cullingMask, object)) {
         return;
     }
     if (route == renderer::GeometryRoute::ForwardOpaque && object.skinned) {
@@ -252,7 +253,7 @@ void SubmitForwardRoute(const RenderViewInputs& ctx, RenderPassOutputs& out, ren
             bindings = ForwardPassBindings(ctx);
         }
         const auto constants = ObjectConstants(*entry.object);
-        ctx.resources.Update(ctx.handles.objectCB, &constants, sizeof(constants));
+        ctx.resources.Update(ReadPart<CommonRenderResources>(ctx).objectCB, &constants, sizeof(constants));
         auto draw = ForwardDrawWithBindings(ctx, *entry.object, *entry.item, *bindings);
         if (route == GeometryRoute::ForwardTransparent && !waterfalls) {
             refractionSource.Bind(ctx, draw);
@@ -261,7 +262,7 @@ void SubmitForwardRoute(const RenderViewInputs& ctx, RenderPassOutputs& out, ren
         if (waterfalls) {
             SelectWaterfallLodRange(ctx, *entry.object, projectionY, viewForward, draw);
         }
-        SubmitCounted(ctx, out, draw);
+        SubmitCounted(ViewCore{ctx}, out, draw);
     }
 }
 }
@@ -282,8 +283,8 @@ void ExecuteForwardTransparency(const RenderViewInputs& ctx, RenderPassOutputs& 
     }
     ctx.commands.SetRenderTarget(ctx.Res().Target(resname::HDR), ctx.resources);
     const auto frame = MakeCameraFrameCB(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
-    ctx.resources.Update(ctx.handles.frameCB, &frame, sizeof(frame));
-    ctx.resources.Update(ctx.handles.lightCB, &ctx.Lighting().lightData, sizeof(renderer::LightConstantsCB));
+    ctx.resources.Update(ReadPart<CommonRenderResources>(ctx).frameCB, &frame, sizeof(frame));
+    ctx.resources.Update(ReadPart<CommonRenderResources>(ctx).lightCB, &ctx.Lighting().lightData, sizeof(renderer::LightConstantsCB));
     UpdateShadowConstants(ctx);
     UpdatePunctualShadowConstants(ctx);
     SubmitForwardRoute(ctx, out, renderer::GeometryRoute::ForwardTransparent, waterfalls);

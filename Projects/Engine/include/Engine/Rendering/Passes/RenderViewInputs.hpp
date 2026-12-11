@@ -4,31 +4,23 @@
 /// @date    2026-06-18
 #pragma once
 #include <Engine/Rendering/DebugViewSettings.hpp>
+#include <Engine/Rendering/Passes/SceneViewState.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Physics/Collision/Filtering/Layer.hpp>
 
-namespace fbzz::physics { class World; }
-
 namespace fbzz::scene {
 
-class Scene;
-struct RenderSystemUIOptions;
-
-struct RenderViewInputs : renderer::RenderViewInputs {
-    Scene& scene; ///< パスの実行中に抽出・参照する Scene の非所有参照。
-    /// @note IRenderer 全体への参照は持たない。Engine のパスは commands (記録)・info (問い合わせ)・resourceOps (資源操作)・rayTracing (加速構造) を使う。
-    /// @note フレーム制御・GPU 計測・準備済みスキニングの backend 照合が要る組み立て側 (RenderSystem・スキニング準備) は、IRenderer& を引数で別に受け取る。
-    const physics::World* physicsWorld = nullptr; ///< 物理の診断描画へ渡す非所有参照。物理表示が不要なビューでは null。
-    const RenderSystemUIOptions* uiOptions = nullptr; ///< UI 合成と入力に使う呼び出し元ビューの設定。UI を描かない場合は null。
-    /// @note RenderSystem が呼び出しの先頭で Time::frameCount を 1 度だけ写す。Rendering はこの値だけを読み、Time を直接読まない。
-    /// @note renderer::RenderPassInputs::frameStamp は資源管理者のフレームで、これとは別物。
-    uint64_t frameCount = 0; ///< 起動からのフレーム数。呼び出し開始時点の Time::frameCount と等しい。1 フレーム 1 回の実行ガードとキャッシュ世代に使う。
-    DebugViewSettings debugView; ///< このビューが重ねる診断表示のスイッチ。値で持つので呼び出し側の寿命に依らない。未指定は既定値。
+/// @brief Graphics の入力に、Scene 側の入力 (SceneViewState) を足した 1 ビュー分の実行文脈。
+/// @note SceneViewState は基底なので、scene・physicsWorld・uiOptions・frameCount・debugView は今までどおり `context.scene` のように読める。
+/// @note パスが読む部品としても、基底型として取り出せる (RenderPassWith の Plan / Inputs に `const SceneViewState&` と書く)。
+/// @note IRenderer 全体への参照は持たない。Engine のパスは commands (記録)・info (問い合わせ)・resourceOps (資源操作)・rayTracing (加速構造) を使う。
+/// @note フレーム制御・GPU 計測・準備済みスキニングの backend 照合が要る組み立て側 (RenderSystem・スキニング準備) は、IRenderer& を引数で別に受け取る。
+struct RenderViewInputs : renderer::RenderViewInputs, SceneViewState {
     /// @param[in] source パスの実行中に抽出・参照する Scene。
     /// @param[in] binding デバイスの窓口・資源管理器・カメラ・設定・出力先・レイヤー・パス資源をまとめた束縛。デバイスなど借用物は文脈より長く生きること。文脈は IRenderer としては保持しない。
     /// @note 作り方: RenderViewInputs context(scene, { device, resources, camera, settings, outputRT, cullingMask, handles })。
     RenderViewInputs(Scene& source, const renderer::RenderPassBinding& binding)
-        : renderer::RenderViewInputs{ {}, binding }, scene(source) {}
+        : renderer::RenderViewInputs{ {}, binding }, SceneViewState{ source } {}
 };
 
 } // namespace fbzz::scene

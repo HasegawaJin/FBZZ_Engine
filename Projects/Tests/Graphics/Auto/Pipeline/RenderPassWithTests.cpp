@@ -94,6 +94,21 @@ public:
     void Run(r::PassResources& /*resources*/, r::RenderPassOutputs& /*out*/) {}
 };
 
+/// @brief Plan を持たず、IsEnabled を Inputs から決めるパスの見本 (計画は省けない)。
+class InputsEnabledPass final : public r::RenderPassWith<InputsEnabledPass> {
+public:
+    /// @brief 有効判定と記録が読む部品。
+    struct Inputs {
+        const r::RenderViewLayout& layout; ///< 解像度などの配置。
+    };
+    std::string_view Name() const override { return "InputsEnabledPass"; }
+    void Setup(r::PassBuilder& /*builder*/) const {}
+    bool IsEnabled(const Inputs& in) const { return in.layout.width > 0; }
+    void Run(r::PassResources& /*resources*/, const Inputs& /*in*/, r::RenderPassOutputs& /*out*/) { ++m_runCalls; }
+
+    int m_runCalls = 0; ///< Run が呼ばれた回数。
+};
+
 static_assert(std::is_trivially_copyable_v<r::RenderViewLayout>, "Plan に置く部品の見本は trivially copyable");
 static_assert(std::is_trivially_copyable_v<r::RenderWaterState>, "Plan に置く部品の見本は trivially copyable");
 
@@ -150,6 +165,17 @@ TEST_F(RenderPassWithTest, PlanAndInputsPointAtTheSubobjectsOfTheContext)
     EXPECT_EQ(pass.m_inputsLayoutSeen, layout);
     EXPECT_EQ(pass.m_coreLayoutSeen, layout) << "ViewCore も同じ部分オブジェクトを返す";
     EXPECT_EQ(pass.m_setupCalls, 1);
+}
+
+TEST_F(RenderPassWithTest, PlanlessPassDecidesEnabledFromItsInputsEveryFrame)
+{
+    InputsEnabledPass pass;
+    const r::IRenderPass& base = pass;
+    EXPECT_FALSE(base.HasPlanSnapshot()) << "Plan が無いパスは計画を省かない";
+    context.width = 16;
+    EXPECT_TRUE(base.IsEnabled(context));
+    context.width = 0;
+    EXPECT_FALSE(base.IsEnabled(context)) << "Inputs の部品の値が変われば有効判定も変わる";
 }
 
 TEST_F(RenderPassWithTest, OwnerPartIsTheOneRegisteredInTheResourceManager)

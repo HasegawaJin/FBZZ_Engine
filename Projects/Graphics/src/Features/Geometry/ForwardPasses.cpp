@@ -20,6 +20,8 @@
 #include <chrono>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 
 namespace fbzz::renderer {
 namespace {
@@ -73,7 +75,7 @@ void GatherForwardOpaque(const RenderViewInputs& ctx, RenderPassOutputs& out, co
     // 同じ距離のときの順序が以前と変わらないよう、静的な物を先に、スキンドを後に集める。
     for (bool skinned : { false, true }) {
         for (const auto& object : input.Objects()) {
-            if (object.skinned != skinned || !object.colorEligible || !MatchesView(ctx, object)) {
+            if (object.skinned != skinned || !object.colorEligible || !MatchesView(ctx.cullingMask, object)) {
                 continue;
             }
             if (!skinned && !HasColorGeometry(input.items[object.firstItem])) {
@@ -85,7 +87,7 @@ void GatherForwardOpaque(const RenderViewInputs& ctx, RenderPassOutputs& out, co
                 visibilityBegin = std::chrono::steady_clock::now();
             }
             // 物体が見えるか (視錐台・距離・遮蔽による判定) を調べる。
-            const bool visible = IsRenderObjectVisible(ctx, out, object);
+            const bool visible = IsRenderObjectVisible(ViewVisibility{ctx}, out, object);
             if constexpr (DETAILED) {
                 timings.cullingMs += ElapsedMs(visibilityBegin);
             }
@@ -123,7 +125,7 @@ void SubmitForwardEntry(ForwardSubmitScope& scope, const Entry& entry)
         begin = std::chrono::steady_clock::now();
     }
     const auto constants = ObjectConstants(*entry.object);
-    ctx.resources.Update(ctx.handles.objectCB, &constants, sizeof(constants));
+    ctx.resources.Update(ReadPart<CommonRenderResources>(ctx).objectCB, &constants, sizeof(constants));
     std::chrono::steady_clock::time_point uploaded;
     if constexpr (DETAILED) {
         uploaded = std::chrono::steady_clock::now();
@@ -134,7 +136,7 @@ void SubmitForwardEntry(ForwardSubmitScope& scope, const Entry& entry)
     if constexpr (DETAILED) {
         prepared = std::chrono::steady_clock::now();
     }
-    SubmitCounted(ctx, out, draw);
+    SubmitCounted(ViewCore{ctx}, out, draw);
     if constexpr (DETAILED) {
         const auto submitted = std::chrono::steady_clock::now();
         scope.timings.objectUploadMs += std::chrono::duration<double, std::milli>(uploaded - begin).count();
@@ -161,7 +163,7 @@ void ExecuteForwardPasses(const RenderViewInputs& ctx, RenderPassOutputs& out)
     // 資源の読み込み中にコールバックが ctx.renderInputs を差し替えることがある。この関数で作る一覧が壊れないよう、描画データの持ち主を手元で握っておく。
     const auto sceneOwner = ctx.renderInputs;
     auto& resources = ctx.resources;
-    auto& h = ctx.handles;
+    const auto& common = ReadPart<CommonRenderResources>(ctx);
     const auto& input = sceneOwner ? *sceneOwner : SceneInput(ctx);
     const auto arguments = ctx.gpuOcclusionEnabled
         ? ctx.Res().Blackboard(bbkey::OCCLUSION_ARGUMENTS_BUFFER) : ResourceHandle<StructuredBufferTag>{};
@@ -169,8 +171,8 @@ void ExecuteForwardPasses(const RenderViewInputs& ctx, RenderPassOutputs& out)
     ctx.commands.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
     ClearForCamera(ctx.commands, ctx.camera);
     const auto frame = MakeCameraFrameCB(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
-    resources.Update(h.frameCB, &frame, sizeof(frame));
-    resources.Update(h.lightCB, &ctx.Lighting().lightData, sizeof(renderer::LightConstantsCB));
+    resources.Update(common.frameCB, &frame, sizeof(frame));
+    resources.Update(common.lightCB, &ctx.Lighting().lightData, sizeof(renderer::LightConstantsCB));
     UpdateShadowConstants(ctx);
     UpdatePunctualShadowConstants(ctx);
     // 静的なメッシュとスキンド (骨で変形する) メッシュを、別々の一覧に集める。

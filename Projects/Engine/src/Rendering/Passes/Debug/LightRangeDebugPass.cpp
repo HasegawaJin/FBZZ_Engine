@@ -17,12 +17,12 @@ std::string_view LightRangeDebugPass::Name() const
     return "LightRangeDebug";
 }
 
-bool LightRangeDebugPass::IsEnabled(const RenderViewInputs& ctx) const
+bool LightRangeDebugPass::IsEnabled(const Inputs& in) const
 {
-    return ctx.debugView.showLightRange;
+    return in.view.debugView.showLightRange;
 }
 
-void LightRangeDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void LightRangeDebugPass::Run(renderer::PassResources&, const Inputs& in, renderer::RenderPassOutputs&)
 {
     constexpr math::Vector4 kColor   = { 1.0f, 0.90f, 0.30f, 1.0f };
     constexpr float         kDeg2Rad = 3.14159265f / 180.0f;
@@ -31,8 +31,8 @@ void LightRangeDebugPass::Execute(renderer::PassResources&, const RenderViewInpu
     const math::Vector4 kShape = kColor;
     const math::Vector4 kRange = { kColor.x, kColor.y, kColor.z, kColor.w * 0.45f };
 
-    ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
-    for (auto& go : ctx.scene.GameObjects()) {
+    in.BeginLines();
+    for (auto& go : in.view.scene.GameObjects()) {
         if (!go.activeInHierarchy()) {
             continue;
         }
@@ -43,9 +43,9 @@ void LightRangeDebugPass::Execute(renderer::PassResources&, const RenderViewInpu
         const math::Vector3 pos = go.transform.worldPosition;
         switch (light->type) {
         case LightComponent::Type::Point:
-            ctx.debugDraw->Sphere(pos, light->range, kRange);
+            in.Draw().Sphere(pos, light->range, kRange);
             if (light->sourceRadius > 0.0f) {
-                ctx.debugDraw->Sphere(pos, light->sourceRadius, kShape);
+                in.Draw().Sphere(pos, light->sourceRadius, kShape);
             }
             break;
 
@@ -53,14 +53,14 @@ void LightRangeDebugPass::Execute(renderer::PassResources&, const RenderViewInpu
             const math::Vector3 dir         = go.transform.forward;
             const float         outerRadius = std::tan(light->outerCone * kDeg2Rad) * light->range;
             const float         innerRadius = std::tan(light->innerCone * kDeg2Rad) * light->range;
-            ctx.debugDraw->Cone(pos, dir, light->range, outerRadius, kShape);
-            ctx.debugDraw->Cone(pos, dir, light->range, innerRadius, kRange);
+            in.Draw().Cone(pos, dir, light->range, outerRadius, kShape);
+            in.Draw().Cone(pos, dir, light->range, innerRadius, kRange);
             break;
         }
 
         case LightComponent::Type::Sphere:
-            ctx.debugDraw->Sphere(pos, light->range, kRange);
-            ctx.debugDraw->Sphere(pos,
+            in.Draw().Sphere(pos, light->range, kRange);
+            in.Draw().Sphere(pos,
                                         (std::max)(light->sourceRadius, 0.05f), kShape);
             break;
 
@@ -71,8 +71,8 @@ void LightRangeDebugPass::Execute(renderer::PassResources&, const RenderViewInpu
             const math::Quaternion rot = go.transform.worldRotation * toX;
             const float half = (std::max)(light->sourceLength, 0.0f) * 0.5f;
             const float r    = (std::max)(light->sourceRadius, 0.02f);
-            ctx.debugDraw->Capsule(pos, r, half, rot, kShape);
-            ctx.debugDraw->Capsule(pos, light->range, half, rot, kRange);
+            in.Draw().Capsule(pos, r, half, rot, kShape);
+            in.Draw().Capsule(pos, light->range, half, rot, kRange);
             break;
         }
 
@@ -87,13 +87,13 @@ void LightRangeDebugPass::Execute(renderer::PassResources&, const RenderViewInpu
                 pos - rt * hw - up * hh, pos + rt * hw - up * hh,
                 pos + rt * hw + up * hh, pos - rt * hw + up * hh,
             };
-            ctx.debugDraw->Polyline(quad, true, kShape);
+            in.Draw().Polyline(quad, true, kShape);
             const float arrow = (std::min)(light->range * 0.25f, 3.0f);
-            ctx.debugDraw->Arrow(pos, pos + n * arrow, 0.2f, 0.06f, kShape);
+            in.Draw().Arrow(pos, pos + n * arrow, 0.2f, 0.06f, kShape);
             if (light->areaTwoSided) {
-                ctx.debugDraw->Arrow(pos, pos - n * arrow, 0.2f, 0.06f, kShape);
+                in.Draw().Arrow(pos, pos - n * arrow, 0.2f, 0.06f, kShape);
             }
-            ctx.debugDraw->Sphere(pos, light->range, kRange);
+            in.Draw().Sphere(pos, light->range, kRange);
             break;
         }
 
@@ -102,7 +102,7 @@ void LightRangeDebugPass::Execute(renderer::PassResources&, const RenderViewInpu
             break;
         }
     }
-    ctx.debugDraw->Flush();
+    in.Draw().Flush();
 }
 
 } // namespace fbzz::scene

@@ -30,6 +30,7 @@
 #include <vector>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 namespace fbzz::renderer {
 namespace {
 /// @brief 描画するビュー内の水面のうち、少なくとも 1 つが視錐台に入るか。
@@ -179,7 +180,7 @@ void DrawWaterCrestSpray(const RenderViewInputs& ctx, RenderPassOutputs& out, co
             call.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = ReadPart<RenderViewResources>(ctx).waterMedium.table;
             call.textures[srv::WATER_MEDIUM_ATLAS] = pass.mediumAtlas;
         }
-        SubmitCounted(ctx, out, call);
+        SubmitCounted(ViewCore{ctx}, out, call);
     }
 }
 
@@ -311,7 +312,7 @@ struct WaterInputDrawer {
             ? input.appearanceParameters : handles.effectCB;
         call.constantBuffers[cb::LIGHT] = pass.lightCB;
         call.constantBuffers[cb::SHADOW] = pass.shadowCB;
-        call.constantBuffers[cb::ADVANCED_GRAPHICS] = ctx.handles.advancedGraphicsCB;
+        call.constantBuffers[cb::ADVANCED_GRAPHICS] = ReadPart<RenderViewResources>(ctx).advancedGraphicsCB;
         if (!input.zoneMaterials.empty()) {
             call.constantBuffers[cb::WATER_ZONE_APPEARANCE] = handles.zoneAppearanceCB;
         }
@@ -341,7 +342,7 @@ struct WaterInputDrawer {
     void Submit(DrawCall& call, const WaterRasterIndices& indices, uint32_t instanceCount, const WaterGpuDraw& gpu)
     {
         if (!gpu.indirect.indirectArguments.IsValid()) {
-            SubmitCounted(ctx, out, call);
+            SubmitCounted(ViewCore{ctx}, out, call);
             if (instanceCount > 1u) {
                 ++out.statsInstancedBatches;
                 out.statsInstancedDrawsSaved += static_cast<int>(instanceCount) - 1;
@@ -455,7 +456,7 @@ void WaterRenderPass::Execute(PassResources&, const RenderViewInputs& ctx, Rende
     const auto& water = sceneOwner->View().water;
     // 水面ごとに描くための共有値。描画順は、海に接続した川と、川の接続を受ける海を先に合成する。
     const WaterForwardDrawOrder drawOrder(water);
-    WaterPassState pass{*sceneOwner, ctx.handles.lightCB, ReadPart<ShadowResources>(ctx).shadowCB,
+    WaterPassState pass{*sceneOwner, ReadPart<CommonRenderResources>(ctx).lightCB, ReadPart<ShadowResources>(ctx).shadowCB,
         resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP)),
         sceneCapture.Color(), sceneCapture.Depth(), mediumBindings.atlasTexture,
         BuildMediumBodyTable(ctx, water.size(), mediumBindings.ready), mediumBindings.ready,

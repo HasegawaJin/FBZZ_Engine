@@ -30,7 +30,7 @@ bool MakeRayPathCameraConstants(const Camera& camera, RayPathTraceConstants& out
     return true;
 }
 
-void RayPathTracePass::Setup(PassBuilder& builder, const RenderViewInputs&) const
+void RayPathTracePass::Setup(PassBuilder& builder) const
 {
     using Purpose = RenderResourceAccessPurpose;
     builder.WriteBlackboard(bbkey::RAY_PATH_DISPATCHED);
@@ -78,42 +78,42 @@ namespace {
 
 /// Game プロファイルの GBuffer・輸送・表面・モーションの入力を結び付け、使えるか確かめて定数を更新する。
 /// @param[in] resources パスの資源。
-/// @param[in] context 描画文脈。
+/// @param[in,out] gpu GPU 資源の管理器。
 /// @param[in,out] state Path のビュー別資源。
 /// @param[in] instanceCount インスタンス数。
 /// @param[in,out] call 結び付け先。
 /// @return 入力が揃っていなければ false。
-bool BindGamePathInputs(PassResources& resources, const RenderViewInputs& context, RayPathViewResources& state,
+bool BindGamePathInputs(PassResources& resources, ResourceManager& gpu, RayPathViewResources& state,
     uint32_t instanceCount, ComputeCall& call)
 {
     call.constantBuffers[cb::RAY_GAME_TRACE] = state.game.traceConstants;
     call.uavBuffers[StructuredUavIndex(uav::RAY_GAME_TRANSPORT)] = resources.StructuredBuffer(resname::RAY_GAME_TRANSPORT);
     call.uavBuffers[StructuredUavIndex(uav::RAY_GAME_SURFACE)] = resources.StructuredBuffer(resname::RAY_GAME_SURFACE);
     const auto target = resources.Target(resname::GBUFFER);
-    call.srvInputs[srv::RAY_PATH_ALBEDO] = context.resources.RenderTargets().GetColorTexture(target, 0);
-    call.srvInputs[srv::RAY_PATH_NORMAL] = context.resources.RenderTargets().GetColorTexture(target, 1);
-    call.srvInputs[srv::RAY_PATH_DEPTH] = context.resources.RenderTargets().GetDepthTexture(target);
-    call.srvInputs[srv::RAY_PATH_EMISSION] = context.resources.RenderTargets().GetColorTexture(target, 2);
+    call.srvInputs[srv::RAY_PATH_ALBEDO] = gpu.RenderTargets().GetColorTexture(target, 0);
+    call.srvInputs[srv::RAY_PATH_NORMAL] = gpu.RenderTargets().GetColorTexture(target, 1);
+    call.srvInputs[srv::RAY_PATH_DEPTH] = gpu.RenderTargets().GetDepthTexture(target);
+    call.srvInputs[srv::RAY_PATH_EMISSION] = gpu.RenderTargets().GetColorTexture(target, 2);
     if (instanceCount) {
         call.srvBuffers[srv::RAY_GAME_MOTION] = resources.StructuredBuffer(resname::RAY_GAME_MOTION_INSTANCES);
     }
-    if (!context.resources.Get(call.constantBuffers[cb::RAY_GAME_TRACE])) {
+    if (!gpu.Get(call.constantBuffers[cb::RAY_GAME_TRACE])) {
         return false;
     }
     for (const uint32_t slot : {srv::RAY_PATH_ALBEDO, srv::RAY_PATH_NORMAL, srv::RAY_PATH_DEPTH, srv::RAY_PATH_EMISSION}) {
-        if (!context.resources.Get(call.srvInputs[slot])) {
+        if (!gpu.Get(call.srvInputs[slot])) {
             return false;
         }
     }
-    if (instanceCount && !context.resources.Get(call.srvBuffers[srv::RAY_GAME_MOTION])) {
+    if (instanceCount && !gpu.Get(call.srvBuffers[srv::RAY_GAME_MOTION])) {
         return false;
     }
-    context.resources.Update(state.game.traceConstants, &state.game.traceData, sizeof(RayGameTraceConstants));
+    gpu.Update(state.game.traceConstants, &state.game.traceData, sizeof(RayGameTraceConstants));
     return true;
 }
 
 /// 光源・形状・環境分布の表を結び付け、必要な表がすべて取れたかを返す。
-bool BindPathLightInputs(PassResources& resources, const RenderViewInputs& context,
+bool BindPathLightInputs(PassResources& resources, ResourceManager& gpu,
     const RayPathTraceConstants& constants, ComputeCall& call)
 {
     if (constants.emitterCount) {
@@ -128,10 +128,10 @@ bool BindPathLightInputs(PassResources& resources, const RenderViewInputs& conte
     if (constants.environmentTableCount) {
         call.srvBuffers[srv::RAY_PATH_ENV_TABLE] = resources.StructuredBuffer(resname::RAY_PATH_ENVIRONMENT_TABLE);
     }
-    return !((constants.emitterCount && !context.resources.Get(call.srvBuffers[srv::RAY_EMITTERS]))
-        || (constants.deltaLightCount && !context.resources.Get(call.srvBuffers[srv::RAY_PATH_LIGHTS]))
-        || (constants.shapeLightCount && !context.resources.Get(call.srvBuffers[srv::RAY_PATH_SHAPES]))
-        || (constants.environmentTableCount && !context.resources.Get(call.srvBuffers[srv::RAY_PATH_ENV_TABLE])));
+    return !((constants.emitterCount && !gpu.Get(call.srvBuffers[srv::RAY_EMITTERS]))
+        || (constants.deltaLightCount && !gpu.Get(call.srvBuffers[srv::RAY_PATH_LIGHTS]))
+        || (constants.shapeLightCount && !gpu.Get(call.srvBuffers[srv::RAY_PATH_SHAPES]))
+        || (constants.environmentTableCount && !gpu.Get(call.srvBuffers[srv::RAY_PATH_ENV_TABLE])));
 }
 
 /// TLAS・ヒット表・材質表・読み取り資源を結び付ける。
@@ -149,20 +149,19 @@ void BindPathScene(PassResources& resources, const RaySceneGpu& gpu, ComputeCall
 }
 
 /// シェーダー・定数・出力テクスチャ・UAV バッファが、ディスパッチできる状態かを返す。
-bool IsPathDispatchReady(const RenderViewInputs& context, const RayPathViewResources& state,
+bool IsPathDispatchReady(const RenderViewLayout& layout, ResourceManager& gpu, const RayPathViewResources& state,
     ResourceHandle<ShaderTag> shader, const ComputeCall& call)
 {
-    if (!context.width || !context.height || !context.resources.Get(shader)
-        || !context.resources.Get(state.constants)) {
+    if (!layout.width || !layout.height || !gpu.Get(shader) || !gpu.Get(state.constants)) {
         return false;
     }
     for (const uint32_t slot : {uav::RAY_RESULT, uav::RAY_PATH_SURFACE, uav::RAY_PATH_MATERIAL, uav::RAY_PATH_GEOMETRY}) {
-        if (!context.resources.Get(call.uavOutputs[slot])) {
+        if (!gpu.Get(call.uavOutputs[slot])) {
             return false;
         }
     }
     for (const auto buffer : call.uavBuffers) {
-        const auto* native = context.resources.Get(buffer);
+        const auto* native = gpu.Get(buffer);
         if (!native || native->GetBindlessUavIndex() == INVALID_BINDLESS_INDEX) {
             return false;
         }
@@ -172,18 +171,19 @@ bool IsPathDispatchReady(const RenderViewInputs& context, const RayPathViewResou
 
 } // namespace
 
-void RayPathTracePass::Execute(PassResources& resources, const RenderViewInputs& context, RenderPassOutputs&)
+void RayPathTracePass::Run(PassResources& resources, const Inputs& in, RenderPassOutputs&)
 {
     m_state.dispatchSucceeded = false;
     resources.Blackboard(bbkey::RAY_PATH_DISPATCHED) = false;
+    auto& gpu = in.core.Resources();
     auto constants = m_state.constantsData;
-    if (!MakeRayPathCameraConstants(context.camera, constants)
+    if (!MakeRayPathCameraConstants(in.core.GetCamera(), constants)
         || constants.samplesPerDispatch == 0 || constants.samplesPerDispatch > 64
         || constants.sampleBase > UINT32_MAX - 1u - constants.samplesPerDispatch) {
         return;
     }
-    constants.width = context.width;
-    constants.height = context.height;
+    constants.width = in.layout.width;
+    constants.height = in.layout.height;
     constants.instanceCount = m_state.gpu.instanceCount;
     ComputeCall call;
     call.shader = m_shader;
@@ -193,7 +193,7 @@ void RayPathTracePass::Execute(PassResources& resources, const RenderViewInputs&
     call.uavOutputs[uav::RAY_PATH_MATERIAL] = resources.Texture(resname::RAY_PATH_MATERIAL);
     call.uavOutputs[uav::RAY_PATH_GEOMETRY] = resources.Texture(resname::RAY_PATH_GEOMETRY);
     if (m_state.gameProfile) {
-        if (!BindGamePathInputs(resources, context, m_state, constants.instanceCount, call)) {
+        if (!BindGamePathInputs(resources, gpu, m_state, constants.instanceCount, call)) {
             return;
         }
     } else {
@@ -201,22 +201,22 @@ void RayPathTracePass::Execute(PassResources& resources, const RenderViewInputs&
         call.uavBuffers[StructuredUavIndex(uav::RAY_PATH_IDS)] = resources.StructuredBuffer(resname::RAY_PATH_IDS);
     }
     call.srvInputs[srv::RAY_PATH_ENVIRONMENT] = resources.Texture(resname::RAY_PATH_ENVIRONMENT);
-    if (constants.environmentMode == 2 && !context.resources.Get(call.srvInputs[srv::RAY_PATH_ENVIRONMENT])) {
+    if (constants.environmentMode == 2 && !gpu.Get(call.srvInputs[srv::RAY_PATH_ENVIRONMENT])) {
         return;
     }
-    if (!BindPathLightInputs(resources, context, constants, call)) {
+    if (!BindPathLightInputs(resources, gpu, constants, call)) {
         return;
     }
     if (constants.instanceCount) {
         BindPathScene(resources, m_state.gpu, call);
     }
-    if (!IsPathDispatchReady(context, m_state, m_shader, call)) {
+    if (!IsPathDispatchReady(in.layout, gpu, m_state, m_shader, call)) {
         return;
     }
-    context.resources.Update(m_state.constants, &constants, sizeof(constants));
-    call.dispatchX = (context.width + 7) / 8;
-    call.dispatchY = (context.height + 7) / 8;
-    context.commands.Dispatch(call, context.resources);
+    gpu.Update(m_state.constants, &constants, sizeof(constants));
+    call.dispatchX = (in.layout.width + 7) / 8;
+    call.dispatchY = (in.layout.height + 7) / 8;
+    in.core.Commands().Dispatch(call, gpu);
     if (m_state.gameProfile) {
         ++m_state.game.frameSampleIndex;
         m_state.dispatchSucceeded = true;
@@ -225,5 +225,7 @@ void RayPathTracePass::Execute(PassResources& resources, const RenderViewInputs&
     }
     resources.Blackboard(bbkey::RAY_PATH_DISPATCHED) = m_state.dispatchSucceeded;
 }
+
+FBZZ_DEFINE_PASS_WITH(RayPathTracePass, FBZZ_GRAPHICS_API);
 
 } // namespace fbzz::renderer

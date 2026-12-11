@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <bit>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 
 namespace fbzz::renderer {
 
@@ -175,7 +176,7 @@ void TickGpuEmitter(const RenderParticleInput& emitter, ResourceHandle<TextureTa
         // (標準頂点レイアウト + ALPHA_BLEND + DEPTH_READ) を流用する。
         meshDc.pipelineState = trails.meshTrailPSO;
         meshDc.layer = renderer::RenderLayer::TRANSPARENT_LAYER;
-        meshDc.constantBuffers[cb::CAMERA] = ctx.handles.frameCB;
+        meshDc.constantBuffers[cb::CAMERA] = ReadPart<CommonRenderResources>(ctx).frameCB;
         meshDc.constantBuffers[kParticleConstantSlot] = emitter.runtime.renderCB;
         meshDc.textures[srv::ALBEDO]  = emitter.runtime.texture;
         // t14
@@ -183,7 +184,7 @@ void TickGpuEmitter(const RenderParticleInput& emitter, ResourceHandle<TextureTa
         // t15 (ソート無効時は無効ハンドル)
         meshDc.vsBuffers[VertexBufferIndex(vsSlot::BUFFER1)] = emitter.runtime.gpuSortBuffer;
         meshDc.instanceCount = static_cast<uint32_t>(drawCount);
-        SubmitCounted(ctx, out, meshDc);
+        SubmitCounted(ViewCore{ctx}, out, meshDc);
         return;
     }
 
@@ -205,7 +206,7 @@ void TickGpuEmitter(const RenderParticleInput& emitter, ResourceHandle<TextureTa
     };
     auto draw = MakeGpuParticleBillboardDraw(record, ctx, gpuShader, gpuPSO);
     BindParticleColorInputs(draw, emitter, sceneColor, ctx);
-    SubmitCounted(ctx, out, draw);
+    SubmitCounted(ViewCore{ctx}, out, draw);
     ctx.Res().Blackboard(bbkey::PARTICLE_VIEW_DRAWS).gpu.push_back(record);
 }
 

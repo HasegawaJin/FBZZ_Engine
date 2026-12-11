@@ -344,7 +344,7 @@ protected:
             // 計測時の FP32 カメラ値のビットを保持するため、この検証では通常のカメラ基底の再構成を省く。
             renderer::RayPathTracePass declaration(m_state, m_shader);
             renderer::PassBuilder builder;
-            declaration.Setup(builder, context);
+            static_cast<const renderer::IRenderPass&>(declaration).Setup(builder, context);
             pipeline.AddRawPass("RayPathExactCameraRay", builder.Accesses(), [&](renderer::PassResources& passResources) {
                 constants.width = constants.height = 1;
                 constants.instanceCount = m_state.gpu.instanceCount;

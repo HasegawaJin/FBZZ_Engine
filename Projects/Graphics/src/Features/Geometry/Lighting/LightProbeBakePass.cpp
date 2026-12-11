@@ -16,6 +16,7 @@
 #include <Graphics/Features/Geometry/Lighting/ProbeCaptureResources.hpp>
 #include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 namespace fbzz::renderer {
 namespace {
 /// @brief LightProbeProject.cs.hlsl の b0。
@@ -104,7 +105,7 @@ void CollectCaptureItems(const RenderViewInputs& ctx, const RenderLightProbeInpu
     for (const auto& object : input.Objects()) {
         // 次の物体は焼きの対象から外す。スキンメッシュ (骨で変形する物体)、色を描かない物体、このビューに映らない物体、
         // そして焼いているボリュームを持つ物体自身 (sourceIndex と sourceGeneration が一致するもの)。
-        if (object.skinned || !object.colorEligible || !MatchesView(ctx, object) ||
+        if (object.skinned || !object.colorEligible || !MatchesView(ctx.cullingMask, object) ||
             (object.sourceIndex == volume.sourceIndex && object.sourceGeneration == volume.sourceGeneration)) {
             continue;
         }
@@ -136,7 +137,7 @@ void UpdateObjectCB(const RenderViewInputs& ctx, const renderer::RenderObject& g
     object.world = go.world;
     // 法線は、拡大縮小があっても向きがずれないよう、ワールド行列の逆転置で変換する。
     object.worldInvTranspose = math::Matrix4::InverseTransposeAffine(object.world);
-    ctx.resources.Update(ctx.handles.objectCB, &object, sizeof(object));
+    ctx.resources.Update(ReadPart<CommonRenderResources>(ctx).objectCB, &object, sizeof(object));
 }
 
 /// @brief 1 面ぶんのシーンを描く。有効判定が要るなら同じ物体を表裏だけの面へも描く。
@@ -148,7 +149,7 @@ math::Matrix4 RenderFace(const RenderViewInputs& ctx, const RenderLightProbeInpu
 {
     // プローブの 1 方向 (キューブの 1 面) を描く関数。プローブ位置から見た景色を、深度付きの 2D レンダーターゲットへ描く。
     // 描いた絵は、後で射影 CS が球面調和 (SH) へ圧縮する。
-    auto& h = ctx.handles;
+    const auto& common = ReadPart<CommonRenderResources>(ctx);
     const auto& probe = ReadPart<ProbeCaptureResources>(ctx);
     auto& resources = ctx.resources;
     // この面のカメラの射影行列。縦横比 1 で、視野角は 90 度 (キューブの 1 面がちょうど 1/6 を覆う) の CUBEMAP_FACE_FOV_DEGREES を使う。
@@ -181,9 +182,9 @@ math::Matrix4 RenderFace(const RenderViewInputs& ctx, const RenderLightProbeInpu
         draw.pipelineState = item.pso;
         // 定数バッファーを割り当てる。カメラ (面ごとの行列)・物体・材質・ライト・拡張グラフィックスの各スロット。
         draw.constantBuffers[cb::CAMERA] = probe.lightProbeCaptureFrameCB;
-        draw.constantBuffers[cb::OBJECT] = h.objectCB;
+        draw.constantBuffers[cb::OBJECT] = common.objectCB;
         draw.constantBuffers[cb::MATERIAL] = item.material->paramsBuffer;
-        draw.constantBuffers[cb::LIGHT] = h.lightCB;
+        draw.constantBuffers[cb::LIGHT] = common.lightCB;
         draw.constantBuffers[cb::ADVANCED_GRAPHICS] = probe.lightProbeCaptureAdvancedCB;
         // 材質のテクスチャを最大 8 枚、スロット順に割り当てる (有効なものだけ)。
         for (size_t i = 0; i < item.material->textures.size() && i < 8; ++i) {
@@ -225,7 +226,7 @@ math::Matrix4 RenderFace(const RenderViewInputs& ctx, const RenderLightProbeInpu
             draw.shader = probe.lightProbeFacingShader;
             draw.pipelineState = cullNone;
             draw.constantBuffers[cb::CAMERA] = probe.lightProbeCaptureFrameCB;
-            draw.constantBuffers[cb::OBJECT] = h.objectCB;
+            draw.constantBuffers[cb::OBJECT] = common.objectCB;
             ctx.commands.Submit(draw, resources);
         }
     }

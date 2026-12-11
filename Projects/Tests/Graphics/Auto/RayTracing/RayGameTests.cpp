@@ -325,7 +325,6 @@ protected:
             EXPECT_EQ(view.renderPlan.effectiveMode, renderer::RenderMode::RASTER);
             EXPECT_FALSE(renderer::RayTracingView(view).pathCovered);
             EXPECT_FALSE(renderer::RayTracingView(view).pathPrepared);
-            EXPECT_FALSE(context.rayPathPlanned);
             for (const char* name : {"RayPathTrace", "RayGameTemporal", "RayGameSpatial"})
                 EXPECT_EQ(std::find(names.begin(), names.end(), name), names.end());
             // 準備処理と描画計画の代替経路を検証する。フィクスチャのダミーのラスタ照明シェーダーは実行しない。
@@ -363,7 +362,7 @@ protected:
                 // 深度を許容範囲内で内側にずらし、元の中央サンプルと宣言で本番パスを再実行する。
                 renderer::RayPathTracePass trace(renderer::RayTracingView(view).path, renderer::RayTracingShared(shared).pathShader);
                 renderer::PassBuilder builder;
-                trace.Setup(builder, context);
+                static_cast<const renderer::IRenderPass&>(trace).Setup(builder, context);
                 renderer::PassResources pass(context.resourceRegistry, builder.Accesses(), trace.Name(), context.outsideGraphBlackboard.get());
                 trace.Execute(pass, context, outputs);
                 EXPECT_TRUE(renderer::RayTracingView(view).path.dispatchSucceeded);

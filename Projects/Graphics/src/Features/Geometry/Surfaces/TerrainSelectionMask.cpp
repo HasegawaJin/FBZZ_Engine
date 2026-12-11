@@ -10,6 +10,7 @@
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 
 namespace fbzz::renderer {
 
@@ -19,7 +20,7 @@ void TerrainSelectionMaskSystem(const RenderViewInputs& ctx)
     if (!ctx.selectionOutlineEnabled) {
         return;
     }
-    auto& h = ctx.handles;
+    const auto& common = ReadPart<CommonRenderResources>(ctx);
     const auto& outline = ReadPart<OutlineMaskResources>(ctx);
     if (!outline.selectionMaskShader.IsValid() || !outline.selectionMaskPso.IsValid()) {
         return;
@@ -38,7 +39,7 @@ void TerrainSelectionMaskSystem(const RenderViewInputs& ctx)
         PerObjectCB objData{};
         objData.world             = world;
         objData.worldInvTranspose = math::Matrix4::InverseTransposeAffine(world);
-        ctx.resources.Update(h.objectCB, &objData, sizeof(PerObjectCB));
+        ctx.resources.Update(common.objectCB, &objData, sizeof(PerObjectCB));
         // 地形の区画ごとに、最も細かい LOD (LOD0) で描く。インデックスの無い区画は飛ばす。
         for (const auto& chunk : input.patches) {
             if (chunk.indexCountLOD[0] == 0) {
@@ -50,8 +51,8 @@ void TerrainSelectionMaskSystem(const RenderViewInputs& ctx)
             dc.indexCount         = chunk.indexCountLOD[0];
             dc.shader             = outline.selectionMaskShader;
             dc.pipelineState      = outline.selectionMaskPso;
-            dc.constantBuffers[cb::CAMERA] = h.frameCB;
-            dc.constantBuffers[cb::OBJECT] = h.objectCB;
+            dc.constantBuffers[cb::CAMERA] = common.frameCB;
+            dc.constantBuffers[cb::OBJECT] = common.objectCB;
             ctx.commands.Submit(dc, ctx.resources);
         }
     }

@@ -29,12 +29,12 @@ math::Vector4 LodColor(int level)
     return kLevels[(std::min)(level, 3)];
 }
 
-void DrawTerrainBounds(const RenderViewInputs& ctx)
+void DrawTerrainBounds(const DebugLineInputs& in)
 {
     constexpr math::Vector4 kTerrainColor = { 0.75f, 0.60f, 0.35f, 1.0f };
-    for (EntityID id : ctx.scene.GetEntities<TerrainComponent>()) {
-        GameObject* go = ctx.scene.GetGameObject(id);
-        auto* terrain = ctx.scene.GetComponent<TerrainComponent>(id);
+    for (EntityID id : in.view.scene.GetEntities<TerrainComponent>()) {
+        GameObject* go = in.view.scene.GetGameObject(id);
+        auto* terrain = in.view.scene.GetComponent<TerrainComponent>(id);
         if (!go || !terrain || !terrain->enabled || !go->activeInHierarchy()) {
             continue;
         }
@@ -42,16 +42,16 @@ void DrawTerrainBounds(const RenderViewInputs& ctx)
         const float halfWidth = static_cast<float>((std::max)(terrain->columns - 1, 0)) * terrain->cellSize * 0.5f;
         const float halfDepth = static_cast<float>((std::max)(terrain->rows - 1, 0)) * terrain->cellSize * 0.5f;
         const math::Vector3 center = go->transform.worldPosition + math::Vector3{ halfWidth, 0.0f, halfDepth };
-        ctx.debugDraw->Box(center, { halfWidth, std::abs(terrain->maxHeight), halfDepth },
+        in.Draw().Box(center, { halfWidth, std::abs(terrain->maxHeight), halfDepth },
                                  kTerrainColor);
     }
 }
 
-void DrawLodBounds(const RenderViewInputs& ctx)
+void DrawLodBounds(const DebugLineInputs& in)
 {
-    for (EntityID id : ctx.scene.GetEntities<LODGroupComponent>()) {
-        GameObject* go = ctx.scene.GetGameObject(id);
-        auto* lod = ctx.scene.GetComponent<LODGroupComponent>(id);
+    for (EntityID id : in.view.scene.GetEntities<LODGroupComponent>()) {
+        GameObject* go = in.view.scene.GetGameObject(id);
+        auto* lod = in.view.scene.GetComponent<LODGroupComponent>(id);
         if (!go || !lod || !lod->enabled || !go->activeInHierarchy()) {
             continue;
         }
@@ -59,7 +59,7 @@ void DrawLodBounds(const RenderViewInputs& ctx)
         const math::Vector3& scale = go->transform.worldScale;
         const float maxScale = (std::max)({ std::abs(scale.x), std::abs(scale.y), std::abs(scale.z) });
         const float radius = lod->size * maxScale * 0.5f;
-        ctx.debugDraw->Sphere(go->transform.worldPosition, radius, LodColor(lod->activeLevel));
+        in.Draw().Sphere(go->transform.worldPosition, radius, LodColor(lod->activeLevel));
     }
 }
 
@@ -70,21 +70,21 @@ std::string_view BoundsDebugPass::Name() const
     return "BoundsDebug";
 }
 
-bool BoundsDebugPass::IsEnabled(const RenderViewInputs& ctx) const
+bool BoundsDebugPass::IsEnabled(const Inputs& in) const
 {
-    return ctx.debugView.showTerrainBounds || ctx.debugView.showLODBounds;
+    return in.view.debugView.showTerrainBounds || in.view.debugView.showLODBounds;
 }
 
-void BoundsDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void BoundsDebugPass::Run(renderer::PassResources&, const Inputs& in, renderer::RenderPassOutputs&)
 {
-    ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
-    if (ctx.debugView.showTerrainBounds) {
-        DrawTerrainBounds(ctx);
+    in.BeginLines();
+    if (in.view.debugView.showTerrainBounds) {
+        DrawTerrainBounds(in);
     }
-    if (ctx.debugView.showLODBounds) {
-        DrawLodBounds(ctx);
+    if (in.view.debugView.showLODBounds) {
+        DrawLodBounds(in);
     }
-    ctx.debugDraw->Flush();
+    in.Draw().Flush();
 }
 
 } // namespace fbzz::scene

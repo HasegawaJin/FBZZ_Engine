@@ -74,7 +74,7 @@ void ApplyDirectLightmaps(const RenderViewInputs& context, RenderPassOutputs& ou
     DrawCall draw = lighting;
     draw.shader = deferred.directLightmapShader;
     draw.vertexCount = 0;
-    draw.constantBuffers[cb::OBJECT] = context.handles.objectCB;
+    draw.constantBuffers[cb::OBJECT] = ReadPart<CommonRenderResources>(context).objectCB;
     draw.constantBuffers[cb::MATERIAL] = deferred.directLightmapTileConstants.Get();
     const auto objects = snapshot.Objects();
     std::array<math::Vector4, DIRECT_LIGHTMAP_MAX_TILES> tiles{};
@@ -82,8 +82,8 @@ void ApplyDirectLightmaps(const RenderViewInputs& context, RenderPassOutputs& ou
     for (const auto& lightmap : snapshot.View().directLightmaps) {
         const auto& object = objects[lightmap.objectIndex];
         const auto& item = snapshot.items[object.firstItem];
-        if (!object.colorEligible || !item.visible || !MatchesView(context, object)
-            || !IsRenderObjectVisible(context, out, object) || !item.Geometry().indexBuffer.IsValid()
+        if (!object.colorEligible || !item.visible || !MatchesView(context.cullingMask, object)
+            || !IsRenderObjectVisible(ViewVisibility{context}, out, object) || !item.Geometry().indexBuffer.IsValid()
             || ResolveGeometryRoute(item.material.capabilities, true) != GeometryRoute::GBuffer
             || item.material.depthBias != 0 || item.material.depthBiasSlope != 0.0f) {
             continue;
@@ -108,7 +108,7 @@ void ApplyDirectLightmaps(const RenderViewInputs& context, RenderPassOutputs& ou
         // ライトマップ用の 2 番目の UV と、ライトマップのアトラス (複数をまとめた 1 枚のテクスチャ) を結び付けて描く。
         draw.vsBuffers[0] = lightmap.uv2;
         draw.textures[srv::ALBEDO] = lightmap.atlas;
-        SubmitCounted(context, out, draw);
+        SubmitCounted(ViewCore{context}, out, draw);
     }
 }
 
@@ -192,16 +192,16 @@ void BindLightingWaterMedium(const RenderViewInputs& ctx, DrawCall& dc)
 /// ライティングの描画コールへ、定数バッファ・水中媒質・クラスターライティング・点光源の影を結び付ける。
 void BindLightingBuffers(const RenderViewInputs& ctx, DrawCall& dc)
 {
-    auto& h = ctx.handles;
+    const auto& common = ReadPart<CommonRenderResources>(ctx);
     const auto& shadow = ReadPart<ShadowResources>(ctx);
     const auto& cluster = ReadPart<ClusterLightResources>(ctx);
-    dc.constantBuffers[cb::CAMERA] = h.frameCB;
-    dc.constantBuffers[cb::LIGHT] = h.lightCB;
+    dc.constantBuffers[cb::CAMERA] = common.frameCB;
+    dc.constantBuffers[cb::LIGHT] = common.lightCB;
     dc.constantBuffers[cb::SHADOW] = shadow.shadowCB;
     dc.constantBuffers[cb::POSTPROC] = ReadPart<PostProcessResources>(ctx).postprocCB;
     // b8: iblIntensity など IBL パラメータを含む AdvancedGraphicsCB
     // iblIntensity == 0.0 のとき HLSL は IBL テクスチャをサンプルせず fallback ambient を使う
-    dc.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
+    dc.constantBuffers[cb::ADVANCED_GRAPHICS] = ReadPart<RenderViewResources>(ctx).advancedGraphicsCB;
     BindLightingWaterMedium(ctx, dc);
     // b9 + t29/t30: クラスタライティング。Legacy モードのときは束縛しない。b9 が未束縛だと clusterLightMode が 0 (= Legacy) として読まれ、シェーダーは b3 の固定長配列へフォールバックするため従来と完全に同じ経路になる。
     // クラスターライティング (画面を小さな区画に分けて、区画ごとに当たる光のリストを持つ方式) の資源を結び付ける。旧方式のときは結び付けない。

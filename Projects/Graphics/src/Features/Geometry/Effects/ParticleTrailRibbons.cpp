@@ -13,6 +13,7 @@
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/Frame/Constants/TrailConstantsCB.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 
 namespace fbzz::renderer::particle_draw {
 
@@ -25,7 +26,7 @@ void DrawParticleTrailRibbons(const RenderParticleInput& emitter, ParticleDrawRa
 {
     // 粒子ごとの履歴の点から、連続した帯 (リボン) を作って描く。ビルボードを点に並べる方式では、太くすると粒の連なりが目立つため、折れ線として帯を張る。色は帯の長さ方向に colorStart から colorEnd へ変わる。粒子ごとの色のばらつきは、1 回の描画命令にまとめる都合で反映されない。
     auto& resources = ctx.resources;
-    auto& h = ctx.handles;
+    const auto& common = ReadPart<CommonRenderResources>(ctx);
     const auto& trailResources = ReadPart<TrailResources>(ctx);
     // 帯を描くシェーダー・PSO・テクスチャが無ければ描けないので戻る。粒子が 0 個のときも描くものが無い。
     if (!trailResources.trailShader.IsValid() || !trailResources.trailPSO.IsValid() || !emitter.runtime.texture.IsValid()) {
@@ -81,10 +82,10 @@ void DrawParticleTrailRibbons(const RenderParticleInput& emitter, ParticleDrawRa
     dc.shader       = trailResources.trailShader;
     dc.pipelineState = trailResources.trailPSO;
     dc.layer        = renderer::RenderLayer::TRANSPARENT_LAYER;
-    dc.constantBuffers[cb::CAMERA] = h.frameCB;
+    dc.constantBuffers[cb::CAMERA] = common.frameCB;
     dc.constantBuffers[cb::MATERIAL] = ribbonCB;
     dc.textures[srv::ALBEDO]  = emitter.runtime.texture;
-    SubmitCounted(ctx, out, dc);
+    SubmitCounted(ViewCore{ctx}, out, dc);
 }
 
 } // namespace fbzz::renderer::particle_draw

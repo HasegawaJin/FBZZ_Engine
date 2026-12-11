@@ -215,7 +215,7 @@ private:
         const WaterComponent& water = *c.water;
         input.layer = static_cast<uint32_t>(m_scene.GetGameObject(c.entity)->layer);
         const uint64_t entityKey = (static_cast<uint64_t>(c.entity.generation) << 32u) | c.entity.index;
-        input.selected = m_context.settings.IsSelected(c.entity.index, c.entity.generation)
+        input.selected = m_context.settings.selection.IsSelected(c.entity.index, c.entity.generation)
             || m_selectedZoneOwners.contains(entityKey);
         input.margin = c.margin;
         PopulateWaterGeometry(input, water, *c.mesh, c.splineSurface, c.horizonSurface, c.buildSurfaceClusters);

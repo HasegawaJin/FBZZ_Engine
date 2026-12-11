@@ -19,13 +19,13 @@ namespace fbzz::renderer {
 static_assert(sizeof(Vertex) == 60 && offsetof(Vertex, position) == 0
     && offsetof(Vertex, normal) == 12 && offsetof(Vertex, color) == 44);
 
-void RayReflectionPass::Setup(PassBuilder& builder, const RenderViewInputs& context) const
+void RayReflectionPass::Setup(PassBuilder& builder) const
 {
     using Purpose = RenderResourceAccessPurpose;
     builder.Read(resname::GBUFFER, Purpose::SHADER_READ)
            .WriteBlackboard(bbkey::RAY_REFLECTION_DISPATCHED)
            .WriteBlackboard(bbkey::RAY_REFLECTION_RESULT);
-    if (context.IsScreenFirstReflectionPlanned()) {
+    if (m_screenFirstReflection) {
         builder.Read(resname::SSR_RESULT, Purpose::SHADER_READ).ReadBlackboardIfWritten(bbkey::SSR_DISPATCH_RECORDED);
     }
     builder.Read(resname::RAY_REFLECTION_IRRADIANCE, Purpose::SHADER_READ);
@@ -35,7 +35,7 @@ void RayReflectionPass::Setup(PassBuilder& builder, const RenderViewInputs& cont
         builder.Read(resname::RAY_REFLECTION_LIGHT_PROBE0, Purpose::SHADER_READ);
         builder.Read(resname::RAY_REFLECTION_LIGHT_PROBE1, Purpose::SHADER_READ);
         for (size_t slot = 0; slot < 2; ++slot) {
-            if (context.lightProbeVisibility[slot].IsValid()) {
+            if (m_probeVisibility[slot]) {
                 builder.Read(IndexedResourceName(resname::RAY_REFLECTION_PROBE_VISIBILITY_PREFIX, slot), Purpose::SHADER_READ);
             }
         }
@@ -104,17 +104,16 @@ void FillReflectionLightingConstants(RayReflectionConstants& constants, const Ra
 }
 
 /// 反射の定数を、カメラ・品質・ライティング・シーンから組み立てる。
-/// @param[in] context 描画文脈。
+/// @param[in] in パスが読む部品。
 /// @param[in] camera カメラの基底。
 /// @param[in] input 定数を決めるシーン・ライティングなどの入力。
 /// @return 組み立てた定数。画像バインドに依存する iblReady と半解像度の幅・高さは呼び出し側が埋める。
-RayReflectionConstants MakeReflectionConstants(const RenderViewInputs& context, const RayDebugConstants& camera,
+RayReflectionConstants MakeReflectionConstants(const RayReflectionPass::Inputs& in, const RayDebugConstants& camera,
     const ReflectionConstantsInput& input)
 {
     const auto& lighting = input.lighting;
     RayReflectionConstants constants{};
-    const auto quality = IsHybridQualityValid(context.settings.hybridQuality)
-        ? context.settings.hybridQuality : HybridQualitySettings{};
+    const auto quality = IsHybridQualityValid(in.hybrid) ? in.hybrid : HybridQualitySettings{};
     constants.sampleCount = quality.reflectionSamples;
     constants.cameraPosition = camera.cameraPosition;
     constants.cameraRight = camera.cameraRight;
@@ -125,17 +124,17 @@ RayReflectionConstants MakeReflectionConstants(const RenderViewInputs& context, 
     constants.farDistance = camera.farDistance;
     constants.maxDistance = quality.maxTraceDistance > 0 ? quality.maxTraceDistance : camera.farDistance;
     constants.traceDistanceLimited = quality.maxTraceDistance > 0 ? 1u : 0u;
-    constants.width = context.width;
-    constants.height = context.height;
-    constants.traceWidth = context.width;
-    constants.traceHeight = context.height;
+    constants.width = in.layout.width;
+    constants.height = in.layout.height;
+    constants.traceWidth = in.layout.width;
+    constants.traceHeight = in.layout.height;
     constants.instanceCount = input.scene.instanceCount;
     constants.incomplete = input.incomplete;
-    constants.frameIndex = static_cast<uint32_t>(context.frameStamp);
+    constants.frameIndex = static_cast<uint32_t>(in.passInputs.frameStamp);
     constants.sceneLighting = lighting.sceneLighting;
     constants.diffuseIndirectEnabled = lighting.diffuseIndirectEnabled ? 1u : 0u;
-    constants.reflectionResolveEnabled = context.externalReflectionResolvePlanned ? 1u : 0u;
-    constants.reflectionSsrEnabled = context.resources.Get(input.ssrResult) ? 1u : 0u;
+    constants.reflectionResolveEnabled = in.screenSpace.externalReflectionResolvePlanned ? 1u : 0u;
+    constants.reflectionSsrEnabled = in.core.Resources().Get(input.ssrResult) ? 1u : 0u;
     constants.glassEnabled = lighting.glassEnabled ? 1u : 0u;
     constants.glassBoundaryLimit = constants.glassEnabled ? quality.glassBoundaryLimit : 0u;
     constants.hybridPolicyFlags = (input.scene.hybridCandidatePolicy ? 1u : 0u) | (quality.glassStochastic ? 2u : 0u);
@@ -147,23 +146,23 @@ RayReflectionConstants MakeReflectionConstants(const RenderViewInputs& context, 
         && lighting.provenAirOrigin.z == camera.cameraPosition.z ? 1u : 0u;
     FillReflectionLightingConstants(constants, lighting);
     constants.writeMetadata = input.reconstruction ? 1u : 0u;
-    constants.jitterNdcX = context.taaJitterNdcX;
-    constants.jitterNdcY = context.taaJitterNdcY;
-    const auto& light = context.Lighting().lightData;
-    constants.lightDirection = {light.lightDir.x, light.lightDir.y, light.lightDir.z, context.Lighting().shadowStrength};
+    constants.jitterNdcX = in.layout.taaJitterNdcX;
+    constants.jitterNdcY = in.layout.taaJitterNdcY;
+    const auto& light = in.passInputs.Lighting().lightData;
+    constants.lightDirection = {light.lightDir.x, light.lightDir.y, light.lightDir.z, in.passInputs.Lighting().shadowStrength};
     constants.lightColorIntensity = {light.lightColor.x, light.lightColor.y, light.lightColor.z, light.lightIntensity};
     constants.ambientRadiance = {light.ambientColor.x, light.ambientColor.y, light.ambientColor.z, 0};
     return constants;
 }
 
 /// 半解像度の生反射テクスチャが使える形なら、出力へ結び付けてトレース解像度を半分にする。
-void BindHalfRawOutput(PassResources& resources, const RenderViewInputs& context, ComputeCall& call,
+void BindHalfRawOutput(PassResources& resources, const RayReflectionPass::Inputs& in, ComputeCall& call,
     RayReflectionConstants& constants)
 {
     const auto halfRawHandle = resources.Texture(resname::RAY_REFLECTION_HALF_RAW);
-    const auto* halfRaw = context.resources.Get(halfRawHandle);
-    if (halfRaw && halfRaw->GetWidth() == context.width / 2 + context.width % 2
-        && halfRaw->GetHeight() == context.height / 2 + context.height % 2
+    const auto* halfRaw = in.core.Resources().Get(halfRawHandle);
+    if (halfRaw && halfRaw->GetWidth() == in.layout.width / 2 + in.layout.width % 2
+        && halfRaw->GetHeight() == in.layout.height / 2 + in.layout.height % 2
         && halfRaw->GetBindlessIndex() != INVALID_BINDLESS_INDEX
         && halfRaw->GetBindlessUavIndex() != INVALID_BINDLESS_INDEX) {
         call.uavOutputs[uav::RAY_REFLECTION_HALF] = halfRawHandle;
@@ -173,16 +172,16 @@ void BindHalfRawOutput(PassResources& resources, const RenderViewInputs& context
 }
 
 /// GBuffer・SSR・IBL・ライトプローブ・光源表・環境の入力を呼び出しへ結び付ける。
-void BindReflectionInputs(PassResources& resources, const RenderViewInputs& context,
+void BindReflectionInputs(PassResources& resources, ResourceManager& gpu,
     const RayReflectionLightingResources& lighting, ResourceHandle<TextureTag> ssrResult,
     RayReflectionConstants& constants, ComputeCall& call)
 {
     const auto gbuffer = resources.Target(resname::GBUFFER);
-    call.srvInputs[srv::GBUFFER0] = context.resources.RenderTargets().GetColorTexture(gbuffer, 0);
-    call.srvInputs[srv::GBUFFER1] = context.resources.RenderTargets().GetColorTexture(gbuffer, 1);
-    call.srvInputs[srv::DEPTH] = context.resources.RenderTargets().GetDepthTexture(gbuffer);
+    call.srvInputs[srv::GBUFFER0] = gpu.RenderTargets().GetColorTexture(gbuffer, 0);
+    call.srvInputs[srv::GBUFFER1] = gpu.RenderTargets().GetColorTexture(gbuffer, 1);
+    call.srvInputs[srv::DEPTH] = gpu.RenderTargets().GetDepthTexture(gbuffer);
     if (constants.glassEnabled) {
-        call.srvInputs[srv::GBUFFER_EMISSION] = context.resources.RenderTargets().GetColorTexture(gbuffer, 2);
+        call.srvInputs[srv::GBUFFER_EMISSION] = gpu.RenderTargets().GetColorTexture(gbuffer, 2);
     }
     if (constants.reflectionSsrEnabled) {
         call.srvInputs[srv::SCREEN_REFLECTION] = ssrResult;
@@ -232,47 +231,48 @@ void BindReflectionScene(PassResources& resources, const RaySceneGpu& scene, Com
 
 } // namespace
 
-void RayReflectionPass::Execute(PassResources& resources, const RenderViewInputs& context, RenderPassOutputs&)
+void RayReflectionPass::Run(PassResources& resources, const Inputs& in, RenderPassOutputs&)
 {
+    auto& gpu = in.core.Resources();
     resources.Blackboard(bbkey::RAY_REFLECTION_DISPATCHED) = false;
     if (m_reconstruction) {
         m_reconstruction->rawSucceeded = false;
         m_reconstruction->temporalSucceeded = false;
     }
     RayDebugConstants camera{};
-    if (!MakeRayDebugCameraConstants(context.camera, camera)) {
+    if (!MakeRayDebugCameraConstants(in.core.GetCamera(), camera)) {
         return;
     }
-    const auto ssrResult = context.IsScreenFirstReflectionPlanned() && resources.Blackboard(bbkey::SSR_DISPATCH_RECORDED)
+    const auto ssrResult = in.screenSpace.IsScreenFirstReflectionPlanned() && resources.Blackboard(bbkey::SSR_DISPATCH_RECORDED)
         ? resources.Texture(resname::SSR_RESULT) : ResourceHandle<TextureTag>{};
-    auto constants = MakeReflectionConstants(context, camera,
+    auto constants = MakeReflectionConstants(in, camera,
         {m_scene, m_lighting, m_incomplete, m_reconstruction != nullptr, ssrResult});
     ComputeCall call;
     call.shader = m_shader;
     call.constantBuffers[cb::RAY_REFLECTION] = m_constants;
-    call.constantBuffers[cb::ADVANCED_GRAPHICS] = context.handles.advancedGraphicsCB;
+    call.constantBuffers[cb::ADVANCED_GRAPHICS] = in.view.advancedGraphicsCB;
     call.uavOutputs[uav::RAY_RESULT] = resources.Texture(m_reconstruction ? resname::EXTERNAL_REFLECTION_RAW : resname::EXTERNAL_REFLECTION_RESULT);
     if (m_reconstruction && m_halfRaw.IsValid()) {
-        BindHalfRawOutput(resources, context, call, constants);
+        BindHalfRawOutput(resources, in, call, constants);
     }
     resources.Blackboard(bbkey::RAY_REFLECTION_RESULT) = call.uavOutputs[uav::RAY_RESULT];
     if (m_reconstruction) {
         call.uavBuffers[StructuredUavIndex(uav::RAY_REFLECTION_METADATA)] = resources.StructuredBuffer(resname::RAY_REFLECTION_SURFACE);
     }
-    BindReflectionInputs(resources, context, m_lighting, ssrResult, constants, call);
-    context.resources.Update(m_constants, &constants, sizeof(constants));
-    call.dispatchX = (context.width + 7) / 8;
-    call.dispatchY = (context.height + 7) / 8;
+    BindReflectionInputs(resources, gpu, m_lighting, ssrResult, constants, call);
+    gpu.Update(m_constants, &constants, sizeof(constants));
+    call.dispatchX = (in.layout.width + 7) / 8;
+    call.dispatchY = (in.layout.height + 7) / 8;
     if (m_scene.instanceCount) {
         BindReflectionScene(resources, m_scene, call);
     }
     const auto gbuffer = resources.Target(resname::GBUFFER);
     if (!call.shader.IsValid() || !call.uavOutputs[uav::RAY_RESULT].IsValid() || !gbuffer.IsValid()
         || !call.srvInputs[srv::GBUFFER0].IsValid() || !call.srvInputs[srv::GBUFFER1].IsValid() || !call.srvInputs[srv::DEPTH].IsValid()
-        || (constants.glassEnabled && !context.resources.Get(call.srvInputs[srv::GBUFFER_EMISSION]))) {
+        || (constants.glassEnabled && !gpu.Get(call.srvInputs[srv::GBUFFER_EMISSION]))) {
         return;
     }
-    const bool dispatched = context.commands.TryDispatch(call, context.resources);
+    const bool dispatched = in.core.Commands().TryDispatch(call, gpu);
     resources.Blackboard(bbkey::RAY_REFLECTION_DISPATCHED) = dispatched;
     if (m_reconstruction) {
         m_reconstruction->rawSucceeded = dispatched;
@@ -281,5 +281,7 @@ void RayReflectionPass::Execute(PassResources& resources, const RenderViewInputs
         }
     }
 }
+
+FBZZ_DEFINE_PASS_WITH(RayReflectionPass, FBZZ_GRAPHICS_API);
 
 }

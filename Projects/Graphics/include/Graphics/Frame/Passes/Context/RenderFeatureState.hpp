@@ -1,5 +1,5 @@
 /// @file    RenderFeatureState.hpp
-/// @brief   機能別のビュー単位の計画と状態 (画面空間・レイトレ・水・スキニング) と、粒子描画の記録の型。
+/// @brief   機能別のビュー単位の計画と状態 (画面空間・水・スキニング) と、粒子描画の記録の型。
 /// @author  Hasegawa Jin
 /// @date    2026-12-06
 #pragma once
@@ -40,20 +40,6 @@ struct RenderScreenSpaceState {
     bool gtaoActive = false; ///< 設定上 GTAO を使うかどうか (RenderSettings::IsGtaoActive と同じ)。
     /// @note 生きた SSR 資源と pass override を確認した当該ビューの graph 宣言条件。
     [[nodiscard]] bool IsScreenFirstReflectionPlanned() const { return externalReflectionResolvePlanned && ssrPassPlanned; }
-};
-
-/// @brief レイ反射・参照パストレーシングのビュー単位の計画。
-/// @note RenderViewInputs が束ねる基底型の 1 つ。ビューを組む側だけが書き、Execute からは書かない。
-/// @note ディスパッチの成否は Execute の結果なので、ブラックボード (RayTracingBlackboardKeys.hpp) が持つ。
-/// @note 通常経路 (合成・ライティング) が読む計画値は RT の名前を持たない中立名で、RenderScreenSpaceState (externalReflectionPlanned など) と RenderViewLayout (dedicatedViewActive) にある。
-/// @see Docs/design/graphics-library.md
-struct RenderRayTracingState {
-    /// @note Reference Path の照明・深度がこのビューで有効な場合のみ true。
-    bool rayPathPlanned = false; ///< 参照パストレーシングに必要な照明と深度が当該ビューで有効な見込みかどうか。
-    /// @note hit の照明へ未対応の天候・空間プローブが有効な場合は false。
-    bool rayHitLightingSupported = true; ///< ビューの天候・プローブをレイ交差点の照明で扱えるかどうか。
-    /// @note Reference は経路を自ら積分するため、Raster 用プローブの準備状態では縮退しない。
-    bool rayPathLightingSupported = true; ///< ラスター用プローブとは独立した参照パスの照明条件を満たすかどうか。
 };
 
 /// @brief 水面受光・水面界面マスクのビュー単位の計画。

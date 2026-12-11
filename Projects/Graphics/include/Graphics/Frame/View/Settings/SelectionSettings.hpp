@@ -62,6 +62,20 @@ struct SelectionSettings {
     /// @note ランタイムの輪郭要求。エディタ選択とは別の RT (objectMask) へ描かれ、
     /// @note 見た目は CustomPostProcess のシェーダーが決める。ProjectSettings へは保存しない。
     std::vector<RenderObjectMaskRequest> objectMaskRequests;
+
+    /// @brief エディターで選択中か (selectedObjects は選択の子孫も含む)。
+    /// @param[in] index 調べる Entity の番号。
+    /// @param[in] generation 調べる Entity の世代。
+    /// @return selectedObjects に同じ番号・世代があれば true。
+    [[nodiscard]] bool IsSelected(uint32_t index, uint32_t generation) const
+    {
+        for (const RenderSelectionID& selected : selectedObjects) {
+            if (selected.index == index && selected.generation == generation) {
+                return true;
+            }
+        }
+        return false;
+    }
 };
 
 /// @brief SelectionSettings の項目一覧。

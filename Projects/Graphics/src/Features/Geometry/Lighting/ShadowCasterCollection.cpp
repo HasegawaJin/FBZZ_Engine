@@ -127,14 +127,14 @@ void ShadowCasterCollector::Collect(std::vector<ShadowCaster>& outCasters, bool 
     // 物体 1 つを調べて、影を落とすメッシュ項目を outCasters へ足す関数 (ラムダ)。
     const auto collectObject = [&](const RenderObject& object) {
         // 指定した種類 (静的/スキン) と違う物体、このビューに映らない物体、影を落とさない設定の物体、色を描けない物体は対象外。
-        if (object.skinned != skinned || !MatchesView(ctx, object) || !object.castShadows || !object.colorEligible) {
+        if (object.skinned != skinned || !MatchesView(ctx.cullingMask, object) || !object.castShadows || !object.colorEligible) {
             return;
         }
         // 物体を囲む境界球。半径が 0 以下なら境界が分からないとして扱う (hasBounds が false)。
         const auto bounds = RenderBounds(ctx, object);
         const bool hasBounds = bounds.radius > 0.0f;
         // 描画距離の外にある物体は、影も落とさない。
-        if (hasBounds && !renderer::IsWithinDrawDistance(CullingView(ctx),
+        if (hasBounds && !renderer::IsWithinDrawDistance(CullingView(ViewVisibility{ctx}),
             { bounds.center, bounds.radius, DrawDistance(ctx, object) })) {
             return;
         }

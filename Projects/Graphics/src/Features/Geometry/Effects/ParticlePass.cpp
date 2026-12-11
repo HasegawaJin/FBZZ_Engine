@@ -39,7 +39,7 @@ void DrawParticleEmitter(const RenderParticleInput& emitter, const RenderViewInp
     // エミッターの境界球が、他の物体に隠れて見えない (遮蔽カリング) なら描かない。ただし GPU 粒子は動きだけ進める。
     const float boundsRadius = emitter.boundsRadius > 0.0f
         ? emitter.boundsRadius + (std::max)(context.cullingBoundsPadding, 0.0f) : 0.0f;
-    if (IsViewOccluded(context, emitter.boundsCenter, boundsRadius)) {
+    if (IsViewOccluded(ViewVisibility{context}, emitter.boundsCenter, boundsRadius)) {
         ++out.statsOcclusionCulled;
         ++out.statsParticleCulled;
         if (emitter.gpu) {

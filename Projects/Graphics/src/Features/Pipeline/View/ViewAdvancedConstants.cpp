@@ -143,10 +143,9 @@ void PrepareAdvancedConstants(RenderViewInputs& passCtx, RenderViewResources& vi
 {
     // 拡張グラフィックスの定数 (IBL・SSR・体積光・露出・TAA・モーションブラー・GTAO・接触影・レンズフレア・天候・前フレームの行列など) をまとめて作り、GPU へ書く。
     // 呼ばれる時期: ビューの描画の準備で、毎フレーム。TAA の feedback だけは、実際の履歴が決まる直前に別に更新する。
-    // 対応判定は定数バッファの到着前から固定し、ビュー間で共有する Probe の bake 完了と Reference を切り離す。
-    // レイトレーシングで使えるライティングかを判定する (雨や水たまりがあると対象外)。
-    passCtx.rayPathLightingSupported = input.weatherWetness == 0.0f && input.weatherPuddle == 0.0f;
-    passCtx.rayHitLightingSupported = passCtx.rayPathLightingSupported && !input.reflectionProbeSelected;
+    // 天候が材質の見え方を変えるかは定数バッファの到着前から固定し、ビュー間で共有する Probe の bake 完了とは切り離す。
+    // 雨や水たまりがあると、材質を決まった式で照らすだけの経路 (レイトレーシングの参照パスなど) は対象外になる。
+    passCtx.weatherAltersSurfaces = input.weatherWetness != 0.0f || input.weatherPuddle != 0.0f;
     const auto& rs = passCtx.settings;
     const auto& camera = passCtx.camera;
     auto& passHandles = passCtx.handles;
@@ -171,8 +170,6 @@ void PrepareAdvancedConstants(RenderViewInputs& passCtx, RenderViewResources& vi
     if (iblResourcesReady && prepareProbes) {
         prepareProbes(agData);
     }
-    passCtx.rayHitLightingSupported = passCtx.rayHitLightingSupported
-        && agData.probeVolumes[0].intensity <= 0.0f && agData.probeVolumes[1].intensity <= 0.0f;
     // 作った定数を GPU へ書き、後で TAA が使うため控えも保存する。
     passCtx.resources.Update(viewTargets.advancedGraphicsCB, &agData, sizeof(AdvancedGraphicsCB));
     viewTargets.advancedGraphicsSnapshot = agData;

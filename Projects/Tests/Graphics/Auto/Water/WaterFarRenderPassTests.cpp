@@ -732,7 +732,7 @@ TEST_F(WaterFarRenderPassTest, RejectsUnprovenOccludersBeforeResolvingNativeMesh
         renderer::PrepareViewOcclusion(context, activePasses);
 
         if (index == 0) {
-            EXPECT_TRUE(renderer::IsViewOcclusionCurrent(context));
+            EXPECT_TRUE(renderer::IsViewOcclusionCurrent(renderer::ViewVisibility{context}));
             EXPECT_FALSE(culler->TestAndRaster({0,0,20}, 0.05f));
         } else {
             EXPECT_EQ(backend.threadChecks, 0u);
@@ -838,8 +838,8 @@ TEST_F(WaterFarRenderPassTest, RejectsSameVersionCullerReplacementDuringNativePr
         backend.afterCpuFrameWait = {};
         backend.renderThread = true;
         ASSERT_TRUE(replaced);
-        EXPECT_FALSE(renderer::IsViewOcclusionCurrent(context));
-        EXPECT_FALSE(renderer::IsViewOccluded(context, {0,0,20}, 0.01f));
+        EXPECT_FALSE(renderer::IsViewOcclusionCurrent(renderer::ViewVisibility{context}));
+        EXPECT_FALSE(renderer::IsViewOccluded(renderer::ViewVisibility{context}, {0,0,20}, 0.01f));
         EXPECT_TRUE(replacement->TestAndRaster({3,0,20}, 0.01f));
     }
 }
@@ -1545,7 +1545,7 @@ TEST_F(WaterFarRenderPassTest, HeightFieldBoxFacesPreserveTheSixFaceDepthReferen
                     context.taaJitterNdcX = JITTERS[jitter].x;
                     context.taaJitterNdcY = JITTERS[jitter].y;
                     renderer::PrepareViewOcclusion(context);
-                    ASSERT_TRUE(renderer::IsViewOcclusionCurrent(context));
+                    ASSERT_TRUE(renderer::IsViewOcclusionCurrent(renderer::ViewVisibility{context}));
                     reference->Reset(camera, context.taaJitterNdcX, context.taaJitterNdcY);
                     // The independent reference submits all six fixed box faces and deliberately performs no facing optimization.
                     for (const auto& face : BOX_FACES)
@@ -1648,7 +1648,7 @@ TEST_F(WaterFarRenderPassTest, OverlappingHeightFieldColumnsPreserveTheSixFaceDe
                 context.taaJitterNdcX = jitter.x;
                 context.taaJitterNdcY = jitter.y;
                 renderer::PrepareViewOcclusion(context);
-                ASSERT_TRUE(renderer::IsViewOcclusionCurrent(context));
+                ASSERT_TRUE(renderer::IsViewOcclusionCurrent(renderer::ViewVisibility{context}));
                 reference->Reset(camera,jitter.x,jitter.y);
                 for (size_t column = 0; column < columns.size(); ++column) {
                     SCOPED_TRACE("column=" + std::to_string(column));

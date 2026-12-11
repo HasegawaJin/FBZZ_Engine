@@ -11,6 +11,8 @@
 #include <Math/Geometry/Frustum.hpp>
 #include <cstdint>
 #include <span>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 
 namespace fbzz::renderer::instancing {
 /// @brief 1 回の描画で共通のパス設定。対象の選別方法と、そのビューで必要な入力を組にする。
@@ -34,7 +36,7 @@ struct InstancePassPlan {
 
     ResourceHandle<ConstantBufferTag> CameraBuffer(const RenderViewInputs& context) const
     {
-        return pass == InstancePass::SHADOW ? lightFrame : context.handles.frameCB;
+        return pass == InstancePass::SHADOW ? lightFrame : ReadPart<CommonRenderResources>(context).frameCB;
     }
 
     static bool All(const RenderInstanceInput&, bool, uint64_t) { return true; }

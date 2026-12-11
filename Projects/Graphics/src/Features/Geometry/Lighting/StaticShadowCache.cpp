@@ -14,6 +14,7 @@
 #include <vector>
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 
 namespace fbzz::renderer::shadow_detail {
 
@@ -33,13 +34,13 @@ void UpdateStaticShadowCascade(const RenderViewInputs& ctx, RenderPassOutputs& o
     frame.cameraPos = cascade.eyePos;
     frame.isOrthographic = 1.0f;
     frame.cameraPassFlag = 1.0f;
-    const auto& h = ctx.handles;
-    ctx.resources.Update(h.frameCB, &frame, sizeof(frame));
+    const auto& common = ReadPart<CommonRenderResources>(ctx);
+    ctx.resources.Update(common.frameCB, &frame, sizeof(frame));
     EmitShadowCasters(ctx, out, casters, {cascadeIndex, false, cascade.viewProjection,
         cascade.viewportSize, ShadowCasterFilter::STATIC_ONLY});
     // 準備済みの GPU 選択は無い (空の batch は現在のシーンと一致しないので CPU の選択へ戻る)。
     const PreparedTerrainShadowBatch noBatch{};
-    const TerrainShadowHandles terrainHandles{ReadPart<ShadowResources>(ctx).shadowShader, h.defaultPSO, h.frameCB, h.objectCB};
+    const TerrainShadowHandles terrainHandles{ReadPart<ShadowResources>(ctx).shadowShader, common.defaultPSO, common.frameCB, common.objectCB};
     const TerrainShadowSelection terrainSelection{&noBatch, 0, {}, &cascade.viewProjection, false, TerrainShadowCasterFilter::STATIC_ONLY};
     SubmitTerrainShadowBatchView(ctx, out, cascade.frustum, terrainHandles, terrainSelection);
 }
@@ -69,9 +70,9 @@ uint64_t StaticMeshContentKey(const ShadowCaster& caster, uint64_t vertexVersion
 bool PunctualCacheResourcesReady(const RenderViewInputs& ctx, ResourceHandle<TextureTag> depth)
 {
     auto& resources = ctx.resources;
-    return resources.Get(depth) && resources.Get(ctx.handles.depthCopyShader) && resources.Get(ctx.handles.defaultPSO)
-        && resources.Get(ReadPart<ShadowResources>(ctx).shadowShader) && resources.Get(ctx.handles.frameCB)
-        && resources.Get(ctx.handles.objectCB) && ctx.info.GetCapabilities().depthRegionClear;
+    return resources.Get(depth) && resources.Get(ReadPart<CommonRenderResources>(ctx).depthCopyShader) && resources.Get(ReadPart<CommonRenderResources>(ctx).defaultPSO)
+        && resources.Get(ReadPart<ShadowResources>(ctx).shadowShader) && resources.Get(ReadPart<CommonRenderResources>(ctx).frameCB)
+        && resources.Get(ReadPart<CommonRenderResources>(ctx).objectCB) && ctx.info.GetCapabilities().depthRegionClear;
 }
 
 std::array<uint64_t, kMaxShadowCascades> StaticShadowContentKeys(const RenderViewInputs& ctx,
@@ -194,7 +195,7 @@ void RedrawStaticPunctualTile(const RenderViewInputs& ctx, RenderPassOutputs& ou
     lightFrame.viewProjection = view.viewProjection;
     lightFrame.view = view.view;
     lightFrame.cameraPos = view.eyePos;
-    resources.Update(ctx.handles.frameCB, &lightFrame, sizeof(lightFrame));
+    resources.Update(ReadPart<CommonRenderResources>(ctx).frameCB, &lightFrame, sizeof(lightFrame));
     EmitShadowCasters(ctx, out, casters, {static_cast<int>(viewIndex), true, view.viewProjection, view.viewportSize,
         ShadowCasterFilter::STATIC_ONLY});
 }

@@ -179,7 +179,7 @@ bool WaterPatchVisitor::IsOccluded(const math::Vector3& low, const math::Vector3
     bool includedInStatistics)
 {
     // パッチの箱が、手前の不透明な物に隠れているかを返す。別カメラのときは遮蔽判定を使わない。隠れているときは、統計に数える。
-    if (m_options.cameraOverride || !IsViewAabbOccluded(m_ctx, m_cb.worldMatrix, low, high, margin)) {
+    if (m_options.cameraOverride || !IsViewAabbOccluded(ViewVisibility{m_ctx}, m_cb.worldMatrix, low, high, margin)) {
         return false;
     }
     if (m_options.countStatistics && includedInStatistics) {

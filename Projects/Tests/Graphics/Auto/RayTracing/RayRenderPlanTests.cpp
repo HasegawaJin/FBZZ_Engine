@@ -380,7 +380,6 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
             rendering.BindPassHandles(gameView, handles);
             sceneContext.iblIrradiance = sceneContext.iblPrefilter = probeTexture;
             context.iblIrradiance = context.iblPrefilter = probeTexture;
-            input.reflectionProbeSelected = (frame & 1u) != 0;
             const float bakedIntensity = frame >= 2 ? 1.0f : 0.0f;
             uint32_t preparedProbeViews = 0;
             const auto prepareProbes = [&](renderer::AdvancedGraphicsCB& data) {
@@ -392,8 +391,7 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
             EXPECT_EQ(renderer::RayTracingView(gameView).path.history.GetSampleCount(), frame);
             renderer::PrepareAdvancedConstants(context, gameView, input, prepareProbes);
             EXPECT_EQ(preparedProbeViews, 2u);
-            EXPECT_TRUE(context.rayPathLightingSupported);
-            EXPECT_EQ(context.rayHitLightingSupported, frame == 0);
+            EXPECT_FALSE(context.weatherAltersSurfaces);
             ++scene->snapshotSerial;
             const auto requestedPlan = renderer::PrepareViewRenderPlan(resources, device, settings, gameView, {shared, handles}, {true, RayTracingRenderExtensions()});
             ASSERT_TRUE(requestedPlan.IsValid());
@@ -418,16 +416,10 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
         // 反射ヒットの照明は、ラスタプローブから独立して完全な Ray テーブルと明示的な未加工の環境を使う。
         settings.modeRequest.mode = renderer::RenderMode::HYBRID;
         settings.modeRequest.rayReflection = true;
-        input.reflectionProbeSelected = false;
         renderer::PrepareAdvancedConstants(context, gameView, input);
         ASSERT_TRUE(renderer::PrepareRayReflectionView(context, gameView, shared,
             {renderer::OpaqueRenderPath::DEFERRED}));
-        input.reflectionProbeSelected = true;
-        renderer::PrepareAdvancedConstants(context, gameView, input);
-        EXPECT_TRUE(renderer::PrepareRayReflectionView(context, gameView, shared,
-            {renderer::OpaqueRenderPath::DEFERRED}));
         EXPECT_TRUE(context.externalReflectionPlanned);
-        input.reflectionProbeSelected = false;
         renderer::PrepareAdvancedConstants(context, gameView, input, [](renderer::AdvancedGraphicsCB& data) {
             data.probeVolumes[0].intensity = 1;
         });
@@ -443,7 +435,7 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
             renderer::EditRayLighting(context.Lighting()).complete = condition != 2;
             renderer::PrepareAdvancedConstants(context, gameView, input);
             EXPECT_FALSE(renderer::PrepareRayPathView(context, gameView, shared));
-            EXPECT_FALSE(context.rayPathPlanned);
+            EXPECT_FALSE(renderer::RayTracingView(gameView).pathPrepared);
             const auto fallback = renderer::PrepareViewRenderPlan(resources, device, settings, gameView, {shared, handles}, {true, RayTracingRenderExtensions()});
             EXPECT_EQ(fallback.effectiveMode, renderer::RenderMode::RASTER);
             EXPECT_EQ(settings.modeRequest.mode, renderer::RenderMode::PATH_TRACING);
@@ -512,8 +504,7 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
         gameView.advancedGraphicsCB = {};
         input.weatherWetness = 0.5f;
         renderer::PrepareAdvancedConstants(context, gameView, input);
-        EXPECT_FALSE(context.rayPathLightingSupported);
-        EXPECT_FALSE(context.rayHitLightingSupported);
+        EXPECT_TRUE(context.weatherAltersSurfaces);
         gameView.advancedGraphicsCB = advancedConstants;
     }
     bundle.imguiRenderer.reset();
@@ -725,8 +716,7 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
             context.width = viewA.width;
             context.height = viewA.height;
             renderer::EditRayLighting(context.Lighting()).complete = true;
-            context.rayPathLightingSupported = true;
-            context.rayHitLightingSupported = true;
+            context.weatherAltersSurfaces = false;
             camera.m_clearMode = renderer::CameraClearMode::SolidColor;
             settings.ibl.enabled = false;
             settings.postProcess.fog.enabled = false;

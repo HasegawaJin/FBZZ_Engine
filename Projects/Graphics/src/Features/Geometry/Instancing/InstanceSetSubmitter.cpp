@@ -30,6 +30,9 @@
 #include <array>
 #include <cstdint>
 #include <vector>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 
 namespace fbzz::renderer::instancing {
 void InstanceSetSubmitter::Submit(const RenderInstanceInput& input,InstanceSource& source,const InstanceView& view,
@@ -113,15 +116,15 @@ void InstanceSetSubmitter::DrawPart(const SetDraw& set,uint32_t partIndex) const
         return;
     }
     if (pass==InstancePass::SHADOW) {
-        SubmitCountedShadow(ctx, out,draw);
+        SubmitCountedShadow(ViewCore{ctx}, out,draw);
         return;
     }
     if (plan.UsesForwardShader() && !part.mesh.material.shaderCapabilities.SupportsGBuffer()) {
         FBZZ_PROFILE_SCOPE("InstanceDraw::CustomResidentForward");
-        SubmitCounted(ctx, out,draw);
+        SubmitCounted(ViewCore{ctx}, out,draw);
         return;
     }
-    SubmitCounted(ctx, out,draw);
+    SubmitCounted(ViewCore{ctx}, out,draw);
 }
 
 bool InstanceSetSubmitter::ShouldDrawPart(const SetDraw& set,const RenderInstancePart& part) const
@@ -166,13 +169,13 @@ DrawCall InstanceSetSubmitter::MakeBaseDraw(const SetDraw& set,const RenderInsta
         ? GetOrCreateMaterialPSO(ctx.resources,BlendMode::OPAQUE_BLEND,material.doubleSided,material.depthBias,material.depthBiasSlope,renderer::MaterialFillMode::SOLID)
         : MaterialPipeline(ctx,material);
     draw.constantBuffers[cb::CAMERA] = m_plan.CameraBuffer(ctx);
-    draw.constantBuffers[cb::OBJECT]=ctx.handles.objectCB;
-    draw.constantBuffers[cb::ADVANCED_GRAPHICS]=ctx.handles.advancedGraphicsCB;
+    draw.constantBuffers[cb::OBJECT]=ReadPart<CommonRenderResources>(ctx).objectCB;
+    draw.constantBuffers[cb::ADVANCED_GRAPHICS]=ReadPart<RenderViewResources>(ctx).advancedGraphicsCB;
     draw.constantBuffers[cb::POSTPROC]=cache.windFrame;
     // インスタンス描画では、位置は配置のバッファーから読むので、物体の定数は単位 (何もしない) にする。ワイヤーフレームの指定だけを入れる。
     PerObjectCB identity{};
     identity.objectParams.y = set.cardWireframe;
-    ctx.resources.Update(ctx.handles.objectCB,&identity,sizeof(identity));
+    ctx.resources.Update(ReadPart<CommonRenderResources>(ctx).objectCB,&identity,sizeof(identity));
     for (size_t i=0;i<material.textures.size();++i) {
         draw.textures[i]=material.textures[i];
     }
@@ -198,7 +201,7 @@ void InstanceSetSubmitter::BindForwardInputs(DrawCall& draw,const RenderInstance
             sourceShader ? sourceShader->GetPath().c_str() : "unavailable shader");
     }
     draw.constantBuffers[cb::MATERIAL]=material.paramsBuffer;
-    draw.constantBuffers[cb::LIGHT]=ctx.handles.lightCB;
+    draw.constantBuffers[cb::LIGHT]=ReadPart<CommonRenderResources>(ctx).lightCB;
     draw.constantBuffers[cb::SHADOW]=ReadPart<ShadowResources>(ctx).shadowCB;
     if (m_plan.pass != InstancePass::CAPTURE) {
         BindForwardShadingResources(draw, ctx);
@@ -303,17 +306,17 @@ bool InstanceSetSubmitter::TrySubmitClusterPart(const SetDraw& set,const RenderI
         PerObjectCB object{};
         object.world = source.rows[slot].world;
         object.worldInvTranspose = source.rows[slot].normal;
-        ctx.resources.Update(ctx.handles.objectCB, &object, sizeof(object));
+        ctx.resources.Update(ReadPart<CommonRenderResources>(ctx).objectCB, &object, sizeof(object));
         auto meshDraw = prototype;
         const MeshletDrawRequest meshRequest{jittered, object.world, meshPass, part.mesh, false,
             ctx.frustumCullingEnabled, false, &clusterView};
         if (TryPrepareMeshletDraw(ctx.resources, ctx.info, ctx.resourceOps, meshRequest, meshDraw)) {
             SubmitMeshletDraw(ctx, out, meshDraw, meshPass);
         } else if (pass == InstancePass::SHADOW) {
-            SubmitCountedShadow(ctx, out, prototype);
+            SubmitCountedShadow(ViewCore{ctx}, out, prototype);
         }
         else {
-            SubmitCounted(ctx, out, prototype);
+            SubmitCounted(ViewCore{ctx}, out, prototype);
         }
     }
     return true;
@@ -351,11 +354,11 @@ void InstanceSetSubmitter::SubmitIndividually(const SetDraw& set,const RenderIns
         object.world = source.rows[slot].world;
         object.worldInvTranspose=pass==InstancePass::VELOCITY ? source.rows[slot].previousWorld : source.rows[slot].normal;
         object.objectParams.y = set.cardWireframe;
-        ctx.resources.Update(ctx.handles.objectCB,&object,sizeof(object));
+        ctx.resources.Update(ReadPart<CommonRenderResources>(ctx).objectCB,&object,sizeof(object));
         if (pass==InstancePass::SHADOW) {
-            SubmitCountedShadow(ctx, out,draw);
+            SubmitCountedShadow(ViewCore{ctx}, out,draw);
         } else {
-            SubmitCounted(ctx, out,draw);
+            SubmitCounted(ViewCore{ctx}, out,draw);
         }
     }
 }

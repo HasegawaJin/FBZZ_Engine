@@ -21,6 +21,8 @@
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 #include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 namespace fbzz::renderer {
 
 using fiber_detail::AdvanceFiberHistory;
@@ -67,9 +69,9 @@ struct FiberDraw {
 void SubmitFiberCall(const FiberPassScope& scope, renderer::DrawCall& call)
 {
     if (scope.mode == FiberPassMode::SHADOW) {
-        SubmitCountedShadow(scope.ctx, scope.out, call);
+        SubmitCountedShadow(ViewCore{scope.ctx}, scope.out, call);
     } else {
-        SubmitCounted(scope.ctx, scope.out, call);
+        SubmitCounted(ViewCore{scope.ctx}, scope.out, call);
     }
 }
 
@@ -101,7 +103,7 @@ bool PrepareFiberPass(const RenderViewInputs& ctx, FiberPassMode mode, const Per
     // カメラ定数 (ビュー・射影行列など) を作って GPU へ書く。影モードでは光源から見た値、それ以外は TAA のジッターを含む通常カメラの値を使う。
     const auto cameraData = lightFrame ? *lightFrame
         : MakeCameraFrameCB(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
-    resources.Update(ctx.handles.frameCB, &cameraData, sizeof(cameraData));
+    resources.Update(ReadPart<CommonRenderResources>(ctx).frameCB, &cameraData, sizeof(cameraData));
     // 描画先をモードごとに決めて設定する。GBuffer・速度・HDR の 3 つで、影と選択マスクは呼び出し側がすでに描画先を設定済み。
     if (mode != FiberPassMode::SHADOW && mode != FiberPassMode::SELECTION) {
         std::string_view target = mode == FiberPassMode::GBUFFER ? resname::GBUFFER
@@ -134,7 +136,7 @@ bool IsFiberCulled(const FiberPassScope& scope, const RenderFiberInput& surface)
     // 通常モードの判定を順に行う。遠すぎる物 (距離カリング) → カメラの視錐台の外 (視錐台カリング) → 他の物に隠れている物 (オクルージョンカリング)。
     // 統計は色パスのときだけ加算する。
     const bool countStats = scope.mode == FiberPassMode::COLOR;
-    if (!IsWithinDrawDistance(CullingView(ctx), {bounds.center, bounds.radius, ctx.hasLayerCullDistances && ctx.cullLayerDistances[surface.layer] > 0 ? ctx.cullLayerDistances[surface.layer] : ctx.cullMaxDistance})) {
+    if (!IsWithinDrawDistance(CullingView(ViewVisibility{ctx}), {bounds.center, bounds.radius, ctx.hasLayerCullDistances && ctx.cullLayerDistances[surface.layer] > 0 ? ctx.cullLayerDistances[surface.layer] : ctx.cullMaxDistance})) {
         if (countStats) {
             ++out.statsDistanceCulled;
         }
@@ -148,7 +150,7 @@ bool IsFiberCulled(const FiberPassScope& scope, const RenderFiberInput& surface)
         return true;
     }
     if (scope.mode != FiberPassMode::SELECTION
-        && IsViewOccluded(ctx, bounds.center, bounds.radius > 0
+        && IsViewOccluded(ViewVisibility{ctx}, bounds.center, bounds.radius > 0
             ? bounds.radius + std::max(ctx.cullingBoundsPadding, 0.0f) : 0)) {
         if (countStats) {
             ++out.statsOcclusionCulled;
@@ -323,9 +325,9 @@ void BindFiberMaterial(renderer::DrawCall& call, const FiberPassScope& scope, co
 /// @brief 色パスの照明用の資源 (光源・影・IBL 環境光) を結び付ける。
 void BindFiberColorResources(renderer::DrawCall& call, const RenderViewInputs& ctx)
 {
-    call.constantBuffers[cb::LIGHT] = ctx.handles.lightCB;
+    call.constantBuffers[cb::LIGHT] = ReadPart<CommonRenderResources>(ctx).lightCB;
     call.constantBuffers[cb::SHADOW] = ReadPart<ShadowResources>(ctx).shadowCB;
-    call.constantBuffers[cb::ADVANCED_GRAPHICS] = ctx.handles.advancedGraphicsCB;
+    call.constantBuffers[cb::ADVANCED_GRAPHICS] = ReadPart<RenderViewResources>(ctx).advancedGraphicsCB;
     BindForwardShadingResources(call, ctx);
     call.textures[srv::SHADOW] = ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
     call.textures[srv::IBL_IRRADIANCE] = ctx.iblIrradiance;
@@ -360,7 +362,7 @@ void BindFiberVelocity(renderer::DrawCall& call, const FiberPassScope& scope, co
     motion.m_motion = {ctx.taaJitterNdcX, ctx.taaJitterNdcY, history.m_valid && (!surface.skinned || surface.validPreviousSkin) ? 1.0f : 0.0f, 0.0f};
     UploadIfChanged(resources, scope.cache.m_motion, scope.cache.m_uploadedMotion, motion);
     call.constantBuffers[cb::FIBER_MOTION] = scope.cache.m_motion;
-    call.constantBuffers[cb::ADVANCED_GRAPHICS] = ctx.handles.advancedGraphicsCB;
+    call.constantBuffers[cb::ADVANCED_GRAPHICS] = ReadPart<RenderViewResources>(ctx).advancedGraphicsCB;
     call.textures[srv::DEPTH] = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
 }
 
@@ -381,8 +383,8 @@ renderer::DrawCall BuildFiberCall(const FiberPassScope& scope, const RenderFiber
         // Deferred は GBuffer の深度を転写済み。DEPTH_SKY (等しい深度も通す) / 読取専用で固有の繊維照明を上書きする。
         call.pipelineState = scope.colorPipeline;
     }
-    call.constantBuffers[cb::CAMERA] = ctx.handles.frameCB;
-    call.constantBuffers[cb::OBJECT] = ctx.handles.objectCB;
+    call.constantBuffers[cb::CAMERA] = ReadPart<CommonRenderResources>(ctx).frameCB;
+    call.constantBuffers[cb::OBJECT] = ReadPart<CommonRenderResources>(ctx).objectCB;
     BindFiberMaterial(call, scope, surface);
     call.constantBuffers[cb::FIBER_FRAME] = scope.cache.m_frame;
     call.constantBuffers[cb::FIBER_CONTACT] = scope.cache.m_contacts;
@@ -527,7 +529,7 @@ void DrawFiberSurface(const FiberPassScope& scope, const RenderFiberInput& surfa
     }
     ChooseBladeDrawStyle(scope, surface, draw, frame);
     // ここまでで決めた値を定数バッファへ書き込む。以降は描画コマンド (DrawCall) に、使うシェーダー・バッファ・テクスチャを順に詰めて提出する。
-    resources.Update(ctx.handles.objectCB, &object, sizeof(object));
+    resources.Update(ReadPart<CommonRenderResources>(ctx).objectCB, &object, sizeof(object));
     UploadIfChanged(resources, scope.cache.m_material, scope.cache.m_uploadedMaterial, surface.material);
     UploadIfChanged(resources, scope.cache.m_frame, scope.cache.m_uploadedFrame, frame);
     auto call = BuildFiberCall(scope, surface, draw, frame);

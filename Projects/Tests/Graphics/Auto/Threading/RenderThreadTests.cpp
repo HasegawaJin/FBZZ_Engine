@@ -1173,7 +1173,7 @@ TEST_F(OwnedSkinningOperationTest, DeformedReadinessReusesLookupWithoutMovingCom
     call.deformationSource = m_resources->Buffers().CreateVertex(&source, sizeof(source), sizeof(source));
     const renderer::PerObjectCB object{};
     const auto submit = [&](renderer::ResourceHandle<renderer::BufferTag> output) {
-        renderer::InstanceBatcher batch(context, outputs, call.shader, call.shader, false);
+        renderer::InstanceBatcher batch(renderer::ViewVisibility{context}, outputs, call.shader, call.shader, false);
         call.vertexBuffer = output;
         m_resources->Update(m_handles.objectCB, &object, sizeof(object));
         const auto operations = m_probe.operations;

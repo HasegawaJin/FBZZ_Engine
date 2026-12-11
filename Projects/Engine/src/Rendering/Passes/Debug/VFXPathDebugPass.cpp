@@ -42,22 +42,22 @@ void AppendSaggedPath(std::vector<math::Vector3>& points, const math::Vector3& f
     }
 }
 
-void DrawPath(const RenderViewInputs& ctx, const std::vector<math::Vector3>& points, bool closed)
+void DrawPath(const DebugLineInputs& in, const std::vector<math::Vector3>& points, bool closed)
 {
     if (points.empty()) {
         return;
     }
-    ctx.debugDraw->Polyline(points, closed, kPathColor);
-    const float distance = (points.front() - ctx.camera.m_position).Length();
+    in.Draw().Polyline(points, closed, kPathColor);
+    const float distance = (points.front() - in.core.GetCamera().m_position).Length();
     const float marker = std::clamp(distance * 0.004f, 0.005f, 0.1f);
     for (const math::Vector3& point : points) {
-        ctx.debugDraw->Box(point, { marker, marker, marker }, kSampleColor);
+        in.Draw().Box(point, { marker, marker, marker }, kSampleColor);
     }
-    ctx.debugDraw->Sphere(points.front(), marker * 3.0f, kEndColor);
+    in.Draw().Sphere(points.front(), marker * 3.0f, kEndColor);
 }
 
 /// @brief Trail (ビーム・リングバッファ) の経路を points へ積んで描く。
-void DrawTrailPath(const RenderViewInputs& ctx, const GameObject& go, const TrailComponent& trail,
+void DrawTrailPath(const DebugLineInputs& in, const GameObject& go, const TrailComponent& trail,
                    std::vector<math::Vector3>& points)
 {
     const Transform& tf = go.transform;
@@ -80,11 +80,11 @@ void DrawTrailPath(const RenderViewInputs& ctx, const GameObject& go, const Trai
                 trail.pointBuffer[static_cast<size_t>(trail.ringHead + i) % capacity].position);
         }
     }
-    DrawPath(ctx, points, false);
+    DrawPath(in, points, false);
 }
 
 /// @brief MeshTrail のサンプル位置 (リングバッファの論理順) を points へ積んで描く。
-void DrawMeshTrailPath(const RenderViewInputs& ctx, const MeshTrailComponent& meshTrail,
+void DrawMeshTrailPath(const DebugLineInputs& in, const MeshTrailComponent& meshTrail,
                        std::vector<math::Vector3>& points)
 {
     points.clear();
@@ -94,28 +94,28 @@ void DrawMeshTrailPath(const RenderViewInputs& ctx, const MeshTrailComponent& me
         points.push_back(
             meshTrail.samples[static_cast<size_t>(meshTrail.sampleHead + i) % capacity].position);
     }
-    DrawPath(ctx, points, false);
+    DrawPath(in, points, false);
 }
 
 /// @brief LineRenderer の点列を、空間に応じてワールド座標へ直して描く。
-void DrawLineRendererPath(const RenderViewInputs& ctx, const GameObject& go, const LineRendererComponent& line,
+void DrawLineRendererPath(const DebugLineInputs& in, const GameObject& go, const LineRendererComponent& line,
                           std::vector<math::Vector3>& points)
 {
     points.clear();
     for (const math::Vector3& p : line.points) {
         points.push_back(line.space == LineSpace::World ? p : LocalToWorld(go.transform, p));
     }
-    DrawPath(ctx, points, line.loop);
+    DrawPath(in, points, line.loop);
 }
 
 /// @brief VFXLine の端点間の垂れ下がる経路を描く。
-void DrawVFXLinePath(const RenderViewInputs& ctx, const GameObject& go, const VFXLineComponent& vfxLine,
+void DrawVFXLinePath(const DebugLineInputs& in, const GameObject& go, const VFXLineComponent& vfxLine,
                      std::vector<math::Vector3>& points)
 {
     const Transform& tf = go.transform;
     points.clear();
-    const GameObject* fromObject = vfxLine.fromEntity.Resolve(ctx.scene);
-    const GameObject* toObject   = vfxLine.toEntity.Resolve(ctx.scene);
+    const GameObject* fromObject = vfxLine.fromEntity.Resolve(in.view.scene);
+    const GameObject* toObject   = vfxLine.toEntity.Resolve(in.view.scene);
     const math::Vector3 from = (fromObject ? fromObject->transform.worldPosition : tf.worldPosition)
         + vfxLine.fromOffset;
     const math::Vector3 to = toObject ? toObject->transform.worldPosition
@@ -123,21 +123,21 @@ void DrawVFXLinePath(const RenderViewInputs& ctx, const GameObject& go, const VF
     const bool lightning = vfxLine.mode == VFXLineMode::Lightning;
     AppendSaggedPath(points, from, to, lightning ? 1 : vfxLine.beamSegments,
                      lightning ? 0.0f : vfxLine.sag);
-    DrawPath(ctx, points, false);
+    DrawPath(in, points, false);
 }
 
 /// @brief VFXBeam の端点間の垂れ下がる経路を描く。
-void DrawVFXBeamPath(const RenderViewInputs& ctx, const VFXBeamComponent& beam, std::vector<math::Vector3>& points)
+void DrawVFXBeamPath(const DebugLineInputs& in, const VFXBeamComponent& beam, std::vector<math::Vector3>& points)
 {
     points.clear();
-    const GameObject* fromObject = beam.fromEntity.Resolve(ctx.scene);
-    const GameObject* toObject   = beam.toEntity.Resolve(ctx.scene);
+    const GameObject* fromObject = beam.fromEntity.Resolve(in.view.scene);
+    const GameObject* toObject   = beam.toEntity.Resolve(in.view.scene);
     const math::Vector3 from = (fromObject ? fromObject->transform.worldPosition : beam.fromPoint)
         + beam.fromOffset;
     const math::Vector3 to = (toObject ? toObject->transform.worldPosition : beam.toPoint)
         + beam.toOffset;
     AppendSaggedPath(points, from, to, beam.segments, beam.sag);
-    DrawPath(ctx, points, false);
+    DrawPath(in, points, false);
 }
 
 } // namespace
@@ -147,36 +147,36 @@ std::string_view VFXPathDebugPass::Name() const
     return "VFXPathDebug";
 }
 
-bool VFXPathDebugPass::IsEnabled(const RenderViewInputs& ctx) const
+bool VFXPathDebugPass::IsEnabled(const Inputs& in) const
 {
-    return ctx.debugView.showVFXPaths && !ctx.settings.selection.selectedObjects.empty();
+    return in.view.debugView.showVFXPaths && !in.selection.selectedObjects.empty();
 }
 
-void VFXPathDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void VFXPathDebugPass::Run(renderer::PassResources&, const Inputs& in, renderer::RenderPassOutputs&)
 {
-    ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
-    for (auto& go : ctx.scene.GameObjects()) {
-        if (!go.activeInHierarchy() || !IsSelectedForDebug(go, ctx)) {
+    in.BeginLines();
+    for (auto& go : in.view.scene.GameObjects()) {
+        if (!go.activeInHierarchy() || !IsSelectedForDebug(go, in.selection)) {
             continue;
         }
 
         if (const auto* trail = go.GetComponent<TrailComponent>(); trail && trail->enabled) {
-            DrawTrailPath(ctx, go, *trail, m_points);
+            DrawTrailPath(in, go, *trail, m_points);
         }
         if (const auto* meshTrail = go.GetComponent<MeshTrailComponent>(); meshTrail && !meshTrail->samples.empty()) {
-            DrawMeshTrailPath(ctx, *meshTrail, m_points);
+            DrawMeshTrailPath(in, *meshTrail, m_points);
         }
         if (const auto* line = go.GetComponent<LineRendererComponent>(); line && line->enabled) {
-            DrawLineRendererPath(ctx, go, *line, m_points);
+            DrawLineRendererPath(in, go, *line, m_points);
         }
         if (const auto* vfxLine = go.GetComponent<VFXLineComponent>(); vfxLine && vfxLine->enabled) {
-            DrawVFXLinePath(ctx, go, *vfxLine, m_points);
+            DrawVFXLinePath(in, go, *vfxLine, m_points);
         }
         if (const auto* beam = go.GetComponent<VFXBeamComponent>(); beam && beam->enabled) {
-            DrawVFXBeamPath(ctx, *beam, m_points);
+            DrawVFXBeamPath(in, *beam, m_points);
         }
     }
-    ctx.debugDraw->Flush();
+    in.Draw().Flush();
 }
 
 } // namespace fbzz::scene

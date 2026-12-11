@@ -51,15 +51,10 @@ void RegisterOverlayDebugPasses(RenderPipeline& pipeline, std::string_view outpu
     pipeline.AddPass<DebugCollidersPass>(output);
 }
 
-void DebugOverlayPass::Setup(renderer::PassBuilder& builder, const RenderViewInputs&) const
-{
-    builder.ReadWrite(m_target).SetAutoTarget(m_target);
-}
-
-bool IsSelectedForDebug(const GameObject& go, const RenderViewInputs& ctx)
+bool IsSelectedForDebug(const GameObject& go, const renderer::SelectionSettings& selection)
 {
     const EntityID id = go.GetID();
-    return id.IsValid() && ctx.settings.IsSelected(id.index, id.generation);
+    return id.IsValid() && selection.IsSelected(id.index, id.generation);
 }
 
 math::Vector3 DebugPerpendicular(const math::Vector3& axis)

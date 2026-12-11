@@ -62,15 +62,15 @@ math::Vector3 PerpendicularTo(const math::Vector3& axis, const math::Vector3& hi
     return planar.Normalized();
 }
 
-void DrawAuthoredJoint(const RenderViewInputs& ctx, GameObject& go, const JointComponent& joint)
+void DrawAuthoredJoint(const DebugLineInputs& in, GameObject& go, const JointComponent& joint)
 {
-    auto& draw = *ctx.debugDraw;
+    auto& draw = in.Draw();
     const Transform& self = go.transform;
 
     if (joint.type == JointType::Chain) {
         std::vector<math::Vector3> points{ self.worldPosition };
         for (const EntityRef& ref : joint.chainBodies) {
-            GameObject* body = ref.Resolve(ctx.scene);
+            GameObject* body = ref.Resolve(in.view.scene);
             if (!body) {
                 draw.Sphere(points.back(), kMarker * 2.0f, kMissingColor);
                 break;
@@ -84,7 +84,7 @@ void DrawAuthoredJoint(const RenderViewInputs& ctx, GameObject& go, const JointC
         return;
     }
 
-    GameObject* partner = FindAuthoredPartner(ctx.scene, go, joint);
+    GameObject* partner = FindAuthoredPartner(in.view.scene, go, joint);
     if (!partner || partner == &go) {
         draw.Sphere(self.worldPosition, kMarker * 2.0f, kMissingColor);
         return;
@@ -150,42 +150,42 @@ std::string_view ConstraintDebugPass::Name() const
     return "ConstraintDebug";
 }
 
-bool ConstraintDebugPass::IsEnabled(const RenderViewInputs& ctx) const
+bool ConstraintDebugPass::IsEnabled(const Inputs& in) const
 {
-    return ctx.debugView.showConstraints;
+    return in.view.debugView.showConstraints;
 }
 
-void ConstraintDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void ConstraintDebugPass::Run(renderer::PassResources&, const Inputs& in, renderer::RenderPassOutputs&)
 {
-    ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
+    in.BeginLines();
 
-    if (ctx.physicsWorld) {
-        for (const auto* constraint : ctx.physicsWorld->Registry().GetConstraints()) {
+    if (in.view.physicsWorld) {
+        for (const auto* constraint : in.view.physicsWorld->Registry().GetConstraints()) {
             if (!constraint) {
                 continue;
             }
             const physics::ConstraintDebugGeometry geometry =
                 physics::BuildConstraintDebugGeometry(*constraint);
             for (const physics::DebugLine& line : geometry.lines) {
-                ctx.debugDraw->Line(line.from, line.to, kLiveColor);
+                in.Draw().Line(line.from, line.to, kLiveColor);
             }
         }
     }
 
     // 物理は Play 中しか拘束を張らない (SimOnly)。編集中と接続に失敗した関節は設定値から描く。
-    for (EntityID id : ctx.scene.GetEntities<JointComponent>()) {
-        auto* joint = ctx.scene.GetComponent<JointComponent>(id);
-        GameObject* go = ctx.scene.GetGameObject(id);
+    for (EntityID id : in.view.scene.GetEntities<JointComponent>()) {
+        auto* joint = in.view.scene.GetComponent<JointComponent>(id);
+        GameObject* go = in.view.scene.GetGameObject(id);
         if (!joint || !go || !joint->enabled || !go->activeInHierarchy()) {
             continue;
         }
-        if (joint->connected && ctx.physicsWorld) {
+        if (joint->connected && in.view.physicsWorld) {
             continue;
         }
-        DrawAuthoredJoint(ctx, *go, *joint);
+        DrawAuthoredJoint(in, *go, *joint);
     }
 
-    ctx.debugDraw->Flush();
+    in.Draw().Flush();
 }
 
 } // namespace fbzz::scene

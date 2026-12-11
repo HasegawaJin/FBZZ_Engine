@@ -455,6 +455,9 @@ protected:
         renderer::RenderViewInputs context{{}, {device, resources, camera, settings, target, ~0u, handles}};
         renderer::RenderPassOutputs outputs;
         context.iblIrradiance = context.iblPrefilter = iblIrradiance;
+        // 反射パスは拡張グラフィックスの定数バッファ (b8) を、ビューの資源から読む。
+        view.advancedGraphicsCB = handles.advancedGraphicsCB;
+        context.viewResources = &view;
         context.experimentalFeaturesEnabled = true;
         context.width = context.height = renderSize;
         context.externalReflectionResolvePlanned = testCase.reflectionResolveEnabled;
@@ -670,9 +673,11 @@ struct Surface {
                 lighting.glassEnabled = true;
             }
             renderer::RayReflectionPass trace({.scene = gpu, .constants = renderer::RayTracingView(view).reflection.constants,
-                .shader = renderer::RayTracingShared(shared).reflectionShader, .lighting = lighting, .reconstruction = &reconstruction});
+                .shader = renderer::RayTracingShared(shared).reflectionShader, .lighting = lighting, .reconstruction = &reconstruction,
+                .screenFirstReflection = context.IsScreenFirstReflectionPlanned(),
+                .probeVisibility = {context.lightProbeVisibility[0].IsValid(), context.lightProbeVisibility[1].IsValid()}});
             renderer::PassBuilder builder;
-            trace.Setup(builder, context);
+            static_cast<const renderer::IRenderPass&>(trace).Setup(builder, context);
             renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), trace.Name(), context.outsideGraphBlackboard.get());
             context.passResources = &passResources;
             trace.Execute(passResources, context, outputs);

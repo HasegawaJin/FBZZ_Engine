@@ -89,23 +89,23 @@ std::string_view IKDebugPass::Name() const
     return "IKDebug";
 }
 
-bool IKDebugPass::IsEnabled(const RenderViewInputs& ctx) const
+bool IKDebugPass::IsEnabled(const Inputs& in) const
 {
-    return ctx.debugView.showIK;
+    return in.view.debugView.showIK;
 }
 
-void IKDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void IKDebugPass::Run(renderer::PassResources&, const Inputs& in, renderer::RenderPassOutputs&)
 {
     constexpr math::Vector4 kChainColor    = { 0.30f, 0.90f, 1.00f, 1.0f };
     constexpr math::Vector4 kDisabledColor = { 0.45f, 0.50f, 0.55f, 1.0f };
     constexpr math::Vector4 kTargetColor   = { 1.00f, 0.35f, 0.35f, 1.0f };
     constexpr math::Vector4 kPoleColor     = { 1.00f, 0.80f, 0.30f, 1.0f };
 
-    ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
+    in.BeginLines();
     std::vector<math::Vector3> joints;
-    for (EntityID id : ctx.scene.GetEntities<IKSolverComponent>()) {
-        GameObject* go = ctx.scene.GetGameObject(id);
-        auto* ik = ctx.scene.GetComponent<IKSolverComponent>(id);
+    for (EntityID id : in.view.scene.GetEntities<IKSolverComponent>()) {
+        GameObject* go = in.view.scene.GetGameObject(id);
+        auto* ik = in.view.scene.GetComponent<IKSolverComponent>(id);
         if (!go || !ik || !go->activeInHierarchy()) {
             continue;
         }
@@ -118,7 +118,7 @@ void IKDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx,
             const bool live = ik->enabled && chain.enabled && chain.weight > 0.0f;
             joints.clear();
             for (const std::string& boneName : chain.boneNames)
-                if (GameObject* bone = BoneByName(ctx.scene, *smr, boneName)) {
+                if (GameObject* bone = BoneByName(in.view.scene, *smr, boneName)) {
                     joints.push_back(bone->transform.worldPosition);
                 }
             if (joints.empty()) {
@@ -126,28 +126,28 @@ void IKDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx,
             }
 
             const math::Vector4 color = live ? kChainColor : kDisabledColor;
-            ctx.debugDraw->Polyline(joints, false, color);
+            in.Draw().Polyline(joints, false, color);
             for (const math::Vector3& joint : joints) {
-                ctx.debugDraw->Sphere(joint, kMarker, color);
+                in.Draw().Sphere(joint, kMarker, color);
             }
 
-            if (GameObject* target = ctx.scene.GetGameObject(chain.targetEntity)) {
+            if (GameObject* target = in.view.scene.GetGameObject(chain.targetEntity)) {
                 const math::Vector3 goal = target->transform.worldPosition + chain.targetOffset;
-                ctx.debugDraw->Box(goal, { kMarker * 1.5f, kMarker * 1.5f, kMarker * 1.5f },
+                in.Draw().Box(goal, { kMarker * 1.5f, kMarker * 1.5f, kMarker * 1.5f },
                                          kTargetColor);
-                ctx.debugDraw->LineDashed(joints.back(), goal, kTargetColor, 0.05f, 16);
+                in.Draw().LineDashed(joints.back(), goal, kTargetColor, 0.05f, 16);
             }
-            if (GameObject* pole = ctx.scene.GetGameObject(chain.poleEntity)) {
+            if (GameObject* pole = in.view.scene.GetGameObject(chain.poleEntity)) {
                 const math::Vector3 polePosition = pole->transform.worldPosition;
-                ctx.debugDraw->Sphere(polePosition, kMarker * 1.5f, kPoleColor);
+                in.Draw().Sphere(polePosition, kMarker * 1.5f, kPoleColor);
                 if (joints.size() >= 2) {
-                    ctx.debugDraw->LineDashed(joints[joints.size() / 2], polePosition,
+                    in.Draw().LineDashed(joints[joints.size() / 2], polePosition,
                                                     kPoleColor, 0.05f, 16);
                 }
             }
         }
     }
-    ctx.debugDraw->Flush();
+    in.Draw().Flush();
 }
 
 /// @name ばねボーンの表示
@@ -157,20 +157,20 @@ std::string_view SpringBoneDebugPass::Name() const
     return "SpringBoneDebug";
 }
 
-bool SpringBoneDebugPass::IsEnabled(const RenderViewInputs& ctx) const
+bool SpringBoneDebugPass::IsEnabled(const Inputs& in) const
 {
-    return ctx.debugView.showSpringBones;
+    return in.view.debugView.showSpringBones;
 }
 
-void SpringBoneDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void SpringBoneDebugPass::Run(renderer::PassResources&, const Inputs& in, renderer::RenderPassOutputs&)
 {
     constexpr math::Vector4 kBoneColor     = { 0.95f, 0.55f, 1.00f, 1.0f };
     constexpr math::Vector4 kColliderColor = { 0.40f, 1.00f, 0.60f, 1.0f };
 
-    ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
-    for (EntityID id : ctx.scene.GetEntities<SpringBoneComponent>()) {
-        GameObject* go = ctx.scene.GetGameObject(id);
-        auto* spring = ctx.scene.GetComponent<SpringBoneComponent>(id);
+    in.BeginLines();
+    for (EntityID id : in.view.scene.GetEntities<SpringBoneComponent>()) {
+        GameObject* go = in.view.scene.GetGameObject(id);
+        auto* spring = in.view.scene.GetComponent<SpringBoneComponent>(id);
         if (!go || !spring || !spring->enabled || !go->activeInHierarchy()) {
             continue;
         }
@@ -185,12 +185,12 @@ void SpringBoneDebugPass::Execute(renderer::PassResources&, const RenderViewInpu
                 continue;
             }
             for (const SpringBoneNodeState& node : chain.nodes) {
-                GameObject* bone = BoneObject(ctx.scene, *smr, node.nodeIndex);
+                GameObject* bone = BoneObject(in.view.scene, *smr, node.nodeIndex);
                 if (!bone) {
                     continue;
                 }
-                ctx.debugDraw->Line(bone->transform.worldPosition, node.currentTail, kBoneColor);
-                ctx.debugDraw->Sphere(node.currentTail, (std::max)(chain.radius, 0.005f),
+                in.Draw().Line(bone->transform.worldPosition, node.currentTail, kBoneColor);
+                in.Draw().Sphere(node.currentTail, (std::max)(chain.radius, 0.005f),
                                             kBoneColor);
             }
         }
@@ -200,7 +200,7 @@ void SpringBoneDebugPass::Execute(renderer::PassResources&, const RenderViewInpu
             if (!collider.enabled || collider.radius <= 0.0f) {
                 continue;
             }
-            GameObject* base = collider.boneName.empty() ? go : BoneByName(ctx.scene, *smr, collider.boneName);
+            GameObject* base = collider.boneName.empty() ? go : BoneByName(in.view.scene, *smr, collider.boneName);
             if (!base) {
                 continue;
             }
@@ -210,16 +210,16 @@ void SpringBoneDebugPass::Execute(renderer::PassResources&, const RenderViewInpu
             const float radius = collider.radius * scale;
             const math::Vector3 start = tf.worldPosition + ScaledRotate(tf, collider.offset);
             if (collider.shape != SpringBoneColliderShape::Capsule) {
-                ctx.debugDraw->Sphere(start, radius, kColliderColor);
+                in.Draw().Sphere(start, radius, kColliderColor);
                 continue;
             }
             const math::Vector3 end = tf.worldPosition + ScaledRotate(tf, collider.tailOffset);
-            ctx.debugDraw->Sphere(start, radius, kColliderColor);
-            ctx.debugDraw->Sphere(end, radius, kColliderColor);
-            ctx.debugDraw->Line(start, end, kColliderColor);
+            in.Draw().Sphere(start, radius, kColliderColor);
+            in.Draw().Sphere(end, radius, kColliderColor);
+            in.Draw().Line(start, end, kColliderColor);
         }
     }
-    ctx.debugDraw->Flush();
+    in.Draw().Flush();
 }
 
 /// @name ソケットと変換制約
@@ -229,63 +229,63 @@ std::string_view AttachmentDebugPass::Name() const
     return "AttachmentDebug";
 }
 
-bool AttachmentDebugPass::IsEnabled(const RenderViewInputs& ctx) const
+bool AttachmentDebugPass::IsEnabled(const Inputs& in) const
 {
-    return ctx.debugView.showAttachments;
+    return in.view.debugView.showAttachments;
 }
 
-void AttachmentDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void AttachmentDebugPass::Run(renderer::PassResources&, const Inputs& in, renderer::RenderPassOutputs&)
 {
     constexpr math::Vector4 kSocketColor     = { 0.35f, 1.00f, 0.85f, 1.0f };
     constexpr math::Vector4 kConstraintColor = { 1.00f, 0.65f, 0.25f, 1.0f };
     constexpr math::Vector4 kMissingColor    = { 1.00f, 0.25f, 0.20f, 1.0f };
 
-    ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
+    in.BeginLines();
 
-    for (EntityID id : ctx.scene.GetEntities<SocketAttachmentComponent>()) {
-        GameObject* go = ctx.scene.GetGameObject(id);
-        auto* socket = ctx.scene.GetComponent<SocketAttachmentComponent>(id);
+    for (EntityID id : in.view.scene.GetEntities<SocketAttachmentComponent>()) {
+        GameObject* go = in.view.scene.GetGameObject(id);
+        auto* socket = in.view.scene.GetComponent<SocketAttachmentComponent>(id);
         if (!go || !socket || !socket->enabled || !go->activeInHierarchy()) {
             continue;
         }
         const math::Vector3 self = go->transform.worldPosition;
 
         // 目標が空なら親を起点にする (ソケットは祖先側のリグに生えていることが多い)。
-        GameObject* base = socket->target.IsAssigned() ? socket->target.Resolve(ctx.scene) : go->GetParent();
+        GameObject* base = socket->target.IsAssigned() ? socket->target.Resolve(in.view.scene) : go->GetParent();
         GameObject* anchor = base;
         if (base && !socket->socketName.empty()) {
             anchor = FindDescendantByName(*base, socket->socketName);
         }
         if (!anchor) {
-            ctx.debugDraw->Sphere(self, kMarker * 2.0f, kMissingColor);
+            in.Draw().Sphere(self, kMarker * 2.0f, kMissingColor);
             continue;
         }
         const math::Vector3 socketPosition = anchor->transform.worldPosition;
-        ctx.debugDraw->LineDashed(socketPosition, self, kSocketColor, 0.05f, 16);
-        ctx.debugDraw->Box(socketPosition, { kMarker, kMarker, kMarker },
+        in.Draw().LineDashed(socketPosition, self, kSocketColor, 0.05f, 16);
+        in.Draw().Box(socketPosition, { kMarker, kMarker, kMarker },
                                  anchor->transform.worldRotation, kSocketColor);
     }
 
-    for (EntityID id : ctx.scene.GetEntities<TransformConstraintComponent>()) {
-        GameObject* go = ctx.scene.GetGameObject(id);
-        auto* constraint = ctx.scene.GetComponent<TransformConstraintComponent>(id);
+    for (EntityID id : in.view.scene.GetEntities<TransformConstraintComponent>()) {
+        GameObject* go = in.view.scene.GetGameObject(id);
+        auto* constraint = in.view.scene.GetComponent<TransformConstraintComponent>(id);
         if (!go || !constraint || !constraint->enabled || !go->activeInHierarchy()) {
             continue;
         }
         const math::Vector3 self = go->transform.worldPosition;
-        GameObject* target = constraint->target.Resolve(ctx.scene);
+        GameObject* target = constraint->target.Resolve(in.view.scene);
         if (!target) {
-            ctx.debugDraw->Sphere(self, kMarker * 2.0f, kMissingColor);
+            in.Draw().Sphere(self, kMarker * 2.0f, kMissingColor);
             continue;
         }
         const math::Vector3 targetPosition = target->transform.worldPosition;
         const float weight = std::clamp(constraint->weight, 0.0f, 1.0f);
         const math::Vector4 color = { kConstraintColor.x, kConstraintColor.y, kConstraintColor.z,
                                       0.35f + 0.65f * weight };
-        ctx.debugDraw->Arrow(self, targetPosition, 0.12f, 0.04f, color);
+        in.Draw().Arrow(self, targetPosition, 0.12f, 0.04f, color);
     }
 
-    ctx.debugDraw->Flush();
+    in.Draw().Flush();
 }
 
 } // namespace fbzz::scene

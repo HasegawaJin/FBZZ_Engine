@@ -22,6 +22,8 @@
 #include <optional>
 #include <vector>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 
 namespace fbzz::renderer::instancing {
 InstancePassExecutor::InstancePassExecutor(const RenderViewInputs& ctx, RenderPassOutputs& out, const InstancePassPlan& plan)
@@ -47,7 +49,7 @@ bool InstancePassExecutor::SameOcclusionPublication() const
 bool InstancePassExecutor::OcclusionCurrent() const
 {
     // 遮蔽判定のデータが、パスの開始時と同じで、かつ今のビューで使えるかを調べる。
-    return SameOcclusionPublication() && IsViewOcclusionCurrent(m_ctx);
+    return SameOcclusionPublication() && IsViewOcclusionCurrent(ViewVisibility{m_ctx});
 }
 
 bool InstancePassExecutor::UsesOcclusion(const ComputeCall& call)
@@ -154,7 +156,7 @@ void InstancePassExecutor::Run()
     m_occlusionEpoch=ctx.occlusionPrepared.resourceEpoch;
     // カメラの定数を GPU へ書く。影のパスでは、ビューごとに別の定数を使うので、ここでは書かない。
     if (m_pass!=InstancePass::SHADOW) {
-        ctx.resources.Update(ctx.handles.frameCB,&m_frame,sizeof(m_frame));
+        ctx.resources.Update(ReadPart<CommonRenderResources>(ctx).frameCB,&m_frame,sizeof(m_frame));
     }
     for (const auto& input : m_scene->View().instances) {
         if (!ProcessInput(input)) {
@@ -200,7 +202,7 @@ bool InstancePassExecutor::IsSourceCulled(const RenderInstanceInput& input, Inst
     }
     // 配置元全体が、CPU の遮蔽データで隠れていれば、描かない。
     if (view.culling.w>0 && source.hasBounds && source.finiteBounds && SameOcclusionPublication()
-        && IsViewAabbOccluded(ctx,math::Matrix4::Identity(),source.boundsMin,source.boundsMax)) {
+        && IsViewAabbOccluded(ViewVisibility{ctx},math::Matrix4::Identity(),source.boundsMin,source.boundsMax)) {
         if (m_countStatistics) {
             out.statsOcclusionCulled+=static_cast<int>(source.activeCount);
         }

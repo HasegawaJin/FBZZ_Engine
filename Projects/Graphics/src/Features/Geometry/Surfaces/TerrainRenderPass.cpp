@@ -33,6 +33,8 @@
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 #include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 
 namespace fbzz::renderer {
 
@@ -88,10 +90,10 @@ renderer::DrawCall MakeTerrainDrawCall(const RenderViewInputs& ctx, TerrainDrawM
     // 定数バッファ (カメラ・オブジェクト・ライト・影・追加の描画設定) と、Forward のときの IBL (空の光を環境として使う照明) のテクスチャを結び付ける。
     call.constantBuffers[cb::CAMERA] = bindings.cameraCB;
     call.constantBuffers[cb::OBJECT] = bindings.objectCB;
-    call.constantBuffers[cb::LIGHT] = ctx.handles.lightCB;
+    call.constantBuffers[cb::LIGHT] = ReadPart<CommonRenderResources>(ctx).lightCB;
     call.constantBuffers[cb::SHADOW] = ReadPart<ShadowResources>(ctx).shadowCB;
     // b8: 画面空間 AO / 接触影の強度。Forward の地形がこれを読む。
-    call.constantBuffers[cb::ADVANCED_GRAPHICS] = ctx.handles.advancedGraphicsCB;
+    call.constantBuffers[cb::ADVANCED_GRAPHICS] = ReadPart<RenderViewResources>(ctx).advancedGraphicsCB;
     BindForwardShadingResources(call, ctx);
     if (mode == TerrainDrawMode::Forward) {
         call.textures[srv::IBL_IRRADIANCE] = ctx.iblIrradiance;
@@ -148,7 +150,7 @@ void DrawTerrainChunks(const RenderViewInputs& ctx, RenderPassOutputs& out, cons
             }
         }
 
-        if (IsViewAabbOccluded(ctx, world, chunk.aabbMin, chunk.aabbMax)) {
+        if (IsViewAabbOccluded(ViewVisibility{ctx}, world, chunk.aabbMin, chunk.aabbMax)) {
             ++out.statsOcclusionCulled;
             continue;
         }
@@ -166,7 +168,7 @@ void DrawTerrainChunks(const RenderViewInputs& ctx, RenderPassOutputs& out, cons
         // メッシュシェーダーで描けるなら、その描画を提出する。描けなければ、GPU 間接描画かトライアングルストリップに切り替えて提出する。
         if (pass.meshView.Bind(ctx.resources, call)) {
             FBZZ_PROFILE_SCOPE("TerrainMeshlet::Submit");
-            SubmitCounted(ctx, out, call);
+            SubmitCounted(ViewCore{ctx}, out, call);
         } else {
             if (pass.gpu) {
                 BindTerrainGpu(call, input, pass.gpuDispatch, currentPatch, pass.gpuShader);
@@ -174,7 +176,7 @@ void DrawTerrainChunks(const RenderViewInputs& ctx, RenderPassOutputs& out, cons
             else {
                 BindTerrainStrip(ctx, chunk, lod, call);
             }
-            SubmitCounted(ctx, out, call);
+            SubmitCounted(ViewCore{ctx}, out, call);
         }
     }
 }

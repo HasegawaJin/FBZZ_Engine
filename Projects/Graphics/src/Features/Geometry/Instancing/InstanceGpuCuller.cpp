@@ -158,7 +158,7 @@ bool InstanceGpuCuller::IsHiZCurrent(const HiZSource& hiz) const
     const GpuHiZ* hierarchy=hiz.hierarchy;
     return hierarchy && hierarchy->reversedZ && hierarchy->width==m_ctx.width && hierarchy->height==m_ctx.height
         && hierarchy->width!=0 && hierarchy->height!=0 && SupportsTerrainHiZMode(m_ctx)
-        && m_ctx.resources.Get(hierarchy->depths) && m_ctx.renderInputs.get()==hiz.scene && IsViewOcclusionCurrent(m_ctx);
+        && m_ctx.resources.Get(hierarchy->depths) && m_ctx.renderInputs.get()==hiz.scene && IsViewOcclusionCurrent(ViewVisibility{m_ctx});
 }
 bool InstanceGpuCuller::BindOcclusion(ComputeCall& compute,InstanceView& view,const HiZSource& hiz,bool useHiZ)
 {
@@ -175,7 +175,7 @@ bool InstanceGpuCuller::BindOcclusion(ComputeCall& compute,InstanceView& view,co
         return true;
     }
     // CPU の遮蔽データがあるときは、それを GPU へ送って使う。送るバッファーが無ければ作る。
-    if (!IsViewOcclusionCurrent(m_ctx)) {
+    if (!IsViewOcclusionCurrent(ViewVisibility{m_ctx})) {
         return false;
     }
     if (!m_ctx.resources.Get(m_out.occlusionGpuRows)) {
@@ -197,7 +197,7 @@ std::optional<ComputeCall> InstanceGpuCuller::Prepare(const RenderInstanceInput&
     if (!CanPrepare(input,source,view.counts[0])) {
         return {};
     }
-    const auto* occlusion = view.culling.w > 0 && IsViewOcclusionCurrent(m_ctx) ? m_ctx.occlusionCuller : nullptr;
+    const auto* occlusion = view.culling.w > 0 && IsViewOcclusionCurrent(ViewVisibility{m_ctx}) ? m_ctx.occlusionCuller : nullptr;
     auto compute=PrepareBuffers(input,source,view,std::span{&frustum,1},m_cache.shaders[INSTANCE_CULL_SHADER],{&candidateCounts,occlusion});
     if (!compute) {
         return {};
@@ -208,7 +208,7 @@ std::optional<ComputeCall> InstanceGpuCuller::Prepare(const RenderInstanceInput&
     }
     m_ctx.resources.Update(compute->srvBuffers[srv::CULL_VIEW],&view,sizeof(view));
     // バッファーの確保や更新の途中でコールバックが走り、準備したシーンやビューが無効になることがある。Hi-Z や遮蔽データが、まだ使えるかを、最後にもう一度確かめる。
-    if (useHiZ ? !IsHiZCurrent(hiz) : view.culling.w>0 && !IsViewOcclusionCurrent(m_ctx)) {
+    if (useHiZ ? !IsHiZCurrent(hiz) : view.culling.w>0 && !IsViewOcclusionCurrent(ViewVisibility{m_ctx})) {
         return {};
     }
     return compute;

@@ -83,7 +83,7 @@ bool IsRayDiffuseIndirectReady(const RenderViewInputs& context, const RenderView
     auto& resources = context.resources;
     const auto* irradiance = resources.Get(context.iblIrradiance);
     const auto& data = view.advancedGraphicsSnapshot;
-    if (!view.advancedGraphicsSnapshotValid || !resources.Get(context.handles.advancedGraphicsCB)
+    if (!view.advancedGraphicsSnapshotValid || !resources.Get(ReadPart<RenderViewResources>(context).advancedGraphicsCB)
         || !irradiance || irradiance->GetBindlessIndex() == INVALID_BINDLESS_INDEX
         || !std::isfinite(data.iblIntensity) || data.iblIntensity <= 0
         || !std::isfinite(data.iblDiffuseScale) || data.iblDiffuseScale < 0) {
@@ -166,7 +166,7 @@ bool IsReflectionSceneCovered(RenderViewInputs& context, const RayReflectionView
 {
     const bool covered = state.scene.diagnostics.empty() && state.scene.surfaceDiagnostics.empty()
         && opaquePlan.UsesDeferredLighting() && !context.settings.IsUnlit() && !context.settings.IsWireframe()
-        && !IsRayDebugView(context.settings.plan.viewMode) && context.rayPathLightingSupported
+        && !IsRayDebugView(context.settings.plan.viewMode) && !context.weatherAltersSurfaces
         && RayLightingOf(context.Lighting()).complete && context.Lighting().cloudShadowStrength == 0.0f
         && !context.settings.postProcess.fog.enabled && !context.settings.froxelFog.enabled
         && !context.settings.volumetricLight.enabled
@@ -553,7 +553,9 @@ void BuildRayReflectionPipeline(RenderPipeline& pipeline, RenderViewResources& v
     const auto lighting = MakeReflectionLightingResources(context, state);
     pipeline.AddPass<RayReflectionPass>(RayReflectionPassInputs{
         .scene = state.gpu, .constants = state.constants, .shader = rayShared.reflectionShader, .lighting = lighting,
-        .reconstruction = reconstruction.prepared ? &reconstruction : nullptr, .halfRaw = state.halfRaw});
+        .reconstruction = reconstruction.prepared ? &reconstruction : nullptr, .halfRaw = state.halfRaw,
+        .screenFirstReflection = context.IsScreenFirstReflectionPlanned(),
+        .probeVisibility = {context.lightProbeVisibility[0].IsValid(), context.lightProbeVisibility[1].IsValid()}});
     if (reconstruction.prepared) {
         pipeline.AddPass<RayReflectionReconstructionPass>(state, rayShared.reflectionReconstructionShader, false);
         pipeline.AddPass<RayReflectionReconstructionPass>(state, rayShared.reflectionReconstructionShader, true);

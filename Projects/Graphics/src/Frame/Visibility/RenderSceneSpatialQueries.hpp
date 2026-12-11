@@ -8,6 +8,7 @@
 #include "RenderMeshFrustumQuery.hpp"
 #include "RenderMeshSpatialIndex.hpp"
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
+#include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <algorithm>
 #include <array>
@@ -21,7 +22,10 @@
 #include <utility>
 #include <vector>
 
-namespace fbzz::renderer { struct RenderViewInputs; }
+namespace fbzz::renderer {
+struct RenderPassInputs;
+struct RenderCullingState;
+}
 namespace fbzz::renderer::spatial_detail {
 
 struct BvhDebugCaptureTicket {
@@ -341,6 +345,11 @@ private:
 /// @note 未設定・linear では境界変換と索引更新を省く。環境変数はプロセス内の初回呼び出しで確定する。
 [[nodiscard]] FBZZ_GRAPHICS_API bool MeshSpatialQueriesEnabled();
 /// @note 影の候補はライト視錐台の和集合で求める。カメラや反射面の可視判定とは独立する。
-[[nodiscard]] FBZZ_GRAPHICS_API CandidateBatch CollectShadowCandidates(const RenderViewInputs& context, uint32_t updateMask);
+/// @param[in] context 照明 (カスケードと点光源の影ビューの視錐台)・シーン入力・フレーム番号を持つ入力データ。
+/// @param[in] outputRT このビューの出力先。BVH の可視化の要求を、どのビューの結果かで照合するために使う。
+/// @param[in] culling カリング設定。境界球に足す余白 (cullingBoundsPadding) だけを読む。
+/// @param[in] updateMask 今フレーム更新するカスケードのビット集合。
+[[nodiscard]] FBZZ_GRAPHICS_API CandidateBatch CollectShadowCandidates(const RenderPassInputs& context,
+    ResourceHandle<RenderTargetTag> outputRT, const RenderCullingState& culling, uint32_t updateMask);
 
 } // namespace fbzz::renderer::spatial_detail

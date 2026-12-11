@@ -20,6 +20,7 @@
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <algorithm>
 #include <cmath>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 namespace fbzz::renderer {
 namespace {
 /// @note TrailDrawItem — Trail の透明描画をカメラから遠い順へ並べるための一時データ。
@@ -263,7 +264,7 @@ void TrailRenderPass::Execute(PassResources&, const RenderViewInputs& ctx, Rende
     // 軌跡 (トレイル) を HDR バッファーへ描くパス。軌跡ごとに頂点を作ってバッファーへ転送し、遠い順に並べ替えてから、まとめて提出する。透明物は奥から描かないと色が正しく混ざらないため。
     auto& renderer = ctx.commands;
     auto& resources = ctx.resources;
-    auto& h = ctx.handles;
+    const auto& common = ReadPart<CommonRenderResources>(ctx);
     const auto& trailResources = ReadPart<TrailResources>(ctx);
 
     if (!trailResources.trailShader.IsValid() || !trailResources.trailPSO.IsValid()) {
@@ -298,7 +299,7 @@ void TrailRenderPass::Execute(PassResources&, const RenderViewInputs& ctx, Rende
             high = {std::max(high.x, vertex.position.x), std::max(high.y, vertex.position.y), std::max(high.z, vertex.position.z)};
         }
         ++out.statsTotalObjects;
-        if (IsViewAabbOccluded(ctx, math::Matrix4::Identity(), low, high)) {
+        if (IsViewAabbOccluded(ViewVisibility{ctx}, math::Matrix4::Identity(), low, high)) {
             ++out.statsOcclusionCulled;
             continue;
         }
@@ -332,7 +333,7 @@ void TrailRenderPass::Execute(PassResources&, const RenderViewInputs& ctx, Rende
         dc.vertexBuffer = vertexBuffer;
         dc.shader = trailResources.trailShader;
         dc.pipelineState = trailResources.trailPSO;
-        dc.constantBuffers[cb::CAMERA] = h.frameCB;
+        dc.constantBuffers[cb::CAMERA] = common.frameCB;
         dc.constantBuffers[cb::MATERIAL] = trail->trailCB;
         dc.textures[srv::ALBEDO] = trail->texture;
         dc.vertexCount = static_cast<uint32_t>(uploadVertices);
@@ -347,7 +348,7 @@ void TrailRenderPass::Execute(PassResources&, const RenderViewInputs& ctx, Rende
     });
 
     for (const auto& item : drawItems) {
-        SubmitCounted(ctx, out, item.drawCall);
+        SubmitCounted(ViewCore{ctx}, out, item.drawCall);
     }
 }
 

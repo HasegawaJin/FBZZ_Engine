@@ -19,6 +19,7 @@
 #include <vector>
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 
 namespace fbzz::renderer::shadow_detail {
 
@@ -37,11 +38,11 @@ void RestoreCachedShadowDepth(const RenderViewInputs& ctx, RenderPassOutputs& ou
     DrawCall restore;
     // 頂点バッファーを使わない全画面三角形 (頂点 3 つ) で、タイル全体を覆う。
     restore.vertexCount = 3;
-    restore.shader = ctx.handles.depthCopyShader;
-    restore.pipelineState = ctx.handles.defaultPSO;
+    restore.shader = ReadPart<CommonRenderResources>(ctx).depthCopyShader;
+    restore.pipelineState = ReadPart<CommonRenderResources>(ctx).defaultPSO;
     restore.textures[srv::DEPTH] = depth;
     // 描画命令を提出する。影の描画命令数の統計 (statsShadowDrawCalls) も増やす版の関数。
-    SubmitCountedShadow(ctx, out, restore);
+    SubmitCountedShadow(ViewCore{ctx}, out, restore);
 }
 
 }
@@ -117,14 +118,14 @@ void ShadowTileRenderer::DrawCascade(const ShadowCascade& cascade, int cascadeIn
         const auto& baked = ctx.directionalShadowBake;
         const BakedDepthRestoreConstants constants{baked.cascadeToBakeClip,
             {baked.cascadeToBakeClip.m[2][2], baked.maxSmoothDepthStep, baked.sourceDepthBias, 0.0f}};
-        ctx.resources.Update(ctx.handles.objectCB, &constants, sizeof(constants));
+        ctx.resources.Update(ReadPart<CommonRenderResources>(ctx).objectCB, &constants, sizeof(constants));
         DrawCall restore;
         restore.vertexCount = 3;
         restore.shader = baked.restoreShader;
         restore.pipelineState = baked.restorePipeline;
         restore.textures[srv::BAKED_DEPTH_PACKED] = baked.depth;
-        restore.constantBuffers[cb::OBJECT] = ctx.handles.objectCB;
-        SubmitCountedShadow(ctx, out, restore);
+        restore.constantBuffers[cb::OBJECT] = ReadPart<CommonRenderResources>(ctx).objectCB;
+        SubmitCountedShadow(ViewCore{ctx}, out, restore);
     }
     // 静的キャッシュの深度があるなら、それも書き戻す。
     if (staticDepth.IsValid() && phase != ShadowTilePhase::INSTANCES) {
@@ -145,21 +146,21 @@ void ShadowTileRenderer::DrawCascade(const ShadowCascade& cascade, int cascadeIn
         && cascade.texelWorldSize > 0.0f && std::isfinite(cascade.texelWorldSize);
     // ベイクを使う場合、または遠いカスケードのときは、葉などの変形を止めた静止形状で描かせるフラグを立てる (上の @see 参照)。
     lightFrameData.cameraPassFlag = (ctx.directionalShadowBakeEnabled || farCascade) ? 1.0f : 0.0f;
-    ctx.resources.Update(ctx.handles.frameCB, &lightFrameData, sizeof(PerFrameCB));
+    ctx.resources.Update(ReadPart<CommonRenderResources>(ctx).frameCB, &lightFrameData, sizeof(PerFrameCB));
 
     // 物体と地形の影を提出する。静的キャッシュを使うときは、動く物体 (DYNAMIC_ONLY) だけを描く。
     if (phase != ShadowTilePhase::INSTANCES) {
         EmitShadowCasters(ctx, out, casters, {cascadeIndex, false, cascade.viewProjection, cascade.viewportSize,
             staticDepth.IsValid() ? ShadowCasterFilter::DYNAMIC_ONLY : ShadowCasterFilter::ALL,
             selections.directionalBatchOrder});
-        const TerrainShadowHandles terrainHandles{ReadPart<ShadowResources>(ctx).shadowShader, ctx.handles.defaultPSO, ctx.handles.frameCB, ctx.handles.objectCB};
+        const TerrainShadowHandles terrainHandles{ReadPart<ShadowResources>(ctx).shadowShader, ReadPart<CommonRenderResources>(ctx).defaultPSO, ReadPart<CommonRenderResources>(ctx).frameCB, ReadPart<CommonRenderResources>(ctx).objectCB};
         const TerrainShadowSelection terrainSelection{&selections.terrain, selectionIndex, selections.receipts, &cascade.viewProjection,
             usesBakedStaticDepth, staticDepth.IsValid() ? TerrainShadowCasterFilter::DYNAMIC_ONLY : TerrainShadowCasterFilter::ALL};
         SubmitTerrainShadowBatchView(ctx, out, cascade.frustum, terrainHandles, terrainSelection);
     }
     // インスタンス描画のバッチと、繊維 (草などの細い物) の影を提出する。
     if (phase != ShadowTilePhase::OCCLUDERS) {
-        SubmitInstanceShadowBatchView(ctx, out, selections.instances, selectionIndex, selections.receipts, ctx.handles.frameCB);
+        SubmitInstanceShadowBatchView(ctx, out, selections.instances, selectionIndex, selections.receipts, ReadPart<CommonRenderResources>(ctx).frameCB);
         SubmitFiberShadowCasters(ctx, out, lightFrameData, cascade.frustum);
     }
 }
@@ -180,7 +181,7 @@ void ShadowTileRenderer::DrawPunctualView(const PunctualShadowView& view, int vi
     lightFrameData.viewProjection = view.viewProjection;
     lightFrameData.view = view.view;
     lightFrameData.cameraPos = view.eyePos;
-    ctx.resources.Update(ctx.handles.frameCB, &lightFrameData, sizeof(PerFrameCB));
+    ctx.resources.Update(ReadPart<CommonRenderResources>(ctx).frameCB, &lightFrameData, sizeof(PerFrameCB));
 
     if (phase != ShadowTilePhase::INSTANCES) {
         if (staticDepth.IsValid()) {
@@ -188,12 +189,12 @@ void ShadowTileRenderer::DrawPunctualView(const PunctualShadowView& view, int vi
         }
         EmitShadowCasters(ctx, out, casters, {viewIndex, true, view.viewProjection, view.viewportSize,
             staticDepth.IsValid() ? ShadowCasterFilter::DYNAMIC_ONLY : ShadowCasterFilter::ALL});
-        const TerrainShadowHandles terrainHandles{ReadPart<ShadowResources>(ctx).shadowShader, ctx.handles.defaultPSO, ctx.handles.frameCB, ctx.handles.objectCB};
+        const TerrainShadowHandles terrainHandles{ReadPart<ShadowResources>(ctx).shadowShader, ReadPart<CommonRenderResources>(ctx).defaultPSO, ReadPart<CommonRenderResources>(ctx).frameCB, ReadPart<CommonRenderResources>(ctx).objectCB};
         const TerrainShadowSelection terrainSelection{&selections.terrain, selectionIndex, selections.receipts, &view.viewProjection, false};
         SubmitTerrainShadowBatchView(ctx, out, view.frustum, terrainHandles, terrainSelection);
     }
     if (phase != ShadowTilePhase::OCCLUDERS) {
-        SubmitInstanceShadowBatchView(ctx, out, selections.instances, selectionIndex, selections.receipts, ctx.handles.frameCB);
+        SubmitInstanceShadowBatchView(ctx, out, selections.instances, selectionIndex, selections.receipts, ReadPart<CommonRenderResources>(ctx).frameCB);
         SubmitFiberShadowCasters(ctx, out, lightFrameData, view.frustum);
     }
 }

@@ -66,7 +66,7 @@ InstanceView MakeInstanceView(const RenderViewInputs& ctx,const RenderInstanceIn
     result.forward = {forward.x, forward.y, forward.z, 0};
     // カリング用の値。境界の余白、小物カリングの閾値 (影では使わない)、距離を測る方法、CPU の遮蔽データが有効か (影では使わない)。
     result.culling={std::max(ctx.cullingBoundsPadding,0.0f),shadow ? 0.0f : ctx.smallObjectScreenHeight,ctx.cullDistanceSpherical ? 0.0f : 1.0f,
-        !shadow && IsViewOcclusionCurrent(ctx) ? 1.0f : 0.0f};
+        !shadow && IsViewOcclusionCurrent(ViewVisibility{ctx}) ? 1.0f : 0.0f};
     // 植生の予算が有効なときは、区画あたりの詳細度の上限を設定する。影なら影の上限、通常なら描画と近距離の上限を使う。
     if (input.vegetationBudget.enabled) {
         const auto& budget=input.vegetationBudget;

@@ -45,18 +45,18 @@ struct SampleRegion {
 };
 
 /// @brief 選択中の FlowField を囲む箱。選択に FlowField が無ければ false。
-bool ResolveSelectedRegion(const RenderViewInputs& ctx, SampleRegion& out)
+bool ResolveSelectedRegion(const DebugLineInputs& in, SampleRegion& out)
 {
     math::Vector3 minP{ 0.0f, 0.0f, 0.0f };
     math::Vector3 maxP{ 0.0f, 0.0f, 0.0f };
     bool found = false;
-    for (EntityID id : ctx.scene.GetEntities<FlowField>()) {
-        GameObject* go = ctx.scene.GetGameObject(id);
-        const FlowField* component = ctx.scene.GetComponent<FlowField>(id);
+    for (EntityID id : in.view.scene.GetEntities<FlowField>()) {
+        GameObject* go = in.view.scene.GetGameObject(id);
+        const FlowField* component = in.view.scene.GetComponent<FlowField>(id);
         if (go == nullptr || component == nullptr || !go->activeInHierarchy()) {
             continue;
         }
-        if (!IsSelectedForDebug(*go, ctx)) {
+        if (!IsSelectedForDebug(*go, in.selection)) {
             continue;
         }
 
@@ -118,21 +118,21 @@ std::string_view FlowSampleDebugPass::Name() const
     return "FlowSampleDebug";
 }
 
-bool FlowSampleDebugPass::IsEnabled(const RenderViewInputs& ctx) const
+bool FlowSampleDebugPass::IsEnabled(const Inputs& in) const
 {
-    return ctx.debugView.showFlowSamples;
+    return in.view.debugView.showFlowSamples;
 }
 
-void FlowSampleDebugPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void FlowSampleDebugPass::Run(renderer::PassResources&, const Inputs& in, renderer::RenderPassOutputs&)
 {
-    const std::vector<ActiveFlowField>& fields = *ctx.scene.FlowFrame().fields;
+    const std::vector<ActiveFlowField>& fields = *in.view.scene.FlowFrame().fields;
     if (fields.empty()) {
         return;
     }
 
     SampleRegion region;
-    if (!ResolveSelectedRegion(ctx, region)) {
-        region.center      = ctx.camera.m_position + ctx.camera.GetForward() * kCameraDistance;
+    if (!ResolveSelectedRegion(in, region)) {
+        region.center      = in.core.GetCamera().m_position + in.core.GetCamera().GetForward() * kCameraDistance;
         region.halfExtents = kCameraHalfExtents;
         region.snapToGrid  = true;
     }
@@ -172,7 +172,7 @@ void FlowSampleDebugPass::Execute(renderer::PassResources&, const RenderViewInpu
                                           origin.z + spacing * static_cast<float>(iz) };
                 bool covered = false;
                 // channels は全ビット。特定のエミッターだけが受ける場も «ここに流れがある» として描く。
-                const math::Vector3 v = SampleFlow(p, fields, 0xFFFFFFFFu, ctx.time, &covered);
+                const math::Vector3 v = SampleFlow(p, fields, 0xFFFFFFFFu, in.core.PassInputs().time, &covered);
                 if (!covered) {
                     continue;
                 }
@@ -188,7 +188,7 @@ void FlowSampleDebugPass::Execute(renderer::PassResources&, const RenderViewInpu
 
     constexpr math::Vector4 kStillColor = { 0.6f, 0.6f, 0.65f, 0.8f };
     const float maxLength = spacing * 0.85f;
-    ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
+    in.BeginLines();
     for (size_t i = 0; i < m_positions.size(); ++i) {
         const math::Vector3& p = m_positions[i];
         const math::Vector3& v = m_velocities[i];
@@ -196,8 +196,8 @@ void FlowSampleDebugPass::Execute(renderer::PassResources&, const RenderViewInpu
         if (speed < kStillSpeed || maxSpeed < kStillSpeed) {
             // 覆われているが流速 0 の点。«場の外» と区別するため小さな十字を置く。
             const float s = spacing * 0.05f;
-            ctx.debugDraw->Line(p - math::Vector3{ s, 0, 0 }, p + math::Vector3{ s, 0, 0 }, kStillColor);
-            ctx.debugDraw->Line(p - math::Vector3{ 0, 0, s }, p + math::Vector3{ 0, 0, s }, kStillColor);
+            in.Draw().Line(p - math::Vector3{ s, 0, 0 }, p + math::Vector3{ s, 0, 0 }, kStillColor);
+            in.Draw().Line(p - math::Vector3{ 0, 0, s }, p + math::Vector3{ 0, 0, s }, kStillColor);
             continue;
         }
         const float length = maxLength * (speed / maxSpeed);
@@ -206,9 +206,9 @@ void FlowSampleDebugPass::Execute(renderer::PassResources&, const RenderViewInpu
         const math::Vector3 from = p - dir * (length * 0.5f);
         const math::Vector3 to   = p + dir * (length * 0.5f);
         const float head = (std::max)(length * 0.3f, spacing * 0.06f);
-        ctx.debugDraw->Arrow(from, to, head, head * 0.35f, SpeedColor(speed));
+        in.Draw().Arrow(from, to, head, head * 0.35f, SpeedColor(speed));
     }
-    ctx.debugDraw->Flush();
+    in.Draw().Flush();
 }
 
 } // namespace fbzz::scene

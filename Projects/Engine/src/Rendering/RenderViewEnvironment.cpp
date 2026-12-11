@@ -34,7 +34,6 @@ namespace {
 /// @brief 環境準備で決まった IBL の状態。高度な定数の作成へ渡す。
 struct ViewIblState {
     bool dynamicIblReady = false;
-    bool reflectionProbeSelected = false;
     float reflectionProbeIntensity = 1.0f;
     int dynamicIblMipCount = 0;
 };
@@ -70,7 +69,6 @@ void SelectLocalReflectionProbe(RenderViewInputs& context, ViewIblState& ibl)
     if (!localProbe) {
         return;
     }
-    ibl.reflectionProbeSelected = true;
     context.iblIrradiance = localProbe->runtimeIrradiance;
     context.iblPrefilter  = localProbe->runtimePrefilter;
     ibl.dynamicIblReady = true;
@@ -137,7 +135,7 @@ void PrepareViewEnvironment(RenderViewInputs& context, renderer::RenderViewResou
     renderer::PrepareAdvancedConstants(context, view,
         { ibl.dynamicIblReady, ibl.reflectionProbeIntensity, ibl.dynamicIblMipCount,
           screenAoStrength, screenContactShadowStrength,
-          weather.wetness, weather.darkening, weather.puddleAmount, ibl.reflectionProbeSelected },
+          weather.wetness, weather.darkening, weather.puddleAmount },
         [&](renderer::AdvancedGraphicsCB& agData) { BakeLightProbeVolumes(context, agData); });
     profiler::Profiler::EndScope(advancedConstantsProfile);
 

@@ -446,10 +446,10 @@ void SubmitMeshletDraw(const RenderViewInputs& ctx, RenderPassOutputs& out, cons
         CountMeshletDraw(ctx, out, draw, pass);
     }
     else if (pass == MeshletDrawPass::GBUFFER) {
-        SubmitCounted(ctx, out, draw);
+        SubmitCounted(ViewCore{ctx}, out, draw);
     }
     else {
-        SubmitCountedShadow(ctx, out, draw);
+        SubmitCountedShadow(ViewCore{ctx}, out, draw);
     }
 }
 

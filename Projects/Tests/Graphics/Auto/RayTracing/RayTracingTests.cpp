@@ -1009,12 +1009,9 @@ TEST_F(RayTracingTest, ReflectionPreparationRejectsIncompleteSurfaceLightingAndR
     EXPECT_FALSE(context.externalReflectionPlanned || renderer::RayTracingView(view).reflectionCovered);
     renderer::EditRayMaterial(item.material).surface.standardSurfaceSupported = true;
     renderer::EditRayMaterial(item.material).surface.issue = renderer::SurfaceMaterialIssue::NONE;
-    context.rayHitLightingSupported = false;
-    EXPECT_TRUE(prepare());
-    context.rayHitLightingSupported = true;
-    context.rayPathLightingSupported = false;
+    context.weatherAltersSurfaces = true;
     EXPECT_FALSE(prepare());
-    context.rayPathLightingSupported = true;
+    context.weatherAltersSurfaces = false;
     renderer::EditRayLighting(context.Lighting()).complete = false;
     EXPECT_FALSE(prepare());
     renderer::EditRayLighting(context.Lighting()).complete = true;

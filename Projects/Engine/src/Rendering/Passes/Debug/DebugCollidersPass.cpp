@@ -120,27 +120,27 @@ void DrawCollider(GameObject& go, T& collider,
 /// @brief 型 T を持つ全エンティティを描く。走査は PhysicsSystem と同じ Entity span から。
 /// @note 非アクティブな GO は物理が同期しないので描かない (消した壁のワイヤーが残らないように)。
 template<typename T>
-void DrawCollidersOfType(const RenderViewInputs& ctx, const physics::ColliderDebugView& view)
+void DrawCollidersOfType(const DebugLineInputs& in, const physics::ColliderDebugView& view)
 {
-    for (EntityID id : ctx.scene.GetEntities<T>()) {
-        GameObject* go = ctx.scene.GetGameObject(id);
-        T* col = ctx.scene.GetComponent<T>(id);
+    for (EntityID id : in.view.scene.GetEntities<T>()) {
+        GameObject* go = in.view.scene.GetGameObject(id);
+        T* col = in.view.scene.GetComponent<T>(id);
         if (!go || !col || !go->activeInHierarchy()) {
             continue;
         }
-        DrawCollider(*go, *col, *ctx.debugDraw, view);
+        DrawCollider(*go, *col, in.Draw(), view);
     }
 }
 
 /// @brief 車輪のタイヤ寸法と、有効なサスペンションのレイの範囲を描く。
-/// @param[in,out] ctx Scene View のシーンとデバッグ描画先。
-void DrawWheelColliders(const RenderViewInputs& ctx)
+/// @param[in] in Scene View のシーンとデバッグ描画先。
+void DrawWheelColliders(const DebugLineInputs& in)
 {
     // 円柱のローカル +Y を、タイヤの車軸であるローカル +X に向ける。
     const auto axleRotation = math::Quaternion::FromAxisAngle(math::Vector3::FORWARD, -math::HALF_PI);
-    for (EntityID id : ctx.scene.GetEntities<WheelColliderComponent>()) {
-        const GameObject* object = ctx.scene.GetGameObject(id);
-        const auto* wheel = ctx.scene.GetComponent<WheelColliderComponent>(id);
+    for (EntityID id : in.view.scene.GetEntities<WheelColliderComponent>()) {
+        const GameObject* object = in.view.scene.GetGameObject(id);
+        const auto* wheel = in.view.scene.GetComponent<WheelColliderComponent>(id);
         if (!object || !object->activeInHierarchy() || !wheel || !wheel->enabled) {
             continue;
         }
@@ -154,59 +154,59 @@ void DrawWheelColliders(const RenderViewInputs& ctx)
         tyre.Update(transform.worldPosition, transform.worldRotation * axleRotation);
         const auto geometry = physics::BuildColliderDebugGeometry(tyre);
         for (const auto& line : geometry.lines) {
-            ctx.debugDraw->Line(line.from, line.to, WHEEL_COLOR);
+            in.Draw().Line(line.from, line.to, WHEEL_COLOR);
         }
 
         if (wheel->simulateSuspension && wheel->suspensionTravel > 0.0f) {
             const auto rayEnd = transform.worldPosition
                 - transform.worldRotation * math::Vector3::UP * (wheel->radius + wheel->suspensionTravel);
-            ctx.debugDraw->LineDashed(transform.worldPosition, rayEnd,
+            in.Draw().LineDashed(transform.worldPosition, rayEnd,
                                             WHEEL_COLOR, DASH_LENGTH, DASH_MAX);
         }
     }
 }
 
 /// @brief 車輪以外のコライダーを既存の表示設定に従って描く。
-/// @param[in,out] ctx Scene View のシーン、表示設定、デバッグ描画先。
-void DrawStandardColliders(const RenderViewInputs& ctx)
+/// @param[in] in Scene View のシーン、表示設定、デバッグ描画先。
+void DrawStandardColliders(const DebugLineInputs& in)
 {
     // この視点を見るのは BVH コライダー (Mesh / Terrain) だけ。
     physics::ColliderDebugView view;
-    view.cameraPosition = ctx.camera.m_position;
+    view.cameraPosition = in.core.GetCamera().m_position;
     view.detailRadius   = DETAIL_RADIUS;
     view.enabled        = true;
 
-    DrawCollidersOfType<AabbColliderComponent>(ctx, view);
-    DrawCollidersOfType<BoxColliderComponent>(ctx, view);
-    DrawCollidersOfType<SphereColliderComponent>(ctx, view);
-    DrawCollidersOfType<CapsuleColliderComponent>(ctx, view);
-    DrawCollidersOfType<CylinderColliderComponent>(ctx, view);
-    DrawCollidersOfType<MeshColliderComponent>(ctx, view);
-    DrawCollidersOfType<ConvexHullColliderComponent>(ctx, view);
+    DrawCollidersOfType<AabbColliderComponent>(in, view);
+    DrawCollidersOfType<BoxColliderComponent>(in, view);
+    DrawCollidersOfType<SphereColliderComponent>(in, view);
+    DrawCollidersOfType<CapsuleColliderComponent>(in, view);
+    DrawCollidersOfType<CylinderColliderComponent>(in, view);
+    DrawCollidersOfType<MeshColliderComponent>(in, view);
+    DrawCollidersOfType<ConvexHullColliderComponent>(in, view);
     // showTerrainCollision 中は TerrainCollisionDebugPass が同じ線を描くので譲る。
-    if (!ctx.debugView.showTerrainCollision) {
-        DrawCollidersOfType<TerrainColliderComponent>(ctx, view);
+    if (!in.view.debugView.showTerrainCollision) {
+        DrawCollidersOfType<TerrainColliderComponent>(in, view);
     }
 }
 
 } // namespace
 
-bool DebugCollidersPass::IsEnabled(const RenderViewInputs& ctx) const
+bool DebugCollidersPass::IsEnabled(const Inputs& in) const
 {
-    return ctx.debugView.showColliders || ctx.debugView.showWheelColliders;
+    return in.view.debugView.showColliders || in.view.debugView.showWheelColliders;
 }
 
-void DebugCollidersPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void DebugCollidersPass::Run(renderer::PassResources&, const Inputs& in, renderer::RenderPassOutputs&)
 {
-    ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
+    in.BeginLines();
 
-    if (ctx.debugView.showColliders) {
-        DrawStandardColliders(ctx);
+    if (in.view.debugView.showColliders) {
+        DrawStandardColliders(in);
     }
     // 同じ場所に車体などのコライダーがあるときも、車輪の線が読めるように最後に描く。
-    DrawWheelColliders(ctx);
+    DrawWheelColliders(in);
 
-    ctx.debugDraw->Flush();
+    in.Draw().Flush();
 }
 
 } // namespace fbzz::scene

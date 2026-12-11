@@ -227,7 +227,7 @@ SpatialTraceCapture& TraceCapture()
     return capture;
 }
 
-void RecordTrace(const RenderViewInputs& context, int cascades, const CandidateBatch& batch)
+void RecordTrace(const RenderPassInputs& context, int cascades, const CandidateBatch& batch)
 {
     // 今回の候補収集の結果を診断記録に 1 行追加する。出力先が指定されていなければ何もしない。
     if (Config().tracePath.empty()) {
@@ -253,7 +253,8 @@ bool MeshSpatialQueriesEnabled()
     return config.options.mode != QueryMode::LINEAR;
 }
 
-CandidateBatch CollectShadowCandidates(const RenderViewInputs& context, uint32_t updateMask)
+CandidateBatch CollectShadowCandidates(const RenderPassInputs& context, ResourceHandle<RenderTargetTag> outputRT,
+    const RenderCullingState& culling, uint32_t updateMask)
 {
     // 影を描く対象の候補を集める。対象は、今フレーム更新するカスケード (カメラからの距離で分けた複数枚の影マップ) と、
     // 点光源・スポットライトの影ビューの視錐台のいずれかに入る可能性のある物体。updateMask のビットが更新するカスケード。
@@ -280,17 +281,17 @@ CandidateBatch CollectShadowCandidates(const RenderViewInputs& context, uint32_t
     // thread_local でも他スレッドからの無効化漏れは起きない。Collect が毎回スナップショットの公開番号・フレーム・シーン世代で照合し、違えば作り直すため、無効化の通知を必要としない。
     static thread_local RenderSceneSpatialCache cache;
     // エディターが BVH の可視化を要求しているときだけ、デバッグ用の情報も一緒に集める。
-    const auto ticket = DebugPublication().Begin(batch.snapshot->sceneGeneration, context.outputRT.id, context.outputRT.gen);
+    const auto ticket = DebugPublication().Begin(batch.snapshot->sceneGeneration, outputRT.id, outputRT.gen);
     std::shared_ptr<RenderBvhDebugSnapshot> debug;
     if (ticket.revision != 0) {
         debug = std::make_shared<RenderBvhDebugSnapshot>();
         debug->requestRevision = ticket.revision;
         debug->contextFrameStamp = context.frameStamp;
-        debug->viewOutputId = context.outputRT.id;
-        debug->viewOutputGeneration = context.outputRT.gen;
+        debug->viewOutputId = outputRT.id;
+        debug->viewOutputGeneration = outputRT.gen;
     }
     // 視錐台の和集合に入る物体の候補を取り出す。
-    batch = cache.Collect(batch.snapshot, context.cullingBoundsPadding,
+    batch = cache.Collect(batch.snapshot, culling.cullingBoundsPadding,
         std::span<const math::Frustum* const>(volumes.data(), count), Config().options,
         CollectDebugOptions{Config().validate, debug ? &ticket.request : nullptr, debug.get()});
     // 検証モードで BVH の結果が全件走査と食い違ったら、エラーを出して全件走査の結果に切り替える。

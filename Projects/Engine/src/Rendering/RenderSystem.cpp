@@ -423,10 +423,10 @@ void RenderViewPasses(const ViewEnv& env, ViewPrepared& prepared, ViewScopes& sc
     RenderViewInputs passCtx{
         call.scene, {call.renderer, call.resources, env.camera, env.rs,
         outputRT, call.target.cullingMask, prepared.passHandles
+    }};
     // Textures().Load が IBL テクスチャをキャッシュするため、ビューごとの参照解決で再読込しない。
     // IBL のテクスチャはビューごとの環境の状態 (passCtx) が持つので、文脈を組んだ直後に解決する。
     render_view_detail::ResolveViewIblTextures(call.resources, env.rs, passCtx);
-    }};
     // このビュー 1 回の実行結果 (統計・スキニングの受領票・静的影キャッシュの結果)。パスの入力 (passCtx) とは分けて持つ。
     renderer::RenderPassOutputs out;
     InitPassContextFrame(passCtx, env, env.culling.frustumCulling);

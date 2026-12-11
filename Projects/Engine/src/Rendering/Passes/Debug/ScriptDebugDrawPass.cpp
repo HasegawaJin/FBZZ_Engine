@@ -80,7 +80,7 @@ std::vector<GizmoTarget> CollectGizmoTargets(const RenderViewInputs& ctx)
         if (!sc || !go || !go->activeInHierarchy()) {
             continue;
         }
-        const bool selected = IsSelectedForDebug(*go, ctx);
+        const bool selected = IsSelectedForDebug(*go, ctx.settings.selection);
         for (const auto& entry : sc->scripts)
             if (entry.script && entry.script->enabled && !entry.m_pendingRemoval) {
                 targets.push_back({id, entry.inspectionId, entry.script->InspectionId(), selected});
@@ -164,22 +164,23 @@ void CaptureScriptGizmos(const RenderViewInputs& ctx, renderer::DebugDrawCapture
     ctx.debugDraw->EndCapture();
 }
 
-bool ScriptGizmoPass::IsEnabled(const RenderViewInputs&) const
+bool ScriptGizmoPass::IsEnabled(const Inputs&) const
 {
     return m_layer == renderer::DebugDrawLayer::DepthTested
         ? !(m_capture.depthLines.empty() && m_capture.triangles.empty())
         : !m_capture.overlayLines.empty();
 }
 
-void ScriptGizmoPass::Execute(renderer::PassResources&, const RenderViewInputs& ctx, renderer::RenderPassOutputs&)
+void ScriptGizmoPass::Run(renderer::PassResources&, const Inputs& in, renderer::RenderPassOutputs&)
 {
     // 深度付きは TAA 前の HDR、Overlay は TAA 後の画素中心へ描く。
+    const auto& camera = in.core.GetCamera();
     const auto viewProjection = m_layer == renderer::DebugDrawLayer::DepthTested
-        ? renderer::MakeJitteredViewProjection(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY)
-        : ctx.camera.GetGpuViewProjection();
-    ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, viewProjection);
-    ctx.debugDraw->Replay(m_capture, m_layer);
-    ctx.debugDraw->Flush();
+        ? renderer::MakeJitteredViewProjection(camera, in.core.Layout().taaJitterNdcX, in.core.Layout().taaJitterNdcY)
+        : camera.GetGpuViewProjection();
+    in.Draw().BeginFrame(in.core.Commands(), in.core.Resources(), viewProjection);
+    in.Draw().Replay(m_capture, m_layer);
+    in.Draw().Flush();
 }
 
 } // namespace fbzz::scene

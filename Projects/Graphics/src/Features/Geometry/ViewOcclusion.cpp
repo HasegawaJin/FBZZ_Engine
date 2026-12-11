@@ -31,6 +31,7 @@
 #include <map>
 #include <Graphics/Features/Geometry/DeferredResources.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 
 namespace fbzz::renderer {
 
@@ -55,59 +56,62 @@ bool SupportsViewGpuOcclusion(const RenderViewInputs& ctx)
         && (!ctx.renderInputs->items.empty() || HasTerrainHiZInstanceCandidates(ctx));
 }
 
-bool IsViewOcclusionCurrent(const RenderViewInputs& ctx)
+bool IsViewOcclusionCurrent(const ViewVisibility& view)
 {
     // PrepareViewOcclusion で作った遮蔽用の深度が、今の描画でも使ってよいかを調べる。
     // 準備のあとで、遮蔽器の初期化・描画データの差し替え・カメラや設定の変更が起きていたら偽を返す (古い深度で物を消してしまわないため)。
-    const auto& prepared = ctx.occlusionPrepared.scene;
-    if (!ctx.occlusionCullingEnabled || !ctx.occlusionCuller || !prepared || !ctx.renderInputs) {
+    const auto& occlusion = view.occlusion;
+    const auto& prepared = occlusion.occlusionPrepared.scene;
+    const auto& renderInputs = view.core.PassInputs().renderInputs;
+    ResourceManager& resources = view.core.Resources();
+    if (!view.culling.occlusionCullingEnabled || !occlusion.occlusionCuller || !prepared || !renderInputs) {
         return false;
     }
 
     // 遮蔽器が同じ物で、初期化の回数も変わっていないかを確かめる。
     // 初期化し直した遮蔽判定器や別のスナップショットの深度を再利用できないようにする。
-    const bool sameCuller = ctx.occlusionPrepared.culler == ctx.occlusionCuller
-        && ctx.occlusionPrepared.cullerVersion == ctx.occlusionCuller->GetDepthResetCount();
+    const bool sameCuller = occlusion.occlusionPrepared.culler == occlusion.occlusionCuller
+        && occlusion.occlusionPrepared.cullerVersion == occlusion.occlusionCuller->GetDepthResetCount();
     if (!sameCuller) {
         return false;
     }
     // 描画データ (スナップショット) が準備時と同じ物か (同じ持ち主の同じオブジェクトか) を確かめる。
-    const bool sameSnapshotOwner = prepared.get() == ctx.renderInputs.get()
-        && !prepared.owner_before(ctx.renderInputs) && !ctx.renderInputs.owner_before(prepared);
+    const bool sameSnapshotOwner = prepared.get() == renderInputs.get()
+        && !prepared.owner_before(renderInputs) && !renderInputs.owner_before(prepared);
     if (!sameSnapshotOwner) {
         return false;
     }
     // スナップショットの通し番号・シーンの世代・フレーム番号が準備時と同じかを確かめる。
-    const bool sameSnapshotVersion = ctx.renderInputs->snapshotSerial == ctx.occlusionPrepared.serial
-        && ctx.renderInputs->sceneGeneration == ctx.occlusionPrepared.sceneGeneration
-        && ctx.renderInputs->frameStamp == ctx.occlusionPrepared.frame;
+    const bool sameSnapshotVersion = renderInputs->snapshotSerial == occlusion.occlusionPrepared.serial
+        && renderInputs->sceneGeneration == occlusion.occlusionPrepared.sceneGeneration
+        && renderInputs->frameStamp == occlusion.occlusionPrepared.frame;
     if (!sameSnapshotVersion) {
         return false;
     }
     // 資源の世代と資源のフレーム番号が同じで、視点と設定の写し (CaptureOcclusionView) も変わっていないかを確かめる。
-    const bool sameResourceFrame = ctx.occlusionPrepared.resourceEpoch.IsCurrent(ctx.resources)
-        && ctx.resources.Lifetime().FrameStamp() == ctx.occlusionPrepared.resourceFrame;
-    if (!sameResourceFrame || CaptureOcclusionView(ctx) != ctx.occlusionPrepared.view) {
+    const bool sameResourceFrame = occlusion.occlusionPrepared.resourceEpoch.IsCurrent(resources)
+        && resources.Lifetime().FrameStamp() == occlusion.occlusionPrepared.resourceFrame;
+    if (!sameResourceFrame || CaptureOcclusionView(view) != occlusion.occlusionPrepared.view) {
         return false;
     }
 
     // パスごとの設定 (有効・無効、カリング可否、追加の読み取り) も、深度の内容を左右するので、準備時と同じ順序で比べる。
     // 実際に描画される遮蔽面はパス設定にも依存するため、同じ順序で設定を比較する。
-    return ctx.settings.graph.passOverrides == ctx.occlusionPrepared.passOverrides;
+    return view.graph.passOverrides == occlusion.occlusionPrepared.passOverrides;
 }
 
-bool IsViewOccluded(const RenderViewInputs& ctx, const math::Vector3& center, float radius)
+bool IsViewOccluded(const ViewVisibility& view, const math::Vector3& center, float radius)
 {
     // 球 (中心と半径) が、手前の不透明な面に完全に隠れているかを返す。深度が使えない状態なら「隠れていない」(偽) を返す。
-    return IsViewOcclusionCurrent(ctx)
-        && !ctx.occlusionCuller->TestAndRaster(center, radius);
+    return IsViewOcclusionCurrent(view)
+        && !view.occlusion.occlusionCuller->TestAndRaster(center, radius);
 }
 
-bool IsViewAabbOccluded(const RenderViewInputs& ctx, const math::Matrix4& world,
+bool IsViewAabbOccluded(const ViewVisibility& view, const math::Matrix4& world,
     const math::Vector3& low, const math::Vector3& high, float worldMargin)
 {
     // ローカル空間の箱 (AABB) をワールド行列で変換した範囲が、完全に隠れているかを返す。球より薄い物 (水面など) に向いた、より正確な判定。
-    if (!IsViewOcclusionCurrent(ctx)) {
+    if (!IsViewOcclusionCurrent(view)) {
         return false;
     }
     if (low.x > high.x || low.y > high.y || low.z > high.z) {
@@ -120,10 +124,10 @@ bool IsViewAabbOccluded(const RenderViewInputs& ctx, const math::Matrix4& world,
         return std::abs(world.m[r][0]) * local.x + std::abs(world.m[r][1]) * local.y + std::abs(world.m[r][2]) * local.z;
     };
     // 余白 (世代ごとの誤差を見込むカリング用の余白) を足して、箱を少し大きめにする。大きめなら「隠れている」と誤判定しにくい。
-    const float padding = std::max(worldMargin, 0.0f) + std::max(ctx.cullingBoundsPadding, 0.0f);
+    const float padding = std::max(worldMargin, 0.0f) + std::max(view.culling.cullingBoundsPadding, 0.0f);
     const math::Vector3 extents{extent(0) + padding, extent(1) + padding, extent(2) + padding};
     const math::Vector3 origin{center.x, center.y, center.z};
-    return !ctx.occlusionCuller->TestAabb(origin - extents, origin + extents);
+    return !view.occlusion.occlusionCuller->TestAabb(origin - extents, origin + extents);
 }
 
 namespace {
@@ -131,7 +135,7 @@ namespace {
 /// @brief 深度だけで遮蔽物にできる静的なオブジェクトか (スキンド・風・LOD ディザー・範囲外の項目を除く)。
 bool IsOpaqueOccluderObject(const RenderViewInputs& ctx, const RenderInputs& scene, const RenderObject& object)
 {
-    if (!object.colorEligible || object.skinned || object.waterfallFarIndexStart || !MatchesView(ctx, object)
+    if (!object.colorEligible || object.skinned || object.waterfallFarIndexStart || !MatchesView(ctx.cullingMask, object)
         || object.lodDither != 0.0f || object.leafWindBoundsPadding != 0.0f) {
         return false;
     }
@@ -149,8 +153,8 @@ bool PrepareOccluderDepthResources(const RenderViewInputs& ctx, MeshOcclusionRes
     if (ctx.isDeferred && !resources.Get(occlusion.opaqueOccluderMaterialCB)) {
         occlusion.opaqueOccluderMaterialCB = resources.Buffers().CreateConstant(96);
     }
-    return resources.Get(occlusion.opaqueOccluderDepthShader) && resources.Get(ctx.handles.frameCB)
-        && resources.Get(ctx.handles.objectCB)
+    return resources.Get(occlusion.opaqueOccluderDepthShader) && resources.Get(ReadPart<CommonRenderResources>(ctx).frameCB)
+        && resources.Get(ReadPart<CommonRenderResources>(ctx).objectCB)
         && !(ctx.isDeferred && (!resources.Get(ReadPart<DeferredResources>(ctx).gbufferShader)
             || !resources.Get(occlusion.opaqueOccluderMaterialCB)));
 }
@@ -165,9 +169,9 @@ bool IsLargeVisibleOccluder(const RenderViewInputs& ctx, const RenderObject& obj
     constexpr float MIN_OCCLUDER_PIXELS = 64.0f;
     const float diameter = bounds.radius * std::abs(frame.projection.m[1][1]) * static_cast<float>(ctx.height) / clip.w;
     return !(clip.w <= 0.0f || !std::isfinite(diameter) || diameter < MIN_OCCLUDER_PIXELS
-        || EvaluateVisibility(CullingView(ctx), {bounds.center, bounds.radius, DrawDistance(ctx, object)})
+        || EvaluateVisibility(CullingView(ViewVisibility{ctx}), {bounds.center, bounds.radius, DrawDistance(ctx, object)})
             != VisibilityResult::VISIBLE
-        || IsViewOccluded(ctx, bounds.center, bounds.radius));
+        || IsViewOccluded(ViewVisibility{ctx}, bounds.center, bounds.radius));
 }
 
 /// @brief 項目 1 件の深度描画コールを組み立てる。深度に使えない項目なら false。
@@ -200,8 +204,8 @@ bool BuildOccluderDraw(const RenderViewInputs& ctx, MeshOcclusionResources& occl
     draw.vertexCount = item.Geometry().vertexCount;
     draw.shader = occlusion.opaqueOccluderDepthShader;
     draw.pipelineState = MaterialPipeline(ctx, item.material);
-    draw.constantBuffers[cb::CAMERA] = ctx.handles.frameCB;
-    draw.constantBuffers[cb::OBJECT] = ctx.handles.objectCB;
+    draw.constantBuffers[cb::CAMERA] = ReadPart<CommonRenderResources>(ctx).frameCB;
+    draw.constantBuffers[cb::OBJECT] = ReadPart<CommonRenderResources>(ctx).objectCB;
     draw.textures[srv::ALBEDO] = material->textures[srv::ALBEDO];
     // Deferred では GBuffer 用の材質定数を専用バッファへ書く。Forward では材質自身の定数バッファを使う。
     if (ctx.isDeferred) {
@@ -224,7 +228,7 @@ bool DrawOpaqueOccluderDepth(const RenderViewInputs& ctx, RenderPassOutputs& out
     // 大きな不透明物を、遮蔽判定に使う深度として先に描く (深度だけを書く簡易パス)。
     // GPU の遮蔽判定は深度の階層 (Hi-Z) を読むので、その元になる深度を、見える大きな物だけで先に作っておく。1 つでも描けたら真を返す。
     const auto scene = ctx.renderInputs;
-    if (!scene || scene->items.empty() || !IsViewOcclusionCurrent(ctx)) {
+    if (!scene || scene->items.empty() || !IsViewOcclusionCurrent(ViewVisibility{ctx})) {
         return false;
     }
     auto& resources = ctx.resources;
@@ -236,7 +240,7 @@ bool DrawOpaqueOccluderDepth(const RenderViewInputs& ctx, RenderPassOutputs& out
 
     // カメラの定数 (ビュー行列や射影行列) を作って GPU へ書き込む。遮蔽の深度なので、遮蔽判定に使うカメラから見て描く。
     const auto frame = MakeOcclusionFrameCB(ctx);
-    resources.Update(ctx.handles.frameCB, &frame, sizeof(frame));
+    resources.Update(ReadPart<CommonRenderResources>(ctx).frameCB, &frame, sizeof(frame));
     // 描いた項目に印を付ける表を作る。後続の処理が、どの項目をすでに深度へ描いたかを知るために使う。
     auto& occluderItems = ctx.Res().Blackboard(bbkey::OCCLUDER_ITEMS);
     occluderItems.assign(scene->items.size(), false);
@@ -253,17 +257,17 @@ bool DrawOpaqueOccluderDepth(const RenderViewInputs& ctx, RenderPassOutputs& out
         }
         // オブジェクトの定数 (ワールド行列など) を書き込み、項目ごとに描画コールを組み立てる。
         const auto constants = ObjectConstants(object);
-        resources.Update(ctx.handles.objectCB, &constants, sizeof(constants));
+        resources.Update(ReadPart<CommonRenderResources>(ctx).objectCB, &constants, sizeof(constants));
         for (uint32_t index = object.firstItem; index < object.firstItem + object.itemCount; ++index) {
             DrawCall draw;
             if (!BuildOccluderDraw(ctx, occlusion, object, scene->items[index], draw)) {
                 continue;
             }
-            if (!IsViewOcclusionCurrent(ctx)) {
+            if (!IsViewOcclusionCurrent(ViewVisibility{ctx})) {
                 return false;
             }
             // 描画コールを提出し、この項目を描いたと記録する。
-            SubmitCounted(ctx, out, draw);
+            SubmitCounted(ViewCore{ctx}, out, draw);
             occluderItems[index] = true;
             submitted = true;
         }
@@ -275,7 +279,7 @@ GpuHiZ ReadViewGpuHiZ(const RenderViewInputs& ctx)
 {
     // GPU の遮蔽判定が読む Hi-Z (深度を縮小して階層にしたバッファ。遠い側の深度を代表値にして、粗く速く隠れ判定ができる) の情報を返す。
     // 遮蔽用の深度がまだ準備できていない・古いときは空の値を返す。
-    if (!ctx.gpuOcclusionEnabled || !ctx.Res().Blackboard(bbkey::OCCLUDER_DEPTH_READY) || !IsViewOcclusionCurrent(ctx)) {
+    if (!ctx.gpuOcclusionEnabled || !ctx.Res().Blackboard(bbkey::OCCLUDER_DEPTH_READY) || !IsViewOcclusionCurrent(ViewVisibility{ctx})) {
         return {};
     }
     return {ctx.Res().Blackboard(bbkey::OCCLUSION_HIZ_BUFFER), ctx.width, ctx.height, true};
@@ -295,7 +299,7 @@ void CollectMeshOcclusionCandidates(const RenderViewInputs& ctx, const RenderInp
     ctx.Res().Blackboard(bbkey::OCCLUSION_COUNTED).assign(scene.Objects().size(), false);
     for (const auto& object : scene.Objects()) {
         if (!object.colorEligible || object.skinned || object.waterfallFarIndexStart
-            || !MatchesView(ctx, object) || object.leafWindBoundsPadding < 0.0f) {
+            || !MatchesView(ctx.cullingMask, object) || object.leafWindBoundsPadding < 0.0f) {
             continue;
         }
         if (object.firstItem > scene.items.size() || object.itemCount > scene.items.size() - object.firstItem) {
@@ -303,7 +307,7 @@ void CollectMeshOcclusionCandidates(const RenderViewInputs& ctx, const RenderInp
         }
         const auto bounds = RenderBounds(ctx, object);
         if (bounds.radius <= 0.0f
-            || EvaluateVisibility(CullingView(ctx), {bounds.center, bounds.radius, DrawDistance(ctx, object)})
+            || EvaluateVisibility(CullingView(ViewVisibility{ctx}), {bounds.center, bounds.radius, DrawDistance(ctx, object)})
                 != VisibilityResult::VISIBLE) {
             continue;
         }
@@ -357,7 +361,7 @@ void CullOccludedMeshes(const RenderViewInputs& ctx, const GpuHiZ& hierarchy)
     // 入力 (候補) と出力 (描画引数) のバッファをプールから借りる。借りている間に遮蔽用の深度が古くなっていないかも確かめる。
     const auto inputs = occlusion.meshOcclusionCandidates.Acquire(resources, candidates.size(), sizeof(MeshOcclusionCandidate));
     const auto arguments = occlusion.meshOcclusionArguments.Acquire(resources, candidates.size(), OCCLUSION_DRAW_ARGUMENT_STRIDE);
-    if (!resources.Get(inputs) || !resources.Get(arguments) || !IsViewOcclusionCurrent(ctx)) {
+    if (!resources.Get(inputs) || !resources.Get(arguments) || !IsViewOcclusionCurrent(ViewVisibility{ctx})) {
         return;
     }
     const auto frame = MakeOcclusionFrameCB(ctx);
@@ -374,7 +378,7 @@ void CullOccludedMeshes(const RenderViewInputs& ctx, const GpuHiZ& hierarchy)
     compute.uavBuffers[StructuredUavIndex(uav::MESH_OCCLUSION_ARGUMENTS)] = arguments;
     compute.dispatchX = (view.candidateCount + GROUP_SIZE - 1) / GROUP_SIZE;
     // Dispatch の前後で深度がまだ有効なことを確かめ、成功したときだけ描画引数のバッファをブラックボードへ公開する。
-    if (IsViewOcclusionCurrent(ctx) && ctx.commands.TryDispatch(compute, resources) && IsViewOcclusionCurrent(ctx)) {
+    if (IsViewOcclusionCurrent(ViewVisibility{ctx}) && ctx.commands.TryDispatch(compute, resources) && IsViewOcclusionCurrent(ViewVisibility{ctx})) {
         ctx.Res().Blackboard(bbkey::OCCLUSION_ARGUMENTS_BUFFER) = arguments;
     }
 }
@@ -388,7 +392,7 @@ bool BindMeshOcclusionArguments(const RenderViewInputs& ctx, RenderPassOutputs& 
         return false;
     }
     const auto& occlusionArguments = ctx.Res().Blackboard(bbkey::OCCLUSION_MESH_ARGUMENTS);
-    if (index >= occlusionArguments.size() || occlusionArguments[index] == UINT32_MAX || !IsViewOcclusionCurrent(ctx)) {
+    if (index >= occlusionArguments.size() || occlusionArguments[index] == UINT32_MAX || !IsViewOcclusionCurrent(ViewVisibility{ctx})) {
         return false;
     }
     const auto& item = scene.items[index];
@@ -450,7 +454,7 @@ bool RegisterMeshOccluder(const OcclusionCullerGuard& guard, const OcclusionPass
         return true;
     }
     const auto bounds = RenderBounds(ctx, object);
-    if (EvaluateVisibility(CullingView(ctx), {bounds.center, bounds.radius, DrawDistance(ctx, object)})
+    if (EvaluateVisibility(CullingView(ViewVisibility{ctx}), {bounds.center, bounds.radius, DrawDistance(ctx, object)})
         != VisibilityResult::VISIBLE) {
         return true;
     }
@@ -485,9 +489,9 @@ bool RegisterMeshOccluders(const OcclusionCullerGuard& guard, const OcclusionPas
 {
     // 作業用配列と、射影の縮尺 (画面上の大きさの概算に使う) を用意する。
     OccluderMeshScratch meshScratch;
-    meshScratch.projectionScaleY = std::abs(OcclusionCamera(guard.ctx).GetProjectionMatrix().m[1][1]);
+    meshScratch.projectionScaleY = std::abs(OcclusionCamera(ViewVisibility{guard.ctx}).GetProjectionMatrix().m[1][1]);
     for (const auto& object : input.Objects()) {
-        if (!object.colorEligible || !MatchesView(guard.ctx, object)) {
+        if (!object.colorEligible || !MatchesView(guard.ctx.cullingMask, object)) {
             continue;
         }
         if (object.firstItem > input.items.size() || object.itemCount > input.items.size() - object.firstItem) {
@@ -536,7 +540,7 @@ void PrepareViewOcclusion(RenderViewInputs& ctx, OcclusionPasses passes)
     ctx.occlusionPrepared.serial = input->snapshotSerial;
     ctx.occlusionPrepared.sceneGeneration = input->sceneGeneration;
     ctx.occlusionPrepared.frame = input->frameStamp;
-    ctx.occlusionPrepared.view = CaptureOcclusionView(ctx);
+    ctx.occlusionPrepared.view = CaptureOcclusionView(ViewVisibility{ctx});
     ctx.occlusionPrepared.passOverrides = ctx.settings.graph.passOverrides;
     ctx.occlusionPrepared.resourceEpoch = ctx.resources.Lifetime().CurrentEpoch();
     ctx.occlusionPrepared.resourceFrame = ctx.resources.Lifetime().FrameStamp();
