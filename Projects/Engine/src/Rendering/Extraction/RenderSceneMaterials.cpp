@@ -18,6 +18,8 @@
 #include <Graphics/RHI/Shaders/BuiltinShader.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 
+#include <cmath>
+
 namespace fbzz::scene {
 
 namespace render_extraction_detail {
@@ -41,6 +43,19 @@ MaterialSlot& LoadMaterialSlot(MaterialComponent& component, renderer::RenderMes
     item.visible = component.enabled && slot.visible;
     resolver.ApplySlotState(slot, item.material, item.visible);
     return slot;
+}
+
+/// @brief テクスチャ要求に使う投影サイズを、次の 2 の冪へ切り上げる。
+/// @note ストリーミングの品質段は floor(log2(テクスチャの長辺 / 画素数)) で決まる。長辺が 2 の冪なら、
+/// @note 画素数を同じ 2 の冪の区間で切り上げても選ばれる段は変わらず、2 の冪でない長辺でも高品質側へ最大 1 段寄るだけで、粗くはならない。
+/// @note 切り上げると、同じ区間に入る物体 (同じ材質の 22 台の車の部品など) が 1 回の同期結果を共有できる。
+/// @see StreamedTextureResolver::QualityForScreenSize
+float QuantizeTextureRequestPixels(float pixels)
+{
+    if (!(pixels > 0.0f) || !std::isfinite(pixels)) {
+        return pixels;
+    }
+    return std::exp2(std::ceil(std::log2(pixels)));
 }
 
 /// @brief 項目の材質を同期するときの、ビュー共通の環境。
@@ -110,15 +125,19 @@ void SynchronizeItemMaterial(const MaterialSyncEnv& env, const ItemMaterialTarge
     const bool projectedTextureRequest = !rayTracingInputs
         && renderer::ResolveGeometryRoute(material.capabilities, true) == renderer::GeometryRoute::GBuffer;
     // スキンドメッシュはアニメーション姿勢を含む物体全体の境界を使う。
+    // 要求は 2 の冪の区間へ切り上げる。同じ区間の項目は同じ要求になり、テクスチャ付きの既定値も同期結果を共有できる。
     const float screenPixels = projectedTextureRequest
-        ? EstimateRenderTexturePixels(object, item, context.camera.m_position,
-              context.cullProjScaleY, context.height, context.cullOrthographic)
+        ? QuantizeTextureRequestPixels(EstimateRenderTexturePixels(object, item, context.camera.m_position,
+              context.cullProjScaleY, context.height, context.cullOrthographic))
         : 0.0f;
     if constexpr (DEMAND_TRACE_ENABLED) {
         CountProjectedTextureRequest(*trace, projectedTextureRequest, screenPixels);
     }
     // レイ用の表面は物体ごとの変形とテクスチャ世代を使うため、スロットごとに同期する。
-    if (!rayTracingInputs && materialResolver.CopySynchronized(target.slot, context.resources, object.skinned, screenPixels, material)) {
+    // テクスチャ付きの既定値も共有してよい: 鍵は区間へ切り上げた要求そのもので、同じ鍵の項目はストリーミングへ同じ要求を出す
+    // (共有で同期を省いても、テクスチャごとの最大要求は変わらない)。返すテクスチャのハンドルは要求の大きさに依らない。
+    if (!rayTracingInputs && materialResolver.CopySynchronized(target.slot, context.resources, object.skinned, screenPixels, material,
+            TexturedDefaultSharing::Allow)) {
         if constexpr (DEMAND_TRACE_ENABLED) {
             ++trace->Counters().synchronizedReuseItems;
             CountCopiedParameterBytes(*trace, material);
@@ -155,7 +174,8 @@ void SynchronizeItemMaterial(const MaterialSyncEnv& env, const ItemMaterialTarge
             {synchronizedMaterial, component.SlotAt(item.Geometry().materialSlot), context.resources, item,
              object.skinned, RESTORING_BINDINGS}, material);
     } else {
-        materialResolver.RememberSynchronized(component.SlotAt(item.Geometry().materialSlot), context.resources, object.skinned, screenPixels, material);
+        materialResolver.RememberSynchronized(component.SlotAt(item.Geometry().materialSlot), context.resources, object.skinned, screenPixels, material,
+            TexturedDefaultSharing::Allow);
     }
     if constexpr (DEMAND_TRACE_ENABLED) {
         CountCopiedParameterBytes(*trace, material);
