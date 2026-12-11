@@ -27,13 +27,11 @@ void PublishRenderDebugView(const RenderViewInputs& context, const RenderPassOut
     FBZZ_PROFILE_SCOPE("RenderSystem::DebugSnapshot");
     // スナップショット (ある瞬間の状態の写し) を作り、描画先テクスチャ・画面サイズ・描画計画の説明を入れる。
     RenderDebugOverlay::Snapshot dbgSnap;
-    // HDR・LDR・選択マスク・輪郭はグラフが所有する一時資源。実体を持っていれば (計画後なら) 論理名で引く。
-    // 他の資源とメモリを共有するので、グラフの実行後の中身は保証されない。
+    // HDR・LDR はグラフが所有する一時資源。グラフの後に ImGui が読むので、他のビューと領域を共有しない専用ヒープの資源だけを渡す。
+    // (パスビューアが有効なとき ViewTransients が共有から外す。共有ヒープの資源は次のビューに上書きされるので、渡さない。)
     const auto& transients = pipeline.Transients();
-    dbgSnap.hdrRT           = transients.FindTarget(resname::HDR);
-    dbgSnap.ldrRT           = transients.FindTarget(resname::LDR);
-    dbgSnap.selectionMaskRT = transients.FindTarget(resname::SELECTION_MASK);
-    dbgSnap.outlineRT       = transients.FindTarget(resname::OUTLINE);
+    dbgSnap.hdrRT           = transients.FindPersistentTarget(resname::HDR);
+    dbgSnap.ldrRT           = transients.FindPersistentTarget(resname::LDR);
     dbgSnap.gbufferRT       = view.gbuffer;
     dbgSnap.width           = view.width;
     dbgSnap.height          = view.height;

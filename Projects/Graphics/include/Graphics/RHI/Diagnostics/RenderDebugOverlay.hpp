@@ -84,10 +84,8 @@ public:
     };
 
     struct Snapshot {
-        ResourceHandle<RenderTargetTag> hdrRT;           ///< HDR カラーバッファ (フォワード/ディファード共通)
-        ResourceHandle<RenderTargetTag> ldrRT;           ///< トーンマップ後 LDR バッファ
-        ResourceHandle<RenderTargetTag> selectionMaskRT; ///< 選択オブジェクトマスク
-        ResourceHandle<RenderTargetTag> outlineRT;       ///< 選択アウトラインバッファ
+        ResourceHandle<RenderTargetTag> hdrRT;           ///< HDR カラーバッファ (フォワード/ディファード共通)。他のビューと領域を共有しないときだけ入る
+        ResourceHandle<RenderTargetTag> ldrRT;           ///< トーンマップ後 LDR バッファ。hdrRT と同じく共有しないときだけ入る
         ResourceHandle<RenderTargetTag> gbufferRT;       ///< G-Buffer (ディファードのみ有効)
 
         /// @note RenderGraphExecutionReport::profiles から詰めた {パス名, CPU時間(ms)} リスト。

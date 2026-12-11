@@ -58,6 +58,7 @@ std::string RenderGraphPlanner::Describe(const RenderGraphDeclaration& declarati
         out += std::to_string(index);
         out += " class=";
         out += std::to_string(heap.heapClass);
+        out += heap.shared ? " shared" : " private";
         out += " size=";
         out += std::to_string(heap.sizeBytes);
         out += " liveMin=";

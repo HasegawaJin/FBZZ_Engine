@@ -211,6 +211,37 @@ TEST_F(RenderGraphPlannerTest, PlacesTransientResourcesWithDisjointLifetimesAtTh
     EXPECT_EQ(report.heaps[0].resourceCount, 2u);
 }
 
+/// @brief 共有してよい資源はビューをまたいで共有するヒープへ、共有しない資源 (allowAliasing = false) はこのビュー専用のヒープへ分かれる。
+TEST_F(RenderGraphPlannerTest, SplitsSharedAndPrivateHeaps)
+{
+    RenderGraphDeclaration declaration;
+    declaration.DeclareResource("Shared", TransientRT());
+    auto keep = TransientRT();
+    keep.allowAliasing = false;
+    declaration.DeclareResource("Keep", keep);
+    declaration.AddPass("P0", {}, { "Shared", "Keep" }, [] {});
+    declaration.AddPass("P1", { "Shared", "Keep" }, { "Out" }, [] {});
+    declaration.SetOutputs({ "Out" });
+
+    RenderGraphPlanner planner;
+    RenderGraphExecutionReport report;
+    ASSERT_TRUE(planner.Plan(declaration, report));
+
+    ASSERT_EQ(report.heaps.size(), 2u);
+    EXPECT_TRUE(report.heaps[0].shared) << "共有するヒープが先に並ぶ";
+    EXPECT_FALSE(report.heaps[1].shared);
+    for (const auto& lifetime : report.lifetimes) {
+        if (lifetime.name == "Shared") {
+            EXPECT_EQ(lifetime.heapIndex, 0);
+            EXPECT_EQ(lifetime.heapOffset, 0u) << "共有ヒープの配置は位置 0 から詰める";
+        }
+        if (lifetime.name == "Keep") {
+            EXPECT_EQ(lifetime.heapIndex, 1);
+            EXPECT_EQ(lifetime.heapOffset, 0u);
+        }
+    }
+}
+
 /// @brief ブラックボードのキーは依存の順序には載るが、資源寿命には載らない。
 TEST_F(RenderGraphPlannerTest, BlackboardNamesOrderPassesButHaveNoLifetime)
 {

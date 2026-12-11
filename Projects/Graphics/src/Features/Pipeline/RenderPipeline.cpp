@@ -580,7 +580,7 @@ bool RenderPipeline::PlanGraphIfChanged(const std::vector<size_t>& enabledNow, u
                 return false;
             }
             m_planValid = true;
-            // 計画が決めた置き場所へ、一時資源の実体を揃える (配置が前回と同じなら何もしない)。
+            // 計画が決めた置き場所を一時資源へ渡す (配置が前回と同じなら何もしない)。実体は Execute が Realize で揃える。
             m_transients.Reconcile(resources, graph.GetLastReport());
             // 構成が変わったときだけ作る。毎フレーム作ると文字列連結が乗るうえ、
             // 差分を見たいのは «変わった瞬間» だけ。
@@ -686,6 +686,8 @@ bool RenderPipeline::Execute(RenderViewInputs& ctx, RenderPassOutputs& out, Rend
     if (!PlanGraphIfChanged(enabledNow, fingerprint, topologyChanged, ctx.resources)) {
         return false;
     }
+    // 実体を揃える。共有ヒープが他のビューの申告で作り直されていたら、ここで置き直す (毎フレーム、変化が無ければ epoch の比較だけ)。
+    m_transients.Realize(ctx.resources);
     // 一時資源の実体を、論理名の束縛と、パスの入力へ配る (登録簿は毎フレーム作り直しているので、毎フレーム束縛する)。
     m_transients.Bind(ctx.resourceRegistry);
     if (m_afterPlanHook) {

@@ -57,36 +57,59 @@ std::vector<TransientResources::LayoutKey> TransientResources::MakeKeys(const Re
     return keys;
 }
 
+std::vector<TransientResources::HeapKey> TransientResources::MakeHeapKeys(const RenderGraphExecutionReport& report)
+{
+    std::vector<HeapKey> keys;
+    for (const auto& heap : report.heaps) {
+        keys.push_back({heap.heapClass, heap.shared, heap.sizeBytes});
+    }
+    return keys;
+}
+
 bool TransientResources::Reconcile(ResourceManager& resources, const RenderGraphExecutionReport& report)
 {
-    // 配置 (名前・形・位置・ヒープの大きさ) が前回と同じなら、実体はそのまま使う。変わったときだけ、全部を返して作り直す。
+    // 配置 (名前・形・位置・ヒープの大きさ) が前回と同じなら、実体はそのまま使う。変わったときだけ、全部を返して計画し直す。
     std::vector<LayoutKey> keys = MakeKeys(report);
-    std::vector<uint64_t> heapSizes;
-    for (const auto& heap : report.heaps) {
-        heapSizes.push_back(heap.sizeBytes);
-    }
-    const bool same = m_owner == resources.GetInstanceId() && keys == m_keys && heapSizes == m_heapSizes;
+    std::vector<HeapKey> heapKeys = MakeHeapKeys(report);
+    const bool same = m_owner == resources.GetInstanceId() && keys == m_keys && heapKeys == m_heapKeys;
     if (!same) {
         Release(resources);
         m_keys = std::move(keys);
-        m_heapSizes = std::move(heapSizes);
+        m_heapKeys = std::move(heapKeys);
         m_owner = resources.GetInstanceId();
-        Create(resources, report);
+        PlanItems(resources, report);
         m_firstUse = true;
     }
     BuildActivations(report);
     return !same;
 }
 
-void TransientResources::Create(ResourceManager& resources, const RenderGraphExecutionReport& report)
+void TransientResources::PlanItems(ResourceManager& resources, const RenderGraphExecutionReport& report)
 {
-    // ヒープを種類ごとに作ってから、置く資源を作る。ヒープを作れなければ nullptr のまま残し、資源は通常の確保に倒す。
+    // ヒープの持ち方を決める。専用ヒープはここで作り、共有ヒープは必要量を申告するだけ (借りるのは Realize)。
+    std::vector<TransientHeapPool::Need> needs;
     for (const auto& layout : report.heaps) {
-        ResourceHeapDesc desc;
-        desc.sizeBytes = layout.sizeBytes;
-        desc.kind = static_cast<ResourceHeapKind>(layout.heapClass);
-        desc.name = "RenderGraphTransientHeap";
-        m_heaps.push_back(resources.RenderTargets().CreateHeap(desc));
+        HeapSlot slot;
+        slot.heapClass = layout.heapClass;
+        slot.shared = layout.shared;
+        slot.sizeBytes = layout.sizeBytes;
+        if (layout.shared) {
+            needs.push_back({layout.heapClass, layout.sizeBytes});
+        } else {
+            // ヒープを作れなければ nullptr のまま残し、資源は通常の確保に倒す。
+            ResourceHeapDesc desc;
+            desc.sizeBytes = layout.sizeBytes;
+            desc.kind = static_cast<ResourceHeapKind>(layout.heapClass);
+            desc.name = "RenderGraphTransientHeap";
+            slot.owned = resources.RenderTargets().CreateHeap(desc);
+            slot.heap = slot.owned.get();
+        }
+        m_heaps.push_back(std::move(slot));
+    }
+    if (!needs.empty()) {
+        auto& pool = resources.Lifetime().AcquireOwnedSystem<TransientHeapPool>();
+        m_member = pool.Join();
+        pool.Request(m_member, std::move(needs));
     }
     for (const auto& lifetime : report.lifetimes) {
         if (!IsRealized(lifetime)) {
@@ -99,7 +122,7 @@ void TransientResources::Create(ResourceManager& resources, const RenderGraphExe
         item.offset = lifetime.heapOffset;
         item.placedBytes = lifetime.placedBytes;
         item.sharesMemory = lifetime.sharesMemory;
-        CreateItem(resources, item);
+        item.sharedHeap = report.heaps[lifetime.heapIndex].shared;
         // 最初に触るのが「読むだけ」の資源は、前の中身 (未定義) を読む疑いがある。計画が変わったときだけ警告する。
         if (lifetime.firstTouchReads) {
             FBZZ_LOG_WARN("RenderGraph: transient '%s' is read before any pass writes it (contents are undefined)", item.name.c_str());
@@ -108,10 +131,56 @@ void TransientResources::Create(ResourceManager& resources, const RenderGraphExe
     }
 }
 
+void TransientResources::Realize(ResourceManager& resources)
+{
+    // 共有ヒープは、他のビューの申告で作り直されることがある。epoch が変わっていたら、その上の実体を返して置き直す。
+    if (m_member != 0) {
+        auto& pool = resources.Lifetime().AcquireOwnedSystem<TransientHeapPool>();
+        for (size_t index = 0; index < m_heaps.size(); ++index) {
+            HeapSlot& slot = m_heaps[index];
+            if (!slot.shared) {
+                continue;
+            }
+            const TransientHeapPool::Lease lease = pool.Acquire(resources, slot.heapClass);
+            if (slot.leased && lease.epoch == slot.epoch) {
+                continue;
+            }
+            ReleaseItemsOn(resources, index);
+            slot.heap = lease.heap;
+            slot.epoch = lease.epoch;
+            slot.leased = true;
+        }
+    }
+    for (auto& item : m_items) {
+        if (!item.created) {
+            CreateItem(resources, item);
+            item.created = true;
+        }
+    }
+}
+
+void TransientResources::ReleaseItemsOn(ResourceManager& resources, size_t heapIndex)
+{
+    for (auto& item : m_items) {
+        if (static_cast<size_t>(item.heapIndex) != heapIndex || !item.created) {
+            continue;
+        }
+        if (item.target.IsValid()) {
+            resources.Release(item.target);
+            item.target = {};
+        }
+        if (item.texture.IsValid()) {
+            resources.Release(item.texture);
+            item.texture = {};
+        }
+        item.created = false;
+    }
+}
+
 void TransientResources::CreateItem(ResourceManager& resources, Item& item)
 {
     // ヒープがあれば置き、無ければ (作れなかった・置けなかった) 通常の確保で作る。
-    IResourceHeap* const heap = static_cast<size_t>(item.heapIndex) < m_heaps.size() ? m_heaps[item.heapIndex].get() : nullptr;
+    IResourceHeap* const heap = static_cast<size_t>(item.heapIndex) < m_heaps.size() ? m_heaps[item.heapIndex].heap : nullptr;
     const auto& desc = item.desc;
     if (desc.kind == RenderGraphResourceKind::RenderTarget) {
         const RenderTargetDesc target = ToRenderTargetDesc(desc);
@@ -161,8 +230,8 @@ void TransientResources::ActivateBeforePass(size_t passIndex, IRenderContext& co
     }
     for (const uint32_t itemIndex : m_activations[passIndex]) {
         const Item& item = m_items[itemIndex];
-        // 領域を共有する資源は、前の持ち主の中身が残っている。共有しない資源も、作った直後は未活性なので 1 度だけ行う。
-        if (!item.sharesMemory && !m_firstUse) {
+        // 共有ヒープの資源は、同じビューの別の資源にも、別のビューにも領域を使われるので毎フレーム行う。専用ヒープの資源は、作った直後は未活性なので 1 度だけ行う。
+        if (!item.sharedHeap && !m_firstUse) {
             continue;
         }
         if (item.target.IsValid()) {
@@ -176,7 +245,7 @@ void TransientResources::ActivateBeforePass(size_t passIndex, IRenderContext& co
 
 void TransientResources::Release(ResourceManager& resources)
 {
-    // 置いた資源を先に返し、そのあとでヒープを手放す。
+    // 置いた資源を先に返し、そのあとでヒープを手放す。共有ヒープは持ち主 (TransientHeapPool) が持つので、申告を取り下げるだけ。
     for (auto& item : m_items) {
         if (item.target.IsValid()) {
             resources.Release(item.target);
@@ -186,12 +255,18 @@ void TransientResources::Release(ResourceManager& resources)
         }
     }
     m_items.clear();
-    for (auto& heap : m_heaps) {
-        resources.RenderTargets().ReleaseHeap(heap);
+    for (auto& slot : m_heaps) {
+        resources.RenderTargets().ReleaseHeap(slot.owned);
     }
     m_heaps.clear();
+    if (m_member != 0) {
+        if (auto* pool = resources.Lifetime().TryGetOwnedSystem<TransientHeapPool>()) {
+            pool->Leave(resources, m_member);
+        }
+        m_member = 0;
+    }
     m_keys.clear();
-    m_heapSizes.clear();
+    m_heapKeys.clear();
     m_activations.clear();
     m_owner = 0;
     m_firstUse = true;
@@ -203,6 +278,12 @@ ResourceHandle<RenderTargetTag> TransientResources::FindTarget(std::string_view 
     return found == m_items.end() ? ResourceHandle<RenderTargetTag>{} : found->target;
 }
 
+ResourceHandle<RenderTargetTag> TransientResources::FindPersistentTarget(std::string_view name) const
+{
+    const auto found = std::find_if(m_items.begin(), m_items.end(), [name](const Item& item) { return item.name == name; });
+    return (found == m_items.end() || found->sharedHeap) ? ResourceHandle<RenderTargetTag>{} : found->target;
+}
+
 ResourceHandle<TextureTag> TransientResources::FindTexture(std::string_view name) const
 {
     const auto found = std::find_if(m_items.begin(), m_items.end(), [name](const Item& item) { return item.name == name; });
@@ -212,8 +293,8 @@ ResourceHandle<TextureTag> TransientResources::FindTexture(std::string_view name
 uint64_t TransientResources::HeapBytes() const
 {
     uint64_t total = 0;
-    for (const auto& heap : m_heaps) {
-        total += heap ? heap->GetSizeBytes() : 0;
+    for (const auto& slot : m_heaps) {
+        total += slot.owned ? slot.owned->GetSizeBytes() : 0;
     }
     return total;
 }

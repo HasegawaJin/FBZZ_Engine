@@ -1,9 +1,9 @@
 /// @file    TransientMemoryMeasureTests.cpp
-/// @brief   1 ビューの中間資源の「実際の確保量」を、グラフの計画 (ヒープの配置) と突き合わせて GPU なしで測り、出力する。
+/// @brief   Game View と Scene View の中間資源の「実際の確保量」を、グラフの計画 (ヒープの配置) と突き合わせて GPU なしで測り、出力する。
 /// @author  Hasegawa Jin
 /// @date    2026-12-11
 ///
-/// @note 設計メモ Design-TransientBarriers.md §2 の T0 (計測) で立てた見積もり (現状 323 / 554 MiB → 詰めると約 55.5 / 134.6 MiB) に、T2 の実装が届いたかを測る。
+/// @note 設計メモ Design-TransientBarriers.md §2 の T0 (計測) で立てた見積もり (現状 323 / 554 MiB → 詰めると約 55.5 / 134.6 MiB) に、T2 (ビューごとのヒープ) と T3 (ビューをまたいで共有するヒープ) の実装が届いたかを測る。
 /// @note 実際の RenderResources::PrepareView・BuildViewPipeline・RenderPipeline::Execute を偽の描画器 (ResourceTrackingRenderer) の上で動かし、
 /// @note       確保の要求 (m_allocations) とヒープの作成 (m_heaps) を偽の描画器に記録させる。大きさは確保の要求から求めるので、寸法や形式の対応表をこのファイルに持たない。
 /// @note 詰め方そのもの (どの資源をどこへ置くか) は製品の RenderGraphPlanner が決めた結果 (RenderPipeline::LastReport().heaps / lifetimes) を読む。ここに詰め方の写しは持たない。
@@ -19,6 +19,7 @@
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
+#include <Graphics/Frame/Resources/TransientHeapPool.hpp>
 #include <Graphics/Frame/View/Camera.hpp>
 #include <Graphics/RHI/Resources/Format.hpp>
 #include <algorithm>
@@ -297,8 +298,13 @@ struct ViewMeasure {
     std::vector<r::RenderGraphHeapLayout> heaps; ///< 計画のヒープ (種類ごとの大きさ・同時に生きる量の下限)。
     std::vector<InventoryRow> inventory; ///< RenderViewResources が握っている資源の一覧。
     uint64_t committedBytes = 0; ///< このビューの測定中に、ヒープへ置かず通常に確保した資源のバイト数。
-    uint64_t heapBytes = 0; ///< このビューの測定中に作られ、まだ生きているヒープの大きさの合計 [byte]。実際の確保量。
-    uint64_t plannedHeapBytes = 0; ///< 計画のヒープの大きさの合計 [byte]。実際の確保量と一致するはず。
+    uint64_t plannedHeapBytes = 0; ///< 計画のヒープの大きさの合計 [byte] (共有 + 専用)。ビューごとに別のヒープを持った場合 (T2) の確保量に当たる。
+    uint64_t plannedSharedBytes = 0; ///< 計画のうち、ビューをまたいで共有するヒープの大きさの合計 [byte]。
+    uint64_t plannedPrivateBytes = 0; ///< 計画のうち、このビュー専用のヒープの大きさの合計 [byte]。
+    size_t privateHeapCount = 0; ///< 計画のこのビュー専用のヒープの数。
+    size_t sharedItemCount = 0; ///< 共有ヒープへ置く資源の数。最初の使用の前に、毎フレーム aliasing barrier が 1 本ずつ要る。
+    uint32_t key = 0; ///< ビューの番号。
+    r::ResourceHandle<r::RenderTargetTag> output; ///< ビューの出力先。
     uint64_t liveLowerBytes = 0; ///< 計画のヒープごとの「同時に生きる量の下限」の合計 [byte]。どう詰めてもこれより小さくはならない。
     uint64_t separateBytes = 0; ///< ヒープへ置いた資源を別々に確保したときの合計 [byte]。
     size_t placedCount = 0; ///< 計画がヒープへ置いた資源の数。
@@ -314,16 +320,13 @@ double Mib(uint64_t bytes)
     return static_cast<double>(bytes) / BYTES_PER_MIB;
 }
 
-/// @brief 偽の描画器の記録のうち、begin 以降の確保と、生きているヒープから、ビューの確保量を求めて measure へ入れる。
-void SummarizeAllocations(const tk::ResourceTrackingRenderer& device, size_t allocationBegin, size_t heapBegin, ViewMeasure& measure)
+/// @brief 偽の描画器の記録のうち、begin 以降の確保から、ビューが通常に確保した量と置いた資源の数を求めて measure へ入れる。
+void SummarizeAllocations(const tk::ResourceTrackingRenderer& device, size_t allocationBegin, ViewMeasure& measure)
 {
     for (size_t index = allocationBegin; index < device.m_allocations.size(); ++index) {
         const auto& allocation = device.m_allocations[index];
         measure.committedBytes += allocation.placed ? 0 : AllocationBytes(allocation);
         measure.placedAllocations += allocation.placed ? 1 : 0;
-    }
-    for (size_t index = heapBegin; index < device.m_heaps.size(); ++index) {
-        measure.heapBytes += device.m_heaps[index].alive ? device.m_heaps[index].sizeBytes : 0;
     }
 }
 
@@ -334,6 +337,9 @@ void SummarizePlan(const r::RenderGraphExecutionReport& report, ViewMeasure& mea
     measure.heaps = report.heaps;
     for (const auto& heap : report.heaps) {
         measure.plannedHeapBytes += heap.sizeBytes;
+        measure.plannedSharedBytes += heap.shared ? heap.sizeBytes : 0;
+        measure.plannedPrivateBytes += heap.shared ? 0 : heap.sizeBytes;
+        measure.privateHeapCount += heap.shared ? 0 : 1;
         measure.liveLowerBytes += heap.liveLowerBoundBytes;
     }
     for (const auto& lifetime : report.lifetimes) {
@@ -343,6 +349,7 @@ void SummarizePlan(const r::RenderGraphExecutionReport& report, ViewMeasure& mea
         ++measure.placedCount;
         measure.separateBytes += lifetime.placedBytes;
         measure.sharedCount += lifetime.sharesMemory ? 1 : 0;
+        measure.sharedItemCount += report.heaps[lifetime.heapIndex].shared ? 1 : 0;
     }
 }
 
@@ -377,9 +384,12 @@ void PrintGraphResources(const char* quality, const ViewMeasure& measure)
     }
 }
 
-/// @brief 実際の確保量と計画・実装前の数値を並べて出し、RecordProperty へ残す。
+/// @brief 2 つのビューの実際の確保量を、実装前・ビューごとに別のヒープを持った場合 (T2)・見積もりと並べて出し、RecordProperty へ残す。
+/// @param[in] pool ビューをまたいで共有するヒープの実際の大きさ [byte]。
+/// @param[in] aliveHeapBytes 生きているヒープの大きさの合計 [byte] (共有 + 全ビューの専用)。
+/// @param[in] aliveHeapCount 生きているヒープの数。
 void ReportMemory(const char* quality, const Baseline& baseline, const ViewMeasure& sceneView, const ViewMeasure& gameView,
-    std::function<void(const std::string&, double)> record)
+    uint64_t pool, uint64_t aliveHeapBytes, size_t aliveHeapCount, std::function<void(const std::string&, double)> record)
 {
     const auto [owned, crossFrame] = [&] {
         uint64_t total = 0;
@@ -390,36 +400,45 @@ void ReportMemory(const char* quality, const Baseline& baseline, const ViewMeasu
         }
         return std::make_pair(total, persistent);
     }();
-    const uint64_t actual = gameView.committedBytes + gameView.heapBytes;
-    std::printf("[Transient:%s] ## 実際の確保量 (Game View %ux%u / Scene View %ux%u、64KiB 単位)\n", quality, gameView.width, gameView.height,
+    const uint64_t viewOwned = gameView.committedBytes + sceneView.committedBytes;
+    const uint64_t actual = viewOwned + aliveHeapBytes;
+    const uint64_t separateHeaps = gameView.plannedHeapBytes + sceneView.plannedHeapBytes;
+    std::printf("[Transient:%s] ## 実際の確保量 (Game View %ux%u + Scene View %ux%u、64KiB 単位)\n", quality, gameView.width, gameView.height,
         sceneView.width, sceneView.height);
-    std::printf("[Transient:%s] Game View: 実装前の確保量 = %.2f MiB (うち今フレーム使わない %.2f MiB)\n", quality, baseline.ownedMiB, baseline.idleMiB);
-    std::printf("[Transient:%s] Game View: 実装後の確保量 = %.2f MiB (ビューが所有 %.2f MiB + グラフのヒープ %.2f MiB)\n", quality,
-        Mib(actual), Mib(gameView.committedBytes), Mib(gameView.heapBytes));
-    std::printf("[Transient:%s] Game View: ビューが所有する資源のうちフレームをまたぐもの = %.2f MiB (一覧の合計 %.2f MiB)\n", quality, Mib(crossFrame), Mib(owned));
-    std::printf("[Transient:%s] Game View: グラフのヒープ = %.2f MiB (計画 %.2f MiB) / 同時に生きる量の下限 = %.2f MiB / 別々に確保したときの合計 = %.2f MiB / 見積もり = %.2f MiB\n",
-        quality, Mib(gameView.heapBytes), Mib(gameView.plannedHeapBytes), Mib(gameView.liveLowerBytes), Mib(gameView.separateBytes), baseline.estimateMiB);
-    std::printf("[Transient:%s] Game View: ヒープへ置いた資源 %zu 件 (確保 %zu 件) / 領域を共有する資源 = aliasing barrier %zu 本 / 3 フレーム目の追加確保 %zu 件\n",
-        quality, gameView.placedCount, gameView.placedAllocations, gameView.sharedCount, gameView.extraAllocationsOnThirdFrame);
-    std::printf("[Transient:%s] Scene View: 実際の確保量 = %.2f MiB (ヒープ %.2f MiB、別々の合計 %.2f MiB)\n", quality,
-        Mib(sceneView.committedBytes + sceneView.heapBytes), Mib(sceneView.heapBytes), Mib(sceneView.separateBytes));
+    std::printf("[Transient:%s] Game View 単独: 実装前の確保量 = %.2f MiB (うち今フレーム使わない %.2f MiB) / ヒープの計画 = %.2f MiB (共有 %.2f + 専用 %.2f)\n",
+        quality, baseline.ownedMiB, baseline.idleMiB, Mib(gameView.plannedHeapBytes), Mib(gameView.plannedSharedBytes), Mib(gameView.plannedPrivateBytes));
+    std::printf("[Transient:%s] Scene View 単独: ヒープの計画 = %.2f MiB (共有 %.2f + 専用 %.2f)\n", quality,
+        Mib(sceneView.plannedHeapBytes), Mib(sceneView.plannedSharedBytes), Mib(sceneView.plannedPrivateBytes));
+    std::printf("[Transient:%s] 2 ビュー: ビューごとに別のヒープ (T2) = %.2f MiB / 共有ヒープ (T3) = %.2f MiB (共有 %.2f MiB + 専用 %.2f MiB、ヒープ %zu 個) / 試算 = %.2f MiB\n",
+        quality, Mib(separateHeaps), Mib(aliveHeapBytes), Mib(pool), Mib(aliveHeapBytes - pool), aliveHeapCount, baseline.estimateMiB);
+    std::printf("[Transient:%s] 2 ビュー: ビューが所有する資源 = %.2f MiB (Game View のうちフレームをまたぐもの %.2f MiB、一覧の合計 %.2f MiB) / 合計の確保量 = %.2f MiB (実装前は Game View 1 つだけで %.2f MiB)\n",
+        quality, Mib(viewOwned), Mib(crossFrame), Mib(owned), Mib(actual), baseline.ownedMiB);
+    std::printf("[Transient:%s] Game View: 同時に生きる量の下限 = %.2f MiB / 別々に確保したときの合計 = %.2f MiB / ヒープへ置いた資源 %zu 件 (確保 %zu 件) / aliasing barrier %zu 本 (共有ヒープの資源 %zu 件) / 3 フレーム目の追加確保 %zu 件\n",
+        quality, Mib(gameView.liveLowerBytes), Mib(gameView.separateBytes), gameView.placedCount, gameView.placedAllocations,
+        gameView.sharedCount, gameView.sharedItemCount, gameView.extraAllocationsOnThirdFrame);
     record("BaselineOwnedMiB", baseline.ownedMiB);
     record("ActualMiB", Mib(actual));
-    record("ViewOwnedMiB", Mib(gameView.committedBytes));
-    record("HeapMiB", Mib(gameView.heapBytes));
-    record("PlannedHeapMiB", Mib(gameView.plannedHeapBytes));
+    record("ViewOwnedMiB", Mib(viewOwned));
+    record("SharedHeapMiB", Mib(pool));
+    record("AllHeapsMiB", Mib(aliveHeapBytes));
+    record("SeparateHeapsT2MiB", Mib(separateHeaps));
+    record("PlannedGameHeapMiB", Mib(gameView.plannedHeapBytes));
+    record("PlannedSceneHeapMiB", Mib(sceneView.plannedHeapBytes));
     record("LiveLowerBoundMiB", Mib(gameView.liveLowerBytes));
     record("SeparateMiB", Mib(gameView.separateBytes));
     record("EstimateMiB", baseline.estimateMiB);
     record("AliasingBarriersGameView", static_cast<double>(gameView.sharedCount));
+    EXPECT_EQ(pool, (std::max)(gameView.plannedSharedBytes, sceneView.plannedSharedBytes)) << "共有ヒープの大きさは、各ビューの必要量の最大";
+    EXPECT_EQ(aliveHeapBytes, pool + gameView.plannedPrivateBytes + sceneView.plannedPrivateBytes) << "生きているヒープは、共有の 1 組と各ビューの専用だけ";
+    EXPECT_EQ(aliveHeapCount, (pool != 0 ? 1u : 0u) + gameView.privateHeapCount + sceneView.privateHeapCount) << "共有ヒープは 1 組 (種類ごとに 1 つ)";
+    EXPECT_LT(aliveHeapBytes, separateHeaps) << "ビューをまたいで共有すると、別々のヒープより小さい";
     for (const ViewMeasure* view : {&gameView, &sceneView}) {
-        EXPECT_EQ(view->heapBytes, view->plannedHeapBytes) << "実際に作ったヒープの大きさは、計画のヒープの大きさと一致する";
         EXPECT_LE(view->liveLowerBytes, view->plannedHeapBytes) << "詰め方に依らない下限より小さくはならない";
         EXPECT_LE(view->plannedHeapBytes, view->separateBytes) << "詰めた結果が別々の合計を超えない";
         EXPECT_EQ(view->placedCount, view->placedAllocations) << "計画がヒープへ置いた資源は、すべて置いて確保している";
         EXPECT_EQ(view->extraAllocationsOnThirdFrame, 0u) << "計画が変わらないフレームでは、確保もヒープの作成もしない";
     }
-    EXPECT_LT(Mib(actual), baseline.ownedMiB) << "実装前より確保量が減った";
+    EXPECT_LT(Mib(actual), 2.0 * baseline.ownedMiB) << "実装前の 2 ビューより確保量が減った";
 }
 
 /// @brief 遷移の見積もりを出し、RecordProperty へ残す。
@@ -447,12 +466,13 @@ protected:
     ViewMeasure MeasureView(uint32_t key, uint32_t width, uint32_t height, const r::RenderSettings& settings)
     {
         ViewMeasure measure;
+        measure.key = key;
         auto& rendering = resources.Lifetime().AcquireOwnedSystem<r::RenderResources>();
         rendering.PrepareFrame(settings);
         const auto output = resources.RenderTargets().Create(width, height, r::RenderTargetDesc{1, r::Format::RGBA8, false});
+        measure.output = output;
         auto& view = rendering.View(key);
         const size_t allocationBegin = device.m_allocations.size();
-        const size_t heapBegin = device.m_heaps.size();
         const size_t eventsBegin = device.m_events.size();
         size_t secondFrameBegin = eventsBegin;
         for (int frame = 0; frame < 2; ++frame) {
@@ -475,7 +495,7 @@ protected:
         const size_t allocationsBefore = device.m_allocations.size() + device.m_heaps.size();
         measure.ok = RunFrame(rendering, view, output, settings);
         measure.extraAllocationsOnThirdFrame = device.m_allocations.size() + device.m_heaps.size() - allocationsBefore;
-        SummarizeAllocations(device, allocationBegin, heapBegin, measure);
+        SummarizeAllocations(device, allocationBegin, measure);
         return measure;
     }
 
@@ -506,7 +526,22 @@ protected:
         return view.pipeline.Execute(context, passOutputs);
     }
 
-    /// @brief 品質の組 1 つ分の測定を行って出力する。Game View と Scene View を同じ資源管理の上で順に測る。
+    /// @brief 測定済みのビューを 1 フレーム進め、そのフレームに出した活性化 (aliasing barrier) の数を返す。失敗したら -1。
+    int StepAndCountActivations(const ViewMeasure& measure, const r::RenderSettings& settings)
+    {
+        auto& rendering = resources.Lifetime().AcquireOwnedSystem<r::RenderResources>();
+        const size_t eventsBegin = device.m_events.size();
+        if (!RunFrame(rendering, rendering.View(measure.key), measure.output, settings)) {
+            return -1;
+        }
+        int activations = 0;
+        for (size_t index = eventsBegin; index < device.m_events.size(); ++index) {
+            activations += device.m_events[index].kind == tk::ResourceTrackingRenderer::BindingEvent::Kind::ACTIVATE ? 1 : 0;
+        }
+        return activations;
+    }
+
+    /// @brief 品質の組 1 つ分の測定を行って出力する。Game View と Scene View を同じ資源管理の上で順に測り、最後にビューの境目を確かめる。
     void MeasureQuality(Quality quality, const Baseline& baseline)
     {
         const auto settings = MakeSettings(quality);
@@ -523,7 +558,22 @@ protected:
         const auto record = [&](const std::string& key, double value) {
             RecordProperty(key + "." + name, std::to_string(value));
         };
-        ReportMemory(name, baseline, sceneView, gameView, record);
+        const auto* pool = resources.Lifetime().TryGetOwnedSystem<r::TransientHeapPool>();
+        ASSERT_NE(pool, nullptr);
+        uint64_t aliveHeapBytes = 0;
+        size_t aliveHeapCount = 0;
+        for (const auto& heap : device.m_heaps) {
+            aliveHeapBytes += heap.alive ? heap.sizeBytes : 0;
+            aliveHeapCount += heap.alive ? 1 : 0;
+        }
+        EXPECT_EQ(pool->MemberCount(), 2u) << "Game View と Scene View の 2 つが共有ヒープを申告している";
+        ReportMemory(name, baseline, sceneView, gameView, pool->HeapBytes(), aliveHeapBytes, aliveHeapCount, record);
+        // ビューの境目: Game → Scene → Game と 1 フレームずつ回す。確保は増えず、共有ヒープの資源は毎フレーム (別のビューが同じ領域を使うので) 活性化される。
+        const size_t allocationsBefore = device.m_allocations.size() + device.m_heaps.size();
+        EXPECT_EQ(StepAndCountActivations(gameView, settings), static_cast<int>(gameView.sharedItemCount));
+        EXPECT_EQ(StepAndCountActivations(sceneView, settings), static_cast<int>(sceneView.sharedItemCount));
+        EXPECT_EQ(StepAndCountActivations(gameView, settings), static_cast<int>(gameView.sharedItemCount));
+        EXPECT_EQ(device.m_allocations.size() + device.m_heaps.size(), allocationsBefore) << "ビューが交互に描いても、確保もヒープの作成もしない";
         ReportTransitions(name, "GameView", gameView, record);
         ReportTransitions(name, "SceneView", sceneView, record);
     }

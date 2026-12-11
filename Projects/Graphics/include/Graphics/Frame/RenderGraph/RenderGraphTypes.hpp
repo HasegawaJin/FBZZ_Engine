@@ -62,8 +62,9 @@ struct RenderGraphResourceDesc {
     uint64_t byteSize = 0; ///< Buffer または加速構造の容量 [byte]。
     /// @note Buffer の頂点・要素幅 [byte]。raw / index Buffer と AS では 0。
     uint32_t stride = 0; ///< Buffer の要素幅 [byte]。raw Buffer、インデックス、加速構造は 0。
-    /// @note false の資源は transient でも他の資源と領域を共有せず、ヒープの中で専用の位置に置く (非同期コンピュートで使う資源など)。AS は常に置かない。
-    bool allowAliasing = true; ///< 寿命が重ならない一時資源との領域の共有を許可するかどうか。
+    /// @note false の資源は他の資源ともビューとも領域を共有せず、このビュー専用のヒープに専用の位置で置く。中身はグラフの後も保たれる。
+    /// @note 使い道: 非同期コンピュートで使う資源、グラフの後 (デバッグ表示) に読まれる資源。AS は常に置かない。
+    bool allowAliasing = true; ///< 寿命が重ならない一時資源との領域の共有 (ビューをまたぐ共有を含む) を許可するかどうか。
     bool withStencil = false; ///< RenderTarget の深度面にステンシルも持たせるか。
     bool reversedZ = false; ///< RenderTarget の深度を near = 1、far = 0 で扱うか。
     /// @note true の資源は、計画が配置を決めて、グラフが実体 (ヒープ上の placed resource) を作る。false は呼び出し側が実体を持つ (インポート)。
@@ -103,7 +104,7 @@ struct RenderGraphResourceLifetime {
     uint64_t heapOffset = 0; ///< ヒープの先頭からの位置 [byte]。heapIndex が -1 のときは使わない。
     uint64_t placedBytes = 0; ///< ヒープ上で占める大きさ [byte]。
     uint64_t placedAlignment = 0; ///< heapOffset を揃えた単位 [byte]。
-    bool sharesMemory = false; ///< ヒープ上の領域が、寿命の重ならない別の資源と重なっているか。true の資源は、最初の使用の前に領域の切り替え (aliasing barrier と初期化) が要る。
+    bool sharesMemory = false; ///< ヒープ上の領域が、寿命の重ならない別の資源と重なっているか (ビューをまたぐ重なりは含まない)。true の資源は、最初の使用の前に領域の切り替え (aliasing barrier と初期化) が要る。
     bool firstTouchReads = false; ///< 最初に触るパスがこの資源を読みもするか (書き手より先に読むと、前に領域を使った資源のごみを読む)。デバッグ検査用。
     RenderGraphResourceDesc desc; ///< 対象となる論理資源の宣言。
 };
@@ -111,6 +112,7 @@ struct RenderGraphResourceLifetime {
 /// @brief 同じ種類の資源を置く 1 つのヒープの計画。
 struct RenderGraphHeapLayout {
     uint32_t heapClass = 0; ///< このヒープへ置ける種類の番号 (RenderGraphAllocationInfo::heapClass)。
+    bool shared = false; ///< true: 同じキューで順に描く全ビューで 1 つを使い回すヒープ (大きさはビューごとの必要量の最大になる)。false: このビュー専用。
     uint64_t sizeBytes = 0; ///< ヒープの大きさ [byte]。置いた資源の末尾の最大値。
     uint64_t liveLowerBoundBytes = 0; ///< どのパスでも同時に生きている資源の合計の最大値。どんな置き方でもこれより小さくはできない。
     uint32_t resourceCount = 0; ///< このヒープへ置く資源の数。

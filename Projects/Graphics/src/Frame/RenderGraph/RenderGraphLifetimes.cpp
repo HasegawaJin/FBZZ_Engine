@@ -90,12 +90,45 @@ std::vector<RenderGraphResourceLifetime> RenderGraphPlanner::CollectLifetimes(
     return lifetimes;
 }
 
+namespace {
+
+/// 1 つのヒープの組に置く資源の入力。items と lifetimes の添字の対応を持つ。
+struct PlacementGroup {
+    std::vector<TransientPackItem> items; ///< 詰める資源。
+    std::vector<size_t> owner;            ///< items の添字 → lifetimes の添字。
+};
+
+/// 詰めた結果を lifetimes へ書き戻し、ヒープの計画を heaps の末尾へ足す。shared はそのヒープの組がビューをまたいで共有されるか。
+void ApplyPacking(const PlacementGroup& group, bool shared, std::vector<RenderGraphResourceLifetime>& lifetimes,
+                  std::vector<RenderGraphHeapLayout>& heaps)
+{
+    const TransientPackResult packed = PackTransientItems(group.items);
+    // 同じ位置に置いた資源の寿命が重なっていないことを、デバッグビルドで必ず確かめる。
+    assert(VerifyTransientPacking(group.items, packed));
+    const size_t heapBase = heaps.size();
+    for (size_t index = 0; index < group.items.size(); ++index) {
+        RenderGraphResourceLifetime& lifetime = lifetimes[group.owner[index]];
+        lifetime.heapIndex = static_cast<int>(heapBase + packed.placements[index].heap);
+        lifetime.heapOffset = packed.placements[index].offset;
+        lifetime.placedBytes = group.items[index].sizeBytes;
+        lifetime.placedAlignment = group.items[index].alignment;
+        lifetime.sharesMemory = packed.placements[index].sharesMemory;
+    }
+    for (RenderGraphHeapLayout layout : packed.heaps) {
+        layout.shared = shared;
+        heaps.push_back(layout);
+    }
+}
+
+} // namespace
+
 void RenderGraphPlanner::PlaceLifetimes(std::vector<RenderGraphResourceLifetime>& lifetimes,
                                         std::vector<RenderGraphHeapLayout>& heaps) const
 {
-    // ヒープに置ける資源だけを集め、大きさを問い合わせて、寿命の重ならないものどうしが領域を共有するように位置を決める。
-    std::vector<TransientPackItem> items;
-    std::vector<size_t> itemOwner; // items の添字 → lifetimes の添字。
+    // ヒープに置ける資源だけを集め、大きさを問い合わせる。
+    // 共有してよい資源 (allowAliasing) はビューをまたいで使い回すヒープへ、そうでない資源 (非同期コンピュート・グラフの後に読まれるもの) はこのビュー専用のヒープへ分けて詰める。
+    PlacementGroup sharedGroup;
+    PlacementGroup privateGroup;
     for (size_t index = 0; index < lifetimes.size(); ++index) {
         const RenderGraphResourceLifetime& lifetime = lifetimes[index];
         if (!IsPlaceable(lifetime.desc)) {
@@ -112,22 +145,14 @@ void RenderGraphPlanner::PlaceLifetimes(std::vector<RenderGraphResourceLifetime>
         item.alignment = info.alignment;
         item.heapClass = info.heapClass;
         item.exclusive = !lifetime.desc.allowAliasing;
-        items.push_back(item);
-        itemOwner.push_back(index);
+        PlacementGroup& group = item.exclusive ? privateGroup : sharedGroup;
+        group.items.push_back(item);
+        group.owner.push_back(index);
     }
-
-    const TransientPackResult packed = PackTransientItems(items);
-    // 同じ位置に置いた資源の寿命が重なっていないことを、デバッグビルドで必ず確かめる。
-    assert(VerifyTransientPacking(items, packed));
-    for (size_t index = 0; index < items.size(); ++index) {
-        RenderGraphResourceLifetime& lifetime = lifetimes[itemOwner[index]];
-        lifetime.heapIndex = static_cast<int>(packed.placements[index].heap);
-        lifetime.heapOffset = packed.placements[index].offset;
-        lifetime.placedBytes = items[index].sizeBytes;
-        lifetime.placedAlignment = items[index].alignment;
-        lifetime.sharesMemory = packed.placements[index].sharesMemory;
-    }
-    heaps = packed.heaps;
+    // 共有するヒープを先に並べる。
+    heaps.clear();
+    ApplyPacking(sharedGroup, true, lifetimes, heaps);
+    ApplyPacking(privateGroup, false, lifetimes, heaps);
 }
 
 std::vector<RenderGraphResourceLifetime> RenderGraphPlanner::AnalyzeLifetimes(

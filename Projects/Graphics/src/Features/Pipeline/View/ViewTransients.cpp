@@ -29,7 +29,8 @@ uint32_t VolumetricDivisor(const RenderSettings& settings)
 }
 
 /// 画面と同じ解像度の描画先 (HDR・マスク・速度・LDR・カスタムポスト・デカール) を申告する。
-void DeclareFullResolutionTargets(RenderPipeline& pipeline, const RenderViewResources& view)
+/// keepForDebugPreview が true なら、HDR と LDR は他の資源・他のビューと領域を共有しない。グラフの後にデバッグ表示 (パスビューア) が読むため。
+void DeclareFullResolutionTargets(RenderPipeline& pipeline, const RenderViewResources& view, bool keepForDebugPreview)
 {
     const uint32_t width = view.width;
     const uint32_t height = view.height;
@@ -40,10 +41,13 @@ void DeclareFullResolutionTargets(RenderPipeline& pipeline, const RenderViewReso
     // HDR は必要ならステンシル (描画範囲の印を書ける面) も持つ。
     auto hdr = CameraDepthTargetDesc(1);
     hdr.withStencil = view.hdrStencil;
-    pipeline.DeclareTransientTarget(resname::HDR, TransientTargetDesc(width, height, hdr));
+    auto hdrDesc = TransientTargetDesc(width, height, hdr);
+    hdrDesc.allowAliasing = !keepForDebugPreview;
+    pipeline.DeclareTransientTarget(resname::HDR, hdrDesc);
     // LDR は、確率照明と TAA を併用するときだけ色面を 2 枚 (露出済み HDR を追加) 持つ。
-    pipeline.DeclareTransientTarget(resname::LDR,
-        TransientTargetDesc(width, height, {view.ldrColorCount, Format::RGBA16F, false}));
+    auto ldrDesc = TransientTargetDesc(width, height, {view.ldrColorCount, Format::RGBA16F, false});
+    ldrDesc.allowAliasing = !keepForDebugPreview;
+    pipeline.DeclareTransientTarget(resname::LDR, ldrDesc);
     // 選択マスク・物体マスクはジオメトリを描き、深度も読まれる。
     pipeline.DeclareTransientTarget(resname::SELECTION_MASK, cameraDepth(1));
     pipeline.DeclareTransientTarget(resname::OBJECT_MASK, cameraDepth(1));
@@ -80,7 +84,7 @@ void DeclareScreenSpaceTextures(RenderPipeline& pipeline, const RenderViewInputs
     const auto& settings = context.settings;
     const uint32_t halfWidth = (std::max)(1u, view.width / AO_RESOLUTION_DIVISOR);
     const uint32_t halfHeight = (std::max)(1u, view.height / AO_RESOLUTION_DIVISOR);
-    // 非同期コンピュートで走る AO は別のキューで動く。別のキューとメモリを共有する安全な順序づけは持たないので、専用の位置に置く。
+    // 非同期コンピュートで走る AO は別のキューで動く。別のキューとメモリを共有する安全な順序づけは持たないので、共有から外して専用のヒープに置く。
     const bool alias = !settings.geometry.asyncCompute;
     const auto half = TransientTextureDesc(halfWidth, halfHeight, alias);
     if (context.ssaoEnabled) {
@@ -131,7 +135,8 @@ void DeclareViewTransients(RenderPipeline& pipeline, const RenderViewInputs& con
         return;
     }
     const auto& settings = context.settings;
-    DeclareFullResolutionTargets(pipeline, view);
+    // パスビューアが有効なときだけ、HDR・LDR をグラフの後も残す (デバッグ表示が読む)。無効なら全部を共有に回して省メモリにする。
+    DeclareFullResolutionTargets(pipeline, view, settings.graph.passViewerEnabled);
     DeclareBloomTextures(pipeline, view);
     // SSR とモーションブラーの結果は、描画解像度の Compute 用テクスチャ (UAV で書けるテクスチャ) にする。
     pipeline.DeclareTransientTexture(resname::SSR_RESULT, TransientTextureDesc(view.width, view.height));

@@ -5,12 +5,15 @@
 /// @note 1 ビューの描画グラフが 1 つ持つ。計画 (RenderGraphExecutionReport) が変わったときだけ作り直し、毎フレームは確保しない。
 /// @note パスは論理名 (RenderResourceRegistry) か PassResources から実体を引く。ビューの資源 (RenderViewResources) には持たせない。
 /// @note 跨フレームの履歴 (TAA・露光・フロクセル) は一時資源にしない。それらは呼び出し側が持つ取り込み資源のまま。
-/// @note ヒープは 1 ビューにつき種類ごとに 1 つ。描画キューは 1 本で順に実行され、領域の切り替えは aliasing barrier で守るため、処理中のフレームごとに別のヒープは持たない。
+/// @note ヒープは 2 種類。共有してよい資源 (RenderGraphHeapLayout::shared) は TransientHeapPool のヒープへ置き、全ビューで 1 組を使い回す。
+/// @note       共有しない資源 (allowAliasing = false。非同期コンピュート・グラフの後に読まれるもの) はこのビュー専用のヒープへ置く。
+/// @note 描画キューは 1 本で順に実行され、領域の切り替えは aliasing barrier で守るため、処理中のフレームごとに別のヒープは持たない。
 /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d12/memory-aliasing-and-data-inheritance Memory Aliasing and Data Inheritance
 #pragma once
 
 #include <Graphics/Api.hpp>
 #include <Graphics/Frame/RenderGraph/RenderGraphTypes.hpp>
+#include <Graphics/Frame/Resources/TransientHeapPool.hpp>
 #include <Graphics/Frame/Resources/RenderResourceRegistry.hpp>
 #include <Graphics/RHI/IRenderContext.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
@@ -35,12 +38,18 @@ public:
     TransientResources(TransientResources&&) noexcept = default;
     TransientResources& operator=(TransientResources&&) noexcept = default;
 
-    /// @brief 計画の置き場所に合わせて実体を揃える。配置 (名前・形・位置・ヒープの大きさ) が前回と同じなら何もしない。
+    /// @brief 計画の置き場所を受け取る。配置 (名前・形・位置・ヒープの大きさ) が前回と同じなら何もしない。計画が変わったときに呼ぶ。
     /// @param[in] resources 実体を作る資源管理。
     /// @param[in] report Plan の結果。lifetimes の置き場所 (heapIndex / heapOffset) と heaps を使う。
-    /// @return 作り直したら true。
+    /// @return 配置が変わって作り直す印を付けたら true。実体は次の Realize が作る。
+    /// @note 共有するヒープの必要量は TransientHeapPool へ申告する。
     /// @note 活性化の一覧 (どのパスの前にどの資源を使える状態にするか) は、配置が同じでも毎回作り直す (実行順が変わりうるため)。
     FBZZ_GRAPHICS_API bool Reconcile(ResourceManager& resources, const RenderGraphExecutionReport& report);
+
+    /// @brief 実体を揃える。まだ無い実体を作り、共有ヒープが (他のビューの申告で) 作り直されていたら、その上の実体を作り直す。毎フレーム呼ぶ。
+    /// @param[in] resources 実体を作る資源管理。
+    /// @note 変化が無ければ、共有ヒープの epoch を比べるだけで何もしない。
+    FBZZ_GRAPHICS_API void Realize(ResourceManager& resources);
 
     /// @brief 実体を論理名へ束縛する。登録簿は毎フレーム作り直されるので、計画のあとに毎フレーム呼ぶ。
     FBZZ_GRAPHICS_API void Bind(RenderResourceRegistry& registry) const;
@@ -49,7 +58,7 @@ public:
     /// @param[in] passIndex グラフの宣言順の添字 (RenderGraph::Execute が渡す値)。
     /// @param[in,out] commands 記録先。
     /// @param[in] resources 実体を引く資源管理。
-    /// @note 領域を共有する資源は毎フレーム、共有しない資源は作った直後の 1 フレームだけ行う。
+    /// @note 共有ヒープの資源は毎フレーム行う (別のビューが同じ領域を使うため)。専用ヒープの資源は作った直後の 1 フレームだけ。
     FBZZ_GRAPHICS_API void ActivateBeforePass(size_t passIndex, IRenderContext& commands, ResourceManager& resources) const;
 
     /// @brief このフレームの記録が済んだことを伝える。以後、共有しない資源の活性化は省く。
@@ -60,11 +69,14 @@ public:
 
     /// @brief 論理名の描画先を返す。無ければ無効なハンドル。
     [[nodiscard]] FBZZ_GRAPHICS_API ResourceHandle<RenderTargetTag> FindTarget(std::string_view name) const;
+    /// @brief グラフの後も中身が保たれる描画先 (専用ヒープの資源) を返す。共有ヒープの資源・無い資源は無効なハンドル。
+    /// @note グラフの後に読む側 (デバッグ表示) は、共有ヒープの資源を読んではならない。次のビューが同じ領域を使う。
+    [[nodiscard]] FBZZ_GRAPHICS_API ResourceHandle<RenderTargetTag> FindPersistentTarget(std::string_view name) const;
     /// @brief 論理名のテクスチャを返す。無ければ無効なハンドル。
     [[nodiscard]] FBZZ_GRAPHICS_API ResourceHandle<TextureTag> FindTexture(std::string_view name) const;
     /// @brief 持っている実体の数。
     [[nodiscard]] size_t Count() const { return m_items.size(); }
-    /// @brief ヒープの大きさの合計 [byte]。ヒープへ置けず通常の確保に倒れた資源は含まない。
+    /// @brief このビュー専用のヒープの大きさの合計 [byte]。共有ヒープは TransientHeapPool が数える。
     [[nodiscard]] FBZZ_GRAPHICS_API uint64_t HeapBytes() const;
 
 private:
@@ -72,12 +84,22 @@ private:
     struct Item {
         std::string name; ///< 論理名。
         RenderGraphResourceDesc desc; ///< 形。
-        int heapIndex = -1; ///< 置いたヒープの添字。
+        int heapIndex = -1; ///< 置いたヒープの添字 (m_heaps)。
         uint64_t offset = 0; ///< ヒープ先頭からの位置 [byte]。
         uint64_t placedBytes = 0; ///< 置いた大きさ [byte]。
-        bool sharesMemory = false; ///< 領域を別の資源と共有するか。
+        bool sharesMemory = false; ///< 領域を同じビューの別の資源と共有するか。
+        bool sharedHeap = false; ///< 置き先がビューをまたぐ共有ヒープか。
+        bool created = false; ///< 実体を作ったか (作れなかった資源を毎フレーム作り直さないための印)。
         ResourceHandle<RenderTargetTag> target; ///< RenderTarget 種別の実体。
         ResourceHandle<TextureTag> texture; ///< Texture 種別の実体。
+    };
+
+    /// @brief ヒープの計画が前回と同じかを比べるための鍵。
+    struct HeapKey {
+        uint32_t heapClass = 0; ///< ヒープの種類。
+        bool shared = false; ///< 共有ヒープか。
+        uint64_t sizeBytes = 0; ///< 計画の大きさ [byte]。
+        bool operator==(const HeapKey&) const = default;
     };
 
     /// @brief 配置が前回と同じかを比べるための鍵。
@@ -95,14 +117,28 @@ private:
     };
 
     [[nodiscard]] static std::vector<LayoutKey> MakeKeys(const RenderGraphExecutionReport& report);
-    void Create(ResourceManager& resources, const RenderGraphExecutionReport& report);
+    [[nodiscard]] static std::vector<HeapKey> MakeHeapKeys(const RenderGraphExecutionReport& report);
+    /// @brief ヒープ 1 つの持ち方。共有ヒープは借りたもの、専用ヒープは自分で作ったもの。
+    struct HeapSlot {
+        uint32_t heapClass = 0; ///< ヒープの種類。
+        bool shared = false; ///< 共有ヒープか。
+        uint64_t sizeBytes = 0; ///< 計画の大きさ [byte]。
+        std::unique_ptr<IResourceHeap> owned; ///< 専用ヒープの本体。共有ヒープでは空。実体より後に手放す。
+        IResourceHeap* heap = nullptr; ///< 置き先。共有ヒープは借りたもの、専用ヒープは owned。作れなかったら nullptr。
+        uint64_t epoch = 0; ///< 共有ヒープを借りた時点の epoch。
+        bool leased = false; ///< 共有ヒープを借りたか。
+    };
+
+    void PlanItems(ResourceManager& resources, const RenderGraphExecutionReport& report);
+    void ReleaseItemsOn(ResourceManager& resources, size_t heapIndex);
     void CreateItem(ResourceManager& resources, Item& item);
     void BuildActivations(const RenderGraphExecutionReport& report);
 
-    std::vector<std::unique_ptr<IResourceHeap>> m_heaps; ///< 種類ごとのヒープ。実体より後に手放す。
+    std::vector<HeapSlot> m_heaps; ///< 計画のヒープ (report.heaps と同じ並び)。
+    uint64_t m_member = 0; ///< TransientHeapPool での申告者の番号。0 は申告していない。
     std::vector<Item> m_items; ///< 実体。
     std::vector<LayoutKey> m_keys; ///< 今の配置の鍵。
-    std::vector<uint64_t> m_heapSizes; ///< 今のヒープの大きさ (鍵の一部)。
+    std::vector<HeapKey> m_heapKeys; ///< 今のヒープの計画 (鍵の一部)。
     std::vector<std::vector<uint32_t>> m_activations; ///< パスの宣言順の添字 → そのパスの直前に活性化する m_items の添字。
     uint64_t m_owner = 0; ///< 作った資源管理の識別子。別の管理へ移ったら作り直す。
     bool m_firstUse = true; ///< 作った直後で、まだ 1 フレームも記録していないか。

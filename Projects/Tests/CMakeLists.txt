@@ -736,6 +736,7 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Pipeline/RenderPassWithTests.cpp
         Graphics/Auto/Pipeline/RenderPipelinePlanSkipTests.cpp
         Graphics/Auto/Pipeline/SettingFieldTests.cpp
+        Graphics/Auto/Pipeline/TransientHeapPoolTests.cpp
         Graphics/Auto/Pipeline/TransientMemoryMeasureTests.cpp
         Graphics/Auto/Pipeline/ResolvedRenderPlanTests.cpp
         Graphics/Auto/RayTracing/RayEnvironmentTests.cpp
