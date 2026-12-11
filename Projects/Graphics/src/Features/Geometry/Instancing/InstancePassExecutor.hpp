@@ -96,7 +96,8 @@ private:
     uint64_t m_resourceGeneration = 0; ///< Run の開始時の資源世代。
     uint64_t m_resourceFrame = 0; ///< Run の開始時の資源フレーム。
     PerFrameCB m_frame{}; ///< このパスのカメラ定数。
-    math::Frustum m_cameraFrustum; ///< 現在のカメラの視錐台。
+    math::Frustum m_cameraFrustum; ///< 描画候補の視錐台判定に使うカメラの錐台。検証用の別カメラがあればその錐台 (ViewCullingFrustum)。
+    math::Matrix4 m_hizViewProjection{}; ///< このビューの Hi-Z を作ったカメラのワールドからクリップ空間への変換 (OcclusionViewProjection)。
     const math::Frustum* m_frustum = nullptr; ///< 判定に使う視錐台。ライトの視錐台があればそれ、なければ m_cameraFrustum。
     bool m_countStatistics = false; ///< 主描画ビューの可視性統計を加算するか。
     decltype(OcclusionPreparationStamp::culler) m_preparedCuller{}; ///< Run の開始時に公開されていた遮蔽のカリング器。

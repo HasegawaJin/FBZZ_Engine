@@ -137,7 +137,9 @@ bool UsesClusteredDepth(const ViewVisibility& visibility, const RenderObject& ob
 {
     // このメッシュ項目が、クラスター LOD (メッシュを小さな塊 (クラスター) に分け、距離に応じて粗さを変える方式) の GBuffer 経路で描かれるかを返す。
     // この経路の深度は別の処理が作るので、ここでの深度の描画からは外す。
-    return visibility.geometry.drawMode == GeometryDrawMode::MESH_SHADER && visibility.culling.frustumCullingEnabled
+    // 検証用の別カメラ (occlusionCamera) で遮蔽を判定するビューでは使わない。クラスターの遮蔽判定は描くカメラの行列で Hi-Z を読むため、別カメラで作った Hi-Z と画素が合わない。
+    // 代わりに通常の遮蔽深度・メッシュの遮蔽判定 (別カメラの行列で投影する) に回す。
+    return !visibility.occlusion.occlusionCamera && visibility.geometry.drawMode == GeometryDrawMode::MESH_SHADER && visibility.culling.frustumCullingEnabled
         && visibility.core.Layout().isDeferred && visibility.core.Info().SupportsMeshShaders()
         && ResolveGeometryRoute(item.material.capabilities, true) == GeometryRoute::GBuffer
         && CanUseGBufferClusterLod(object, item);

@@ -451,6 +451,28 @@ bool CullsFrustumOnGpu(const ViewVisibility& visibility, const RenderObject& obj
         [](uint32_t row) { return row != UINT32_MAX; });
 }
 
+math::Matrix4 OcclusionViewProjection(const ViewVisibility& visibility)
+{
+    // 遮蔽深度 (DrawOpaqueOccluderDepth) と、そこから作る Hi-Z は、MakeOcclusionFrameCB のカメラ定数で描く。
+    // Hi-Z を読む判定 (メッシュ・インスタンス) が同じ行列で候補を投影しないと、深度の画素と候補の画素がずれる。
+    return MakeOcclusionFrameCB(visibility).viewProjection;
+}
+
+math::Frustum ViewCullingFrustum(const ViewVisibility& visibility)
+{
+    // 視錐台の判定は、通常はこのビューを描くカメラの錐台で行う。
+    // 検証用の別カメラ (Scene View の Game Camera Culling) では、RenderSystem がそのカメラから作った錐台をビューに置くので、それを使う。
+    const ViewCore& core = visibility.core;
+    const Camera* occlusionCamera = visibility.occlusion.occlusionCamera;
+    if (!occlusionCamera) {
+        return math::Frustum::FromViewProjection(core.GetCamera().GetGpuViewProjection());
+    }
+    if (core.Layout().cameraFrustum) {
+        return *core.Layout().cameraFrustum;
+    }
+    return math::Frustum::FromViewProjection(occlusionCamera->GetGpuViewProjection());
+}
+
 bool BindMeshOcclusionArguments(const ViewVisibility& visibility, RenderPassOutputs& out, const RenderInputs& scene, size_t index,
     ResourceHandle<StructuredBufferTag> arguments, DrawCall& draw)
 {

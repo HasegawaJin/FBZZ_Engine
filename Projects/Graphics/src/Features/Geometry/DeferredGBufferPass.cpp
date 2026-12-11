@@ -344,7 +344,8 @@ void RecordGBufferPass(const GBufferPassInputs& in, RenderPassOutputs& out)
     state.frame = MakeCameraFrameCB(camera, layout.taaJitterNdcX, layout.taaJitterNdcY);
     if (visibility.geometry.drawMode == GeometryDrawMode::MESH_SHADER) {
         state.clusterView = {camera.GetGpuProjectionMatrix() * state.frame.view, layout.width, layout.height};
-        if (layout.isDeferred) {
+        // クラスターの遮蔽判定は clusterView (描くカメラ) の行列で Hi-Z を読む。検証用の別カメラで作った Hi-Z は画素が合わないので渡さない。
+        if (layout.isDeferred && !visibility.occlusion.occlusionCamera) {
             state.clusterHierarchy = ReadViewGpuHiZ(visibility);
         }
     }

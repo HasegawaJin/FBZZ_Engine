@@ -714,6 +714,7 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Diagnostics/RecordedGpuProfilerViewTests.cpp
         Graphics/Auto/Geometry/InstanceLodRulesTests.cpp
         Graphics/Auto/Geometry/MeshletGeometryBuilderTests.cpp
+        Graphics/Auto/Geometry/OcclusionCameraTests.cpp
         Graphics/Auto/Geometry/OcclusionCullerTests.cpp
         Graphics/Auto/Geometry/ParticleBillboardTests.cpp
         Graphics/Auto/Geometry/ParticleDrawLogicTests.cpp

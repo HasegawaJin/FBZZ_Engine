@@ -118,6 +118,9 @@ Scene View の Overlays にある「Game Camera Culling」（オペレーター 
 - 視錐台: `cameraFrustum` をゲームカメラの VP から作る。
 - 遮蔽: CPU の遮蔽深度（`OcclusionCuller::Reset` と遮蔽物の登録）と、GPU の遮蔽深度・Hi-Z の判定に使うカメラ定数を、ゲームカメラに切り替える。ジッターは掛けない。遮蔽深度の解像度は Scene View のまま。
 - 地形の遮蔽は描くカメラの視点で組んであるので、この切り替えの間は遮蔽物に載せない。
+- Hi-Z を読む判定は、Hi-Z を作ったカメラの行列 (`OcclusionViewProjection`) で候補を投影する。InstancedMesh の GPU 判定もこの行列を使い、視錐台は `ViewCullingFrustum` (ゲームカメラの錐台) で判定する。描くカメラの行列で別カメラの Hi-Z を読むと画素が合わない。
+- Mesh Shader のクラスター経路は描くカメラの行列で Hi-Z を読むので、この切り替えの間は使わず、通常メッシュの遮蔽深度・遮蔽判定と間接描画に回す。
+- 遮蔽の判定そのものは、同じ Overlays の「Occlusion Culling」(`sceneViewOcclusionCulling`、既定 OFF) が有効なときだけ行う。無効なら Game Camera Culling でも視錐台だけが切り替わり、Stats の Occlusion 行は Off になる。
 - 距離カリングと極小物カリングは Scene View のカメラのまま。
 - Scene View のカメラアイコンの錐台は、この切り替えの間だけ遠平面を 10 m で打ち切らずに描く。
 
