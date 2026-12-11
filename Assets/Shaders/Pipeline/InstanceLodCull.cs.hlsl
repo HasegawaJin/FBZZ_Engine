@@ -31,7 +31,7 @@ bool OccludedByShadowHiZ(const View light, float3 center, float radius)
 {
     if (light.terrainDepth.x == 0 || light.shadowViewport.z == 0) return false;
     return OccludedByHiZRegion(center, radius, light.terrainViewProjection, light.terrainDepth.xy,
-        uint4(light.shadowViewport.xy, light.shadowViewport.zz), light.shadowViewport.w != 0, g_terrainHiZ);
+        uint4(light.shadowViewport.xy, light.shadowViewport.zz), light.shadowViewport.w != 0, false, g_terrainHiZ);
 }
 
 #if !defined(FBZZ_INSTANCE_CASCADE_CULL)

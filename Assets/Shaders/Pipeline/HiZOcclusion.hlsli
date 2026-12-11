@@ -6,10 +6,12 @@
 #define FBZZ_HIZ_OCCLUSION_HLSLI
 
 /// @brief Tests all hierarchy cells covering a sphere projected into a viewport of the depth target.
-/// @note 境界は、クリップ空間の演算とラスタライズの標本位置に合わせて広げる。ニアプレーンやビューポートと交わる場合は候補を残す。
+/// @note 境界は、クリップ空間の演算とラスタライズの標本位置に合わせて広げる。ニアプレーンと交わる場合は候補を残す。
+/// @param[in] clipToView true なら、ビューポートの外と遠平面の先を切り捨て、このビューに描かれる部分だけで判定する。
+/// @note 切り捨てた部分はこのビューに描かれないので、隠れているかを問う必要がない。false ならビューポートや遠平面と交わる候補を残す (影のタイル)。
 /// @see https://developer.nvidia.com/gpugems/gpugems2/part-v-image-oriented-computing/chapter-42-conservative-rasterization Conservative Depth.
 bool OccludedByHiZRegion(float3 center, float radius, float4x4 viewProjection, uint2 size,
-    uint4 viewport, bool reversedZ, StructuredBuffer<float> hierarchy)
+    uint4 viewport, bool reversedZ, bool clipToView, StructuredBuffer<float> hierarchy)
 {
     if (radius <= 0 || !all(isfinite(float4(center, radius)))) return false;
     const float4 position = float4(center, 1);
@@ -28,7 +30,10 @@ bool OccludedByHiZRegion(float3 center, float radius, float4x4 viewProjection, u
             + ((corner & 2) ? clipY : -clipY) + ((corner & 4) ? clipZ : -clipZ);
         const float minW = clip.w - error.w;
         const float maxZ = clip.z + error.z;
-        if (!all(isfinite(clip)) || minW <= 0 || clip.z - error.z <= 0 || maxZ >= minW) return false;
+        // Reversed-Z では z <= 0 が遠平面の先、z >= w が近面の手前。通常の Z ではその逆になる。
+        const bool crossesNear = reversedZ ? maxZ >= minW : clip.z - error.z <= 0;
+        const bool crossesFar = reversedZ ? clip.z - error.z <= 0 : maxZ >= minW;
+        if (!all(isfinite(clip)) || minW <= 0 || crossesNear || (crossesFar && !clipToView)) return false;
         const float2 ndc = clip.xy / clip.w;
         const float2 margin = (error.xy + abs(ndc) * error.w) / minW;
         low = min(low, ndc - margin);
@@ -38,9 +43,17 @@ bool OccludedByHiZRegion(float3 center, float radius, float4x4 viewProjection, u
     }
 
     const float2 dimensions = float2(viewport.zw);
-    const float2 firstPixel = float2(low.x * 0.5 + 0.5, 0.5 - high.y * 0.5) * dimensions - 1.0;
-    const float2 lastPixel = float2(high.x * 0.5 + 0.5, 0.5 - low.y * 0.5) * dimensions + 1.0;
-    if (!all(isfinite(float4(firstPixel, lastPixel))) || any(firstPixel < 0) || any(lastPixel >= dimensions)) return false;
+    float2 firstPixel = float2(low.x * 0.5 + 0.5, 0.5 - high.y * 0.5) * dimensions - 1.0;
+    float2 lastPixel = float2(high.x * 0.5 + 0.5, 0.5 - low.y * 0.5) * dimensions + 1.0;
+    if (!all(isfinite(float4(firstPixel, lastPixel)))) return false;
+    if (clipToView) {
+        // ビューポートに 1 画素も掛からない候補は判定せずに残す (視錐台の判定に任せる)。
+        if (any(lastPixel < 0) || any(firstPixel >= dimensions)) return false;
+        firstPixel = max(firstPixel, 0.0);
+        lastPixel = min(lastPixel, dimensions - 1.0);
+    } else if (any(firstPixel < 0) || any(lastPixel >= dimensions)) {
+        return false;
+    }
 
     /// @note レベルは隙間なく詰め、ceil(viewport/4) から始めて切り上げ半減で 1×1 まで続ける。
     uint2 tiles = (size + 3u) / 4u;
@@ -68,7 +81,7 @@ bool OccludedByHiZRegion(float3 center, float radius, float4x4 viewProjection, u
 bool OccludedByHiZ(float3 center, float radius, float4x4 viewProjection, uint2 size,
     StructuredBuffer<float> hierarchy)
 {
-    return OccludedByHiZRegion(center, radius, viewProjection, size, uint4(0u, 0u, size), true, hierarchy);
+    return OccludedByHiZRegion(center, radius, viewProjection, size, uint4(0u, 0u, size), true, true, hierarchy);
 }
 
 #endif

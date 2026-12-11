@@ -43,6 +43,7 @@ void SceneViewSettings::Reflect(scene::IReflector& r)
     r.ListField("hidden_scene_icons", hiddenSceneIcons);
     r.Field("show_stats", showStats);
     r.Field("scene_view_occlusion_culling", sceneViewOcclusionCulling);
+    r.Field("scene_view_throttle_during_play", sceneViewThrottleDuringPlay);
     r.Field("surface_snap_align_to_normal", surfaceSnapAlignToNormal);
 }
 

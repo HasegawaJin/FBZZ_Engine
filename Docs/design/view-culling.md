@@ -110,3 +110,24 @@ ViewCullResult  (ビューごと、EntityID.index で引く)
 Scene View と新規ゲームカメラの遠クリップの既定値は 24,000 m。ゲームカメラの Inspector では 100,000 m まで調整でき、保存済みの `farZ` はシーン読み込み時に採用する。8.192 km 四方の対角は約 11.6 km で、既定値にはマップ外から俯瞰する余裕も含む。
 
 カメラ視点のカリングは Reversed-Z の VP から遠平面を直接取り出す。通常 Z でほぼ等しい行同士を引くと、Near に対して Far が大きい場合に境界がずれる。遠平面の係数が小さくても単位法線へ正規化し、球や AABB をワールド単位で判定する。
+
+## 9. ゲームカメラのカリングを上から確かめる（2026-12-11）
+
+Scene View の Overlays にある「Game Camera Culling」（オペレーター `render.scene_view_game_camera_culling`）を有効にすると、Scene View は自分の視点で描いたまま、カリングだけをゲームカメラから見て行う。`RenderSystemOptions::cullingCamera` にゲームカメラを渡し、RenderSystem は錐台をそのカメラから作り、`RenderViewInputs::occlusionCamera` にも同じカメラを入れる。
+
+- 視錐台: `cameraFrustum` をゲームカメラの VP から作る。
+- 遮蔽: CPU の遮蔽深度（`OcclusionCuller::Reset` と遮蔽物の登録）と、GPU の遮蔽深度・Hi-Z の判定に使うカメラ定数を、ゲームカメラに切り替える。ジッターは掛けない。遮蔽深度の解像度は Scene View のまま。
+- 地形の遮蔽は描くカメラの視点で組んであるので、この切り替えの間は遮蔽物に載せない。
+- 距離カリングと極小物カリングは Scene View のカメラのまま。
+- Scene View のカメラアイコンの錐台は、この切り替えの間だけ遠平面を 10 m で打ち切らずに描く。
+
+## 10. 通常メッシュの視錐台を GPU でも判定する（比較用、2026-12-11）
+
+§6 では GPU カリングを見送った。CPU の判定は 1 物体 30〜80 ns で、GPU へ移しても得るものが小さいと見たため。それを数字で確かめられるよう、遮蔽の GPU 判定に回る通常メッシュに限って、視錐台も GPU で判定できる切り替えを足した。既定は CPU のまま。
+
+- 切り替え: エディターの Overlays と Debug メニューの「GPU Frustum Culling」(オペレーター `render.gpu_frustum_culling`)。`RenderSystemOptions::gpuFrustumCulling` から `RenderCullingState::gpuFrustumCulling` へ渡し、Scene View と Game View の両方に効く。
+- 対象: `CullOccludedMeshes` の候補になる通常メッシュだけ。GPU の遮蔽判定が動かないビュー (カメラの遮蔽カリングが無効、ワイヤーフレーム、GPU 駆動でない描画方式)、スキン、候補に入らない材質は、有効でも CPU で判定する。GPU インスタンシングの描画は以前から `GpuInstanceCull` が GPU で判定している。
+- 候補集め: `CollectMeshOcclusionCandidates` は視錐台を見ず、距離と極小物だけで落とす。候補は視錐台の外の物も含むので、CPU で判定するときより増える。
+- シェーダー: `MeshOcclusionCull.cs.hlsl` は CPU の `Frustum::IntersectsSphere` と同じ 6 平面 (`WriteFrustumPlanes`) と同じ式で判定し、外なら Hi-Z を読まずに `instanceCount` を 0 にする。ビュー定数に平面とフラグ (`MESH_CULL_FRUSTUM` / `MESH_CULL_OCCLUSION`) を足し、176 バイトになった。
+- 描画パス: `CullsFrustumOnGpu` が真の物 (項目がすべて GPU の判定結果を持つ物) だけ、`IsRenderObjectVisible` の `gpuFrustum` を立てて CPU では視錐台で落とさない。統計の見積もりのための CPU の判定は残る。視錐台の外の物も間接描画の呼び出しは出す (`instanceCount` が 0)。
+- 比べ方: Stats の「Mesh cull CPU / GPU」に、`CullOccludedMeshes` パスの CPU 時間と GPU 時間を並べる。物体数を変えた計測は、検証用プロジェクト EngineTestProject の `Tests/Playtests/GpuFrustumBench.playtest.json` で行う。止まったカメラの周りに 4 m おきに箱を N 個並べたシーン (`Assets/Scenes/Bench/PF_FrustumBench_<N>.scene`) を開き、CPU と GPU を 2 回ずつ交互に切り替えて、パスの時間と Game View の画像を集める。

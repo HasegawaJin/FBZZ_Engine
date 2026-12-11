@@ -770,11 +770,25 @@ void RegisterRenderOperators(OperatorRegistry& registry)
         &EditorContext::sceneViewOcclusionCulling));
 
     registry.Register(MakeContextToggle(
+        "render.scene_view_throttle_during_play", "Pause Scene View During Play",
+        "While playing with the Game View visible, draws the Scene View only while it has focus or the mouse is over it. Default is ON."
+        "The Scene View is a full second render (shadows through post), so drawing it every frame keeps the Game View below 60 FPS."
+        "Turn it off to see the Scene View update every frame during Play.",
+        &EditorContext::sceneViewThrottleDuringPlay));
+
+    registry.Register(MakeContextToggle(
         "render.scene_view_game_camera_culling", "Scene View Game Camera Culling",
-        "Culls the Scene View with the game camera's frustum instead of its own. Default is OFF."
-        "For checking from above what the game camera's frustum culling removes."
+        "Culls the Scene View with the game camera's frustum and occlusion instead of its own. Default is OFF."
+        "For checking from above what the game camera's frustum and occlusion culling remove."
         "The view itself still comes from the Scene View camera.",
         &EditorContext::sceneViewGameCameraCulling));
+
+    registry.Register(MakeContextToggle(
+        "render.gpu_frustum_culling", "GPU Frustum Culling",
+        "Tests the frustum of regular meshes on the GPU, in the same compute pass as the Hi-Z occlusion test, instead of on the CPU. Default is OFF."
+        "For comparing the cost: Stats shows the CPU and GPU time of the CullOccludedMeshes pass."
+        "Views without GPU occlusion (camera occlusion culling off) still test the frustum on the CPU.",
+        &EditorContext::gpuFrustumCulling));
 
     // 描画でなくスクリプト DLL の監視のため Render でなく Tools。Play 前に自動リロードを止めたい場面 (途中の再構築で NodeId が無効化) があるので切り替え手段を出す。
     {

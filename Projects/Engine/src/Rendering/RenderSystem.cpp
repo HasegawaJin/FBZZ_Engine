@@ -307,6 +307,7 @@ void FinishPassContext(RenderViewInputs& passCtx, const ViewEnv& env, const View
     const CameraCullingSettings& resolvedCulling)
 {
     ApplyDistanceCulling(passCtx, resolvedCulling);
+    passCtx.gpuFrustumCulling = env.call.options.gpuFrustumCulling;
     passCtx.uiOptions = env.call.options.ui;
     // 診断表示は値で複製する。呼び出し元の寿命に依らず、未指定なら DebugViewSettings の既定値で描く。
     if (env.call.options.debugView) {
@@ -410,11 +411,10 @@ void RenderViewPasses(const ViewEnv& env, ViewPrepared& prepared, ViewScopes& sc
     const auto passContextProfile = profiler::Profiler::BeginScope(
         profiler::ProfilerMarker("RenderSystem::PassContextSetup", "Rendering"));
     // Reversed-Z の遠平面は z 行から直接抽出できる。通常 Z では w 行との差で遠距離の精度が落ちる。
-    // 検証用に別のビュー射影が渡されたときは、錐台だけをそちらから作る (Scene View からゲームカメラのカリングを見る)。
+    // 検証用にカリングのカメラが渡されたときは、錐台をそちらから作る (Scene View からゲームカメラのカリングを見る)。
     /// @see Docs/design/view-culling.md
-    const math::Matrix4 cullingViewProjection = call.options.cullingViewProjection
-        ? *call.options.cullingViewProjection : env.camera.GetGpuViewProjection();
-    const math::Frustum cameraFrustum = math::Frustum::FromViewProjection(cullingViewProjection);
+    const renderer::Camera& cullingCamera = call.options.cullingCamera ? *call.options.cullingCamera : env.camera;
+    const math::Frustum cameraFrustum = math::Frustum::FromViewProjection(cullingCamera.GetGpuViewProjection());
     renderer::OcclusionCuller occlusionCuller;
 
     // パス文脈の組み立て: 視錐台・カリング設定・診断表示・UI 設定を 1 つの文脈へ集める。
@@ -446,6 +446,8 @@ void RenderViewPasses(const ViewEnv& env, ViewPrepared& prepared, ViewScopes& sc
         env.rs, call.target.settings, env.viewKey);
 
     SubmitViewLighting(passCtx, env, prepared, cameraFrustum, occlusionCuller);
+    // 遮蔽の判定も同じカメラから見た隠れ方で行う。null のままなら描くカメラ。
+    passCtx.occlusionCamera = call.options.cullingCamera;
     profiler::Profiler::EndScope(passContextProfile);
 
     // 抽出段 (3/3): スキニング、水の要求、Scene からの描画入力の抽出を順に行う。

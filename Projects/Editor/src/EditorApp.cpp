@@ -741,6 +741,7 @@ void EditorApp::ApplyEditorSettingsToContext(bool loadPanels)
     m_ctx.hiddenSceneIcons   = m_settings.sceneView.hiddenSceneIcons;
     m_ctx.showStats          = m_settings.sceneView.showStats;
     m_ctx.sceneViewOcclusionCulling = m_settings.sceneView.sceneViewOcclusionCulling;
+    m_ctx.sceneViewThrottleDuringPlay = m_settings.sceneView.sceneViewThrottleDuringPlay;
     m_ctx.hotReloadEnabled   = m_settings.general.hotReloadEnabled;
     m_ctx.hotReloadSound     = m_settings.general.hotReloadSound;
     m_ctx.sceneAutoSaveEnabled     = m_settings.autosave.enabled;
@@ -874,6 +875,7 @@ void EditorApp::CaptureEditorSettingsFromContext()
     m_settings.sceneView.hiddenSceneIcons   = m_ctx.hiddenSceneIcons;
     m_settings.sceneView.showStats          = m_ctx.showStats;
     m_settings.sceneView.sceneViewOcclusionCulling = m_ctx.sceneViewOcclusionCulling;
+    m_settings.sceneView.sceneViewThrottleDuringPlay = m_ctx.sceneViewThrottleDuringPlay;
     m_settings.general.hotReloadEnabled   = m_ctx.hotReloadEnabled;
     m_settings.general.hotReloadSound     = m_ctx.hotReloadSound;
     m_settings.autosave.enabled     = m_ctx.sceneAutoSaveEnabled;
@@ -1846,10 +1848,11 @@ void EditorApp::OnRender()
     // 残る。WasContentRendered() は 1 フレーム遅れて寸法変化時に false になりうるため、
     // そのフレームを飛ばすとパネルが未初期化の RT を貼り、止まった絵と重なって出る。
     const bool fluidPlaybackCapture = m_playtest.IsFluidPlaybackCaptureStep();
-    const bool needSceneView = m_viewportsEnabled && !fluidPlaybackCapture
-        && (isViewportShowing(m_sceneViewportPanel) || aiViewportCaptureActive
-            || m_sceneViewportRTRecreated
-            || (m_renderPassViewerPanel && m_renderPassViewerPanel->CaptureForView(false)));
+    // 描かないと困る理由 (AI の読み出し・作り直した直後の RT・Render Pass Viewer の撮影) があれば間引かない。
+    const bool sceneViewForced = aiViewportCaptureActive || m_sceneViewportRTRecreated
+        || (m_renderPassViewerPanel && m_renderPassViewerPanel->CaptureForView(false));
+    bool needSceneView = m_viewportsEnabled && !fluidPlaybackCapture
+        && (isViewportShowing(m_sceneViewportPanel) || sceneViewForced);
     // Game View の RT は UI Viewport が背景として共有する (m_uiViewportPanel->hdrRT = m_gameViewportRT)。
     // どちらか一方でも出ていれば描かないと、UI 編集画面が止まった絵のままになる。
     const bool needGameView = m_viewportsEnabled && !fluidPlaybackCapture
@@ -1859,6 +1862,16 @@ void EditorApp::OnRender()
             || aiViewportCaptureActive
             || m_gameViewportRTRecreated
             || (m_renderPassViewerPanel && m_renderPassViewerPanel->CaptureForView(true)));
+
+    // Play 中に Game View と並んで見えている Scene View は、操作している (フォーカスがある・マウスが乗っている) ときだけ描く。
+    // Scene View は Shadow から Post まで丸ごと 2 回目の描画 (22 台の Formula で 6〜13 ms) なので、毎フレーム描くと 60 FPS を保てない。
+    // 数フレームおきに描く案は、描くフレームだけが 20 ms を超えて周期的なカクつきになるため採らない。
+    // 描かない間のパネルは前の RT をそのまま貼る。マウスを乗せれば、そのフレームから描き始める。
+    const bool sceneViewInteracting = m_ctx.viewportFocused || m_ctx.sceneViewportHovered;
+    if (needSceneView && needGameView && !sceneViewForced && m_ctx.sceneViewThrottleDuringPlay
+        && !m_playMode.IsInEditor() && !sceneViewInteracting) {
+        needSceneView = false;
+    }
 
     if ((needSceneView || needGameView) && !m_surfacePatchPlans) {
         m_surfacePatchPlans = std::make_shared<renderer::SurfacePatchSelectionCacheOwner>();
@@ -2207,17 +2220,16 @@ void EditorApp::RenderSceneView(const renderer::Camera& gameCamera, fbzz::LayerM
         uiOptions.spatialDebugCommands = spatialDebugCommands;
         auto captureFrame = BeginCaptureFrame(m_ctx, *sceneViewScene, sceneRT, sceneViewCamera, false, {},
             m_playMode.IsInEditor() ? std::string{} : m_playMode.ActiveRuntime().ActiveSceneName());
-        // 検証用: 視錐台カリングだけゲームカメラの錐台で行い、上から見てゲームカメラの視界の外で何が外れるかを確かめる。
-        const math::Matrix4 gameCameraViewProjection = gameCamera.GetGpuViewProjection();
-        const math::Matrix4* cullingViewProjection =
-            m_ctx.sceneViewGameCameraCulling ? &gameCameraViewProjection : nullptr;
+        // 検証用: 視錐台と遮蔽のカリングをゲームカメラから見て行い、上から見てゲームカメラの視界の外や物陰で何が外れるかを確かめる。
+        const renderer::Camera* cullingCamera = m_ctx.sceneViewGameCameraCulling ? &gameCamera : nullptr;
         scene::RenderSystem(*sceneViewScene, *m_renderer, *m_resources,
                             sceneViewCamera, { sceneRT, &sceneRenderSettings, fbzz::Layer::Everything },
                         { .ui = &uiOptions, .physicsWorld = &m_playMode.ActiveRuntime().GetPhysicsWorld(),
                           .culling = &sceneViewCulling,
                           .capture = m_renderPassViewerPanel ? m_renderPassViewerPanel->CaptureForView(false) : nullptr,
                           .frameGeometry = frameGeometry, .surfacePatchPlans = m_surfacePatchPlans,
-                          .debugView = &sceneDebugView, .cullingViewProjection = cullingViewProjection });
+                          .debugView = &sceneDebugView, .cullingCamera = cullingCamera,
+                          .gpuFrustumCulling = m_ctx.gpuFrustumCulling });
         PublishCaptureFrame(m_ctx, std::move(captureFrame));
         if (m_ctx.showStats && m_sceneViewportPanel) {
             m_sceneViewportPanel->CaptureStats();
@@ -2288,7 +2300,7 @@ void EditorApp::RenderGameView(const renderer::Camera& gameCamera, fbzz::LayerMa
                         { .ui = &uiOptions,
                           .capture = m_renderPassViewerPanel ? m_renderPassViewerPanel->CaptureForView(true) : nullptr,
                           .frameGeometry = frameGeometry, .surfacePatchPlans = m_surfacePatchPlans,
-                          .debugView = &gameDebugView });
+                          .debugView = &gameDebugView, .gpuFrustumCulling = m_ctx.gpuFrustumCulling });
     PublishCaptureFrame(m_ctx, std::move(captureFrame));
     if (m_ctx.showStats && m_gameViewportPanel) {
         m_gameViewportPanel->CaptureStats();

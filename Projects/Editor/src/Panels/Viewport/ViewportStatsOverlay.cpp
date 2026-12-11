@@ -8,6 +8,8 @@
 #include <Editor/UI/Appearance/EditorTheme.hpp>
 #include <Editor/Diagnostics/Performance/FrameTimeGraph.hpp>
 #include <Profiler/AnalysisProfilerGpu.hpp>
+#include <Graphics/Frame/Culling/GpuHiZ.hpp>
+#include <algorithm>
 
 namespace fbzz::editor {
 
@@ -173,7 +175,9 @@ void DrawStatsOverlay(EditorContext& ctx, const char* windowId,
         StatRow("Vertices", value, EditorTheme::Color(ThemeColor::Text));
 
         FormatCount(value, sizeof(value), static_cast<uint64_t>(stats.frustumCulled));
-        StatRow("Frustum (CPU)", stats.frustumCullingEnabled ? value : "Off", EditorTheme::Color(ThemeColor::Text));
+        // GPU で判定するときの数は、統計のために CPU で見積もった値。
+        StatRow(stats.gpuFrustumCulling ? "Frustum (GPU)" : "Frustum (CPU)", stats.frustumCullingEnabled ? value : "Off",
+                EditorTheme::Color(ThemeColor::Text));
         FormatCount(value, sizeof(value), static_cast<uint64_t>(stats.occlusionCulled));
         StatRow("Occlusion (CPU)", stats.occlusionCullingEnabled ? value : "Off", EditorTheme::Color(ThemeColor::Text));
 
@@ -198,6 +202,19 @@ void DrawStatsOverlay(EditorContext& ctx, const char* windowId,
         if (stats.gpuVisibilityUnknownObjects>0) {
             FormatCount(value, sizeof(value), static_cast<uint64_t>(stats.gpuVisibilityUnknownObjects));
             StatRow("GPU visibility unknown", value, EditorTheme::Color(ThemeColor::TextMuted));
+        }
+        // 視錐台を CPU と GPU のどちらで判定したときも、同じメッシュ判定パスの CPU と GPU の時間を並べて比べる。
+        if (stats.meshCullCpuMs >= 0.0) {
+            std::snprintf(value, sizeof(value), "%.3f", stats.meshCullCpuMs);
+            StatRow("Mesh cull CPU", value, EditorTheme::Color(ThemeColor::Text), "ms");
+            const auto pass = std::find_if(gpu.passes.begin(), gpu.passes.end(),
+                [](const auto& entry) { return entry.name == renderer::CULL_OCCLUDED_MESHES; });
+            if (pass != gpu.passes.end() && pass->available) {
+                std::snprintf(value, sizeof(value), "%.3f", pass->gpuMs);
+                StatRow("Mesh cull GPU", value, EditorTheme::Color(ThemeColor::Text), "ms");
+            } else {
+                StatRow("Mesh cull GPU", "unavailable", EditorTheme::Color(ThemeColor::TextMuted));
+            }
         }
     }
     ImGui::End();

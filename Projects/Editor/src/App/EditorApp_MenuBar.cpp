@@ -413,6 +413,8 @@ void EditorApp::BuildMenuBar(EditorContext& ctx)
         // 「消えた原因がカリングか」を切り分ける唯一の口なので Debug 側へ出す。
         MenuItemOp("render.scene_view_occlusion_culling", "Scene View Occlusion Culling");
         MenuItemOp("render.scene_view_game_camera_culling", "Scene View Game Camera Culling");
+        MenuItemOp("render.gpu_frustum_culling", "GPU Frustum Culling");
+        MenuItemOp("render.scene_view_throttle_during_play", "Pause Scene View During Play");
         ImGui::Separator();
         // Tools
         MenuItemOp("debug.hot_reload", "Hot Reload");

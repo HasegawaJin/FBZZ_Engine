@@ -884,8 +884,12 @@ void DrawViewModeControls(EditorContext& ctx, const ImVec4& overlaySurface)
                                    "Candidates whose occlusion cannot be confirmed are drawn. Disabled by default."));
         ImGui::Checkbox("Game Camera Culling", &ctx.sceneViewGameCameraCulling);
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip(LOCT("Culls the Scene View with the game camera's frustum.\n"
-                                   "Lets you check from above what falls outside the game camera's view."));
+            ImGui::SetTooltip(LOCT("Culls the Scene View with the game camera's frustum and occlusion.\n"
+                                   "Lets you check from above what is outside or hidden from the game camera's view."));
+        ImGui::Checkbox("GPU Frustum Culling", &ctx.gpuFrustumCulling);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip(LOCT("Tests the frustum of regular meshes on the GPU together with the Hi-Z occlusion test.\n"
+                                   "Compare the CPU and GPU time in the Mesh cull rows of Stats."));
         ImGui::Separator();
         ImGui::Checkbox("Surface snap aligns to normal", &ctx.surfaceSnapAlignToNormal);
         if (ImGui::IsItemHovered())

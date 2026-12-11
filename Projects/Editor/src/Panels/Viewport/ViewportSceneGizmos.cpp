@@ -474,6 +474,7 @@ math::Vector3 TransformPoint(const math::Matrix4& world, const math::Vector3& p)
 
 /// @brief カメラの視錐台を描く。
 /// @note farZ は 1000m 級が普通で、そのまま描くと画面を線が横切るだけになる。表示上の遠平面は kFrustumDisplayFar で打ち切る。
+/// @note Game Camera Culling が有効なときだけは打ち切らず、カリングに使う錐台そのものを描く。
 /// @note CameraComponent は透視投影しか持たない (正投影は editor の renderer::Camera だけ)。
 void DrawCameraFrustum(EditorContext& ctx,
                        ImDrawList* dl,
@@ -484,9 +485,11 @@ void DrawCameraFrustum(EditorContext& ctx,
                        ImU32 color)
 {
     constexpr float kFrustumDisplayFar = 10.0f;
+    // ゲームカメラでカリングしているときは、消える範囲と線をそろえるため遠平面を打ち切らない。
+    const float displayFar = ctx.sceneViewGameCameraCulling ? camera.farZ : kFrustumDisplayFar;
     const float nearDist = (std::max)(camera.nearZ, 0.001f);
-    const float farDist  = (std::max)((std::min)(camera.farZ, kFrustumDisplayFar), nearDist + 0.01f);
-    const bool  farClipped = camera.farZ > kFrustumDisplayFar;
+    const float farDist  = (std::max)((std::min)(camera.farZ, displayFar), nearDist + 0.01f);
+    const bool  farClipped = camera.farZ > displayFar;
     const float aspect = camera.aspectRatio > 1.0e-3f ? camera.aspectRatio : 16.0f / 9.0f;
     const float tanHalfFov = std::tan(math::ToRad(math::Clamp(camera.fovY, 1.0f, 179.0f)) * 0.5f);
 

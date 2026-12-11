@@ -80,9 +80,12 @@ struct RenderSystemOptions {
     /// @note このビューへ重ねる診断表示 (コライダー・NavMesh・ギズモ等)。値を複製して使う。
     /// @note null なら DebugViewSettings の既定値。Graphics が読む診断設定は settings 側にある。
     const DebugViewSettings* debugView = nullptr;
-    /// @note 検証用。視錐台カリングだけを、このビュー射影 (GPU 用) から作った錐台で行う。null ならこのビューのカメラの錐台。
-    /// @note Scene View を上から見ながら、ゲームカメラの視錐台で何が描画から外れるかを確かめるために使う。描く視点は変えない。
-    const math::Matrix4* cullingViewProjection = nullptr;
+    /// @note 検証用。視錐台カリングと遮蔽カリング (CPU の深度と GPU の Hi-Z) を、このカメラから見て行う。null ならこのビューのカメラ。
+    /// @note Scene View を上から見ながら、ゲームカメラの視界の外や物陰で何が描画から外れるかを確かめるために使う。描く視点は変えない。
+    const renderer::Camera* cullingCamera = nullptr;
+    /// @note 比較用。遮蔽の GPU 判定に回す通常メッシュの視錐台判定を、CPU でなく GPU のコンピュートで行う。
+    /// @note GPU の遮蔽判定が動かないビュー (カメラの遮蔽カリングが無効など) では、有効でも CPU で判定する。
+    bool gpuFrustumCulling = false;
 };
 
 /// @brief 1 つのビューの出力指定。描画先・描画設定・描画を許すレイヤーをまとめる。

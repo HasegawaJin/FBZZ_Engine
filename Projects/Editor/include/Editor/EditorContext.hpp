@@ -490,9 +490,15 @@ struct EditorContext {
     /// @note  Scene View はデバッグカメラで描くので CameraComponent の設定が効かない。
     /// @note  既定は無効 (編集中は見えているものが見えることを優先)。効きは Stats の Occlusion 行。
     bool sceneViewOcclusionCulling = false; ///< Scene View のデバッグカメラで CPU ソフトウェアオクルージョンカリングを使うか。
-    /// @note  検証用。Scene View の視錐台カリングを、ゲームカメラの視錐台で行うか。
-    /// @note  上から見下ろしたまま、ゲームカメラの視界の外で何が描画から外れるかを確かめるため。描く視点は Scene View のまま。
-    bool sceneViewGameCameraCulling = false; ///< Scene View の視錐台カリングにゲームカメラの錐台を使うか。
+    /// @note  検証用。Scene View の視錐台カリングと遮蔽カリングを、ゲームカメラから見て行うか。
+    /// @note  上から見下ろしたまま、ゲームカメラの視界の外や物陰で何が描画から外れるかを確かめるため。描く視点は Scene View のまま。
+    bool sceneViewGameCameraCulling = false; ///< Scene View の視錐台と遮蔽のカリングにゲームカメラを使うか。
+    /// @note  比較用。Scene View と Game View で、遮蔽の GPU 判定に回す通常メッシュの視錐台判定を GPU で行うか。
+    /// @note  CPU と GPU の時間は Stats の Mesh cull CPU / GPU の行で比べる。GPU の遮蔽判定が動かないビューでは CPU のまま。
+    bool gpuFrustumCulling = false; ///< 通常メッシュの視錐台判定を GPU で行うか。
+    /// @note  Play 中に Game View と並んで見えている Scene View は、Shadow から Post まで丸ごと 2 回目の描画になる (22 台の Formula で 1 フレーム 6〜13 ms)。
+    /// @note  有効なら Play 中は Scene View にフォーカスがあるかマウスが乗っているときだけ描き、それ以外は前の絵を見せる。Game View は毎フレーム描く。
+    bool sceneViewThrottleDuringPlay = true; ///< Play 中、操作していない Scene View の描画を止めるか。
     bool showStats       = true; ///< Scene View と Game View に描画統計を表示するか。
     bool showTerrainTool = false; ///< Terrain Tool のウィンドウを表示するか。
     bool hotReloadEnabled = true; ///< ディスク上の変更を実行中の Editor へ自動で取り込むか。

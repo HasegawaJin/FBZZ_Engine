@@ -77,6 +77,9 @@ struct RenderCullingState {
     /// @note 設定が効いてしまい、エディタ上の見え方が編集対象と食い違う。
     bool  frustumCullingEnabled   = true; ///< 視錐台の外の描画候補を落とすかどうか。
     bool  occlusionCullingEnabled = true; ///< 深度による遮蔽判定を使うかどうか。
+    /// @note 比較用。遮蔽の GPU 判定に回す通常メッシュは、視錐台の判定も同じコンピュートで行い、CPU では行わない。
+    /// @note GPU の遮蔽判定が動かないビューやフレーム、候補に入らない物は、有効でも CPU で判定する。
+    bool  gpuFrustumCulling       = false; ///< 遮蔽の GPU 判定に回す通常メッシュの視錐台判定を、GPU で行うかどうか。
     /// @note 全バウンディング球へ加算するワールド単位の余白 [m]。
     float cullingBoundsPadding    = 0.0f; ///< 境界球のカリング判定に加えるワールド余白 [m]。
     /// @note 距離カリング。値は解決済み (負値なし)。0 は「無効」。
@@ -126,6 +129,9 @@ struct RenderGpuOcclusionPlan {
 /// @see Docs/design/graphics-library.md
 struct RenderOcclusionState : RenderGpuOcclusionPlan {
     OcclusionCuller*      occlusionCuller = nullptr; ///< 当該ビューの遮蔽を準備する借用カリング器。
+    /// @note 検証用。遮蔽の判定 (CPU の深度と GPU の Hi-Z) を、描くカメラではなくこのカメラから見た隠れ方で行う。
+    /// @note Scene View を上から見ながら、ゲームカメラから隠れる物が描画から外れる様子を確かめるために使う。null なら camera。
+    const Camera* occlusionCamera = nullptr; ///< 遮蔽判定に使うカメラを指す借用ポインター。null なら描くカメラ (camera) を使う。
     bool gpuOcclusionTerrain = false; ///< このビューの CPU 地形深度を遮蔽の準備で参照できるかどうか。
     /// @note 遮蔽深度の準備完了と、メッシュ項目ごとの作業領域 (間接引数への対応・遮蔽物の候補・統計の計上済み) は Execute の結果なので、ブラックボード (OcclusionBlackboardKeys.hpp) が持つ。
     OcclusionPreparationStamp occlusionPrepared; ///< 遮蔽を準備したときの条件の記録。PrepareViewOcclusion だけが書く。

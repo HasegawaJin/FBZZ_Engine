@@ -73,6 +73,8 @@ struct SceneViewSettings {
     bool  showStats           = true;  ///< Scene / Game Viewport の Stats オーバーレイ。
     /// @note Scene View のオクルージョンカリング。誤カリングの切り分け用なので既定は off。
     bool  sceneViewOcclusionCulling = false; ///< Scene View のデバッグカメラで CPU ソフトウェアオクルージョンカリングを使うか。
+    /// @note Play 中、操作していない Scene View の描画を止めるか。Game View のフレームレートを優先するので既定は on。
+    bool  sceneViewThrottleDuringPlay = true; ///< Play 中、操作していない Scene View の描画を止めるか。
     /// @note Ctrl+Shift ドラッグ (面スナップ) で接地面の法線へ姿勢を合わせるか。
     bool  surfaceSnapAlignToNormal  = false; ///< 面スナップ時にオブジェクトの上方向を面の法線へ合わせるか。
 
