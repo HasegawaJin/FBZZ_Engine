@@ -11,7 +11,6 @@
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
 #include <Graphics/Features/PostProcess/PostProcessResources.hpp>
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
@@ -41,7 +40,7 @@ void ContactShadowsPass::Run(PassResources&, const Inputs& in, RenderPassOutputs
 
     // 深度を読む元を選ぶ。
     // Forward でもプリパス後は GBuffer に深度がある。描画方式だけで選ぶと未描画の HDR 深度を読む。
-    const auto depthTarget = in.layout.gbufferDepthReady ? res.Target(resname::GBUFFER) : res.Target(resname::HDR);
+    const auto depthTarget = in.screenSpace.gbufferDepthReady ? res.Target(resname::GBUFFER) : res.Target(resname::HDR);
     // Compute Shader 呼び出しの設定をまとめる。定数バッファ (b)・読み取りテクスチャ (SRV)・書き込みテクスチャ (UAV) の順に結び付ける。UAV は GPU から書き込めるテクスチャのこと。
     ComputeCall csDC;
     csDC.shader = post.contactShadowShader;

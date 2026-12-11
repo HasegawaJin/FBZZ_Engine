@@ -6,7 +6,6 @@
 /// @note 依存してはいけない。Output を ReadWrite するパスとして登録し、ここで明示的に
 /// @note outputRT を束縛する。
 #include "UIPass.hpp"
-#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Engine/Rendering/RenderSystem.hpp>
 #include <Engine/Rendering/UI/UISystem.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>

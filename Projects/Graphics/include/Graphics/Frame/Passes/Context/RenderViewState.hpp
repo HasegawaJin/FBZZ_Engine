@@ -36,9 +36,6 @@ struct RenderViewLayout {
     /// @note 直接書くパスだけが実寸で走ってしまう。全段を内部解像度に揃え、実寸で走るのは
     /// @note UpscalePass の 1 回だけにする。
     renderer::ResourceHandle<renderer::RenderTargetTag> chainOutputRT; ///< LDR チェーンの出力先。描画スケールが等倍なら outputRT。
-    bool selectionOutlineEnabled = false; ///< エディター等の選択輪郭を描くビューかどうか。
-    /// @note 今フレームに 1 件でも生きた輪郭要求があるか (RenderSettings::selection.objectMaskRequests)。
-    bool objectMaskEnabled = false; ///< アクティブなオブジェクト輪郭要求があるかどうか。
     /// @note 選択マスクへ UI 要素の矩形を追記する。UISystemContext を握っているのは
     /// @note Viewport ごとの呼び出し元なので、パス側は「入っていれば呼ぶ」だけにする。
     /// @note TAA サブピクセルジッター (NDC 単位)。TAA が無効なフレームは 0。
@@ -50,15 +47,6 @@ struct RenderViewLayout {
     /// @note RenderSettings の Forward/Deferred 名ではなく、各パスが GBuffer 入力を
     /// @note 読めるかで判定する。
     bool                        isDeferred  = false; ///< 不透明描画で GBuffer の材質入力を使うかどうか。
-    /// @note GBuffer の深度が「この時点で書き終わっている」か。
-    /// @note Deferred では常に true、Forward では GBuffer プリパスを走らせたときだけ true。
-    /// @note isDeferred は「不透明を GBuffer でライティングするか」でこちらとは別。同一視すると
-    /// @note 接触影が hdrRT のまだ書かれていない深度を読む。
-    bool                        gbufferDepthReady = false; ///< この時点で GBuffer の深度書き込みが完了しているかどうか。
-    /// @note 前方描画のマテリアルへ渡す画面空間の遮蔽。無効ハンドルなら束縛しない。
-    /// @note AO は GTAO / SSAO のうち実際に走った方が入る (シェーダーからは区別しない)。
-    renderer::ResourceHandle<renderer::TextureTag> screenAoTexture; ///< 前方描画に渡す SSAO または GTAO の出力。無効なら束縛しない。
-    renderer::ResourceHandle<renderer::TextureTag> screenContactShadowTexture; ///< 前方描画に渡す画面空間接触影。無効なら束縛しない。
     /// @note 拡張が足す専用の表示経路 (現状はレイトレーシングの参照パス) が結果を直接出すビューで true。dispatch 失敗でも true のまま。
     /// @note true の間、合成などの通常経路はラスターの履歴・画面空間効果・水の光学・ボリューメトリックを束縛しない。
     bool dedicatedViewActive = false; ///< ラスター履歴と画面空間効果を束縛しない専用の表示経路かどうか。

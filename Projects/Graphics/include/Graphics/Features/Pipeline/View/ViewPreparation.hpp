@@ -124,7 +124,14 @@ FBZZ_GRAPHICS_API void PrepareAdvancedConstants(RenderViewInputs& context, Rende
 /// @pre Reflection の記録可否が確定した TAA 実行直前に呼ぶ。
 /// @note provider 変更・非連続フレームでは現在の画像だけで履歴を再開する。画素別 RT motion は別契約。
 /// @note 先行 Draw/Dispatch が確保した定数は IConstantBuffer の immutable submit snapshot により変更されない。
-FBZZ_GRAPHICS_API void PrepareTaaProviderHistory(const RenderViewInputs& context, RenderViewResources& view);
+/// @param[in,out] passResources 前段の結果 (レイ反射・SSR の合図) を読むための、実行中のパスの資源。
+/// @param[in,out] resources feedback を書く定数バッファの更新先。
+/// @param[in] screenSpace 外部の反射解決の計画 (履歴の連続性の照合に使う)。
+/// @param[in] frameStamp このビューが属する資源フレームの番号。
+/// @param[in] taa TAA の設定 (feedback)。
+/// @param[in,out] view TAA の履歴を持つビュー。
+FBZZ_GRAPHICS_API void PrepareTaaProviderHistory(PassResources& passResources, ResourceManager& resources,
+    const RenderScreenSpaceState& screenSpace, uint64_t frameStamp, const TAASettings& taa, RenderViewResources& view);
 
 /// @brief Graphics が所有するビュー出力とパスの実行状態を設定する。
 FBZZ_GRAPHICS_API void PrepareViewPassContext(RenderViewInputs& context, RenderViewResources& view);

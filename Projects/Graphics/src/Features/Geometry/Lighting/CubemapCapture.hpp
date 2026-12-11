@@ -7,7 +7,6 @@
 #include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
 #include <Graphics/Features/PostProcess/PostProcessResources.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/RHI/Resources/Format.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>

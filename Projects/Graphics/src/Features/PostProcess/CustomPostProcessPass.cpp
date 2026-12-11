@@ -18,7 +18,6 @@
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
 #include <Graphics/Frame/Passes/Blackboard/PostProcessBlackboardKeys.hpp>
 #include <Graphics/Frame/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp>
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
@@ -176,7 +175,7 @@ void ExecuteCustomPostProcessPass(const RenderViewInputs& ctx, uint32_t customIn
     const auto& post = ReadPart<PostProcessResources>(ctx);
     const auto& view = ReadPart<RenderViewResources>(ctx);
     const auto& common = ReadPart<CommonRenderResources>(ctx);
-    const auto& pp = ctx.settings.postProcess;
+    const auto& pp = ReadPart<PostProcessSettings>(ctx);
     if (customIndex >= pp.customEffects.size()) {
         return;
     }
@@ -392,7 +391,7 @@ void ExecuteCustomHdrPass(const RenderViewInputs& ctx, uint32_t customIndex)
     const auto& post = ReadPart<PostProcessResources>(ctx);
     const auto& view = ReadPart<RenderViewResources>(ctx);
     const auto& common = ReadPart<CommonRenderResources>(ctx);
-    const auto& pp = ctx.settings.postProcess;
+    const auto& pp = ReadPart<PostProcessSettings>(ctx);
     if (customIndex >= pp.customEffects.size() || !ctx.Res().Target(resname::HDR).IsValid()) {
         return;
     }

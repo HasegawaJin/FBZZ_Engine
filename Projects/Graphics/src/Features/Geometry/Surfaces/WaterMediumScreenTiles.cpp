@@ -86,13 +86,13 @@ namespace {
 }
 }
 
-bool BuildScreenTileRows(const RenderViewInputs& ctx, const std::vector<BodyCandidate>& bodies,
+bool BuildScreenTileRows(const Camera& camera, const RenderViewLayout& layout, const std::vector<BodyCandidate>& bodies,
     ScreenTileRows& rows)
 {
     // 水中の媒質が影響する画面上のタイルを、行ごとのビットの集合 (rows) として作る。後のシェーダーが、影響の無いタイルでは媒質の計算を省くために使う。作れなかったときは偽を返す。
-    const auto viewProjection = MakeJitteredViewProjection(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
-    if (!IsFinite(viewProjection) || !IsFinite(ctx.camera.m_position)
-        || !(ctx.camera.m_near > 0.0f && ctx.camera.m_far > ctx.camera.m_near)) {
+    const auto viewProjection = MakeJitteredViewProjection(camera, layout.taaJitterNdcX, layout.taaJitterNdcY);
+    if (!IsFinite(viewProjection) || !IsFinite(camera.m_position)
+        || !(camera.m_near > 0.0f && camera.m_far > camera.m_near)) {
         return false;
     }
     // 光学的な計算 (水中の光の通り方) を行う水域のうち、最も長い距離を求める。シェーダーは、全水域のうち最長の距離を使うため。
@@ -106,7 +106,7 @@ bool BuildScreenTileRows(const RenderViewInputs& ctx, const std::vector<BodyCand
         return false;
     }
     // カメラの位置の大きさと距離に応じた余白 (padding) を作る。数値の誤差で範囲が足りなくならないようにするため。
-    const auto& origin = ctx.camera.m_position;
+    const auto& origin = camera.m_position;
     const float padding = 0.1f + 2.0e-5f * (std::max)({
         std::abs(origin.x), std::abs(origin.y), std::abs(origin.z), reach});
     const math::Vector3 guard{padding, padding, padding};
@@ -122,7 +122,7 @@ bool BuildScreenTileRows(const RenderViewInputs& ctx, const std::vector<BodyCand
         }
         bounds.minimum -= guard;
         bounds.maximum += guard;
-        if (!IsOrthographicProjection(ctx.camera.m_projection)) {
+        if (!IsOrthographicProjection(camera.m_projection)) {
             const float limit = reach + padding;
             bounds.minimum = {(std::max)(bounds.minimum.x, origin.x - limit),
                               (std::max)(bounds.minimum.y, origin.y - limit),

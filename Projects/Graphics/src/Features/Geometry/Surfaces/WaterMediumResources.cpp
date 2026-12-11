@@ -284,7 +284,7 @@ uint64_t FitTableRows(MediumPrep& prep, std::vector<BodyCandidate>& bodies, Tabl
 void BuildDryTiles(RenderViewInputs& ctx, const std::vector<BodyCandidate>& bodies)
 {
     ScreenTileRows screenTiles{};
-    if (!BuildScreenTileRows(ctx, bodies, screenTiles)) {
+    if (!BuildScreenTileRows(ctx.camera, ctx, bodies, screenTiles)) {
         return;
     }
     for (size_t word = 0; word < ctx.waterOpticalDryTiles.size(); ++word) {

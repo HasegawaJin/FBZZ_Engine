@@ -4,7 +4,6 @@
 /// @date    2026-10-01
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/RayTracing/Passes/RayGameReconstructionPass.hpp>
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
 #include <Graphics/RHI/Resources/Buffers/IStructuredBuffer.hpp>
 #include <Graphics/Features/RayTracing/RayResourceNames.hpp>

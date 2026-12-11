@@ -12,7 +12,6 @@
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Systems/Physics/ColliderSync.hpp>
-#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Physics/Debug/ColliderDebugGeometry.hpp>
 #include <algorithm>
 #include <array>

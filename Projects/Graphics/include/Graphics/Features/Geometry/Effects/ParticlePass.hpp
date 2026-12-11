@@ -22,6 +22,7 @@ public:
         RenderViewResources& view; ///< このビューの資源。屈折元の HDR の退避先 (particleSceneColorRT) を書く。
         const RenderEnvironmentState& environment; ///< 空の光 (IBL)。
         const RenderPassResourceAccess& access; ///< パス資源への経路。
+        const RenderScreenSpaceState& screenSpace; ///< 画面空間 AO・接触影の出力と、GBuffer の深度が書き終わっているか (前方描画の束縛が読む)。
         const ParticleSettings& particles; ///< 粒子の設定 (重なり表示)。
     };
 

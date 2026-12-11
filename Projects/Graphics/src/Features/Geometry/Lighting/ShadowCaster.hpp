@@ -8,7 +8,6 @@
 #include "../RenderScenePassHelpers.hpp"
 #include "../../../Frame/Visibility/RenderSceneSpatialQueries.hpp"
 #include "ShadowCasterKeys.hpp"
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include "ShadowViewParts.hpp"
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/RHI/Materials/Material.hpp>

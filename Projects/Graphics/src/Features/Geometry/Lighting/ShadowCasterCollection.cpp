@@ -7,7 +7,6 @@
 #include "ShadowCasterVisibility.hpp"
 #include "../RenderScenePassHelpers.hpp"
 #include <Graphics/Features/Pipeline/Capture/DirectionalShadowBake.hpp>
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Visibility/InstanceBatch.hpp>
 #include <Graphics/RHI/Materials/Material.hpp>
 #include <Core/Profiler/ProfileScope.hpp>

@@ -25,8 +25,7 @@ public:
     /// @brief 計画 (Setup) が読む部品。
     struct Plan {
         const RenderGpuOcclusionPlan& gpuOcclusion; ///< GPU 遮蔽を使う見込みか (Hi-Z・間接引数を読む申告に要る)。
-        const RenderViewLayout& layout; ///< GBuffer プリパスの深度が書き終わっているか (gbufferDepthReady)。
-        const RenderScreenSpaceState& screenSpace; ///< 画面空間の AO を読む見込みか (ssaoEnabled・gtaoActive)。
+        const RenderScreenSpaceState& screenSpace; ///< GBuffer の深度が書き終わっているか (gbufferDepthReady) と、画面空間の AO を読む見込みか (ssaoEnabled・gtaoActive)。
         const ContactShadowSettings& contactShadow; ///< 接触影の結果を読む見込みか (enabled)。
         const RenderWaterState& water; ///< 水の媒質アトラスを読む見込みか (waterMediumPlanned)。
     };
@@ -36,6 +35,7 @@ public:
         const RenderViewResources& view; ///< このビューの資源 (拡張グラフィックスの定数バッファなど)。
         const RenderEnvironmentState& environment; ///< IBL・ライトプローブ・面撮影の b8。
         const RenderPassResourceAccess& access; ///< パス資源への経路。
+        const RenderScreenSpaceState& screenSpace; ///< 画面空間 AO・接触影の出力と、GBuffer の深度が書き終わっているか (前方描画の束縛が読む)。
         const ShadowSettings& shadow; ///< 影の定数を GPU へ書くときの設定。
     };
 

@@ -10,7 +10,6 @@
 #include <Graphics/Features/PostProcess/PostProcessResources.hpp>
 #include <Graphics/Frame/Passes/IRenderPass.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include "Graphics/RHI/Commands/DrawCall.hpp"
 #include <Graphics/Frame/Resources/ResourceNames.hpp>

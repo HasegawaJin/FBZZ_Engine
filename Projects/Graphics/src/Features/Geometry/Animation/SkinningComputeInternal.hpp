@@ -5,7 +5,6 @@
 #pragma once
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/Geometry/Animation/SkinningComputePass.hpp>
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Graphics/RHI/Geometry/SkinningTrace.hpp>

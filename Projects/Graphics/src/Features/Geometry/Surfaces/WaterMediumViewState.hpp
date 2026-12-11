@@ -4,7 +4,6 @@
 /// @date    2026-12-07
 #pragma once
 #include <Graphics/Frame/RenderData/Effects/RenderWaterInput.hpp>
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Passes/ViewCore.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>

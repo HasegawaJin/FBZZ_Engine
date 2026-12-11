@@ -70,6 +70,19 @@ struct RenderGraphSettings {
     /// @note 各パスの RT サムネイルと CPU タイミングを ImGui で出す。
     /// @pre RenderSystem を ImGuiNewFrame〜Render の間で呼ぶこと。
     bool passViewerEnabled = false;
+
+    /// @brief パス名のパスが、上書き (passOverrides) で無効にされていないか。判定の唯一の定義。RenderSettings::IsPassEnabled と描画パスの両方がここを呼ぶ。
+    /// @param[in] name 調べるパスの名前。
+    /// @return 登録順で最初に一致した上書きの enabled。一致が無ければ true (未指定のパスは許可する)。
+    [[nodiscard]] bool IsPassEnabled(std::string_view name) const
+    {
+        for (const auto& override : passOverrides) {
+            if (override.MatchesPass(name)) {
+                return override.enabled;
+            }
+        }
+        return true;
+    }
 };
 
 /// @brief RenderGraphSettings の項目一覧。並びがアセット (.fzdata) の `[graph]` 節の項目の並びになる。

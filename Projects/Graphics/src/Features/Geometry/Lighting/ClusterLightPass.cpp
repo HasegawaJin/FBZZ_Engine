@@ -7,7 +7,6 @@
 /// @note DX12 の Dispatch はディスクリプタコピーをキャッシュせず呼ぶたびに 40 回のコピーが走るため、クラスタ分割は画面全体で 1 度決まれば十分なこの性質を利用し Shadow より前に 1 回だけ実行する。
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/Geometry/Lighting/ClusterLightCullPass.hpp>
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 

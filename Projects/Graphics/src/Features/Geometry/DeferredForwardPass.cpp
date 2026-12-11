@@ -95,8 +95,9 @@ public:
 
     /// @brief 屈折を要求した透明シェーダーに退避色を渡す。
     /// @param[in] core 描画の記録・資源・申告した資源を読む共通部分。
+    /// @param[in] screenSpace GBuffer の深度が書き終わっているか (gbufferDepthReady) を持つ、画面空間の状態。
     /// @param[in,out] draw 対応材質なら POST_COLOR と利用可能なシーン深度を更新するドロー。
-    void Bind(const ViewCore& core, DrawCall& draw)
+    void Bind(const ViewCore& core, const RenderScreenSpaceState& screenSpace, DrawCall& draw)
     {
         // 屈折を使うシェーダー (surfaceRefractionPixels という変数を持つもの) の描画コールに、複写した色と GBuffer の深度を渡す。
         const auto* shader = core.Resources().Get(draw.shader);
@@ -112,7 +113,7 @@ public:
         if (!m_captureAttempted) {
             m_captureAttempted = true;
             m_color = m_view ? CaptureForwardRefractionSource(core, *m_view) : ResourceHandle<TextureTag>{};
-            if (core.Layout().gbufferDepthReady) {
+            if (screenSpace.gbufferDepthReady) {
                 m_depth = core.Resources().RenderTargets().GetDepthTexture(core.Res().Target(resname::GBUFFER));
             }
         }
@@ -276,7 +277,7 @@ void SubmitForwardRoute(const GeometryDrawParts& parts, RenderPassOutputs& out, 
         core.Resources().Update(objectCB, &constants, sizeof(constants));
         auto draw = ForwardDrawWithBindings(visibility, *entry.object, *entry.item, *bindings);
         if (route == GeometryRoute::ForwardTransparent && !waterfalls) {
-            refractionSource.Bind(core, draw);
+            refractionSource.Bind(core, parts.screenSpace, draw);
         }
         (void)BindMeshOcclusionArguments(visibility, out, input, entry.item - input.items.data(), arguments, draw);
         if (waterfalls) {
@@ -300,7 +301,7 @@ void RecordDeferredForwardOpaque(const GeometryDrawParts& parts, RenderPassOutpu
 void RecordForwardTransparency(const ForwardTransparentInputs& in, RenderPassOutputs& out, bool waterfalls)
 {
     // 透明な物を HDR へ描く。毎回、カメラ・ライト・影の定数を最新にしてから提出する。滝を描くときは、滝があるときだけ実行する。
-    const GeometryDrawParts parts{in.core, in.view, in.environment, in.access};
+    const GeometryDrawParts parts{in.core, in.view, in.environment, in.access, in.screenSpace};
     const ViewCore& core = in.core;
     if (waterfalls && SceneInput(core.PassInputs()).View().waterfallObjects.empty()) {
         return;

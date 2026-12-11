@@ -185,7 +185,7 @@ void AddPostProcessPasses(RenderPipeline& pipeline, const RenderViewInputs& cont
     pipeline.AddPass<CompositePass>(current);
 
     if (taaEnabled) {
-        pipeline.AddPass<TaaPass>(view, velocityNeeded, phaseHistoryRegistered);
+        pipeline.AddPass<TaaPass>(velocityNeeded, phaseHistoryRegistered);
     }
     current = AddCustomLdrPasses(pipeline, context, customEffects, current, output, outlineEnabled || fxaaEnabled);
     // 選択された物の輪郭 (アウトライン) は、FXAA の有無で出力先が変わる。

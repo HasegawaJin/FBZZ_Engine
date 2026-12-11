@@ -13,10 +13,10 @@
 
 namespace fbzz::renderer {
 
-void TerrainSelectionMaskSystem(const ViewCore& core)
+void TerrainSelectionMaskSystem(const ViewCore& core, const RenderSelectionState& selection)
 {
     // 選択された地形を、選択マスク (エディターで選んだ物の輪郭を描くためのマスク画像) へ描く。選択の輪郭が有効なときだけ実行される。
-    if (!core.Layout().selectionOutlineEnabled) {
+    if (!selection.selectionOutlineEnabled) {
         return;
     }
     const auto& common = core.Owner<CommonRenderResources>();

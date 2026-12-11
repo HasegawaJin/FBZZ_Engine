@@ -7,7 +7,6 @@
 #include <Engine/Scene/Components/Physics/RigidBodyComponent.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Physics/Dynamics/RigidBody.hpp>
 #include <algorithm>
 

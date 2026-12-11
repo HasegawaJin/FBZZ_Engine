@@ -3,7 +3,6 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-30
 #include <Graphics/Features/RayTracing/Scene/RayGeometryCache.hpp>
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/Features/RayTracing/RayResourceNames.hpp>

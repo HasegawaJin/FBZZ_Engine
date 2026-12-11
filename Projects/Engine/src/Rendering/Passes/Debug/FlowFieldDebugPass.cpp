@@ -12,7 +12,6 @@
 #include <Engine/Scene/Fields/FlowFieldEval.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Fluid/Fields/VectorFieldAsset.hpp>
 #include <algorithm>
 #include <array>

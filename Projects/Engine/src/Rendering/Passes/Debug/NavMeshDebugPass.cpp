@@ -6,7 +6,6 @@
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Graphics/Frame/Resources/PassResources.hpp>
 #include <Graphics/RHI/IRenderContext.hpp>
-#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Diagnostics/DebugDraw.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Engine/Scene/Scene.hpp>

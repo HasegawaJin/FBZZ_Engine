@@ -8,7 +8,6 @@
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <algorithm>
 #include <cmath>
 

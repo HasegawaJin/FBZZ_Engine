@@ -377,7 +377,7 @@ GPU 定数レイアウト、機能別資源、View 状態、入力データを�
 
 巨大だった旧 RenderPassHandles を単に別ディレクトリへ移さず、影・画面空間・水・VFX 等の機能別資源に分ける。パスの Setup と Execute は同じファイルで維持し、未申告の資源アクセスを許さない。GPU バリア・キュー・フェンスは現行どおりバックエンドが担当する。
 
-実装は 8.6 に記す。旧 `RenderPassHandles` は機能別の基底型 (分割時は 10 個。スキニング・選択・VFX の 3 型は、資源を持ち主 (`SkinningComputeResources`・`OutlineMaskResources`・`DecalResources`・`ParticleResources`・`TrailResources`) と `RenderViewResources` へ戻して削除した)、`RenderViewInputs` は入力・バインド・ビュー配置・カリング・遮蔽・画面空間・レイトレ・水・影・環境・スキニング・粒子・統計の基底型 14 個を束ねる。`ctx.xxx` の名前と型は変えていない。`RenderPassHandles` と `CommonPassHandles` は段 4 で削除し、フレーム・オブジェクト・ライトの定数と既定 PSO は `CommonRenderResources`、ビューごとの値 (`advancedGraphicsCB` など) は `RenderViewResources` が持つ。パスや補助関数の引数を必要な基底型だけへ絞る作業は、各パスの Setup / Execute を触るため別の段で行う。
+実装は 8.6 に記す。旧 `RenderPassHandles` は機能別の基底型 (分割時は 10 個。スキニング・選択・VFX の 3 型は、資源を持ち主 (`SkinningComputeResources`・`OutlineMaskResources`・`DecalResources`・`ParticleResources`・`TrailResources`) と `RenderViewResources` へ戻して削除した)、`RenderViewInputs` は入力・バインド・ビュー配置・カリング・遮蔽・画面空間・レイトレ・水・影・環境・スキニング・粒子・統計の基底型 14 個を束ねる。`ctx.xxx` の名前と型は変えていない。`RenderPassHandles` と `CommonPassHandles` は段 4 で削除し、フレーム・オブジェクト・ライトの定数と既定 PSO は `CommonRenderResources`、ビューごとの値 (`advancedGraphicsCB` など) は `RenderViewResources` が持つ。パスや補助関数の引数を必要な基底型だけへ絞る作業は終わった。パスは読む部品を `RenderPassWith` の Plan / Inputs に型で並べて受け取る (6.2.5)。
 
 ### 6.2.1 パス間の値の渡し方 (型付きブラックボード)
 
@@ -426,6 +426,60 @@ GPU 定数レイアウト、機能別資源、View 状態、入力データを�
 描画スレッドを使う構成の `IRenderer` は、受け渡しと代行の 2 つの型に分かれる。`RenderCommandTransport` (`src/RHI/Commands/`) は実デバイスを知らず、コマンドの記録・パケット化と公開、描画スレッドの起動・停止、同期 (`Sync`)・待ち・終了の順序を持つ。生産側スレッドが主な呼び出し元で、ロックは `m_executionMutex` → `m_commandsMutex` の順に取る。`ThreadedRenderer` は `ThreadedRendererCalls.hpp` の表 (呼び出し名・分類・所属の 3 列) に従って `IRenderer` の各呼び出しを transport へ積む代行で、資源生成・読み戻しは基底の `ThreadedRendererResources` が同期に変える。
 
 ImGui の描画データの複製は `ThreadedImGuiRenderer`、`IRenderer&` から窓口を引く登録簿は `RenderFacadeRegistry`、窓口が無い構成への直接実行は `NativeCommandExecution` が持つ。他モジュールのフック (`gpu_cull_detail`、`buffer_state_detail` など) は `ThreadedRendererHooks.cpp` に集め、早期送信や読み取り境界の観測は `ThreadedRenderer::Transport()` から transport を直接呼ぶ。詳細は [描画スレッド](render-thread.md) を参照する。
+
+### 6.2.5 パスの書き方 (RenderPassWith、Plan と Inputs)
+
+新しいパスは `RenderPassWith<Self>` を継承して書く。パスが読む部品 (入力の一部) を、パスの中の 2 つの構造体に型で並べるだけで、`IRenderPass` の 3 つの契約 (有効かの判定・申告・記録) を満たす。`RenderViewInputs` 全体 (旧 `ctx`) は部品にできない。
+
+- 部品の種類 (取り出しの経路は `Frame/Passes/PassPartSource.hpp` の `ResolvePart` 1 つだけ):
+  - 共通部分 `ViewCore`: 描画の記録 (`Commands()`)・資源の管理器 (`Resources()`)・カメラ・描画を許すレイヤー・ビューの配置 (`Layout()`)・シーン入力・申告済みの資源 (`Res()`)・資源の持ち主 (`Owner<T>()`) を読む窓口。設定の全体 (`RenderSettings`) は見えない。
+  - 入力の基底型: `RenderViewLayout` (解像度・ジッター・錐台)、`RenderCullingState`、`RenderOcclusionState`、`RenderScreenSpaceState` (SSR・SSAO・GTAO・TAA の計画値、GBuffer の深度が書き終わったか、前方描画へ渡す AO・接触影)、`RenderSelectionState` (選択の輪郭・オブジェクトマスクを描くか)、`RenderWaterState`、`RenderEnvironmentState` など。ビューを組む側 (`BuildViewPipeline`・`PrepareScreenSpaceViewEffects`) だけが書き、パスは読むだけ。
+  - 設定の節: `ShadowSettings`・`SSRSettings`・`TAASettings`・`PostProcessSettings` など、`RenderSettings` の直下のメンバーの型 (一覧は `RENDER_SETTINGS_SECTIONS`)。パスに設定の全体は渡さず、読む節だけを型で書く。複数の節をまたぐ判定 (例: 体積ライトが有効か) は、節を引数にした 1 つの関数 (`IsVolumetricLightActive(volumetricLight, graph)`) に置き、`RenderSettings` のメンバー関数はそこへ転送する。判定式を 2 か所に書かない。
+  - 資源の持ち主 (`IGpuResourceOwner` の派生) と、ビューごとの資源 `RenderViewResources` (Inputs だけは非 const の参照で書ける。ビュー専用の描画先の確保・水中媒質の失敗の記録など)。
+  - 補助関数の束: `ViewVisibility` (可視性の判定が読む部品の束。`core.Visibility()` で作る)、`GeometryDrawParts` (描画コールを組み立てる関数が読む束。`GeometryPassInputs` を Inputs に使うと `in.Parts()` で作れる)。値は持たず、入力が持つ部品への参照だけを持つ。
+  - 入力の外から読む: 古い形の関数やテストは `ReadPart<T>(ctx)` で同じ部品を取り出す。書き込める部品は `WritePart<RenderViewResources>(ctx)` だけ。
+- Plan: `IsEnabled` と `Setup` が読む部品。trivially copyable な部品だけを置ける。毎フレーム Plan の中身 (部品のバイト列) を前回と比べ、同じなら `IsEnabled` と `Setup` を呼ばずに前回の結果を使う (計画の省略)。省略の判断は `RenderPipeline` が行い、パスは意識しない。
+- Inputs: `Run` (描画の記録) が読む部品。計画の省略には関係しないので、毎フレーム変わる値・ポインターを含む部品も置ける。
+- Plan を持たないパス: 申告が Plan に置けないもの (登録簿の有無・シーンの中身・パスのコンストラクター引数) を読むときの形。`IsEnabled(const Inputs&)` と `Setup(PassBuilder&, const Inputs&)` を書ける。計画は省けず毎フレーム呼ばれる。例: `VolumetricLightPass`、`CompositePass`、`TaaPass`。
+- 判定を状態の値へ落とす: Plan に置けない判定 (複数の節をまたぐ・環境変数・デバイスの能力に依存する) は、ビューを組む側で 1 回だけ決めて `Render*State` の bool に書き、Plan がそれを読む。例: `ssrPassPlanned` と `ssrQueueComposite` (`ResolveSsrQueueComposite`、`BuildViewPipeline` が書く)、`ssaoEnabled`・`gtaoActive`・`taaActive`。パスの中で同じ判定を計算し直さない。
+
+書き方の例 (`ContactShadowsPass` の宣言と定義の骨格):
+
+```cpp
+// ヘッダー (ContactShadowsPass.hpp)
+class ContactShadowsPass final : public RenderPassWith<ContactShadowsPass> {
+public:
+    struct Plan {                                              // IsEnabled・Setup が読むもの (値だけ)
+        const ContactShadowSettings& contactShadow;            // 接触影が有効か
+    };
+    struct Inputs {                                            // Run が読むもの
+        const ViewCore& core;                                  // 記録・資源・申告済みの資源
+        const RenderViewLayout& layout;                        // 解像度
+        const RenderScreenSpaceState& screenSpace;             // gbufferDepthReady
+        const ContactShadowSettings& contactShadow;
+        const CommonRenderResources& common;                   // 資源の持ち主
+        const PostProcessResources& postProcessResources;
+        const RenderViewResources& view;
+    };
+    std::string_view Name() const override { return "ContactShadows"; }
+    FBZZ_GRAPHICS_API bool IsEnabled(const Plan& plan) const;
+    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const Plan& plan) const;
+    FBZZ_GRAPHICS_API void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
+};
+FBZZ_DECLARE_PASS_WITH(ContactShadowsPass, FBZZ_GRAPHICS_API);
+
+// .cpp
+bool ContactShadowsPass::IsEnabled(const Plan& plan) const { return plan.contactShadow.enabled; }
+// Setup と Run は plan / in の部品だけを読んで書く
+FBZZ_DEFINE_PASS_WITH(ContactShadowsPass, FBZZ_GRAPHICS_API);
+```
+
+Plan に置いてよいもの・いけないもの:
+- 置いてよい: 値だけの部品 (設定の節、`Render*State` の bool、`RenderViewLayout` の解像度)。部品の中身が変わらない限り、計画の結果も変わらないものだけ。
+- 置かない: `ViewCore` (中身が毎フレーム変わるように見え、省略が効かなくなる)、`std::vector`・`std::string`・`shared_ptr`・仮想関数を持つ型 (バイト列の比較が意味を持たない。コンパイル時に止まる)、登録簿 (`resourceRegistry`) の有無やシーンの中身を読む判定 (Plan を持たない形で `Setup(builder, Inputs)` を書く)、時刻・フレーム番号 (毎フレーム変わり、計画が省けない)。
+- 入力の全体 (`RenderViewInputs`) の include・`static_cast`、新しい `*PassHandles` 型、`IRenderPass` の直接継承は AgentLint が止める (規則 `pass-view-inputs-include`・`pass-view-inputs-cast`・`pass-handles-type`・`pass-direct-irenderpass`、全ファイルの検査は CTest の `GraphicsPassInputs`)。例外は `Projects/DevTools/AgentLint/graphicsPassInputs.mjs` の許可表に理由つきで書く。現在の許可は、`LambdaPass`・`HostPass` (Engine のパス列を 1 つのパスとして載せる橋)・`RenderPassWith` 自身と、`AuxiliaryViewPass` (撮影ごとに別の入力を作る補助関数が入力全体を受け取るため、部品へ分けられない)。
+
+テストでパスを 1 つだけ動かすときは、`IRenderPass&` から `Setup` と `Execute` を呼ぶ (具体型の `Setup` は基底の `Setup(builder, ctx)` を隠す)。グラフを通さず `Run` だけを呼ぶなら `renderer_test::ExecutePassOutsideGraph` を使う。手で組んだ入力は、計画値 (`ssrQueueComposite`・`taaActive`・`gbufferDepthReady` など) を自分で書く。
 
 ### 6.3 Script・UI・Editor
 
@@ -616,7 +670,7 @@ Engine をリンクしない `FBZZTestsGraphicsStandalone` を追加した。Eng
 
 描画結果・パス名・登録順・保存形式は変えない。メンバーの名前と型は変えず、型を機能別に分けて置き場所を整理した。
 
-- 分け方: `RenderViewInputs` を名指すコード約 1,070 箇所と、`handles` を使う 142 ファイルの `ctx.xxx` / `handles.xxx` を書き換えずに済むよう、機能別の型を基底型として束ねる形にした。ネストしたメンバーへ変えると全パスとテストの書き換えになり、コンパイルで確かめられない状態では差分が大きすぎるため。パスが自分の機能の型だけを受け取る絞り込みは、この分割で可能になったが、まだ行っていない。
+- 分け方: `RenderViewInputs` を名指すコード約 1,070 箇所と、`handles` を使う 142 ファイルの `ctx.xxx` / `handles.xxx` を書き換えずに済むよう、機能別の型を基底型として束ねる形にした。ネストしたメンバーへ変えると全パスとテストの書き換えになり、コンパイルで確かめられない状態では差分が大きすぎるため。パスが自分の機能の型だけを受け取る絞り込みは、この分割で可能になり、`RenderPassWith` の Plan / Inputs (6.2.5) で行った。
 - 旧 `RenderPassHandles` (`Frame/Resources/RenderPassHandles.hpp`、段 4 で削除済み): `RenderConstants.hpp` から出し、`Frame/Resources/PassHandles/` の 9 型へ分けた。`CommonPassHandles` (フレーム・オブジェクト・ライトの定数と既定 PSO。段 4 で `CommonRenderResources` の持ち主へ移して削除)。`ScreenSpacePassHandles` (SSAO・GTAO・接触影・SSR・レイ反射)、`PostProcessPassHandles` (Bloom・合成・FXAA・拡縮・露出・TAA・モーションブラー・レンズフレア)、`AtmospherePassHandles` (空・体積雲・霧) の 3 型 (計 75 本) は削除した。シェーダー・PSO・定数バッファは `PostProcessResources`・`SkyResources`・`VolumetricCloudResources`・`FroxelFogResources`・`VelocityResources` が持ち、ビューごとの結果テクスチャ・履歴・露出バッファは `RenderViewResources` (TAA の履歴は `taa`) が持つ。パスはこれらを `ReadPart` または `RenderPassWith` の Inputs で読む。分割時にあった `ShadowPassHandles` (影と光源 Cookie の 9 本) と `LightingPassHandles` (GBuffer・クラスタ・IBL・ライトプローブ・反射プローブ捕捉の 27 本) は、持ち主 (`ShadowResources`・`DeferredResources`・`ClusterLightResources`・`SkyResources`・`ProbeCaptureResources`) へ戻した。ビューごとの IBL・ライトプローブは `RenderEnvironmentState`、点光源バッファと GBuffer 材質定数は `RenderViewResources` が持つ。同じく分割時にあった `SkinningPassHandles`・`SelectionPassHandles`・`VfxPassHandles` は、粒子・トレイル・デカール・スキニング・選択輪郭の資源を各持ち主から `ReadPart` で読む形へ移したため削除した。粒子の屈折元・重なり計数・反応マスクの描画先は `RenderViewResources` が持つ。水のビューごとの値 (媒質の表・物体の一覧・無効にした持ち主の鍵) は `RenderViewResources::waterMedium` (`Frame/Resources/WaterMediumViewData.hpp`) が持つ。パスは `ReadPart<RenderViewResources>(ctx)` / `WritePart<RenderViewResources>(ctx)` で取り出し、`RenderPassWith` のパスは `const RenderViewResources&` を Inputs に書く。昔 `WaterPassHandles` が持っていた描画先のポインター 5 本は、`RenderViewResources` が持つ `SizedRenderTarget` を直接読むので無くした。宣言とコメントの 316 行は分割前後で過不足なく一致する (空行の整理と、機能をまたいで対応が崩れる doxygen のグループ記号 22 行の削除を除く。`@name` の見出しは `@note` に読み替えた)。定数バッファの構造体は `Pipeline/Resources/Constants/` の機能別ヘッダー (カメラ・ライト・影・後処理・粒子・地形・水など 15 本) へ分け、集約ヘッダーだった `RenderConstants.hpp` は削除した。参照側は必要な `Constants/*.hpp` を直接 include する。C++ の `sizeof` / `offsetof` と HLSL の cbuffer の配置は `Projects/Tests/Graphics/Auto/Pipeline/ConstantBufferLayoutTests.cpp` が照合する。
 - `RenderViewInputs` (`Frame/Passes/RenderViewInputs.hpp`): `Frame/Passes/Context/` の基底型へ分けた。`RenderPassInputs` (照明・不変シーン入力・スキニング要求・フレーム時刻)、`RenderPassBinding` (GraphicsContext・RenderView・ビューの資源ハンドルへの参照)、`RenderPassResourceAccess` (登録簿と申告済みアクセス)、`RenderViewLayout` / `RenderCullingState` / `RenderOcclusionState` (`RenderViewState.hpp`)、`RenderScreenSpaceState` / `RenderWaterState` / `RenderSkinningState` / `RenderParticleState` (`RenderFeatureState.hpp`)、`RenderShadowState`、`RenderEnvironmentState`、`RenderFrameStats`。Scene・physics::World・Component・Asset Model は従来どおり Graphics 側に無く、Engine の `scene::RenderViewInputs` が派生型として持つ。
 - 初期化の形: 集成体初期化は基底型の順に変わり、`RenderViewInputs{ {}, { renderer, resources, camera, settings, outputRT, cullingMask, handles } }` と書く (先頭の `{}` は `RenderPassInputs`)。照明を引き継ぐ 2 箇所 (反射プローブの捕捉とインスタンス描画の捕捉) は `{ {lighting}, { … } }`。テスト・ベンチの 134 箇所と、Engine の派生型のコンストラクターを同じ形へ直した。新しい設定は参照メンバーを持つ `RenderPassBinding` へ足さず、機能別の基底型へ足す。
@@ -648,6 +702,17 @@ Engine をリンクしない `FBZZTestsGraphicsStandalone` を追加した。Eng
 - 分割: 約 1300 行の 1 ファイルを、候補の収集 (`SkinningRendererCollection.cpp`)、内容シグネチャの比較 (`SkinningSignature.cpp`)、準備済みチケットと所有バッチ (`SkinningTicketSubmission.cpp`)、要求と出力バッファの構築 (`SkinningRequestBuilding.cpp`)、入口 (`SkinningRequestPreparation.cpp`) に分けた。共有する型と宣言は `SkinningPreparationInternal.hpp` に置き、`skinning_preparation_detail` 名前空間でこの翻訳単位群の外へ公開しない。
 - 入力: 準備は `SkinningPreparationInputs` (Scene・IRenderer・ResourceManager・パス資源・出力ベクター・計測先) を受け取る。公開入口 `ExecuteSkinningComputePass(RenderViewInputs&, RenderPassOutputs&, IRenderer&)` は、文脈から `SkinningPreparationInputs` を組んで呼ぶ (受領票などの結果は `RenderPassOutputs` へ書く)。需要観測や Graphics の実行入口など、引数に `RenderViewInputs` を要求する既存 API の呼び出しだけは、`SkinningPreparationInputs::legacyContext` を通して文脈全体を渡す。
 - 境界: スキニング要求の準備は Engine の Extraction が持ち、明示した入力だけを読む。要求の GPU 記録と実行は Graphics の `ExecuteSkinningRequests` と `SkinningComputePass` が担う。
+
+### 8.9 入力の絞り込みの仕上げ (段 7)
+
+描画結果・パス名・登録順・保存形式・C# の ABI は変えない。
+
+- 残りのパスの移行: `SSRPass`・`SSRResolvePass` (Plan あり)、`VolumetricLightPass`・`CompositePass`・`TaaPass` (Plan なし。申告が登録簿・シーン・コンストラクター引数を読むため) を `RenderPassWith` へ移した。`ExecuteSSRPass`・`ExecuteVolumetricLightPass`・`ExecuteCompositePass`・`ExecuteTAAPass` は消した。SSR の「計算と合成を 1 つの記録にまとめるか」の判定は `ResolveSsrQueueComposite` (`BuildViewPipeline`) に 1 つだけ置き、`RenderScreenSpaceState::ssrQueueComposite` へ書く。`TaaPass` が借りていた `m_view` は、Inputs の `RenderViewResources&` に置き換えた。
+- 二重の判定の一本化: 「パスが有効か」(`RenderGraphSettings::IsPassEnabled`)、「体積ライトが有効か」(`IsVolumetricLightActive`)、「GBuffer を使うか」(`RenderPlanSettings::UsesGBuffer`) は節の側に 1 つだけ置き、`RenderSettings` のメンバー関数は転送だけにした。
+- 抜け道の閉鎖: `RenderPassBinding::settings` (設定の全体) は `ViewCore` が見せない。パスと補助関数は設定の節を型で受け取る (`ReadPart<T>(ctx)` か Plan / Inputs)。`ViewVisibility` の構築も同じ取り出し口を通る。設定の全体を読むのは、ビューを組む側 (`ViewPipeline`・`ViewPreparation`・`RenderSystem`・拡張のフック・RayTracing のパイプライン) だけ。
+- `RenderViewLayout` の整理: 機能に属するメンバーを機能別の状態へ移した。`gbufferDepthReady`・`screenAoTexture`・`screenContactShadowTexture` は `RenderScreenSpaceState`、`selectionOutlineEnabled`・`objectMaskEnabled` は新しい `RenderSelectionState` (`RenderViewInputs` の基底型)。前方描画の束縛 (`BindForwardShadingResources`) が AO を読めるよう、`GeometryDrawParts` と `GeometryPassInputs` に `screenSpace` を足した。`RenderViewLayout` には、解像度・チェーンの出力先・ジッター・`isDeferred`・`dedicatedViewActive`・`cameraFrustum` が残る (複数の機能が読む、ビュー全体の配置)。
+- 残した `IRenderPass` の直接継承: `AuxiliaryViewPass` (反射プローブ・面撮影の補助ビュー。撮影ごとに別の入力を作り、`RenderSceneFace` や `DrawCaptureSky` など入力全体を受け取る関数へ渡すため、部品へ分けられない)、`LambdaPass`、`HostPass`。
+- AgentLint: `Projects/DevTools/AgentLint/graphicsPassInputs.mjs` に 4 つの規則を足した (6.2.5)。テストは `Projects/Tests/DevTools/AgentLintGraphicsPassInputsTests.mjs`。
 
 ## 9. 検証と受け入れ基準
 

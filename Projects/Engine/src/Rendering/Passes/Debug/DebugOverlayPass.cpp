@@ -4,7 +4,6 @@
 /// @date    2026-09-16
 #include "DebugPasses.hpp"
 #include <Engine/Scene/GameObject.hpp>
-#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Engine/Rendering/Passes/RenderPipeline.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <algorithm>

@@ -65,7 +65,7 @@ sequenceDiagram
 | 計画 | ラスター / ハイブリッド / パストレースのどれで、どの効果を使うかを決める | `PrepareViewRenderPlan`、`ResolvedRenderPlan` |
 | 組み立て | 計画に合わせてパスを並べる。拡張 (RT) はここでパスを足す | `BuildViewPipeline`、`IRenderExtension` |
 | グラフ | `RenderPipeline` がパスの申告を集め、`RenderGraph` が宣言 → 計画 → 実行する。資源の確保と解放の時期もここで決まる | `RenderPipeline`、`RenderGraph` (`RenderGraphDeclaration` / `RenderGraphPlanner` / `RenderGraphExecutor`) |
-| パス | `Setup` で申告、`Execute` で描く。PSO は描画器が描画から先回りして作るので、パスは意識しない。`Execute` は入力 `RenderViewInputs` と結果の書き先 `RenderPassOutputs` (統計・スキニングの受領票・静的影キャッシュの結果) を別の引数で受ける | `IRenderPass`、`RenderViewInputs`、`RenderPassOutputs`、`PassBuilder` |
+| パス | `Setup` で申告、`Execute` で描く。PSO は描画器が描画から先回りして作るので、パスは意識しない。新しいパスは `RenderPassWith<Self>` で書き、読む部品を `Plan` (有効判定と申告。中身が前回と同じなら計画を省く) と `Inputs` (記録) に型で並べる。記録 (`Run`) は結果の書き先 `RenderPassOutputs` (統計・スキニングの受領票・静的影キャッシュの結果) を別の引数で受ける。`RenderViewInputs` 全体はパスの部品にできない | `IRenderPass`、`RenderPassWith`、`RenderViewInputs`、`RenderPassOutputs`、`PassBuilder` |
 | 記録 | DrawCall を IRenderer に渡す。描画スレッドが有効なら積むだけで戻る。初めて見る描画の組は PSO をワーカーで先回りして作る | `IRenderer`、`ThreadedRenderer`、`RenderCommandTransport`、`DX12PsoCache` |
 | GPU | 描画スレッドが DX12 のコマンドリストに記録して提出する | `DX12Renderer`、`DX12Context` |
 
@@ -74,7 +74,7 @@ sequenceDiagram
 - **パス**: `IRenderPass` を実装する。`Setup` (読み書きする資源の申告) → `Execute` (描画) の 2 段。PSO の作成は描画器の仕事 (graphics-library.md 6.1.2)。パスはフレームごとに作られるので、状態を持たない。
 - **機能ごとの資源の持ち主**: 影なら `ShadowResources`、粒子なら `ParticleResources` のように、機能ごとに 1 つ。`resources.Lifetime().AcquireOwnedSystem<ShadowResources>()` で引く。初めて引いたときと Reset のときに資源を作り、Reset・終了のときに返す。
 - **パスが触れるデバイス**: `RenderViewInputs` は `IRenderer` 全体を持たない。`commands` (`IRenderContext`: 描画・コンピュートの記録、描画先の束縛)、`info` (`IRendererInfo`: 寸法・能力の読み取り)、`resourceOps` (`IRenderResourceOperations`: 読み戻し・空の畳み込み・資源更新の記録)、`rayTracing` (`IRayTracingDevice`: 加速構造の構築) の 4 つの窓口だけを持ち、4 つとも構築に渡した 1 つのデバイス (描画スレッドが有効なら `ThreadedRenderer`) を指す。フレームの開始・終了、GPU 計測のビュー設定は組み立て側 (`RenderSystem`・`ViewPipeline`・`RenderPipeline`) が `IRenderer` / `IGpuProfiler` を明示的に受け取って行い、パスには渡さない。パスの計測区間だけは `gpuScopes` (開始・終了のフック) で渡す。
-- **パスの間の受け渡し**: 計画時に決まる値は `RenderViewInputs` に、実行結果 (前のパスが作った深度ピラミッドなど) は RenderGraph のブラックボードに型付きのキー (`BlackboardKey<T>`) で置く。
+- **パスの間の受け渡し**: 計画時に決まる値は `RenderViewInputs` の機能別の状態 (`RenderScreenSpaceState` など。ビューを組む側だけが書く) に、実行結果 (前のパスが作った深度ピラミッドなど) は RenderGraph のブラックボードに型付きのキー (`BlackboardKey<T>`) で置く。
 - **大きい機能はクラスに分けてある**: 地形 (`TerrainHeightFieldProof`・`TerrainGpuResources`…)、インスタンス (`InstancePassExecutor`・`InstanceSetSubmitter`・`InstanceCpuSelector`・`InstanceGpuCuller`)、水 (`WaterPatchVisitor`・`WaterMediumViewState`・`WaterSceneCapture`)。
 - **組み立て** (`Features/Pipeline/`): `ViewPipeline` が計画 (`ResolvedRenderPlan`) を見て使うパスを並べ、`RenderPipeline` がパスの申告を集めて `RenderGraph` に渡す。「どの機能をどの順で使うか」は機能側の知識なので、ここ (Features の最上段) に置いている。描画方式の計画 (`ResolvedRenderPlan`) と、拡張点 `IRenderExtension` (`Features/Pipeline/View/`。フックの引数がすべて Features の型なので、ここに置く) もここ。
 - **ビューごとの描画状態**: `RenderResources` (`Features/Pipeline/Resources/`) が、ビューごとの中間ターゲット・履歴を持つ。他の機能の持ち主と同じく `resources.Lifetime().AcquireOwnedSystem<RenderResources>()` で引く `IGpuResourceOwner` で、ビューの解放 (`ReleaseView`)・出力先の返却 (`OnRenderTargetReleased`)・Reset と終了 (`ReleaseResources`) で資源を返す。
@@ -167,7 +167,7 @@ flowchart TB
 | 2 | `Graphics/src/Features/Pipeline/View/ViewPipeline.cpp` の `BuildViewPipeline` | どのパスをどう並べるか |
 | 3 | `Graphics/src/Features/Pipeline/RenderPipeline.cpp` | Setup → Plan → Execute の順序 |
 | 4 | `Graphics/include/Graphics/Frame/RenderGraph/RenderGraph.hpp` → `Graphics/src/Frame/RenderGraph/RenderGraphPlanner.cpp` | 依存の解析と資源の寿命 |
-| 5 | `Graphics/include/Graphics/Frame/Passes/IRenderPass.hpp` と `RenderViewInputs.hpp` | パスの契約と、パスに渡されるもの |
+| 5 | `Graphics/include/Graphics/Frame/Passes/IRenderPass.hpp`、`RenderPassWith.hpp`、`RenderViewInputs.hpp` | パスの契約と、パスが部品を型で受け取る書き方 (Plan / Inputs)、ビューの入力の束 |
 | 6 | パスを 1 つ: `Graphics/src/Features/Geometry/Lighting/ShadowPass.cpp` か `Graphics/src/Features/Geometry/Surfaces/TerrainRenderPass.cpp` | 実際のパスの形 |
 | 7 | `Graphics/include/Graphics/RHI/Resources/ResourceManager.hpp` と同じ場所の Store のヘッダー | 資源の作り方と寿命 |
 | 8 | `Graphics/src/RHI/Commands/ThreadedRenderer.hpp` → `RenderCommandTransport.hpp` | 描画スレッド |

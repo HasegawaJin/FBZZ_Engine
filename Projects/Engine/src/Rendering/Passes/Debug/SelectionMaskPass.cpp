@@ -14,7 +14,6 @@
 #include "../RenderViewExtensions.hpp"
 #include <Graphics/Features/Geometry/Surfaces/FiberRenderPass.hpp>
 #include <Graphics/Features/Geometry/Instancing/InstanceRenderPasses.hpp>
-#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include "../Geometry/SceneGeometryPasses.hpp"
 #include <Graphics/Features/Geometry/RenderSceneDraw.hpp>
 #include <Graphics/Features/Geometry/Surfaces/TerrainRenderPass.hpp>
@@ -246,7 +245,7 @@ void DrawSelectedSceneMasks(const SelectionMaskPass::Inputs& in)
 bool SelectionMaskPass::IsEnabled(const Plan& plan) const
 {
     // 選択の輪郭を描くビューだけ走る。
-    return plan.layout.selectionOutlineEnabled;
+    return plan.selection.selectionOutlineEnabled;
 }
 
 void SelectionMaskPass::Setup(renderer::PassBuilder& builder, const Plan& plan) const
@@ -270,12 +269,12 @@ void SelectionMaskPass::Run(renderer::PassResources& res, const Inputs& in, rend
     DrawSelectedMeshMasks(*renderInputs, in);
     DrawSelectedSceneMasks(in);
 
-    const renderer::GeometryDrawParts parts{core, in.resources, in.environment, in.access};
+    const renderer::GeometryDrawParts parts{core, in.resources, in.environment, in.access, in.screenSpace};
     renderer::ExecuteInstanceSelection(parts, out);
     renderer::ExecuteFiberSelectionMask(parts, out);
-    renderer::TerrainSelectionMaskSystem(core);
+    renderer::TerrainSelectionMaskSystem(core, in.selectionState);
     renderer::WaterSelectionMaskSystem(parts, in.water, in.ssr, out);
-    render_view_detail::AppendUISelectionMaskIfEnabled(in.view, core, in.layout, in.selection);
+    render_view_detail::AppendUISelectionMaskIfEnabled(in.view, core, in.layout, in.selectionState, in.selection);
 
     r.SetRenderTarget(res.Target(renderer::resname::HDR), core.Resources());
 }

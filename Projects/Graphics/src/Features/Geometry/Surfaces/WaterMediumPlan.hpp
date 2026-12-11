@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #pragma once
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/Context/RenderViewState.hpp>
 #include <Graphics/Frame/Resources/WaterMediumViewData.hpp>
 #include <Graphics/Frame/RenderData/Effects/RenderWaterInput.hpp>
 #include <Graphics/Frame/View/Camera.hpp>
@@ -120,11 +120,12 @@ struct BodyCandidate {
     float horizontalMargin, math::Vector4& outBounds);
 
 /// @brief 光学計算が及ぶ範囲を画面タイルへ投影し、水が見えうるタイルを rows へ書く。
-/// @param[in] ctx カメラ・TAA ジッターを読む描画パスの文脈。
+/// @param[in] camera このビューの姿勢・射影。
+/// @param[in] layout TAA ジッター (taaJitterNdcX・taaJitterNdcY) を持つビューの配置。
 /// @param[in] bodies パック対象の水域。
 /// @param[out] rows 画面タイルの行 (上から) ごとのビットマスク。
 /// @return 計算できなければ false。
-[[nodiscard]] bool BuildScreenTileRows(const RenderViewInputs& ctx, const std::vector<BodyCandidate>& bodies,
+[[nodiscard]] bool BuildScreenTileRows(const Camera& camera, const RenderViewLayout& layout, const std::vector<BodyCandidate>& bodies,
     ScreenTileRows& rows);
 
 /// @brief 水域の並びから GPU テーブルの行数を数え、行へ詰める。

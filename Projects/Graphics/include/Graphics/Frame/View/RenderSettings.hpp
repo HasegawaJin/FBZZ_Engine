@@ -125,12 +125,7 @@ struct RenderSettings {
     /// @note 登録順で最初の override を採用し、未指定のパスは許可する。
     [[nodiscard]] bool IsPassEnabled(std::string_view name) const
     {
-        for (const auto& override : graph.passOverrides) {
-            if (override.MatchesPass(name)) {
-                return override.enabled;
-            }
-        }
-        return true;
+        return graph.IsPassEnabled(name);
     }
 
     /// @note ジッター・履歴確保・パス登録を同じ実効判定に揃える。
@@ -143,9 +138,7 @@ struct RenderSettings {
     /// @see Docs/design/volumetric-light.md
     [[nodiscard]] bool IsVolumetricLightActive() const
     {
-        return volumetricLight.enabled && IsPassEnabled("VolumetricLight") && volumetricLight.steps > 0
-            && std::isfinite(volumetricLight.intensity) && volumetricLight.intensity > 0.0f
-            && std::isfinite(volumetricLight.maxDist) && volumetricLight.maxDist > 0.0f;
+        return renderer::IsVolumetricLightActive(volumetricLight, graph);
     }
 
     [[nodiscard]] bool IsGtaoActive() const
@@ -170,8 +163,7 @@ struct RenderSettings {
     /// @note 実際に入れるかは RT とシェーダーの有無にも依存するので、呼び出し側で AND を取る。
     [[nodiscard]] bool UsesGBuffer() const
     {
-        return plan.pipeline == RenderingPipeline::Deferred
-            || plan.pipeline == RenderingPipeline::DeferredPlus;
+        return plan.UsesGBuffer();
     }
 
     /// @note IBL は irradiance と prefilter の両キューブマップが揃って初めて有効になる。

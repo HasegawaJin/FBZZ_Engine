@@ -7,7 +7,6 @@
 #include "InstancePassExecutor.hpp"
 #include "InstancePassPlan.hpp"
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Culling/GpuHiZ.hpp>
 #include <algorithm>
 #include <cmath>

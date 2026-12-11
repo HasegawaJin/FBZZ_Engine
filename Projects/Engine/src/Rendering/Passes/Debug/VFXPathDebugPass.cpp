@@ -11,7 +11,6 @@
 #include <Engine/Scene/Components/VFX/VFXLineComponent.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <algorithm>
 
 namespace fbzz::scene {

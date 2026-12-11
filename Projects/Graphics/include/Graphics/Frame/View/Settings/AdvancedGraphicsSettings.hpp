@@ -3,7 +3,9 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #pragma once
+#include <Graphics/Frame/View/Settings/RenderGraphSettings.hpp>
 #include <Graphics/Frame/View/Settings/SettingField.hpp>
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <tuple>
@@ -86,6 +88,19 @@ struct VolumetricLightSettings {
     float edgeFade   = 0.2f;
     float tint[3]    = { 1.0f, 1.0f, 1.0f }; ///< 光芒に掛ける色
 };
+
+/// @brief 体積光を使うか。判定の唯一の定義。RenderSettings::IsVolumetricLightActive と描画パスの両方がここを呼ぶ。
+/// @param[in] volumetricLight 体積光の設定。
+/// @param[in] graph RenderGraph の設定 (パスの上書き)。
+/// @return 設定が有効で、パスが上書きで無効にされておらず、ステップ数・強さ・最大距離が使える値のとき true。
+/// @note 水域の存在では起動しない。大気・水中の積分、資源確保、Composite の読取を同じ設定に揃える。
+/// @see Docs/design/volumetric-light.md
+[[nodiscard]] inline bool IsVolumetricLightActive(const VolumetricLightSettings& volumetricLight, const RenderGraphSettings& graph)
+{
+    return volumetricLight.enabled && graph.IsPassEnabled("VolumetricLight") && volumetricLight.steps > 0
+        && std::isfinite(volumetricLight.intensity) && volumetricLight.intensity > 0.0f
+        && std::isfinite(volumetricLight.maxDist) && volumetricLight.maxDist > 0.0f;
+}
 
 /// @brief VolumetricLightSettings の項目一覧。Volume の効果 "VolumetricLight" の上書きがここから動く。
 /// @note 並びは Volume の Inspector に出る順。`VolumeKey` の綴りは保存済みの .fzdata が使うキーで、設定のメンバー名 (minDist / maxDist) と違う。

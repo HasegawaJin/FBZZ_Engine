@@ -99,6 +99,11 @@ struct RenderPlanSettings {
     [[nodiscard]] constexpr bool IsWireframe() const { return viewMode == ViewMode::WireframeLit || viewMode == ViewMode::WireframeUnlit; }
     /// @brief ライティングを使わない表示 (Unlit またはワイヤーフレーム Unlit) か。判定の唯一の定義。
     [[nodiscard]] constexpr bool IsUnlit() const { return viewMode == ViewMode::Unlit || viewMode == ViewMode::WireframeUnlit; }
+    /// @brief 不透明物を GBuffer へ描くパイプライン (Deferred / DeferredPlus) か。判定の唯一の定義。RenderSettings::UsesGBuffer と描画パスの両方がここを呼ぶ。
+    [[nodiscard]] constexpr bool UsesGBuffer() const
+    {
+        return pipeline == RenderingPipeline::Deferred || pipeline == RenderingPipeline::DeferredPlus;
+    }
 };
 
 /// @brief RenderPlanSettings の項目一覧。

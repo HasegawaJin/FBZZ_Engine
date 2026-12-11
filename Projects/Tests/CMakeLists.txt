@@ -35,6 +35,17 @@ add_test(NAME GraphicsLayerDependencies
 set_tests_properties(GraphicsLayerDependencies PROPERTIES
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 30 LABELS "Build")
 
+add_test(NAME AgentLintGraphicsPassInputsRule
+    COMMAND node --test "${CMAKE_CURRENT_SOURCE_DIR}/DevTools/AgentLintGraphicsPassInputsTests.mjs")
+set_tests_properties(AgentLintGraphicsPassInputsRule PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 120 LABELS "Build")
+
+# @note 描画パスが入力全体 (RenderViewInputs)・旧ハンドル表 (*PassHandles)・IRenderPass の直接継承へ戻っていないかを、全ファイルで検査する。
+add_test(NAME GraphicsPassInputs
+    COMMAND node "${CMAKE_SOURCE_DIR}/Projects/DevTools/AgentLint/graphicsPassInputs.mjs")
+set_tests_properties(GraphicsPassInputs PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 120 LABELS "Build")
+
 add_test(NAME AgentLintEditorHooks
     COMMAND node --test "${CMAKE_CURRENT_SOURCE_DIR}/DevTools/AgentLintHookTests.mjs")
 set_tests_properties(AgentLintEditorHooks PROPERTIES

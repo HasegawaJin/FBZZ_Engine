@@ -8,7 +8,6 @@
 #include <Engine/Scene/Components/Physics/RagdollComponent.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 
 namespace fbzz::scene {
 

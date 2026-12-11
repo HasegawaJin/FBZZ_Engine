@@ -27,6 +27,9 @@ struct RenderScreenSpaceState {
     /// @note 反射の解決を画面空間以外の経路 (拡張が足すパス) が担う Lit Deferred。拡張側の縮退・記録失敗でも全 HDR 補間へ戻さない。
     /// @note IRenderExtension::PlanView が書く。拡張を登録しなければ常に false。
     bool externalReflectionResolvePlanned = false; ///< 当該ビューで、反射の解決を画面空間以外の経路が担う計画かどうか。
+    /// @note SSR の計算と HDR への合成を、描画キューとは別の「キュー内の記録」へまとめて入れてよいか。SSRPass の Setup (申告の形)・SSRResolvePass の IsEnabled・SSRPass の Run が読む。
+    /// @note 判定 (bindless の有無・外部反射・TAA・パスの上書き・起動時の切り替え) は ResolveSsrQueueComposite に 1 つだけ置き、ビューを組む側 (BuildViewPipeline) が ssrPassPlanned と同じ時に書く。
+    bool ssrQueueComposite = false; ///< SSR の計算と合成を 1 つの記録にまとめる構成かどうか。false なら SSRResolvePass が別に合成する。
     /// @note 反射を外部の経路 (拡張が足すパス。現状はレイトレーシング) が記録できる、実行可能なフレームだけ有効。材質・形状の被覆不足では false。
     /// @note IRenderExtension::PlanView が書く。拡張を登録しなければ常に false。
     bool externalReflectionPlanned = false; ///< 当該ビューで外部の経路が反射を記録できる見込みかどうか。
@@ -41,8 +44,27 @@ struct RenderScreenSpaceState {
     /// @note ParticleReactive パスの IsEnabled が読む。ビューを組む側 (PrepareScreenSpaceViewEffects) だけが書く。
     /// @note 判定 (RenderSettings::IsTaaActive) は taa・postProcess・graph の 3 つの節を読むため、Plan に置ける値へここで落とす。
     bool taaActive = false; ///< 設定上 TAA を使うかどうか (RenderSettings::IsTaaActive と同じ。判定式はそちらに 1 つだけ置く)。
+    /// @note GBuffer の深度が「この時点で書き終わっている」か。ビューを組む側 (PrepareScreenSpaceViewEffects) だけが書く。
+    /// @note Deferred では常に true、Forward では GBuffer プリパスを走らせたときだけ true。
+    /// @note isDeferred (RenderViewLayout) は「不透明を GBuffer でライティングするか」でこちらとは別。同一視すると
+    /// @note 接触影が hdrRT のまだ書かれていない深度を読む。
+    bool gbufferDepthReady = false; ///< この時点で GBuffer の深度書き込みが完了しているかどうか。
+    /// @note 前方描画のマテリアルへ渡す画面空間の遮蔽。無効ハンドルなら束縛しない。
+    /// @note AO は GTAO / SSAO のうち実際に走った方が入る (シェーダーからは区別しない)。
+    renderer::ResourceHandle<renderer::TextureTag> screenAoTexture; ///< 前方描画に渡す SSAO または GTAO の出力。無効なら束縛しない。
+    renderer::ResourceHandle<renderer::TextureTag> screenContactShadowTexture; ///< 前方描画に渡す画面空間接触影。無効なら束縛しない。
     /// @note 生きた SSR 資源と pass override を確認した当該ビューの graph 宣言条件。
     [[nodiscard]] bool IsScreenFirstReflectionPlanned() const { return externalReflectionResolvePlanned && ssrPassPlanned; }
+};
+
+/// @brief 選択の輪郭・オブジェクトマスクを描くかどうかの、ビュー単位の状態。
+/// @note RenderViewInputs が束ねる基底型の 1 つ。ビューを組む側 (PrepareScreenSpaceViewEffects) だけが書く。
+/// @note 値だけの部品なので、選択やオブジェクトマスクのパスの Plan (計画の省略) に置ける。
+/// @see Docs/design/graphics-library.md
+struct RenderSelectionState {
+    bool selectionOutlineEnabled = false; ///< エディター等の選択輪郭を描くビューかどうか。
+    /// @note 今フレームに 1 件でも生きた輪郭要求があるか (RenderSettings::selection.objectMaskRequests)。
+    bool objectMaskEnabled = false; ///< アクティブなオブジェクト輪郭要求があるかどうか。
 };
 
 /// @brief 水面受光・水面界面マスクのビュー単位の計画。

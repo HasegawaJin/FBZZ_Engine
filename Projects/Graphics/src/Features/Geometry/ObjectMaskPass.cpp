@@ -106,7 +106,7 @@ void ObjectMaskPass::Run(PassResources&, const Inputs& in, RenderPassOutputs& ou
 {
     // オブジェクトマスクのパス。マスクのテクスチャを 0 で消去し、申告 (グループ) ごとに、その物体を決められた色で描く。
     const ViewCore& core = in.core;
-    if (!in.layout.objectMaskEnabled || !core.Res().Target(resname::OBJECT_MASK).IsValid()) {
+    if (!in.selection.objectMaskEnabled || !core.Res().Target(resname::OBJECT_MASK).IsValid()) {
         return;
     }
 
@@ -170,7 +170,7 @@ void ObjectMaskPass::Setup(PassBuilder& builder, const Plan&) const
 bool ObjectMaskPass::IsEnabled(const Plan& plan) const
 {
     // マスクが有効なときだけ、このパスを実行する。
-    return plan.layout.objectMaskEnabled;
+    return plan.selection.objectMaskEnabled;
 }
 
 FBZZ_DEFINE_PASS_WITH(ObjectMaskPass, FBZZ_GRAPHICS_API);

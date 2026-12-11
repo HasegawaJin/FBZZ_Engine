@@ -12,7 +12,6 @@
 #include <Engine/Scene/Components/Water/WaterExclusionComponent.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Engine/Scene/Systems/Water/WaterSystem.hpp>
 #include <Engine/Scene/Water/Surface/WaterZoneSnapshot.hpp>
 #include <algorithm>

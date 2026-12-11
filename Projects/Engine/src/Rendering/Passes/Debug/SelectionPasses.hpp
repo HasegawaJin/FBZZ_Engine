@@ -34,7 +34,7 @@ class SelectionMaskPass final : public RenderPassWith<SelectionMaskPass> {
 public:
     /// @brief 計画 (IsEnabled・Setup) が読む部品。
     struct Plan {
-        const renderer::RenderViewLayout& layout; ///< 選択の輪郭を描くビューか (selectionOutlineEnabled)。
+        const renderer::RenderSelectionState& selection; ///< 選択の輪郭を描くビューか (selectionOutlineEnabled)。
         const renderer::RenderWaterState& water; ///< 水の媒質アトラスを読む見込みか (waterMediumPlanned)。
     };
     /// @brief 記録 (Run) が読む部品。
@@ -45,9 +45,11 @@ public:
         const renderer::RenderViewResources& resources; ///< このビューの資源 (水の媒質の表)。
         const renderer::RenderEnvironmentState& environment; ///< IBL・ライトプローブ・面撮影の b8。
         const renderer::RenderPassResourceAccess& access; ///< パス資源への経路。
+        const renderer::RenderScreenSpaceState& screenSpace; ///< 画面空間 AO・接触影の出力と、GBuffer の深度が書き終わっているか (前方描画の束縛が読む)。
         const renderer::RenderWaterState& water; ///< 水の媒質を使うか (選択された水面の切り取りに使う)。
         const renderer::SSRSettings& ssr; ///< 水面のカメラ定数へ渡す SSR の有効フラグ。
         const renderer::SelectionSettings& selection; ///< 選択された物体の一覧。
+        const renderer::RenderSelectionState& selectionState; ///< 選択の輪郭を描くビューか (selectionOutlineEnabled)。
     };
 
     std::string_view Name() const override { return "SelectionMask"; }

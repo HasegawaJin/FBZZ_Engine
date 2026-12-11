@@ -363,10 +363,10 @@ bool PrepareProbeCaptureShadowConstants(const RenderViewInputs& ctx)
 
     // ワールド空間の雲影と光源の形状を保持し、メインビューのアトラスを参照する設定を外す。
     // 通常の影定数を作り、メインビューの影アトラス (影をまとめたテクスチャ) に依存する部分だけを無効化する。
-    auto shadow = MakeShadowConstants(ViewCore{ctx}, ctx.settings.shadow);
+    auto shadow = MakeShadowConstants(ViewCore{ctx}, ReadPart<ShadowSettings>(ctx));
     shadow.shadowStrength = 0.0f;
     shadow.cascadeDebugView = 0;
-    auto punctual = MakePunctualShadowConstants(ViewCore{ctx}, ctx.settings.shadow);
+    auto punctual = MakePunctualShadowConstants(ViewCore{ctx}, ReadPart<ShadowSettings>(ctx));
     punctual.punctualShadowCount = 0;
     punctual.lightCookieCount = 0;
     // 点光源・スポットライトの影スロット番号を -1 (影なし) にする。

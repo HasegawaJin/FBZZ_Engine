@@ -4,7 +4,6 @@
 /// @date    2026-12-07
 #pragma once
 #include <Graphics/Frame/Passes/IRenderPass.hpp>
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Passes/ViewVisibility.hpp>
 #include <Graphics/RHI/Resources/Buffers/DynamicBufferPool.hpp>
 #include <Graphics/RHI/Resources/GpuResourceOwner.hpp>

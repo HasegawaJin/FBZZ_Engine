@@ -28,6 +28,7 @@ struct ShadowInputs {
     const RenderViewResources& view; ///< このビューの資源 (影の描画が読む定数バッファ)。
     const RenderEnvironmentState& environment; ///< IBL・ライトプローブ・面撮影の b8。
     const RenderPassResourceAccess& access; ///< パス資源への経路。
+    const RenderScreenSpaceState& screenSpace; ///< 画面空間 AO・接触影の出力と、GBuffer の深度が書き終わっているか (前方描画の束縛が読む)。
     const RenderShadowState& shadowState; ///< 静的影キャッシュとベイク済みの方向光深度の状態。
     const ShadowSettings& shadow; ///< 影の有効・アトラスの解像度。
     const VolumetricLightSettings& volumetricLight; ///< 光芒が有効なときは、影の濃さが 0 でも方向光の影を描く。

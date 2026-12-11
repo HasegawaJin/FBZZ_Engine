@@ -4,7 +4,6 @@
 /// @date    2026-06-18
 #include "DebugPasses.hpp"
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
-#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Diagnostics/DebugDraw.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 

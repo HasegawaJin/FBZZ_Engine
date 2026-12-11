@@ -11,7 +11,6 @@
 #include <Graphics/Features/PostProcess/PostProcessResources.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
-#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 
@@ -27,9 +26,11 @@ void ExecuteSelectionOutlinePass(renderer::PassResources& res, const RenderViewI
     auto& resources = ctx.resources;
     const auto& post = renderer::ReadPart<renderer::PostProcessResources>(ctx);
     const auto& outline = renderer::ReadPart<renderer::OutlineMaskResources>(ctx);
-    const auto& rs = ctx.settings;
+    const auto& postSettings = renderer::ReadPart<renderer::PostProcessSettings>(ctx);
+    const auto& graphSettings = renderer::ReadPart<renderer::RenderGraphSettings>(ctx);
+    const auto& selectionSettings = renderer::ReadPart<renderer::SelectionSettings>(ctx);
     // FXAA がグラフ上でも有効な場合だけ中継へ描く。
-    const bool writesIntermediate = rs.postProcess.fxaaEnabled && rs.IsPassEnabled("FXAA");
+    const bool writesIntermediate = postSettings.fxaaEnabled && graphSettings.IsPassEnabled("FXAA");
     const auto output = writesIntermediate ? res.Target(renderer::resname::OUTLINE) : ctx.chainOutputRT;
     if (writesIntermediate && !output.IsValid()) {
         return;
@@ -37,16 +38,16 @@ void ExecuteSelectionOutlinePass(renderer::PassResources& res, const RenderViewI
 
     renderer::OutlineCB outlineData{};
     outlineData.color = {
-        rs.selection.outlineColor[0],
-        rs.selection.outlineColor[1],
-        rs.selection.outlineColor[2],
-        rs.selection.outlineColor[3]
+        selectionSettings.outlineColor[0],
+        selectionSettings.outlineColor[1],
+        selectionSettings.outlineColor[2],
+        selectionSettings.outlineColor[3]
     };
     // シェーダーは内部解像度の画素で幅を数え、その後 UpscalePass が出力の実寸へ引き伸ばす。
     // 描画スケールで太さが変わらないよう、出力の画素で見た幅になるよう換算する。
     const float renderToOutput = ctx.outputWidth > 0u
         ? static_cast<float>(ctx.width) / static_cast<float>(ctx.outputWidth) : 1.0f;
-    outlineData.width = rs.selection.outlineWidth * renderToOutput;
+    outlineData.width = selectionSettings.outlineWidth * renderToOutput;
     resources.Update(outline.outlineCB, &outlineData, sizeof(renderer::OutlineCB));
 
     // `SelectionOutline.hlsl` はマスク探索の 1 タップ幅を b5 の texelSize で決める。直前に b5 を書いたパス頼みだと、ポストプロセスチェーンの構成次第で輪郭幅が変わる。

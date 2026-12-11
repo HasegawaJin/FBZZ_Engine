@@ -54,7 +54,7 @@ void DeclareTransparentReads(PassBuilder& builder, const ForwardTransparentPlan&
     // 影・ライトクッキーを読み、HDR を読み書きすることを宣言する。GBuffer の深度が使えるときは、屈折や画面空間の遮蔽の読み取りも宣言する。
     builder.Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP).Read(resname::LIGHT_COOKIE_ATLAS)
            .ReadWrite(resname::HDR);
-    if (plan.layout.gbufferDepthReady) {
+    if (plan.screenSpace.gbufferDepthReady) {
         if (readsGBuffer) {
             builder.Read(resname::GBUFFER, PassBuilder::Purpose::SHADER_READ);
         }
@@ -109,7 +109,7 @@ void GBufferPass::Run(PassResources&, const Inputs& in, RenderPassOutputs& out)
 {
     // パスの実行。通常メッシュを描いたあと、繊維 (Fiber) の描画も行う。
     RecordGBufferPass(in, out);
-    ExecuteFiberGBufferPass(GeometryDrawParts{in.core, in.view, in.environment, in.access}, out);
+    ExecuteFiberGBufferPass(GeometryDrawParts{in.core, in.view, in.environment, in.access, in.screenSpace}, out);
 }
 
 void DepthNormalPrepassPass::Setup(PassBuilder& builder, const Plan& plan) const
@@ -128,7 +128,7 @@ void DepthNormalPrepassPass::Run(PassResources&, const Inputs& in, RenderPassOut
     // Forward の前段は ForwardOpaque と同じ物体を同じカメラで判定し直すので、カリング統計を数えない (数えると倍になる)。
     CullStatsRollback rollback(out);
     RecordGBufferPass(in, out);
-    ExecuteFiberGBufferPass(GeometryDrawParts{in.core, in.view, in.environment, in.access}, out);
+    ExecuteFiberGBufferPass(GeometryDrawParts{in.core, in.view, in.environment, in.access, in.screenSpace}, out);
 }
 
 void DeferredDepthCopyPass::Setup(PassBuilder& builder) const

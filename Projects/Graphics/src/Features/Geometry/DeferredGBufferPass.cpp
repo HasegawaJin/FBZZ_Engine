@@ -316,7 +316,7 @@ void RecordGBufferPass(const GBufferPassInputs& in, RenderPassOutputs& out)
 {
     // GBuffer パス。Deferred 描画で、不透明なメッシュの色・法線・粗さなどを、画面と同じ大きさの複数のテクスチャ (GBuffer) へ書き込む。
     // 後のライティングパスが GBuffer を読み、画素ごとに光を計算する。フレームの描画の前半で 1 回実行される。
-    const GeometryDrawParts parts{in.core, in.view, in.environment, in.access};
+    const GeometryDrawParts parts{in.core, in.view, in.environment, in.access, in.screenSpace};
     const ViewVisibility& visibility = parts.visibility;
     const ViewCore& core = in.core;
     const RenderViewLayout& layout = core.Layout();

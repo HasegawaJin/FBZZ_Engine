@@ -9,6 +9,7 @@
 #include <Graphics/Features/Geometry/GeometryDrawParts.hpp>
 #include <Graphics/Frame/Passes/RenderPassWith.hpp>
 #include <Graphics/Frame/Passes/ViewCore.hpp>
+#include <Graphics/Frame/Passes/Context/RenderFeatureState.hpp>
 #include <Graphics/Frame/Passes/ViewVisibility.hpp>
 #include <Graphics/RHI/Resources/Format.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
@@ -16,8 +17,9 @@
 #include <span>
 namespace fbzz::renderer {
 /// @brief 選択中の地形を選択マスクへ描く。
-/// @param[in] core 描画の記録・資源・描画を許すレイヤー・シーン入力・選択輪郭を描くビューか。
-FBZZ_GRAPHICS_API void TerrainSelectionMaskSystem(const ViewCore& core);
+/// @param[in] core 描画の記録・資源・描画を許すレイヤー・シーン入力。
+/// @param[in] selection 選択の輪郭を描くビューか (selectionOutlineEnabled)。
+FBZZ_GRAPHICS_API void TerrainSelectionMaskSystem(const ViewCore& core, const RenderSelectionState& selection);
 
 /// @brief 地形の遮蔽用の深度だけを描く。
 /// @param[in] visibility 描画先・設定・遮蔽の状態を読む部品の束。

@@ -240,7 +240,7 @@ bool AppendDepthItem(std::vector<uint64_t>& witness, const auto& item, size_t ob
 
 /// @note 不透明深度の入力だけを証明する。透明色の静止や新しい多層履歴の保証は含めない。
 /// @see Docs/design/shader-capabilities.md
-bool BuildDepthWitness(const RenderViewInputs& context, std::vector<uint64_t>& witness)
+bool BuildDepthWitness(const DepthWitnessInputs& in, std::vector<uint64_t>& witness)
 {
     // 「このビューの不透明な深度が、前フレームと同じである」ことを証明するための列 (witness) を作る。
     // 列が前フレームと完全に一致し、カメラも動いていなければ、TAA は画面が静止していると判断して、履歴をより強く使える。
@@ -248,7 +248,7 @@ bool BuildDepthWitness(const RenderViewInputs& context, std::vector<uint64_t>& w
     // 列に入れるもの: 資源の世代、描画設定 (カリング・距離・サイズ)、全オブジェクトの位置・LOD・可視性、全アイテムのバッファの版と材質。
     witness.clear();
     // 描画入力 (シーンのスナップショット) が無い、またはまだ確定していないなら証明できない。
-    const auto input = context.renderInputs;
+    const auto input = in.passInputs.renderInputs;
     if (!input || input->sceneGeneration == 0 || input->snapshotSerial == 0) {
         return false;
     }
@@ -260,7 +260,7 @@ bool BuildDepthWitness(const RenderViewInputs& context, std::vector<uint64_t>& w
 
     // 描画結果に影響する世代 (資源・シェーダー・シーン) と、ビューの設定を、列へ記録する。
     // 描画結果に影響する管理世代とビュー設定を履歴の照合キーへ記録する。
-    auto& resources = context.resources;
+    auto& resources = in.core.Resources();
     const auto owner = resources.GetInstanceId();
     const ResourceEpoch epoch = resources.Lifetime().CurrentEpoch();
     const auto shaders = resources.Shaders().Version();
@@ -268,20 +268,20 @@ bool BuildDepthWitness(const RenderViewInputs& context, std::vector<uint64_t>& w
     witness.push_back(epoch.GetGeneration());
     witness.push_back(shaders);
     witness.push_back(input->sceneGeneration);
-    witness.push_back(context.cullingMask);
-    witness.push_back(context.width);
-    witness.push_back(context.height);
-    witness.push_back(static_cast<uint64_t>(context.settings.plan.viewMode));
-    witness.push_back(static_cast<uint64_t>(context.settings.geometry.drawMode));
-    witness.push_back(context.settings.geometry.gpuInstancing);
-    witness.push_back(context.frustumCullingEnabled);
-    witness.push_back(context.occlusionCullingEnabled);
-    witness.push_back(context.cullDistanceSpherical);
-    witness.push_back(context.hasLayerCullDistances);
-    AppendTaaFloat(witness, context.cullingBoundsPadding);
-    AppendTaaFloat(witness, context.cullMaxDistance);
-    AppendTaaFloat(witness, context.smallObjectScreenHeight);
-    for (const float distance : context.cullLayerDistances) {
+    witness.push_back(in.core.CullingMask());
+    witness.push_back(in.layout.width);
+    witness.push_back(in.layout.height);
+    witness.push_back(static_cast<uint64_t>(in.plan.viewMode));
+    witness.push_back(static_cast<uint64_t>(in.geometry.drawMode));
+    witness.push_back(in.geometry.gpuInstancing);
+    witness.push_back(in.culling.frustumCullingEnabled);
+    witness.push_back(in.culling.occlusionCullingEnabled);
+    witness.push_back(in.culling.cullDistanceSpherical);
+    witness.push_back(in.culling.hasLayerCullDistances);
+    AppendTaaFloat(witness, in.culling.cullingBoundsPadding);
+    AppendTaaFloat(witness, in.culling.cullMaxDistance);
+    AppendTaaFloat(witness, in.culling.smallObjectScreenHeight);
+    for (const float distance : in.culling.cullLayerDistances) {
         AppendTaaFloat(witness, distance);
     }
     // 全オブジェクトを記録する。スキニング (骨による変形) や、アイテムの範囲が不正なオブジェクトがあれば証明できない。
@@ -294,14 +294,14 @@ bool BuildDepthWitness(const RenderViewInputs& context, std::vector<uint64_t>& w
         }
     }
     // 全アイテム (描画する 1 メッシュの 1 材質ぶん) を記録する。半透明は深度に影響しないので、ブレンドの種類だけを記録して飛ばす。
-    buffer_state_detail::BufferStateReadScope readScope(resources, context.commands);
+    buffer_state_detail::BufferStateReadScope readScope(resources, in.core.Commands());
     for (const auto& item : input->items) {
         if (!AppendDepthItem(witness, item, objects.size(), resources, readScope)) {
             return false;
         }
     }
     // 記録している間に入力や世代が変わっていないかを最後に確かめる。
-    return input == context.renderInputs && owner == resources.GetInstanceId()
+    return input == in.passInputs.renderInputs && owner == resources.GetInstanceId()
         && epoch.IsCurrent(resources) && shaders == resources.Shaders().Version();
 }
 

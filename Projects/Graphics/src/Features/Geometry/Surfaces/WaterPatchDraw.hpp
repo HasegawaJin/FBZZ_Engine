@@ -5,7 +5,6 @@
 #pragma once
 #include <Core/Util/FunctionRef.hpp>
 #include <Graphics/Frame/RenderData/Effects/RenderWaterInput.hpp>
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Passes/ViewVisibility.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Frame/Constants/WaterConstantsCB.hpp>

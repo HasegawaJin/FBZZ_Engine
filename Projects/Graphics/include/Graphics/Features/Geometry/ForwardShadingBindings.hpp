@@ -22,7 +22,7 @@ inline void BindForwardShadingResources(renderer::DrawCall& drawCall, const Geom
     const ViewCore& core = parts.visibility.core;
     const RenderViewResources& view = parts.view;
     const RenderEnvironmentState& environment = parts.environment;
-    const RenderViewLayout& layout = core.Layout();
+    const RenderScreenSpaceState& screenSpace = parts.screenSpace;
     const auto& shadow = core.Owner<ShadowResources>();
     const auto& cluster = core.Owner<ClusterLightResources>();
     const bool mediumActive = IsWaterMediumActive(parts.visibility.water, parts.access);
@@ -39,11 +39,11 @@ inline void BindForwardShadingResources(renderer::DrawCall& drawCall, const Geom
 
     // t23 / t24: 画面空間 AO と接触影。Deferred は DeferredLighting が全画面でまとめて適用できるが Forward には合流点が無いため、各マテリアルが自分の画素で引く。
     // Deferred の中の Forward 描画 (半透明・エフェクト・スキンド) は DeferredLighting を通らないためここでも同じ遮蔽が要る。DeferredLighting 本体は自前で t9/t24 を宣言し共有ヘッダーをコンパイル時に外しているため二重適用にはならない。
-    if (layout.screenAoTexture.IsValid()) {
-        drawCall.textures[srv::SCREEN_AO] = layout.screenAoTexture;
+    if (screenSpace.screenAoTexture.IsValid()) {
+        drawCall.textures[srv::SCREEN_AO] = screenSpace.screenAoTexture;
     }
-    if (layout.screenContactShadowTexture.IsValid()) {
-        drawCall.textures[srv::CONTACT_SHADOW] = layout.screenContactShadowTexture;
+    if (screenSpace.screenContactShadowTexture.IsValid()) {
+        drawCall.textures[srv::CONTACT_SHADOW] = screenSpace.screenContactShadowTexture;
     }
     // t22 / t21: Light Probe Volume の SH (内側 / 外側)。引くかどうかは b8 の probeVolumes[i].intensity が決める。
     if (environment.lightProbeSH[0].IsValid()) {

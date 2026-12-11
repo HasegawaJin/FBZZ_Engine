@@ -866,6 +866,10 @@ TEST_F(GraphicsQualityShaderTest, TaaIgnoresOldVelocityUntilTheCurrentViewWrites
     context.resourceRegistry.BindTarget("HDR", hdr);
     context.resourceRegistry.BindTarget("LDR", m_delta);
     context.resourceRegistry.BindTarget("Velocity", velocity);
+    // TAA を使うかはビューを組む側が決める (RenderSettings::IsTaaActive)。ここでは設定どおり使う状態を直接置く。
+    context.taaActive = settings.IsTaaActive();
+    r::TaaPass pass{true, false};
+    r::RenderPassOutputs passOutputs;
     m_data.taaFeedback = 0.9f;
     m_data.prevViewProjection = m_camera.GetGpuViewProjection();
     for (bool written : {false, true}) {
@@ -881,7 +885,8 @@ TEST_F(GraphicsQualityShaderTest, TaaIgnoresOldVelocityUntilTheCurrentViewWrites
         auto draw = Draw(copy);
         draw.textures[5] = m_current;
         m_bundle.renderer->Submit(draw, *m_resources);
-        ASSERT_TRUE(r::ExecuteTAAPass(context, view));
+        fbzz::renderer_test::ExecutePassOutsideGraph(pass, context, passOutputs);
+        ASSERT_TRUE(view.taa.valid);
         End();
         // TAA は履歴 B へ書くので、そこから中央の画素を読む。
         std::vector<float> pixels;

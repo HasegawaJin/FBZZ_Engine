@@ -316,7 +316,7 @@ void ShadowPass::Run(PassResources&, const Inputs& in, RenderPassOutputs& out)
     const ViewCore& core = in.core;
     auto& resources = core.Resources();
     const RenderLightingInput& lighting = core.PassInputs().Lighting();
-    const ShadowViewParts view{GeometryDrawParts{core, in.view, in.environment, in.access}, in.shadowState};
+    const ShadowViewParts view{GeometryDrawParts{core, in.view, in.environment, in.access, in.screenSpace}, in.shadowState};
 
     // 点光源・スポットライトの静的な影のキャッシュ状態を、毎フレーム「何も準備できていない」に戻す。この後の処理で、使えるタイルだけを立て直す。
     out.staticPunctualShadowCache.readyMask = 0;

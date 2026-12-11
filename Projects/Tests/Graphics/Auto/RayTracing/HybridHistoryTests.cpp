@@ -11,6 +11,7 @@
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Features/Pipeline/View/ViewPreparation.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
+#include "../../../../Graphics/src/Features/PostProcess/PostProcessGraphPasses.hpp"
 #include <Graphics/RHI/Commands/DrawCall.hpp>
 #include <Graphics/RHI/RendererFactory.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
@@ -173,16 +174,19 @@ protected:
         before.textures[7] = resources.RenderTargets().GetDepthTexture(m_depth);
         device.Submit(before, resources);
         // TAA 直前の b8 更新は、先行 Submit の 0.8 feedback snapshot を書き換えてはならない。
-        renderer::PrepareTaaProviderHistory(context, view);
+        context.taaActive = settings.IsTaaActive();
         context.resourceRegistry.BindTarget("LDR", m_source);
         context.resourceRegistry.BindTarget("HDR", m_depth);
         context.resourceRegistry.BindTarget("Velocity", {});
-        using Usage = renderer::RenderResourceUsage;
-        const std::vector<renderer::RenderResourceAccess> accesses{
-            {"LDR", Usage::Read}, {"HDR", Usage::Read}, {"Velocity", Usage::Read}};
-        renderer::PassResources passResources(context.resourceRegistry, accesses, "TAA", context.outsideGraphBlackboard.get());
+        // 履歴の準備 (PrepareTaaProviderHistory) と TAA の記録は、パスの Run が順に行う。申告は実際のパスのものをそのまま使う。
+        renderer::TaaPass taaPass{true, false};
+        renderer::IRenderPass& pass = taaPass;
+        renderer::PassBuilder builder;
+        pass.Setup(builder, context);
+        renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), "TAA", context.outsideGraphBlackboard.get());
         context.passResources = &passResources;
-        renderer::ExecuteTAAPass(context, view);
+        renderer::RenderPassOutputs outputs;
+        pass.Execute(passResources, context, outputs);
         context.passResources = nullptr;
         view.taa.valid = true;
         device.SetRenderTarget({}, resources);

@@ -441,7 +441,7 @@ void WaterRenderPass::Run(PassResources&, const Inputs& in, RenderPassOutputs& o
     // 資源のコールバックが描画データを差し替えても、この関数が使う水面の参照が無効にならないよう、先に持ち主を手元で握っておく。
     // 水面ごとに、波・泡・さざ波・影・IBL・水中の媒質などを結び付けて、パッチ (区画) ごとに提出する。最後に、波頭のしぶきを描く。
     const ViewCore& core = in.core;
-    const GeometryDrawParts parts{core, in.view, in.environment, in.access};
+    const GeometryDrawParts parts{core, in.view, in.environment, in.access, in.screenSpace};
     const auto sceneOwner = core.PassInputs().renderInputs;
     ResourceManager& resources = core.Resources();
     auto& handles = GetWaterDrawResources(resources);

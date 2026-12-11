@@ -11,7 +11,6 @@
 #include <Engine/Scene/Components/Animation/SpringBoneComponent.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <algorithm>
 #include <cmath>
 #include <vector>

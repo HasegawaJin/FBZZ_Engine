@@ -3,7 +3,6 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-16
 #include <Graphics/Features/Geometry/Animation/ComputedSkinningDemand.hpp>
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/View/RenderSettings.hpp>
 #include "../RenderScenePassHelpers.hpp"
 #include "../Lighting/ShadowCasterVisibility.hpp"

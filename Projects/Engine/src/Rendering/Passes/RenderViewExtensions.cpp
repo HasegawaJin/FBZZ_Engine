@@ -61,11 +61,11 @@ renderer::ViewPipelineExtensions MakeViewPipelineExtensions(
 }
 
 void AppendUISelectionMaskIfEnabled(const SceneViewState& view, const renderer::ViewCore& core, const renderer::RenderViewLayout& layout,
-    const renderer::SelectionSettings& selection)
+    const renderer::RenderSelectionState& selectionState, const renderer::SelectionSettings& selection)
 {
     // 選択輪郭を描かないビューは SelectionMask 自体が走らないため、UI の有効条件だけを見る。
     const auto* ui = view.uiOptions;
-    if (layout.selectionOutlineEnabled && ui && ui->enabled && ui->context) {
+    if (selectionState.selectionOutlineEnabled && ui && ui->enabled && ui->context) {
         AppendUISelectionMask(view, core, layout, selection);
     }
 }

@@ -258,7 +258,7 @@ void CaptureWithinBudget(const RenderViewInputs& context, std::vector<CaptureCan
     if (candidates.empty() || !context.environmentResources || !context.renderInputs) {
         return;
     }
-    const auto& settings = context.settings.hybridQuality;
+    const auto& settings = renderer::ReadPart<renderer::HybridQualitySettings>(context);
     const auto quality = renderer::IsHybridQualityValid(settings) ? settings : renderer::HybridQualitySettings{};
     auto& budget = context.environmentResources->probeCaptureBudget;
     const uint64_t frame = context.resources.Lifetime().FrameStamp();

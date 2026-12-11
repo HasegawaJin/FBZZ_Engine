@@ -10,7 +10,6 @@
 #include <Graphics/Frame/Passes/Context/RenderFeatureState.hpp>
 #include <Graphics/Features/Geometry/GeometryDrawParts.hpp>
 #include <Graphics/Frame/View/Settings/ParticleSettings.hpp>
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Passes/ViewCore.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Frame/RenderData/Effects/RenderParticleInput.hpp>

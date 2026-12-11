@@ -6,7 +6,6 @@
 #include <Graphics/Features/Pipeline/View/RenderDebugPublish.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Frame/Culling/GpuHiZ.hpp>
 #include <Graphics/RHI/Diagnostics/RenderDebugOverlay.hpp>

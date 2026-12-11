@@ -132,7 +132,7 @@ void ParticlePass::Setup(PassBuilder& builder) const
 void ParticlePass::Run(PassResources&, const Inputs& in, RenderPassOutputs& out)
 {
     // 部品の束と作業領域を作り、粒子を描く。屈折元の退避先は、このビューの書き込める資源から借りる。
-    const GeometryDrawParts parts{in.core, in.view, in.environment, in.access};
+    const GeometryDrawParts parts{in.core, in.view, in.environment, in.access, in.screenSpace};
     particle_draw::ParticlePassScratch scratch{in.view.particleSceneColorRT, in.particles};
     ExecuteParticlePass(parts, scratch, out);
 }

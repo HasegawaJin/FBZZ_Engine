@@ -3,7 +3,6 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include <Graphics/Features/RayTracing/RayTracingRenderExtension.hpp>
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Features/Pipeline/View/ResolvedRenderPlan.hpp>

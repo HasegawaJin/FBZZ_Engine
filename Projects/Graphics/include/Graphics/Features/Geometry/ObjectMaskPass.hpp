@@ -5,6 +5,7 @@
 #pragma once
 #include <Graphics/Api.hpp>
 #include <Graphics/Features/Geometry/OutlineMaskResources.hpp>
+#include <Graphics/Frame/Passes/Context/RenderFeatureState.hpp>
 #include <Graphics/Frame/Passes/RenderPassWith.hpp>
 #include <Graphics/Frame/Passes/ViewCore.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
@@ -16,12 +17,12 @@ class ObjectMaskPass final : public RenderPassWith<ObjectMaskPass> {
 public:
     /// @brief 計画 (IsEnabled・Setup) が読む部品。中身が前回と同じなら計画を省ける。
     struct Plan {
-        const RenderViewLayout& layout; ///< アクティブなオブジェクト輪郭要求があるか (objectMaskEnabled)。
+        const RenderSelectionState& selection; ///< アクティブなオブジェクト輪郭要求があるか (objectMaskEnabled)。
     };
     /// @brief 記録 (Run) が読む部品。
     struct Inputs {
         const ViewCore& core; ///< 描画の記録・資源の更新・可視判定・描画を許すレイヤー・シーン入力。
-        const RenderViewLayout& layout; ///< オブジェクトマスクを描くビューか。
+        const RenderSelectionState& selection; ///< オブジェクトマスクを描くビューか (objectMaskEnabled)。
         const CommonRenderResources& common; ///< フレームの定数バッファ。
         const OutlineMaskResources& outline; ///< マスクのシェーダー・PSO・定数バッファ。
     };

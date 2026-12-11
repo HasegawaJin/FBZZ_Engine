@@ -45,6 +45,7 @@ public:
         RenderViewResources& view; ///< このビューの資源。屈折用のシーン色・深度の作業 RT を確保して書く。
         const RenderEnvironmentState& environment; ///< IBL (空反射) とライトプローブ。
         const RenderPassResourceAccess& access; ///< パス資源への経路 (水の媒質の失敗の記録)。
+        const RenderScreenSpaceState& screenSpace; ///< 画面空間 AO・接触影の出力と、GBuffer の深度が書き終わっているか (前方描画の束縛が読む)。
         const RenderWaterState& water; ///< 水の媒質を使うか。
         const SSRSettings& ssr; ///< 水面のカメラ定数へ渡す SSR の有効フラグ。
     };

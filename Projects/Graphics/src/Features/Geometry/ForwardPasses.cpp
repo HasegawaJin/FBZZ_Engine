@@ -163,7 +163,7 @@ void ForwardOpaquePass::Run(PassResources&, const Inputs& in, RenderPassOutputs&
     // Forward 描画 (材質のシェーダーが、ライティングまで 1 回で計算して色を描く方式) の不透明パス。HDR バッファへ直接、不透明な物を描く。
     // 見えるメッシュを集めて、描画キューと距離で並べ、順に提出する。Forward 方式のフレームでは、描画の中心となるパス。
     // 資源の読み込み中にコールバックが renderInputs を差し替えることがある。この関数で作る一覧が壊れないよう、描画データの持ち主を手元で握っておく。
-    const GeometryDrawParts parts{in.core, in.view, in.environment, in.access};
+    const GeometryDrawParts parts{in.core, in.view, in.environment, in.access, in.screenSpace};
     const ViewVisibility& visibility = parts.visibility;
     const ViewCore& core = in.core;
     ResourceManager& resources = core.Resources();
@@ -244,7 +244,7 @@ void ForwardOpaquePass::Setup(PassBuilder& builder, const Plan& plan) const
     }
     // GBuffer プリパスが走ったフレームだけ画面空間の遮蔽が存在する。
     // 走っていないのに申告すると、誰も書かない名前を読むことになり Plan が落ちる。
-    if (plan.layout.gbufferDepthReady) {
+    if (plan.screenSpace.gbufferDepthReady) {
         DeclareScreenSpaceOcclusionReads(builder, plan.screenSpace, plan.contactShadow);
     }
     if (plan.water.waterMediumPlanned) {

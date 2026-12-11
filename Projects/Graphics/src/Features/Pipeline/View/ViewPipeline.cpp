@@ -43,6 +43,7 @@
 #include <array>
 #include <bit>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <iterator>
 #include <string_view>
@@ -223,6 +224,7 @@ void ResetPerBuildPassFlags(RenderViewInputs& context, const RenderExtensionList
 {
     // ビューを組み立てるたびに初期化する印 (SSR や外部反射を使う予定か) をリセットし、各拡張の組み立て開始の処理を呼ぶ。
     context.ssrPassPlanned = false;
+    context.ssrQueueComposite = false;
     context.externalReflectionResolvePlanned = false;
     for (const auto& extension : renderExtensions) {
         extension->BeginViewBuild(context);
@@ -302,6 +304,26 @@ void ApplyWaterPassOverrides(RenderViewInputs& context, RenderViewResources& vie
         }
     }
     ClearWaterMediumInputs(context, view);
+}
+
+/// @brief SSR の計算と合成を 1 つのキュー内の記録にまとめてよいかを判定する。判定の唯一の定義。
+/// @param[in] ctx 当該ビューの入力 (デバイスの能力・外部反射の計画・設定のうち TAA とパスの上書きを読む)。
+/// @return まとめてよいとき true。結果は RenderScreenSpaceState::ssrQueueComposite へ載せる。
+/// @note ssrPassPlanned を決めるのと同じ時に 1 回だけ呼ぶ。SSR のパスは結果を状態から読む。
+bool ResolveSsrQueueComposite(const RenderViewInputs& ctx)
+{
+    // SSR の計算と合成を、描画キューとは別の「キュー内の記録」にまとめて入れてよいかを判定する。
+    // 条件が合わないとき (TAA 有効、外部反射の解決あり、パスの上書きありなど) は、通常どおりその場の順序で記録する。
+    // 呼ばれる時期: ビューを組む側が、SSR を使う計画 (ssrPassPlanned) を決めるのと同じとき。結果は状態 (ssrQueueComposite) に載り、パスはそれを読む。
+    // 同一バイナリーで同期経路と比較できるよう、起動時の設定で切り替える。
+    // 環境変数 FBZZ_RASTER_SSR_FORCE_SYNC=1 のとき、常に同期経路にする。同じバイナリで 2 つの経路を見比べるための切り替えで、起動後に最初の 1 回だけ読む。
+    static const bool forceSynchronous = [] {
+        const char* value = std::getenv("FBZZ_RASTER_SSR_FORCE_SYNC");
+        return value && value[0] == '1' && value[1] == '\0';
+    }();
+    // bindless (テクスチャを番号で自由に参照できる仕組み) が使え、ほかの反射処理と順序を合わせる必要が無いときだけ true。
+    return !forceSynchronous && ctx.info.GetCapabilities().bindless && !ctx.externalReflectionResolvePlanned
+        && !ctx.settings.taa.enabled && ctx.settings.graph.passOverrides.empty();
 }
 
 bool IsSsrPlanned(const RenderViewInputs& context, const RenderViewResources& view, const OpaqueRenderPlan& opaquePlan)
@@ -527,6 +549,7 @@ void BuildViewPipeline(RenderPipeline& pipeline, RenderViewInputs& passCtx,
     ApplyWaterPassOverrides(passCtx, viewTargets);
     const auto& opaquePlan = plan.rasterPlan;
     passCtx.ssrPassPlanned = IsSsrPlanned(passCtx, viewTargets, opaquePlan);
+    passCtx.ssrQueueComposite = ResolveSsrQueueComposite(passCtx);
     const auto& rs = passCtx.settings;
     // エディターが編集した «このパスは載せない / これを待つ» をこのフレームへ効かせる。
     // エディターで設定された「このパスは載せない」「これを待つ」を、今フレームに反映する。

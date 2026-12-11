@@ -9,6 +9,7 @@
 /// @note RenderPassWith のパスは Inputs に `const ViewCore& core` を書き、`core.Visibility()` で受け取る。
 /// @note 古い形のパスは `const ViewVisibility visibility{ctx};` と書いて関数の先頭で 1 回だけ作る (参照 7 つの束で、作る費用は無視できる)。
 #pragma once
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Passes/ViewCore.hpp>
 #include <Graphics/Frame/View/Settings/GeometrySettings.hpp>
@@ -24,7 +25,7 @@ struct ViewVisibility {
     /// @param[in] ctx このビューの入力。ViewVisibility より長く生きること。
     explicit ViewVisibility(const RenderViewInputs& ctx)
         : core(ctx), culling(ctx), occlusion(ctx), water(ctx),
-          plan(ctx.settings.plan), geometry(ctx.settings.geometry), graph(ctx.settings.graph) {}
+          plan(ReadPart<RenderPlanSettings>(ctx)), geometry(ReadPart<GeometrySettings>(ctx)), graph(ReadPart<RenderGraphSettings>(ctx)) {}
 
     ViewCore core; ///< 共通部分。カメラ・資源の管理器・描画を許すレイヤー・ビューの配置 (解像度・視錐台)・シーン入力を読む窓口。
     const RenderCullingState& culling; ///< 視錐台・距離・極小物のカリング設定。

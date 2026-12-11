@@ -9,6 +9,7 @@
 #include <Graphics/Features/Pipeline/RenderPipeline.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Features/Pipeline/View/ViewPreparation.hpp>
 #include "Features/Pipeline/View/TaaDepthWitness.hpp"
 #include "Features/Geometry/RenderScenePassHelpers.hpp"
@@ -204,7 +205,11 @@ protected:
         renderer::RenderViewInputs context{{},{m_renderer,m_resources,m_camera,m_settings,{},~0u}};
         context.renderInputs = scene;
         context.width = context.height = 8;
-        return renderer::taa_depth_detail::BuildDepthWitness(context,witness);
+        // 証明が読む部品は、パスの Inputs と同じ書き方の構造体を入力から詰めて渡す。
+        const renderer::ViewCore core{context};
+        renderer::pass_part_detail::NoSnapshot none;
+        const auto in = renderer::MakeParts<renderer::taa_depth_detail::DepthWitnessInputs>(context, core, none);
+        return renderer::taa_depth_detail::BuildDepthWitness(in, witness);
     }
     DepthWitnessRenderer m_renderer;
     renderer::ResourceManager m_resources{m_renderer};

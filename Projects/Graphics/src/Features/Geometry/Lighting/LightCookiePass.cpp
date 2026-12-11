@@ -6,7 +6,6 @@
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/Geometry/Lighting/LightCookiePass.hpp>
 #include <Graphics/Frame/Passes/IRenderPass.hpp>
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 
 #include "Graphics/RHI/Commands/DrawCall.hpp"
 #include "Graphics/RHI/Resources/ResourceManager.hpp"

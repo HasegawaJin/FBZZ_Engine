@@ -4,9 +4,9 @@
 /// @date    2026-09-10
 #include "DebugPasses.hpp"
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
+#include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Frame/Resources/PassResources.hpp>
 #include <Graphics/RHI/IRenderContext.hpp>
-#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Engine/Rendering/RenderSystem.hpp>
 #include <Graphics/RHI/Diagnostics/DebugDraw.hpp>
 #include <Engine/Scene/GameObject.hpp>
@@ -80,7 +80,7 @@ std::vector<GizmoTarget> CollectGizmoTargets(const RenderViewInputs& ctx)
         if (!sc || !go || !go->activeInHierarchy()) {
             continue;
         }
-        const bool selected = IsSelectedForDebug(*go, ctx.settings.selection);
+        const bool selected = IsSelectedForDebug(*go, renderer::ReadPart<renderer::SelectionSettings>(ctx));
         for (const auto& entry : sc->scripts)
             if (entry.script && entry.script->enabled && !entry.m_pendingRemoval) {
                 targets.push_back({id, entry.inspectionId, entry.script->InspectionId(), selected});

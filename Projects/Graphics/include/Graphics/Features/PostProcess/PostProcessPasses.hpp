@@ -31,10 +31,6 @@ struct RenderViewInputs;
 struct RenderPassOutputs;
 struct RenderEnvironmentState;
 
-/// @brief Composite を記録する。
-/// @param[in,out] ctx 当該ビューの文脈。
-/// @param[in] output Composite の書き込み先。LDR 後処理があれば LDR、無ければチェーンの終端。
-FBZZ_GRAPHICS_API void ExecuteCompositePass(const RenderViewInputs& ctx, renderer::ResourceHandle<renderer::RenderTargetTag> output);
 /// @note UI を outputRT へ合成する。ポストプロセスではないが «最終出力へ載せる» 段の一員。
 /// @note ctx.uiOptions が null / 無効なら何もしない。
 
@@ -51,10 +47,6 @@ FBZZ_GRAPHICS_API void ExecuteCompositePass(const RenderViewInputs& ctx, rendere
 /// @note GTAO — SSAO の代替。Horizon-Based AO で接触部の陰を自然に表現する。
 
 /// @note SSR — スクリーンスペース反射。金属・濡れた床の映り込みをリアルタイムに計算する。
-FBZZ_GRAPHICS_API void ExecuteSSRPass(const RenderViewInputs& ctx);
-
-/// @note Volumetric Lighting — レイマーチで体積光（ゴッドレイ・光柱）を生成する。
-FBZZ_GRAPHICS_API void ExecuteVolumetricLightPass(const RenderViewInputs& ctx);
 /// @note フロクセル ボリューメトリック フォグ。視錐台の 3D グリッドへ霧を焼いて Z 積分する。
 /// @note Shadow より後、Composite より前に走らせること (シャドウマップを読む)。
 /// @note 自動露出 (眼の順応)。HDR が出揃ってから Composite より前に走らせること。
@@ -75,11 +67,6 @@ FBZZ_GRAPHICS_API bool UpdateVolumetricCloudConstants(ResourceManager& resources
     const RenderPassInputs& passInputs);
 
 
-/// @note TAA — テンポラルアンチエイリアシング。前フレームバッファと現フレームをブレンドする。
-/// @param[in,out] view TAA の履歴 (view.taa) を持つビュー。ping-pong の向き (flip) をここへ書き戻す。
-/// @param[in] staticView 前回と同じ非ジッター射影・幾何・被覆がホスト側で証明できる場合だけ true。
-/// @return 色・深度の同じ履歴世代へ描画を提出したら true。必須資源が無ければ false。
-FBZZ_GRAPHICS_API bool ExecuteTAAPass(const RenderViewInputs& ctx, RenderViewResources& view, bool staticView = false);
 
 
 /// @note どれも Forward のプリパス経路と Deferred 経路の両方に登録される。違うのは
@@ -125,7 +112,8 @@ public:
     /// @brief 記録 (Run) が読む部品。
     struct Inputs {
         const ViewCore& core; ///< 描画の記録・資源の更新・申告した資源の取得。
-        const RenderViewLayout& layout; ///< ビューの解像度と、GBuffer の深度が書き終わっているか。
+        const RenderViewLayout& layout; ///< ビューの解像度。
+        const RenderScreenSpaceState& screenSpace; ///< GBuffer の深度が書き終わっているか (gbufferDepthReady)。
         const ContactShadowSettings& contactShadow; ///< 接触影の設定。
         const CommonRenderResources& common; ///< フレーム・ライトの定数バッファ。
         const PostProcessResources& postProcessResources; ///< 接触影のコンピュートシェーダー。
@@ -164,22 +152,59 @@ public:
 };
 FBZZ_DECLARE_PASS_WITH(SSAOPass, FBZZ_GRAPHICS_API);
 
-class SSRPass final : public IRenderPass {
+/// @brief SSR — 画面に映っている表面だけを使い、レイマーチで反射色を求める。
+/// @note RenderPassWith で書いたパス。申告の形 (計算と合成を 1 つにまとめるか・水の媒質を読むか) は、ビューを組む側が決めた状態から読む。
+class SSRPass final : public RenderPassWith<SSRPass> {
 public:
-    FBZZ_GRAPHICS_API std::string_view Name() const override;
-    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs& ctx) const override;
-    FBZZ_GRAPHICS_API bool IsEnabled(const RenderViewInputs& ctx) const override;
-    FBZZ_GRAPHICS_API void Execute(PassResources& resources, const RenderViewInputs& ctx, RenderPassOutputs&) override;
-};
+    /// @brief 計画 (IsEnabled・Setup) が読む部品。中身が前回と同じなら計画を省ける。
+    struct Plan {
+        const RenderScreenSpaceState& screenSpace; ///< ビューを組む側が決めた画面空間の計画 (ssrPassPlanned・externalReflectionResolvePlanned・ssrQueueComposite)。
+        const RenderWaterState& water; ///< 水の計画 (waterMediumPlanned)。
+    };
+    /// @brief 記録 (Run) が読む部品。
+    struct Inputs {
+        const ViewCore& core; ///< 描画の記録・資源の更新・申告した資源の取得。
+        const RenderViewLayout& layout; ///< ビューの内部解像度。
+        const RenderScreenSpaceState& screenSpace; ///< 外部反射の計画と、計算と合成を 1 つにまとめるか。
+        const RenderWaterState& water; ///< 水の媒質を使う見込みか。
+        const RenderPassResourceAccess& access; ///< 水の媒質の失敗の記録を読む経路。
+        const RenderEnvironmentState& environment; ///< IBL とライトプローブのテクスチャ。
+        const SSRSettings& ssr; ///< SSR の設定 (有効かどうか)。
+        const CommonRenderResources& common; ///< カメラの定数バッファと、全画面描画のパイプライン状態。
+        const PostProcessResources& postProcessResources; ///< SSR と合成のシェーダー・ポストプロセス定数バッファ。
+        const SkyResources& sky; ///< IBL の BRDF 積分テーブル。
+        const RenderViewResources& view; ///< ビュー専用の SSR の結果テクスチャと拡張グラフィックス定数バッファ。
+    };
 
-/// @note 不透明 HDR の環境鏡面だけを SSR 差分で置き換え、透明合成と Bloom より前に実行する。
-class SSRResolvePass final : public IRenderPass {
-public:
-    FBZZ_GRAPHICS_API std::string_view Name() const override;
-    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs& ctx) const override;
-    FBZZ_GRAPHICS_API bool IsEnabled(const RenderViewInputs& ctx) const override;
-    FBZZ_GRAPHICS_API void Execute(PassResources& resources, const RenderViewInputs& ctx, RenderPassOutputs&) override;
+    std::string_view Name() const override { return "SSR"; }
+    FBZZ_GRAPHICS_API bool IsEnabled(const Plan& plan) const;
+    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const Plan& plan) const;
+    FBZZ_GRAPHICS_API void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
 };
+FBZZ_DECLARE_PASS_WITH(SSRPass, FBZZ_GRAPHICS_API);
+
+/// @brief SSR の結果を HDR へ足す。不透明 HDR の環境鏡面だけを SSR 差分で置き換え、透明合成と Bloom より前に実行する。
+/// @note SSR の計算と合成をまとめる構成 (ssrQueueComposite) のときは登録されても実行されない。
+class SSRResolvePass final : public RenderPassWith<SSRResolvePass> {
+public:
+    /// @brief 計画 (IsEnabled・Setup) が読む部品。
+    struct Plan {
+        const RenderScreenSpaceState& screenSpace; ///< ビューを組む側が決めた画面空間の計画 (ssrPassPlanned・externalReflectionResolvePlanned・ssrQueueComposite)。
+    };
+    /// @brief 記録 (Run) が読む部品。
+    struct Inputs {
+        const ViewCore& core; ///< 描画の記録・資源の更新。
+        const CommonRenderResources& common; ///< 全画面描画のパイプライン状態。
+        const PostProcessResources& postProcessResources; ///< 合成のシェーダー。
+        const RenderViewResources& view; ///< ビュー専用の SSR の結果テクスチャと拡張グラフィックス定数バッファ。
+    };
+
+    std::string_view Name() const override { return "SSRResolve"; }
+    FBZZ_GRAPHICS_API bool IsEnabled(const Plan& plan) const;
+    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const Plan& plan) const;
+    FBZZ_GRAPHICS_API void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
+};
+FBZZ_DECLARE_PASS_WITH(SSRResolvePass, FBZZ_GRAPHICS_API);
 
 /// @brief 体積雲 — 3D の密度をレイマーチして、立体的な雲を HDR へ重ねる。
 /// @note 雲が無効なときは Run が何もしない。Plan を持たず毎フレーム Setup が呼ばれる。
@@ -220,13 +245,35 @@ public:
 };
 FBZZ_DECLARE_PASS_WITH(IBLBrdfBakePass, FBZZ_GRAPHICS_API);
 
-class VolumetricLightPass final : public IRenderPass {
+/// @brief 体積光 — レイマーチで体積光 (ゴッドレイ・光柱) を生成する。空気中の光は HDR へ加算し、水中の光は Composite が使う。
+/// @note RenderPassWith で書いたパス。有効かどうかは水の媒質・シーンの水域・水中の状態に依り、申告はグラフの資源の登録簿に依るので、
+/// @note Plan を持たず (計画は省かれず) 毎フレーム IsEnabled と Setup が呼ばれる。どちらも Inputs の部品だけを読む。
+class VolumetricLightPass final : public RenderPassWith<VolumetricLightPass> {
 public:
+    /// @brief 有効かどうかの判定・申告 (IsEnabled・Setup) と記録 (Run) が読む部品。
+    struct Inputs {
+        const ViewCore& core; ///< 描画の記録・資源の更新・申告した資源の取得。
+        const RenderViewLayout& layout; ///< ビューの内部解像度と、専用の表示経路 (dedicatedViewActive) か。
+        const RenderPassInputs& passInputs; ///< 照明の供給方式・環境 (水中の状態)・シーンの水域・時刻。
+        const RenderPassResourceAccess& access; ///< グラフの資源の登録簿 (申告の可否) と、水の媒質の失敗の記録を読む経路。
+        const RenderWaterState& water; ///< 水の媒質・界面を使う見込みか。
+        const ShadowSettings& shadow; ///< 影の設定 (空気中の光に影が使えるか)。
+        const VolumetricLightSettings& volumetricLight; ///< 体積光の設定。
+        const RenderGraphSettings& graph; ///< パスの上書き (Shadow・VolumetricLight が無効にされていないか)。
+        const CommonRenderResources& common; ///< カメラ・ライトの定数バッファ。
+        const PostProcessResources& postProcessResources; ///< 体積光のシェーダー・ポストプロセス定数バッファ。
+        const VolumetricCloudResources& cloudResources; ///< 雲の定数バッファ・形のテクスチャ (雲の切れ間の光芒用)。
+        const ClusterLightResources& clusterLightResources; ///< クラスタライティングの定数バッファとライト番号表。
+        const ShadowResources& shadowResources; ///< 影の定数バッファ。
+        const RenderViewResources& view; ///< ビュー専用の体積光の結果テクスチャ・ライト配列・水の媒質の表。
+    };
+
     std::string_view Name() const override { return "VolumetricLight"; }
-    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs& ctx) const override;
-    FBZZ_GRAPHICS_API bool IsEnabled(const RenderViewInputs& ctx) const override;
-    FBZZ_GRAPHICS_API void Execute(PassResources& resources, const RenderViewInputs& ctx, RenderPassOutputs&) override;
+    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const Inputs& in) const;
+    FBZZ_GRAPHICS_API bool IsEnabled(const Inputs& in) const;
+    FBZZ_GRAPHICS_API void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
 };
+FBZZ_DECLARE_PASS_WITH(VolumetricLightPass, FBZZ_GRAPHICS_API);
 
 /// @note フロクセル霧。
 /// @note 出力はボリュームテクスチャなので書き先を申告できない。Particle が同じフレームの

@@ -10,6 +10,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LintGraphicsLayers } from './graphicsLayers.mjs';
+import { LintGraphicsPassInputs } from './graphicsPassInputs.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
@@ -387,6 +388,8 @@ function LintCpp(repoPath, source) {
     LintReadability(lines, codeLines, add);
     // Graphics の層 (Features → Frame → RHI) を逆向きに include していないか。
     findings.push(...LintGraphicsLayers(repoPath, source));
+    // パスが入力全体 (RenderViewInputs)・旧ハンドル表・IRenderPass の直接継承へ戻っていないか。
+    findings.push(...LintGraphicsPassInputs(repoPath, source));
     return findings;
 }
 

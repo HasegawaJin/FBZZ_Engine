@@ -8,7 +8,6 @@
 #include <Graphics/Features/Geometry/ForwardShadingBindings.hpp>
 #include <Graphics/Features/Geometry/GeometryDrawParts.hpp>
 #include <Graphics/Features/Geometry/ViewOcclusion.hpp>
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Frame/Constants/TerrainConstantsCB.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>

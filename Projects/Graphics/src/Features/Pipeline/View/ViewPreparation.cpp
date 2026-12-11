@@ -293,32 +293,33 @@ void PrepareViewPunctualLighting(RenderViewInputs& context, const ResolvedRender
 }
 
 
-void PrepareTaaProviderHistory(const RenderViewInputs& context, RenderViewResources& view)
+void PrepareTaaProviderHistory(PassResources& passResources, ResourceManager& resources,
+    const RenderScreenSpaceState& screenSpace, uint64_t frameStamp, const TAASettings& taa, RenderViewResources& view)
 {
     // TAA の履歴が、前フレームから連続しているかを判定する。連続していなければ (描画方式・反射の有無・フレーム番号が飛んだ等) 履歴を捨てて、世代 (epoch) を進める。
     // 履歴を使う前に呼ばれる。連続していれば TAA の feedback (履歴をどれだけ混ぜるか) を設定に合わせて GPU へ書く。
     auto& history = view.taa.provider;
     // レイ反射と SSR の寄与は前段のパスの実行結果。TAA はそれらの後に走るので、ブラックボードから読む。
-    const bool rayReflectionActive = context.Res().Blackboard(bbkey::RAY_REFLECTION_DISPATCHED);
-    const bool screenReflectionActive = context.Res().Blackboard(bbkey::SSR_CONTRIBUTION_SUBMITTED);
+    const bool rayReflectionActive = passResources.Blackboard(bbkey::RAY_REFLECTION_DISPATCHED);
+    const bool screenReflectionActive = passResources.Blackboard(bbkey::SSR_CONTRIBUTION_SUBMITTED);
     const bool changed = !history.valid || history.mode != view.renderPlan.effectiveMode
         || history.reflectionActive != rayReflectionActive
-        || history.reflectionResolveActive != context.externalReflectionResolvePlanned
+        || history.reflectionResolveActive != screenSpace.externalReflectionResolvePlanned
         || history.screenReflectionActive != screenReflectionActive
-        || context.frameStamp <= history.frameStamp || context.frameStamp - history.frameStamp != 1;
+        || frameStamp <= history.frameStamp || frameStamp - history.frameStamp != 1;
     if (changed) {
         view.taa.valid = false;
         ++history.epoch;
     }
     history.mode = view.renderPlan.effectiveMode;
     history.reflectionActive = rayReflectionActive;
-    history.reflectionResolveActive = context.externalReflectionResolvePlanned;
+    history.reflectionResolveActive = screenSpace.externalReflectionResolvePlanned;
     history.screenReflectionActive = screenReflectionActive;
-    history.frameStamp = context.frameStamp;
+    history.frameStamp = frameStamp;
     history.valid = true;
     if (view.advancedGraphicsSnapshotValid) {
-        view.advancedGraphicsSnapshot.taaFeedback = view.taa.valid ? context.settings.taa.feedback : 0;
-        context.resources.Update(view.advancedGraphicsCB, &view.advancedGraphicsSnapshot, sizeof(AdvancedGraphicsCB));
+        view.advancedGraphicsSnapshot.taaFeedback = view.taa.valid ? taa.feedback : 0;
+        resources.Update(view.advancedGraphicsCB, &view.advancedGraphicsSnapshot, sizeof(AdvancedGraphicsCB));
     }
 }
 

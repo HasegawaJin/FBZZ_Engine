@@ -5,7 +5,6 @@
 #include <Graphics/Features/Geometry/Lighting/SkyCapture.hpp>
 #include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/RendererFactory.hpp>
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
 #include <Core/Profiler/ProfileScope.hpp>

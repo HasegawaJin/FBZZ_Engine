@@ -19,8 +19,7 @@ struct RenderViewResources;
 
 /// @brief 透明パス 3 種 (ForwardTransparentPass・DeferredForwardTransparentPass・WaterfallSurfacesPass) が計画 (Setup) で読む部品。
 struct ForwardTransparentPlan {
-    const RenderViewLayout& layout; ///< GBuffer の深度が書き終わっているか (gbufferDepthReady)。屈折・画面空間の読み取りの申告に要る。
-    const RenderScreenSpaceState& screenSpace; ///< 画面空間の AO を読む見込みか (ssaoEnabled・gtaoActive)。
+    const RenderScreenSpaceState& screenSpace; ///< GBuffer の深度が書き終わっているか (gbufferDepthReady。屈折・画面空間の読み取りの申告に要る) と、画面空間の AO を読む見込みか (ssaoEnabled・gtaoActive)。
     const ContactShadowSettings& contactShadow; ///< 接触影の結果を読む見込みか (enabled)。
     const RenderWaterState& water; ///< 水の媒質アトラスを読む見込みか (waterMediumPlanned)。
 };
@@ -31,6 +30,7 @@ struct ForwardTransparentInputs {
     RenderViewResources& view; ///< このビューの資源。屈折の元になる HDR の退避先 (particleSceneColorRT) を確保して書く。
     const RenderEnvironmentState& environment; ///< IBL・ライトプローブ・面撮影の b8。
     const RenderPassResourceAccess& access; ///< パス資源への経路。
+    const RenderScreenSpaceState& screenSpace; ///< 画面空間 AO・接触影の出力と、GBuffer の深度が書き終わっているか (前方描画の束縛が読む)。
     const ShadowSettings& shadow; ///< 影の定数を GPU へ書くときの設定。
 };
 

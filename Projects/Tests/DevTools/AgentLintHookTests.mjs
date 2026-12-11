@@ -17,9 +17,10 @@ function CreateHookFixture(context) {
     const script = path.join(repository, 'Projects', 'DevTools', 'AgentLint', 'lint.mjs');
     mkdirSync(path.dirname(script), { recursive: true });
     copyFileSync(new URL('../../DevTools/AgentLint/lint.mjs', import.meta.url), script);
-    // lint.mjs が読む同じディレクトリのルール (Graphics の層の向き) も写す。
-    copyFileSync(new URL('../../DevTools/AgentLint/graphicsLayers.mjs', import.meta.url),
-        path.join(path.dirname(script), 'graphicsLayers.mjs'));
+    // lint.mjs が読む同じディレクトリのルール (Graphics の層の向き・パスの入力の書き方) も写す。
+    for (const rule of ['graphicsLayers.mjs', 'graphicsPassInputs.mjs']) {
+        copyFileSync(new URL(`../../DevTools/AgentLint/${rule}`, import.meta.url), path.join(path.dirname(script), rule));
+    }
 
     return {
         repository,

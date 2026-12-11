@@ -9,6 +9,7 @@ struct ViewPipelineExtensions;
 struct DebugDrawCapture;
 class ViewCore;
 struct RenderViewLayout;
+struct RenderSelectionState;
 struct SelectionSettings;
 }
 namespace fbzz::scene {
@@ -28,9 +29,10 @@ namespace fbzz::scene::render_view_detail {
 /// @note Graphics の文脈にフックを持たせず、Engine の SelectionMask パスが直接呼ぶ。
 /// @param[in] view Scene と UI の設定。
 /// @param[in] core 描画の記録・資源・カメラ。
-/// @param[in] layout 出力の解像度と、選択の輪郭を描くビューか。
+/// @param[in] layout 出力の解像度。
+/// @param[in] selectionState 選択の輪郭を描くビューか。
 /// @param[in] selection 選択された物体の一覧。
 void AppendUISelectionMaskIfEnabled(const SceneViewState& view, const renderer::ViewCore& core, const renderer::RenderViewLayout& layout,
-    const renderer::SelectionSettings& selection);
+    const renderer::RenderSelectionState& selectionState, const renderer::SelectionSettings& selection);
 
 }

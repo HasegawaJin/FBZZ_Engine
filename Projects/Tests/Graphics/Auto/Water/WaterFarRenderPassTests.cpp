@@ -26,6 +26,7 @@
 #include <Graphics/RHI/Materials/Material.hpp>
 #include <Graphics/Features/Geometry/RenderSceneDraw.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
+#include "../../../../Graphics/src/Features/PostProcess/PostProcessGraphPasses.hpp"
 #include <Graphics/RHI/Commands/DrawCall.hpp>
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/RHI/Resources/AssetPathService.hpp>
@@ -944,13 +945,17 @@ void ConfigureUnderwaterPassContext(renderer::ResourceManager& resources, render
 /// @brief Runs Composite with only the resources it declares for underwater light.
 void ExecuteUnderwaterComposite(renderer::ResourceManager& resources, renderer::RenderViewInputs& context)
 {
+    // 合成の出力先はパスの引数の論理名で渡し、登録簿へ束ねる。申告 (Setup) は実際のパスのものをそのまま使う。
+    const auto compositeOutput = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
+    context.resourceRegistry.BindTarget("CompositeOutput", compositeOutput);
+    renderer::CompositePass compositePass{"CompositeOutput"};
+    renderer::IRenderPass& pass = compositePass;
     renderer::PassBuilder builder;
-    builder.Read("HDR").Read("VolumetricResult");
+    pass.Setup(builder, context);
     renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), "Composite", context.outsideGraphBlackboard.get());
     context.passResources = &passResources;
-    // 合成の出力先は呼び出し側が渡す (以前は ctx.compositeOutputRT に置いていた)。
-    const auto compositeOutput = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
-    renderer::ExecuteCompositePass(context, compositeOutput);
+    renderer::RenderPassOutputs outputs;
+    pass.Execute(passResources, context, outputs);
     context.passResources = nullptr;
 }
 
@@ -958,7 +963,8 @@ void ExecuteUnderwaterComposite(renderer::ResourceManager& resources, renderer::
 void ExecuteVolumetricLight(renderer::RenderViewInputs& context)
 {
     renderer::RenderPassOutputs outputs;
-    renderer::VolumetricLightPass pass;
+    renderer::VolumetricLightPass volumetricPass;
+    renderer::IRenderPass& pass = volumetricPass;
     renderer::PassBuilder builder;
     pass.Setup(builder, context);
     renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), context.outsideGraphBlackboard.get());
@@ -2815,7 +2821,8 @@ TEST_F(WaterFarRenderPassTest, UnderwaterVolumeIsRecordedBeforeCompositeAndBound
     ConfigureUnderwaterPassContext(resources, context, true, 1.0f);
     backend.resourceOperationCount = 0;
 
-    renderer::VolumetricLightPass pass;
+    renderer::VolumetricLightPass volumetricPass;
+    const renderer::IRenderPass& pass = volumetricPass;
     EXPECT_TRUE(pass.IsEnabled(context));
     ExecuteVolumetricLight(context);
     ASSERT_EQ(backend.dispatchSnapshots.size(), 2u);
@@ -2961,7 +2968,8 @@ TEST_F(WaterFarRenderPassTest, NumericOpticalMediumRunsFromADryCameraAndRequires
     scene->EditView().water.push_back(body);
     context.renderInputs = scene;
     viewTargets.waterMedium.bodies.push_back({0, 0, 0, {-20, -20, 20, 20}});
-    renderer::VolumetricLightPass pass;
+    renderer::VolumetricLightPass volumetricPass;
+    const renderer::IRenderPass& pass = volumetricPass;
     EXPECT_TRUE(pass.IsEnabled(context));
     backend.afterSubmit = [&] {
         EXPECT_EQ(backend.dispatchSnapshots.size(), 2u);
@@ -3012,7 +3020,8 @@ TEST_F(WaterFarRenderPassTest, DisabledOrFailedUnderwaterLightNeverPublishesTheP
         settings.volumetricLight.enabled = true;
         settings.volumetricLight.intensity = 1.0f;
         ConfigureUnderwaterPassContext(resources, context, true, 0.0f);
-        renderer::VolumetricLightPass pass;
+        renderer::VolumetricLightPass volumetricPass;
+        const renderer::IRenderPass& pass = volumetricPass;
         EXPECT_FALSE(pass.IsEnabled(context));
         ExecuteVolumetricLight(context);
         EXPECT_TRUE(backend.dispatchSnapshots.empty());
@@ -3252,7 +3261,8 @@ TEST_F(WaterFarRenderPassTest, PostProcessOptInIsRequiredForAirAndBothOpticalWat
             context.renderInputs = scene;
             viewTargets.waterMedium.bodies.push_back({0, 0, 0, {-20, -20, 20, 20}});
         }
-        renderer::VolumetricLightPass pass;
+        renderer::VolumetricLightPass volumetricPass;
+        const renderer::IRenderPass& pass = volumetricPass;
         EXPECT_FALSE(pass.IsEnabled(context));
         context.Res().Blackboard(fbzz::renderer::bbkey::UNDERWATER_LIGHT_ACTIVE) = true;
         ExecuteVolumetricLight(context);
@@ -3341,7 +3351,8 @@ TEST_F(WaterFarRenderPassTest, EmptyOrInvalidPostProcessBudgetsNeverDispatchOrPu
         }
         renderer::RenderViewInputs context{{}, {backend, resources, camera, settings, {}, UINT32_MAX}};
         ConfigureUnderwaterPassContext(resources, context, true, 1);
-        renderer::VolumetricLightPass pass;
+        renderer::VolumetricLightPass volumetricPass;
+        const renderer::IRenderPass& pass = volumetricPass;
         EXPECT_FALSE(pass.IsEnabled(context));
         context.Res().Blackboard(fbzz::renderer::bbkey::UNDERWATER_LIGHT_ACTIVE) = true;
         ExecuteVolumetricLight(context);
