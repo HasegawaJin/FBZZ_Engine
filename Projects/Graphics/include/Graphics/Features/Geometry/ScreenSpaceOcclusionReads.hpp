@@ -3,19 +3,25 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #pragma once
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/Context/RenderFeatureState.hpp>
 #include <Graphics/Frame/Passes/IRenderPass.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
+#include <Graphics/Frame/View/Settings/AdvancedGraphicsSettings.hpp>
 namespace fbzz::renderer {
-inline void DeclareScreenSpaceOcclusionReads(PassBuilder& builder, const RenderViewInputs& ctx)
+/// @brief 画面空間の遮蔽の結果 (SSAO・GTAO・接触影) のうち、このビューで作られるものの読み取りを宣言する。
+/// @param[in,out] builder 申告の書き込み先。
+/// @param[in] screenSpace ビューを組む側が決めた画面空間の計画 (ssaoEnabled・gtaoActive)。
+/// @param[in] contactShadow 接触影の設定 (有効かどうか)。
+inline void DeclareScreenSpaceOcclusionReads(PassBuilder& builder, const RenderScreenSpaceState& screenSpace,
+    const ContactShadowSettings& contactShadow)
 {
-    if (ctx.ssaoEnabled) {
+    if (screenSpace.ssaoEnabled) {
         builder.Read(resname::SSAO);
     }
-    if (ctx.settings.IsGtaoActive()) {
+    if (screenSpace.gtaoActive) {
         builder.Read(resname::GTAO_RESULT);
     }
-    if (ctx.settings.contactShadow.enabled) {
+    if (contactShadow.enabled) {
         builder.Read(resname::CONTACT_SHADOW_RESULT);
     }
 }

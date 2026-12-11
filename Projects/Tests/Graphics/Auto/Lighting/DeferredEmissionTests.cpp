@@ -4,6 +4,7 @@
 /// @date    2026-09-30
 #include <Graphics/Features/Geometry/Effects/ParticleResources.hpp>
 #include "../../Fixtures/EmptyOwnerFixture.hpp"
+#include "../../Fixtures/PassRunFixture.hpp"
 #include "Graphics/Frame/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp"
 #include <TestKit/TestKit.hpp>
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
@@ -235,7 +236,8 @@ TEST_F(DeferredEmissionTest, StencilVolumeMovesAcrossReceiverWhenPointLightMoves
         device.Submit(draw, resources);
         r::ExecuteDeferredDepthCopyPass(r::ViewCore{context}, r::ReadPart<r::CommonRenderResources>(context));
         r::RenderPassOutputs outputs;
-        r::ExecuteDeferredLightingPass(context, outputs);
+        r::DeferredLightingPass lightingPass;
+        renderer_test::ExecutePassOutsideGraph(lightingPass, context, outputs);
         device.SetRenderTarget({}, resources);
         device.EndFrame();
         uint32_t width = 0, height = 0;
@@ -373,11 +375,14 @@ TEST_F(DeferredEmissionTest, ForwardOnlyBackgroundIsCompositedBeforeTransparentF
                 device.SetRenderTarget(hdr, resources);
                 device.Clear({0, 0, 0, 0});
                 if (deferred) {
-                    renderer::ExecuteDeferredForwardOpaquePass(context, outputs);
+                    renderer::DeferredForwardOpaquePass opaquePass;
+                    renderer_test::ExecutePassOutsideGraph(opaquePass, context, outputs);
                 } else {
-                    renderer::ExecuteForwardPasses(context, outputs);
+                    renderer::ForwardOpaquePass opaquePass;
+                    renderer_test::ExecutePassOutsideGraph(opaquePass, context, outputs);
                 }
-                renderer::ExecuteForwardTransparentPass(context, outputs);
+                renderer::ForwardTransparentPass transparentPass;
+                renderer_test::ExecutePassOutsideGraph(transparentPass, context, outputs);
                 device.SetRenderTarget({}, resources);
                 device.EndFrame();
                 std::vector<float> pixels;

@@ -5,10 +5,16 @@
 /// @note 共有ノイズ・水中資源・水中アトラス・境界のパスは WaterDetailNoise.hpp / WaterMediumResources.hpp / WaterMediumAtlasPass.hpp / WaterInterfacePass.hpp に分けた。
 #pragma once
 #include <Graphics/Api.hpp>
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/Context/RenderEnvironmentState.hpp>
+#include <Graphics/Frame/Passes/Context/RenderFeatureState.hpp>
+#include <Graphics/Frame/Passes/Context/RenderPassResourceAccess.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
-#include <Graphics/Frame/Passes/IRenderPass.hpp>
+#include <Graphics/Frame/Passes/RenderPassWith.hpp>
+#include <Graphics/Frame/Passes/ViewCore.hpp>
+#include <Graphics/Frame/View/Settings/AdvancedGraphicsSettings.hpp>
 namespace fbzz::renderer {
+struct GeometryDrawParts;
+struct RenderViewResources;
 struct RenderWaterInput;
 /// @return Horizon の水面と水中アトラスが共有する local XZ 範囲。無効設定なら false。
 /// @note カメラの far clip とカメラ周辺の光路を包む。
@@ -16,14 +22,37 @@ struct RenderWaterInput;
 [[nodiscard]] FBZZ_GRAPHICS_API bool ResolveWaterHorizonRectangle(const RenderWaterInput& input, const Camera& camera,
     math::Vector2& outMin, math::Vector2& outMax);
 
-FBZZ_GRAPHICS_API void WaterSelectionMaskSystem(const RenderViewInputs& ctx, RenderPassOutputs& out);
+/// @brief 選択された水面を、選択マスクへ描く。
+/// @param[in] parts 描画の束 (共通部分・可視性・ビューごとの資源・資源の申告)。
+/// @param[in] water 水の計画 (媒質を使う見込みか)。切り取り領域を持つ水面の描画に使う。
+/// @param[in] ssr SSR の設定。水面のカメラ定数へ有効フラグを渡す。
+/// @param[in,out] out 統計と提出数の書き込み先。
+/// @note 選択の輪郭を描くビューかどうか (selectionOutlineEnabled) は、呼び出し側が確かめてから呼ぶ。
+FBZZ_GRAPHICS_API void WaterSelectionMaskSystem(const GeometryDrawParts& parts, const RenderWaterState& water, const SSRSettings& ssr,
+    RenderPassOutputs& out);
 
-/// @note IRenderPass 実装 — RenderPipeline::`AddPass<WaterRenderPass>()` で登録する。
-class WaterRenderPass final : public IRenderPass {
+/// @brief 抽出済みの水面を HDR へ描くパス。
+/// @note RenderPassWith で書いたパス。RenderPipeline::`AddPass<WaterRenderPass>()` で登録する。
+class WaterRenderPass final : public RenderPassWith<WaterRenderPass> {
 public:
+    /// @brief 計画 (Setup) が読む部品。
+    struct Plan {
+        const RenderWaterState& water; ///< 水の媒質アトラスを読む見込みか (waterMediumPlanned)。
+    };
+    /// @brief 記録 (Run) が読む部品。可視性・描画方式・ワイヤーフレームの判定は core.Visibility() から読む。
+    struct Inputs {
+        const ViewCore& core; ///< 描画の記録・資源・カメラ・描画を許すレイヤー・シーン入力。
+        RenderViewResources& view; ///< このビューの資源。屈折用のシーン色・深度の作業 RT を確保して書く。
+        const RenderEnvironmentState& environment; ///< IBL (空反射) とライトプローブ。
+        const RenderPassResourceAccess& access; ///< パス資源への経路 (水の媒質の失敗の記録)。
+        const RenderWaterState& water; ///< 水の媒質を使うか。
+        const SSRSettings& ssr; ///< 水面のカメラ定数へ渡す SSR の有効フラグ。
+    };
+
     FBZZ_GRAPHICS_API std::string_view Name() const override;
-    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs& ctx) const override;
-    FBZZ_GRAPHICS_API void Execute(PassResources& resources, const RenderViewInputs& ctx, RenderPassOutputs&) override;
+    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const Plan& plan) const;
+    FBZZ_GRAPHICS_API void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
 };
+FBZZ_DECLARE_PASS_WITH(WaterRenderPass, FBZZ_GRAPHICS_API);
 
 } // namespace fbzz::renderer

@@ -17,6 +17,7 @@
 #include <Graphics/Features/Pipeline/View/ViewPreparation.hpp>
 #include <Graphics/Frame/Culling/OcclusionCuller.hpp>
 #include <Graphics/Features/Geometry/Surfaces/WaterRenderPass.hpp>
+#include <Graphics/Features/Geometry/GeometryDrawParts.hpp>
 #include <Graphics/Features/Geometry/Surfaces/WaterMediumAtlasPass.hpp>
 #include <Graphics/Features/Geometry/Surfaces/WaterInterfacePass.hpp>
 #include <Graphics/Features/Geometry/ForwardOpaquePass.hpp>
@@ -55,6 +56,7 @@
 #include <utility>
 #include <vector>
 #include "../../Fixtures/EmptyOwnerFixture.hpp"
+#include "../../Fixtures/PassRunFixture.hpp"
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Features/Geometry/DeferredResources.hpp>
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
@@ -450,8 +452,10 @@ protected:
         context.renderInputs = std::move(scene);
         context.frustumCullingEnabled = false;
         context.resourceRegistry.BindTarget("HDR", m_output);
-        renderer::ExecuteForwardPasses(context, outputs);
-        renderer::ExecuteForwardTransparentPass(context, outputs);
+        renderer::ForwardOpaquePass opaquePass;
+        renderer_test::ExecutePassOutsideGraph(opaquePass, context, outputs);
+        renderer::ForwardTransparentPass transparentPass;
+        renderer_test::ExecutePassOutsideGraph(transparentPass, context, outputs);
     }
 
     void ExpectItems(size_t offset, const renderer::RenderInputs& scene, std::initializer_list<size_t> indices)
@@ -537,9 +541,11 @@ TEST_F(ForwardScratchPassTest, KeepsSnapshotAliveWhenSubmitReplacesTheSameContex
         };
 
         if (transparent) {
-            renderer::ExecuteForwardTransparentPass(context, outputs);
+            renderer::ForwardTransparentPass transparentPass;
+            renderer_test::ExecutePassOutsideGraph(transparentPass, context, outputs);
         } else {
-            renderer::ExecuteForwardPasses(context, outputs);
+            renderer::ForwardOpaquePass opaquePass;
+            renderer_test::ExecutePassOutsideGraph(opaquePass, context, outputs);
         }
         m_backend.afterSubmit = {};
 
@@ -1015,7 +1021,8 @@ TEST_F(WaterFarRenderPassTest, PersistentHorizonPlanKeepsFreshTimeAndSurvivesSam
     const auto hdr = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
     context.resourceRegistry.BindTarget("HDR", hdr);
     context.resourceRegistry.BindTarget("ShadowMap", hdr);
-    renderer::WaterRenderPass pass;
+    renderer::WaterRenderPass concretePass;
+    renderer::IRenderPass& pass = concretePass;
     renderer::PassBuilder builder;
     pass.Setup(builder, context);
     renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), context.outsideGraphBlackboard.get());
@@ -1204,7 +1211,7 @@ TEST_F(WaterFarRenderPassTest, AuxiliaryPassesPinTheirWaterInputsAcrossSnapshotR
             interfacePass.Execute(passResources, context, outputs);
         }
         if (mode == 2) {
-            renderer::WaterSelectionMaskSystem(context, outputs);
+            renderer::WaterSelectionMaskSystem(renderer::GeometryDrawParts{context}, context, context.settings.ssr, outputs);
         }
         backend.afterSubmit = {};
         EXPECT_TRUE(replaced);
@@ -2064,7 +2071,8 @@ TEST_F(WaterFarRenderPassTest, RiverHandoffUsesTheOceanOnlyWhenItsViewDrawsIt)
     const auto hdr = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
     context.resourceRegistry.BindTarget("HDR", hdr);
     context.resourceRegistry.BindTarget("ShadowMap", hdr);
-    renderer::WaterRenderPass pass;
+    renderer::WaterRenderPass concretePass;
+    renderer::IRenderPass& pass = concretePass;
     renderer::PassBuilder builder;
     pass.Setup(builder, context);
     renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), context.outsideGraphBlackboard.get());
@@ -2123,7 +2131,8 @@ TEST_F(WaterFarRenderPassTest, OccludedRiverPatchesSkipSubmissionAndKeepDisplace
     const auto hdr = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
     context.resourceRegistry.BindTarget("HDR", hdr);
     context.resourceRegistry.BindTarget("ShadowMap", hdr);
-    renderer::WaterRenderPass pass;
+    renderer::WaterRenderPass concretePass;
+    renderer::IRenderPass& pass = concretePass;
     renderer::PassBuilder builder;
     pass.Setup(builder, context);
     renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), context.outsideGraphBlackboard.get());
@@ -2194,7 +2203,8 @@ TEST_F(WaterFarRenderPassTest, AdaptiveOceanAndHorizonPatchesUseOcclusionAndReap
     const auto hdr = resources.RenderTargets().Create(64,64,renderer::CameraDepthTargetDesc(1));
     context.resourceRegistry.BindTarget("HDR", hdr);
     context.resourceRegistry.BindTarget("ShadowMap", hdr);
-    renderer::WaterRenderPass pass;
+    renderer::WaterRenderPass concretePass;
+    renderer::IRenderPass& pass = concretePass;
     renderer::PassBuilder builder;
     pass.Setup(builder, context);
     renderer::PassResources passResources(context.resourceRegistry,builder.Accesses(),pass.Name(), context.outsideGraphBlackboard.get());
@@ -2281,7 +2291,8 @@ TEST_F(WaterFarRenderPassTest, GpuCandidatesOutsideTheCpuViewDoNotIncreaseOcclus
     renderer::PrepareViewOcclusion(context);
     culler.RasterQuad({-10,-10,2},{-10,10,2},{10,10,2},{10,-10,2});
     ASSERT_FALSE(culler.TestAabb(water.aabbMin,water.aabbMax));
-    renderer::WaterRenderPass pass;
+    renderer::WaterRenderPass concretePass;
+    renderer::IRenderPass& pass = concretePass;
     renderer::PassBuilder builder;
     pass.Setup(builder, context);
     renderer::PassResources passResources(context.resourceRegistry,builder.Accesses(),pass.Name(), context.outsideGraphBlackboard.get());
@@ -2339,7 +2350,8 @@ TEST_F(WaterFarRenderPassTest, RejectedWaterCullDrawKeepsTheOriginalDrawAndFollo
     const auto hdr = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
     context.resourceRegistry.BindTarget("HDR", hdr);
     context.resourceRegistry.BindTarget("ShadowMap", hdr);
-    renderer::WaterRenderPass pass;
+    renderer::WaterRenderPass concretePass;
+    renderer::IRenderPass& pass = concretePass;
     renderer::PassBuilder builder;
     pass.Setup(builder, context);
     renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), context.outsideGraphBlackboard.get());
@@ -2414,7 +2426,8 @@ TEST_F(WaterFarRenderPassTest, CrestSprayReadsDepthAfterEveryStandardHorizonSurf
     const auto hdr = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
     context.resourceRegistry.BindTarget("HDR", hdr);
     context.resourceRegistry.BindTarget("ShadowMap", hdr);
-    renderer::WaterRenderPass pass;
+    renderer::WaterRenderPass concretePass;
+    renderer::IRenderPass& pass = concretePass;
     renderer::PassBuilder builder;
     pass.Setup(builder, context);
     renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), context.outsideGraphBlackboard.get());
@@ -2510,7 +2523,8 @@ TEST_F(WaterFarRenderPassTest, AVisibleFarOceanIsSubmittedWhenTheFiniteWaterBody
     const auto hdr = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
     context.resourceRegistry.BindTarget("HDR", hdr);
     context.resourceRegistry.BindTarget("ShadowMap", hdr);
-    renderer::WaterRenderPass pass;
+    renderer::WaterRenderPass concretePass;
+    renderer::IRenderPass& pass = concretePass;
     renderer::PassBuilder builder;
     pass.Setup(builder, context);
     renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), context.outsideGraphBlackboard.get());
@@ -2688,7 +2702,8 @@ TEST_F(WaterFarRenderPassTest, SplineClustersReduceDistantTrianglesAndMatchTheSe
     const auto hdr = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
     context.resourceRegistry.BindTarget("HDR", hdr);
     context.resourceRegistry.BindTarget("ShadowMap", hdr);
-    renderer::WaterRenderPass pass;
+    renderer::WaterRenderPass concretePass;
+    renderer::IRenderPass& pass = concretePass;
     renderer::PassBuilder builder;
     pass.Setup(builder, context);
     renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), context.outsideGraphBlackboard.get());
@@ -2714,7 +2729,7 @@ TEST_F(WaterFarRenderPassTest, SplineClustersReduceDistantTrianglesAndMatchTheSe
     for (const auto& range : distant) distantIndexCount += range.second;
     EXPECT_LT(distantIndexCount, indices.size());
     backend.submittedCalls.clear();
-    renderer::WaterSelectionMaskSystem(context, outputs);
+    renderer::WaterSelectionMaskSystem(renderer::GeometryDrawParts{context}, context, context.settings.ssr, outputs);
     std::vector<std::pair<uint32_t, uint32_t>> selection;
     for (const auto& draw : backend.submittedCalls)
         if (draw.indexBuffer == water.surfaceClusterIndices) {

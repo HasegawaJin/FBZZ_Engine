@@ -4,6 +4,7 @@
 /// @date    2026-10-10
 #include <TestKit/TestKit.hpp>
 #include "../../Fixtures/EmptyOwnerFixture.hpp"
+#include "../../Fixtures/PassRunFixture.hpp"
 #include <TestKit/Support/TempDir.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Logger/ILogSink.hpp>
@@ -716,7 +717,8 @@ TEST_F(InstancedMeshTest, DirectionalCascadeBatchMatchesFourIndependentMaskedWin
                 cascade.texelWorldSize = light.m_orthoHeight / static_cast<float>(cascade.viewportSize);
         }
         Begin();
-        r::ExecuteShadowPass(ctx, ctxOutputs);
+        r::ShadowPass shadowPass;
+        renderer_test::ExecutePassOutsideGraph(shadowPass, ctx, ctxOutputs);
         m_draws = ctxOutputs.statsShadowDrawCalls;
         End();
         return Read(true, true);
@@ -861,7 +863,8 @@ TEST_F(InstancedMeshTest, ConflictingInstanceIdentityKeepsBothShapesInOneShadowB
         view.eyePos = m_camera.m_position;
         view.viewportSize = m_width;
         Begin();
-        r::ExecuteShadowPass(ctx, ctxOutputs);
+        r::ShadowPass shadowPass;
+        renderer_test::ExecutePassOutsideGraph(shadowPass, ctx, ctxOutputs);
         End();
         return Read(true, true);
     };

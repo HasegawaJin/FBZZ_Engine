@@ -60,6 +60,13 @@ struct RenderWaterState {
     bool waterMediumQualityLimited = false; ///< 水域に割り当てたアトラス画素予算で品質を抑えたかどうか。
 };
 
+/// @brief 繊維 (毛・草) を描く見込みのビュー単位の計画。
+/// @note RenderViewInputs が束ねる基底型の 1 つ。ビューを組む側 (BuildViewPipeline) だけが書く。
+/// @note FiberRenderPass の IsEnabled が読む。シーンの入力 (shared_ptr) を計画から読まずに済むよう、組み立て時に 1 回だけ数える。
+struct RenderFiberState {
+    bool fibersPresent = false; ///< 当該ビューのシーン入力に、描く繊維が 1 つ以上あるかどうか。
+};
+
 /// @note 色パスで実際に描いた粒子のバインディングを、同じビューの後続パスに渡す。
 struct ParticleViewDraws {
     struct Bindings {

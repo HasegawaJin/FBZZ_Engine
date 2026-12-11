@@ -511,7 +511,7 @@ void BuildRayPathViewPipeline(RenderPipeline& pipeline, RenderViewInputs& contex
     if (state.gameProfile) {
         pipeline.DeclareTarget(resname::GBUFFER, view.gbuffer,
             {Kind::RenderTarget, context.width, context.height, Format::RGBA16F, GBUFFER_COLOR_COUNT, true, false, false});
-        pipeline.AddPass<GBufferPass>(GBufferPassMode::Deferred);
+        pipeline.AddPass<GBufferPass>();
     }
     const uint64_t pixelCount = static_cast<uint64_t>(context.width) * context.height;
     DeclareImportedRecords(pipeline, resname::RAY_PATH_HISTORY, state.historyBuffer, pixelCount, sizeof(RayPathHistoryRecord));

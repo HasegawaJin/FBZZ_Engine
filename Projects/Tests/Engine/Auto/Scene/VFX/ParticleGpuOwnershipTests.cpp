@@ -7,6 +7,7 @@
 #include <Graphics/Features/Geometry/Effects/TrailResources.hpp>
 #include <TestKit/TestKit.hpp>
 #include "../../../../Graphics/Fixtures/EmptyOwnerFixture.hpp"
+#include "../../../../Graphics/Fixtures/PassRunFixture.hpp"
 #include <Graphics/Features/Geometry/Effects/ParticleResources.hpp>
 #include <Graphics/Frame/Constants/ObjectConstantsCB.hpp>
 #include <Graphics/Frame/Constants/ParticleConstantsCB.hpp>
@@ -395,8 +396,8 @@ TEST_F(ParticleGpuOwnershipTest, CpuBillboardDrawsPreserveQuadPayloadAndTrailBud
         particlePass.Setup(particleBuilder, context);
         renderer::PassResources particleAccess(context.resourceRegistry, particleBuilder.Accesses(), particlePass.Name(), context.outsideGraphBlackboard.get());
         particlePass.Execute(particleAccess, context, outputs);
-        auto passResources = context.Res();
-        scene::ExecuteSelectionMaskPass(passResources, context, outputs);
+        scene::SelectionMaskPass maskPass;
+        renderer_test::ExecutePassOutsideGraph(maskPass, context, outputs);
         m_device.m_drawCalls = nullptr;
         ASSERT_EQ(draws.size(), 2u);
         EXPECT_NE(draws[0].vertexBuffer, draws[1].vertexBuffer);

@@ -6,6 +6,7 @@
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Features/Geometry/Effects/ParticleResources.hpp>
 #include "../../../../Graphics/Fixtures/EmptyOwnerFixture.hpp"
+#include "../../../../Graphics/Fixtures/PassRunFixture.hpp"
 #include <TestKit/TestKit.hpp>
 #include "../../../Fixtures/RayTracingRenderExtensions.hpp"
 #include <TestKit/Engine/MaterialAuthoring.hpp>
@@ -1801,8 +1802,8 @@ TEST_F(RenderSceneExtractorTest, SelectionMaskKeepsMeshAndParticleDrawOrder)
         }
         std::vector<renderer::DrawCall> draws;
         device.m_drawCalls = &draws;
-        auto passResources = context.Res();
-        scene::ExecuteSelectionMaskPass(passResources, context, outputs);
+        scene::SelectionMaskPass maskPass;
+        renderer_test::ExecutePassOutsideGraph(maskPass, context, outputs);
         device.m_drawCalls = nullptr;
         const size_t meshCount = route == 2 ? 1u : 2u;
         ASSERT_EQ(draws.size(), meshCount + 2);

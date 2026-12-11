@@ -26,6 +26,7 @@ class ResourceManager;
 struct DrawCall;
 struct RenderViewInputs;
 struct RenderPassOutputs;
+struct ViewVisibility;
 
 inline constexpr std::string_view OCCLUDER_DEPTH = "OccluderDepth";
 inline constexpr std::string_view OCCLUSION_HIZ = "OcclusionHiZ";
@@ -82,12 +83,35 @@ struct HiZViewport {
     ResourceManager& resources,
     ResourceHandle<RenderTargetTag> source, const HiZViewport& viewport = {});
 
+/// @brief このビューで GPU による遮蔽判定を使えるか。ビューを組む側 (RenderPipeline・ViewPipeline) が ctx を渡して呼ぶ。
 [[nodiscard]] bool SupportsViewGpuOcclusion(const RenderViewInputs& ctx);
-[[nodiscard]] bool DrawOpaqueOccluderDepth(const RenderViewInputs& ctx, RenderPassOutputs& out);
-void CullOccludedMeshes(const RenderViewInputs& ctx, const GpuHiZ& hierarchy);
-[[nodiscard]] GpuHiZ ReadViewGpuHiZ(const RenderViewInputs& ctx);
-[[nodiscard]] bool BindMeshOcclusionArguments(const RenderViewInputs& ctx, RenderPassOutputs& out, const RenderInputs& scene, std::size_t itemIndex,
-    ResourceHandle<StructuredBufferTag> arguments, DrawCall& draw);
+
+/// @brief 大きな不透明物を、遮蔽判定に使う深度として先に描く。
+/// @param[in] visibility このビューの可視性の部品の束。
+/// @param[in,out] out 統計と提出数の書き込み先。
+/// @return 1 つでも描けたら true。
+[[nodiscard]] bool DrawOpaqueOccluderDepth(const ViewVisibility& visibility, RenderPassOutputs& out);
+
+/// @brief GPU で、各メッシュが Hi-Z に隠れているか (gpuFrustumCulling なら視錐台の外か) を一括で判定する。
+/// @param[in] visibility このビューの可視性の部品の束。
+/// @param[in] hierarchy 判定に読む Hi-Z。無効なら何もしない。
+void CullOccludedMeshes(const ViewVisibility& visibility, const GpuHiZ& hierarchy);
+
+/// @brief GPU の遮蔽判定が読む Hi-Z を、ブラックボードから読む。
+/// @param[in] visibility このビューの可視性の部品の束。
+/// @return 遮蔽の深度が準備できていないとき、または古いときは空の値。
+[[nodiscard]] GpuHiZ ReadViewGpuHiZ(const ViewVisibility& visibility);
+
+/// @brief 遮蔽判定の結果 (描画引数) を、描画コールの間接引数として結び付ける。
+/// @param[in] visibility このビューの可視性の部品の束。
+/// @param[in,out] out 統計の書き込み先。
+/// @param[in] scene 描画データ。ビューが今持つ描画データと同じ物でなければ結び付けない。
+/// @param[in] itemIndex scene 内のメッシュ項目の番号。
+/// @param[in] arguments GPU の判定結果の描画引数バッファ。
+/// @param[in,out] draw 結び付ける描画コール。
+/// @return 結び付けたら true。
+[[nodiscard]] bool BindMeshOcclusionArguments(const ViewVisibility& visibility, RenderPassOutputs& out, const RenderInputs& scene,
+    std::size_t itemIndex, ResourceHandle<StructuredBufferTag> arguments, DrawCall& draw);
 
 /// @brief 視錐台の 6 平面を、MeshOcclusionView::planes の形 (xyz = 内向きの単位法線、w = 距離) で書き込む。
 /// @param[in] frustum CPU の視錐台判定と同じ視錐台。並びは Frustum::GetPlane と同じ。

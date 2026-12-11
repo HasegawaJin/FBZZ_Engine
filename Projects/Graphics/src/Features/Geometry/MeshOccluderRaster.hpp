@@ -30,18 +30,20 @@ std::array<uint32_t, 96> CaptureOcclusionView(const ViewVisibility& view)
 ;
 
 /// @brief 遮蔽判定に使うカメラ定数。検証用の別カメラは描画しないので、描画の TAA ジッターを掛けない。
-PerFrameCB MakeOcclusionFrameCB(const RenderViewInputs& ctx)
-;
+PerFrameCB MakeOcclusionFrameCB(const ViewVisibility& visibility);
 
-const RenderMaterial* MeshOcclusionMaterial(const RenderViewInputs& ctx, const RenderMeshItem& item)
-;
+/// @brief このメッシュ項目の材質が、遮蔽の深度を作る対象として使えるか。
+/// @param[in] visibility このビューの可視性の部品の束。
+/// @param[in] item 調べるメッシュ項目。
+/// @return 使える材質なら材質への参照。使えなければ nullptr。
+const RenderMaterial* MeshOcclusionMaterial(const ViewVisibility& visibility, const RenderMeshItem& item);
 
-bool UsesClusteredDepth(const RenderViewInputs& ctx, const RenderObject& object, const RenderMeshItem& item)
-;
+/// @brief このメッシュ項目が、クラスター LOD の GBuffer 経路 (深度は別の処理が作る) で描かれるか。
+/// @param[in] visibility このビューの可視性の部品の束。
+bool UsesClusteredDepth(const ViewVisibility& visibility, const RenderObject& object, const RenderMeshItem& item);
 
 /// @brief 内接球のない静的メッシュから、CPU の色パスが描く面の深度を登録する。
-void RasterMeshOccluder(const RenderViewInputs& ctx, const RenderObject& object, const RenderMeshItem& item,
-    const WorldBounds& bounds, ResourceHandle<ShaderTag> shader, OccluderMeshScratch& scratch)
-;
+void RasterMeshOccluder(const ViewVisibility& visibility, const RenderObject& object, const RenderMeshItem& item,
+    const WorldBounds& bounds, ResourceHandle<ShaderTag> shader, OccluderMeshScratch& scratch);
 
 } // namespace fbzz::renderer::occluder_detail

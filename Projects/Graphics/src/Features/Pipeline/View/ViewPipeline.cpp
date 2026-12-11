@@ -503,6 +503,8 @@ void BuildViewPipeline(RenderPipeline& pipeline, RenderViewInputs& passCtx,
     pipeline.BeginBuild();
     // パスがビューごとの資源 (ビュー専用の描画先・水中媒質の表など) を部品として読めるよう、組み立ての最初に結び付ける。
     passCtx.viewResources = &viewTargets;
+    // 繊維を描くパスの IsEnabled が計画から読めるよう、描く繊維があるかをここで 1 回だけ数える (シーン入力は計画から読ませない)。
+    passCtx.fibersPresent = passCtx.renderInputs && !passCtx.renderInputs->View().fibers.empty();
     ResetPerBuildPassFlags(passCtx, extensions.renderExtensions);
     // 描画計画が無効なら、何も組み立てずに終了する。
     if (!viewTargets.renderPlan.IsValid()) {

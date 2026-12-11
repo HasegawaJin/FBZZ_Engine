@@ -34,8 +34,8 @@ FBZZ_GRAPHICS_API void RasterTerrainOccluders(const ViewVisibility& visibility);
 [[nodiscard]] FBZZ_GRAPHICS_API bool IsViewAabbOccluded(const ViewVisibility& view, const math::Matrix4& world,
     const math::Vector3& low, const math::Vector3& high, float worldMargin = 0);
 /// @brief この物の視錐台の判定を、遮蔽の GPU 判定 (CullOccludedMeshes) に任せてよいか。
-/// @param[in] ctx 描画の文脈。CullOccludedMeshes の後に呼ぶ。
+/// @param[in] visibility このビューの可視性の部品の束。CullOccludedMeshes の後に呼ぶ。
 /// @param[in] object 調べる物。
 /// @return gpuFrustumCulling が有効で、物の項目がすべて GPU の判定結果 (描画引数) を持つなら true。描画パスは CPU の視錐台判定を省く。
-[[nodiscard]] FBZZ_GRAPHICS_API bool CullsFrustumOnGpu(const RenderViewInputs& ctx, const RenderObject& object);
+[[nodiscard]] FBZZ_GRAPHICS_API bool CullsFrustumOnGpu(const ViewVisibility& visibility, const RenderObject& object);
 }

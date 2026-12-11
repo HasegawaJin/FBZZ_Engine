@@ -39,11 +39,11 @@ namespace fbzz::scene {
 
 namespace {
 
-renderer::DrawCall MakeParticleMaskDraw(const ParticleEmitter& emitter, const RenderViewInputs& ctx)
+renderer::DrawCall MakeParticleMaskDraw(const ParticleEmitter& emitter, const SelectionMaskPass::Inputs& in)
 {
     renderer::DrawCall draw;
-    draw.pipelineState = renderer::ReadPart<renderer::OutlineMaskResources>(ctx).selectionMaskPso;
-    draw.constantBuffers[renderer::cb::CAMERA] = renderer::ReadPart<renderer::CommonRenderResources>(ctx).frameCB;
+    draw.pipelineState = in.core.Owner<renderer::OutlineMaskResources>().selectionMaskPso;
+    draw.constantBuffers[renderer::cb::CAMERA] = in.core.Owner<renderer::CommonRenderResources>().frameCB;
     draw.constantBuffers[renderer::kParticleConstantSlot] = emitter.runtime.renderCB;
     draw.textures[renderer::srv::ALBEDO] = emitter.runtime.texture;
     return draw;
@@ -51,10 +51,10 @@ renderer::DrawCall MakeParticleMaskDraw(const ParticleEmitter& emitter, const Re
 
 /// @brief 選択された ParticleEmitter の現在形状を、テクスチャ Alpha 込みで Selection Mask へ描く。
 /// @note GameObject の Bounds 矩形では炎・煙の透明部分まで囲まれ、シルエット輪郭にならない。
-void DrawCpuParticleMask(const GameObject& go, const ParticleEmitter& emitter, const RenderViewInputs& ctx)
+void DrawCpuParticleMask(const GameObject& go, const ParticleEmitter& emitter, const SelectionMaskPass::Inputs& in)
 {
-    const auto& outline = renderer::ReadPart<renderer::OutlineMaskResources>(ctx);
-    const auto& particles = renderer::ReadPart<renderer::ParticleResources>(ctx);
+    const auto& outline = in.core.Owner<renderer::OutlineMaskResources>();
+    const auto& particles = in.core.Owner<renderer::ParticleResources>();
     if (!emitter.settings.enabled || emitter.runtime.particles.empty()) {
         return;
     }
@@ -77,25 +77,25 @@ void DrawCpuParticleMask(const GameObject& go, const ParticleEmitter& emitter, c
     }
 
     // 同じフレームの別パスやエミッターには、同じプールから別々のバッファを貸し出す。
-    const auto vertexBuffer = ctx.resources.Lifetime().AcquireOwnedSystem<renderer::ParticleResources>().particleVertexPool.Acquire(
-        ctx.resources, vertices.size(), static_cast<std::uint32_t>(sizeof(renderer::ParticleVertex)));
+    const auto vertexBuffer = in.core.Resources().Lifetime().AcquireOwnedSystem<renderer::ParticleResources>().particleVertexPool.Acquire(
+        in.core.Resources(), vertices.size(), static_cast<std::uint32_t>(sizeof(renderer::ParticleVertex)));
     if (!vertexBuffer.IsValid()) {
         return;
     }
-    ctx.resources.Update(vertexBuffer, vertices.data(),
+    in.core.Resources().Update(vertexBuffer, vertices.data(),
                          static_cast<std::uint32_t>(vertices.size() * sizeof(renderer::ParticleVertex)));
-    auto draw = MakeParticleMaskDraw(emitter, ctx);
+    auto draw = MakeParticleMaskDraw(emitter, in);
     draw.vertexBuffer = vertexBuffer;
     draw.indexBuffer = particles.particleIB;
     draw.indexCount = static_cast<std::uint32_t>(quadCount * 6);
     draw.shader = outline.selectionMaskParticleShader;
-    ctx.commands.Submit(draw, ctx.resources);
+    in.core.Commands().Submit(draw, in.core.Resources());
 }
 
 /// @note GPU 粒子は CPU 配列を持たないため StructuredBuffer を読む。
-void DrawGpuParticleMask(const ParticleEmitter& emitter, const RenderViewInputs& ctx)
+void DrawGpuParticleMask(const ParticleEmitter& emitter, const SelectionMaskPass::Inputs& in)
 {
-    const auto& outline = renderer::ReadPart<renderer::OutlineMaskResources>(ctx);
+    const auto& outline = in.core.Owner<renderer::OutlineMaskResources>();
     if (!CanUseGpuSimulation(emitter.settings, &emitter.runtime.material) || !emitter.runtime.gpuParticleBuffer.IsValid()) {
         return;
     }
@@ -108,34 +108,34 @@ void DrawGpuParticleMask(const ParticleEmitter& emitter, const RenderViewInputs&
     if (maximumParticles == 0) {
         return;
     }
-    auto draw = MakeParticleMaskDraw(emitter, ctx);
+    auto draw = MakeParticleMaskDraw(emitter, in);
     draw.shader = outline.selectionMaskParticleGpuShader;
     draw.vertexCount = static_cast<std::uint32_t>(maximumParticles) * 6u;
     draw.vsBuffers[renderer::VertexBufferIndex(renderer::vsSlot::BUFFER0)] = emitter.runtime.gpuParticleBuffer;
     draw.vsBuffers[renderer::VertexBufferIndex(renderer::vsSlot::BUFFER1)] = emitter.runtime.gpuSortBuffer;
-    ctx.commands.Submit(draw, ctx.resources);
+    in.core.Commands().Submit(draw, in.core.Resources());
 }
 
-void DrawSelectedParticleMasks(const GameObject& go, const ParticleEmitter& emitter, const RenderViewInputs& ctx)
+void DrawSelectedParticleMasks(const GameObject& go, const ParticleEmitter& emitter, const SelectionMaskPass::Inputs& in)
 {
     if (!emitter.settings.meshParticlePath.empty()) {
         return;
     }
     const bool maskResourcesReady = emitter.runtime.texture.IsValid() && emitter.runtime.renderCB.IsValid()
-        && renderer::ReadPart<renderer::OutlineMaskResources>(ctx).selectionMaskPso.IsValid();
+        && in.core.Owner<renderer::OutlineMaskResources>().selectionMaskPso.IsValid();
     if (!maskResourcesReady) {
         return;
     }
-    DrawCpuParticleMask(go, emitter, ctx);
-    DrawGpuParticleMask(emitter, ctx);
+    DrawCpuParticleMask(go, emitter, in);
+    DrawGpuParticleMask(emitter, in);
 }
 
-void DrawMeshMask(const renderer::RenderObject& object, const renderer::RenderInputs& input, const RenderViewInputs& ctx)
+void DrawMeshMask(const renderer::RenderObject& object, const renderer::RenderInputs& input, const SelectionMaskPass::Inputs& in)
 {
-    if (!object.lodVisible || !fbzz::Layer::Contains(ctx.cullingMask, object.layer)) {
+    if (!object.lodVisible || !fbzz::Layer::Contains(in.core.CullingMask(), object.layer)) {
         return;
     }
-    const auto& outline = renderer::ReadPart<renderer::OutlineMaskResources>(ctx);
+    const auto& outline = in.core.Owner<renderer::OutlineMaskResources>();
     const auto shader = object.skinned ? outline.selectionMaskSkinnedShader : outline.selectionMaskShader;
     if (!shader.IsValid()) {
         return;
@@ -144,12 +144,12 @@ void DrawMeshMask(const renderer::RenderObject& object, const renderer::RenderIn
     // 同じ物体のサブメッシュは、シェーダーとオブジェクト・骨パレットの束縛を共有する。
     auto constants = renderer::ObjectConstants(object);
     constants.objectParams.x = 0.0f;
-    ctx.resources.Update(renderer::ReadPart<renderer::CommonRenderResources>(ctx).objectCB, &constants, sizeof(constants));
+    in.core.Resources().Update(in.core.Owner<renderer::CommonRenderResources>().objectCB, &constants, sizeof(constants));
     renderer::DrawCall draw;
     draw.shader = shader;
     draw.pipelineState = outline.selectionMaskPso;
-    draw.constantBuffers[renderer::cb::CAMERA] = renderer::ReadPart<renderer::CommonRenderResources>(ctx).frameCB;
-    draw.constantBuffers[renderer::cb::OBJECT] = renderer::ReadPart<renderer::CommonRenderResources>(ctx).objectCB;
+    draw.constantBuffers[renderer::cb::CAMERA] = in.core.Owner<renderer::CommonRenderResources>().frameCB;
+    draw.constantBuffers[renderer::cb::OBJECT] = in.core.Owner<renderer::CommonRenderResources>().objectCB;
     if (object.skinned && object.gpuBones.current.IsValid()) {
         draw.vsBuffers[renderer::VertexBufferIndex(renderer::vsSlot::BUFFER0)] = object.gpuBones.current;
     } else if (object.skinned) {
@@ -168,17 +168,17 @@ void DrawMeshMask(const renderer::RenderObject& object, const renderer::RenderIn
         draw.indexBuffer = item.Geometry().indexBuffer;
         draw.indexCount = item.Geometry().indexCount;
         draw.vertexCount = item.Geometry().vertexCount;
-        ctx.commands.Submit(draw, ctx.resources);
+        in.core.Commands().Submit(draw, in.core.Resources());
     }
 }
 
-void DrawSelectedMeshMasks(const renderer::RenderInputs& input, const RenderViewInputs& ctx)
+void DrawSelectedMeshMasks(const renderer::RenderInputs& input, const SelectionMaskPass::Inputs& in)
 {
     const auto objects = input.Objects();
     if (const auto selection = input.PublishedMeshSelection()) {
         for (uint32_t ordinal : *selection) {
             if (ordinal < objects.size()) {
-                DrawMeshMask(objects[ordinal], input, ctx);
+                DrawMeshMask(objects[ordinal], input, in);
             }
         }
         return;
@@ -186,41 +186,41 @@ void DrawSelectedMeshMasks(const renderer::RenderInputs& input, const RenderView
 
     for (size_t ordinal = 0; ordinal < objects.size(); ++ordinal) {
         if (input.IsObjectSelected(ordinal)) {
-            DrawMeshMask(objects[ordinal], input, ctx);
+            DrawMeshMask(objects[ordinal], input, in);
         }
     }
 }
 
-void DrawSceneObjectMask(GameObject& go, const RenderViewInputs& ctx)
+void DrawSceneObjectMask(GameObject& go, const SelectionMaskPass::Inputs& in)
 {
-    if (!go.activeInHierarchy() || !fbzz::Layer::Contains(ctx.cullingMask, go.layer)) {
+    if (!go.activeInHierarchy() || !fbzz::Layer::Contains(in.core.CullingMask(), go.layer)) {
         return;
     }
 
     renderer::PerObjectCB objectData{};
     objectData.world = go.transform.GetWorldMatrix();
     objectData.worldInvTranspose = math::Matrix4::InverseTransposeAffine(objectData.world);
-    ctx.resources.Update(renderer::ReadPart<renderer::CommonRenderResources>(ctx).objectCB, &objectData, sizeof(objectData));
+    in.core.Resources().Update(in.core.Owner<renderer::CommonRenderResources>().objectCB, &objectData, sizeof(objectData));
 
     if (const auto* particle = go.GetComponent<ParticleEmitter>()) {
-        DrawSelectedParticleMasks(go, *particle, ctx);
+        DrawSelectedParticleMasks(go, *particle, in);
     }
 }
 
-void DrawSelectedSceneMasks(const RenderViewInputs& ctx)
+void DrawSelectedSceneMasks(const SelectionMaskPass::Inputs& in)
 {
-    const auto& selected = ctx.settings.selection.selectedObjects;
+    const auto& selected = in.selection.selectedObjects;
     if (selected.empty()) {
         return;
     }
 
     // 選択 ID の整列に要する比較数の目安がシーン走査を上回る場合は、走査と選択集合の照合を使う。
     const auto sortDepth = std::bit_width(selected.size());
-    if (selected.size() > ctx.scene.GameObjectCount() / sortDepth) {
+    if (selected.size() > in.view.scene.GameObjectCount() / sortDepth) {
         const RenderSelectionLookup selection(selected);
-        for (auto& go : ctx.scene.GameObjects()) {
+        for (auto& go : in.view.scene.GameObjects()) {
             if (selection.Contains(go.GetID())) {
-                DrawSceneObjectMask(go, ctx);
+                DrawSceneObjectMask(go, in);
             }
         }
         return;
@@ -232,58 +232,51 @@ void DrawSelectedSceneMasks(const RenderViewInputs& ctx)
     for (const auto id : selected) {
         selectedIds.push_back({id.index, id.generation});
     }
-    ctx.scene.SortEntitiesBySceneOrder(selectedIds);
+    in.view.scene.SortEntitiesBySceneOrder(selectedIds);
     const auto end = std::unique(selectedIds.begin(), selectedIds.end());
     for (auto id = selectedIds.begin(); id != end; ++id) {
-        if (auto* go = ctx.scene.GetGameObject(*id)) {
-            DrawSceneObjectMask(*go, ctx);
+        if (auto* go = in.view.scene.GetGameObject(*id)) {
+            DrawSceneObjectMask(*go, in);
         }
     }
 }
 
 }
 
-void ExecuteSelectionMaskPass(renderer::PassResources& res, const RenderViewInputs& ctx, renderer::RenderPassOutputs& out)
+bool SelectionMaskPass::IsEnabled(const Plan& plan) const
 {
-    if (!ctx.selectionOutlineEnabled) {
-        return;
-    }
-
-    auto& r = ctx.commands;
-    auto& resources = ctx.resources;
-    r.SetRenderTarget(res.Target(renderer::resname::SELECTION_MASK), resources);
-    r.Clear({ 0.0f, 0.0f, 0.0f, 0.0f });
-
-    assert(ctx.renderInputs && "RenderInputs must be extracted after skinning and before drawing");
-    DrawSelectedMeshMasks(*ctx.renderInputs, ctx);
-    DrawSelectedSceneMasks(ctx);
-
-    renderer::ExecuteInstanceSelection(renderer::GeometryDrawParts{ctx}, out);
-    renderer::ExecuteFiberSelectionMask(renderer::GeometryDrawParts{ctx}, out);
-    renderer::TerrainSelectionMaskSystem(renderer::ViewCore{ctx});
-    renderer::WaterSelectionMaskSystem(ctx, out);
-    render_view_detail::AppendUISelectionMaskIfEnabled(ctx);
-
-    r.SetRenderTarget(ctx.Res().Target(renderer::resname::HDR), resources);
+    // 選択の輪郭を描くビューだけ走る。
+    return plan.layout.selectionOutlineEnabled;
 }
 
-
-void SelectionMaskPass::Setup(renderer::PassBuilder& builder, const RenderViewInputs& ctx) const
+void SelectionMaskPass::Setup(renderer::PassBuilder& builder, const Plan& plan) const
 {
     builder.Read(renderer::resname::HDR).Write(renderer::resname::SELECTION_MASK);
-    if (ctx.waterMediumPlanned && ctx.resourceRegistry.Target(renderer::resname::WATER_MEDIUM_ATLAS).IsValid()) {
+    if (plan.water.waterMediumPlanned) {
         builder.Read(renderer::resname::WATER_MEDIUM_ATLAS)
                .ReadBlackboardIfWritten(renderer::bbkey::WATER_MEDIUM_INVALIDATED);
     }
 }
 
-bool SelectionMaskPass::IsEnabled(const RenderViewInputs& ctx) const
+void SelectionMaskPass::Run(renderer::PassResources& res, const Inputs& in, renderer::RenderPassOutputs& out)
 {
-    return ctx.selectionOutlineEnabled;
-}
+    const renderer::ViewCore& core = in.core;
+    auto& r = core.Commands();
+    r.SetRenderTarget(res.Target(renderer::resname::SELECTION_MASK), core.Resources());
+    r.Clear({ 0.0f, 0.0f, 0.0f, 0.0f });
 
-void SelectionMaskPass::Execute(renderer::PassResources& resources, const RenderViewInputs& ctx, renderer::RenderPassOutputs& out)
-{
-    ExecuteSelectionMaskPass(resources, ctx, out);
+    const auto& renderInputs = core.PassInputs().renderInputs;
+    assert(renderInputs && "RenderInputs must be extracted after skinning and before drawing");
+    DrawSelectedMeshMasks(*renderInputs, in);
+    DrawSelectedSceneMasks(in);
+
+    const renderer::GeometryDrawParts parts{core, in.resources, in.environment, in.access};
+    renderer::ExecuteInstanceSelection(parts, out);
+    renderer::ExecuteFiberSelectionMask(parts, out);
+    renderer::TerrainSelectionMaskSystem(core);
+    renderer::WaterSelectionMaskSystem(parts, in.water, in.ssr, out);
+    render_view_detail::AppendUISelectionMaskIfEnabled(in.view, core, in.layout, in.selection);
+
+    r.SetRenderTarget(res.Target(renderer::resname::HDR), core.Resources());
 }
 }

@@ -22,6 +22,7 @@
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Features/Geometry/Surfaces/WaterRenderPass.hpp>
+#include <Graphics/Features/Geometry/GeometryDrawParts.hpp>
 #include <Graphics/Features/Geometry/Surfaces/WaterDetailNoise.hpp>
 #include <Graphics/Features/Geometry/Surfaces/WaterMediumResources.hpp>
 #include <Graphics/Features/Geometry/Surfaces/WaterMediumAtlasPass.hpp>
@@ -991,7 +992,7 @@ protected:
         device.SetRenderTarget(m_selectionTarget, resources);
         device.Clear({0, 0, 0, 0});
         device.ClearDepth();
-        renderer::WaterSelectionMaskSystem(context, outputs);
+        renderer::WaterSelectionMaskSystem(renderer::GeometryDrawParts{context}, context, context.settings.ssr, outputs);
         device.SetRenderTarget({}, resources);
         device.EndFrame();
         std::vector<float> pixels;
@@ -1071,7 +1072,7 @@ protected:
         device.SetRenderTarget(m_selectionTarget, resources);
         device.Clear({0, 0, 0, 0});
         device.ClearDepth();
-        renderer::WaterSelectionMaskSystem(context, outputs);
+        renderer::WaterSelectionMaskSystem(renderer::GeometryDrawParts{context}, context, context.settings.ssr, outputs);
         device.SetRenderTarget({}, resources);
         device.EndFrame();
         std::vector<float> pixels;
@@ -1204,7 +1205,7 @@ protected:
                 device.Clear({0, 0, 0, 0});
                 device.ClearDepth();
                 context.selectionOutlineEnabled = true;
-                renderer::WaterSelectionMaskSystem(context, outputs);
+                renderer::WaterSelectionMaskSystem(renderer::GeometryDrawParts{context}, context, context.settings.ssr, outputs);
             }
         }
         device.SetRenderTarget({}, resources);

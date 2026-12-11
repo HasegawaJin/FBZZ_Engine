@@ -40,10 +40,11 @@ const Camera& OcclusionCamera(const ViewVisibility& view)
 
 
 /// @brief 遮蔽判定に使うカメラ定数。検証用の別カメラは描画しないので、描画の TAA ジッターを掛けない。
-PerFrameCB MakeOcclusionFrameCB(const RenderViewInputs& ctx)
+PerFrameCB MakeOcclusionFrameCB(const ViewVisibility& visibility)
 {
-    return ctx.occlusionCamera ? MakeCameraFrameCB(*ctx.occlusionCamera, 0.0f, 0.0f)
-        : MakeCameraFrameCB(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
+    const RenderViewLayout& layout = visibility.core.Layout();
+    return visibility.occlusion.occlusionCamera ? MakeCameraFrameCB(*visibility.occlusion.occlusionCamera, 0.0f, 0.0f)
+        : MakeCameraFrameCB(visibility.core.GetCamera(), layout.taaJitterNdcX, layout.taaJitterNdcY);
 }
 
 std::array<uint32_t, 96> CaptureOcclusionView(const ViewVisibility& view)
@@ -104,11 +105,11 @@ std::array<uint32_t, 96> CaptureOcclusionView(const ViewVisibility& view)
     return result;
 }
 
-const RenderMaterial* MeshOcclusionMaterial(const RenderViewInputs& ctx, const RenderMeshItem& item)
+const RenderMaterial* MeshOcclusionMaterial(const ViewVisibility& visibility, const RenderMeshItem& item)
 {
     // このメッシュ項目の材質が、遮蔽判定用の深度を作る対象として使えるかを調べ、使えるなら材質を返し、使えないなら nullptr を返す。
     // 描画経路 (GBuffer か Forward か) と、そのパスが有効かを調べる。透明な物や、不透明でない・深度バイアスのある材質は遮蔽物にしない。
-    const auto route = ResolveGeometryRoute(item.material.capabilities, ctx.isDeferred);
+    const auto route = ResolveGeometryRoute(item.material.capabilities, visibility.core.Layout().isDeferred);
     if (route != GeometryRoute::GBuffer && route != GeometryRoute::ForwardOpaque) {
         return nullptr;
     }
@@ -132,12 +133,12 @@ const RenderMaterial* MeshOcclusionMaterial(const RenderViewInputs& ctx, const R
     return &material;
 }
 
-bool UsesClusteredDepth(const RenderViewInputs& ctx, const RenderObject& object, const RenderMeshItem& item)
+bool UsesClusteredDepth(const ViewVisibility& visibility, const RenderObject& object, const RenderMeshItem& item)
 {
     // このメッシュ項目が、クラスター LOD (メッシュを小さな塊 (クラスター) に分け、距離に応じて粗さを変える方式) の GBuffer 経路で描かれるかを返す。
     // この経路の深度は別の処理が作るので、ここでの深度の描画からは外す。
-    return ctx.settings.geometry.drawMode == GeometryDrawMode::MESH_SHADER && ctx.frustumCullingEnabled
-        && ctx.isDeferred && ctx.info.SupportsMeshShaders()
+    return visibility.geometry.drawMode == GeometryDrawMode::MESH_SHADER && visibility.culling.frustumCullingEnabled
+        && visibility.core.Layout().isDeferred && visibility.core.Info().SupportsMeshShaders()
         && ResolveGeometryRoute(item.material.capabilities, true) == GeometryRoute::GBuffer
         && CanUseGBufferClusterLod(object, item);
 }
@@ -200,14 +201,14 @@ bool ReadOccluderMesh(ResourceManager& resources, const RenderMeshItem& item, Oc
 } // namespace
 
 /// @brief 内接球のない静的メッシュから、CPU の色パスが描く面の深度を登録する。
-void RasterMeshOccluder(const RenderViewInputs& ctx, const RenderObject& object, const RenderMeshItem& item,
+void RasterMeshOccluder(const ViewVisibility& visibility, const RenderObject& object, const RenderMeshItem& item,
     const WorldBounds& bounds, ResourceHandle<ShaderTag> shader, OccluderMeshScratch& scratch)
 {
     // 内接球 (形状の内側にぴったり収まる球。無い形状もある) を持たない静的メッシュを、CPU 描画の深度画像へ三角形として直接書き込む (ラスタライズ)。
     // 十分に大きい物だけを対象にし、書いた深度は後続の可視判定 (TestAndRaster) で「隠れているか」の判定に使われる。
     // CPU 描画モードで遮蔽器があり、滝ではない物だけを対象にする。
-    auto* const culler = ctx.occlusionCuller;
-    if (!culler || ctx.settings.geometry.drawMode != GeometryDrawMode::CPU || object.waterfallFarIndexStart != 0) {
+    auto* const culler = visibility.occlusion.occlusionCuller;
+    if (!culler || visibility.geometry.drawMode != GeometryDrawMode::CPU || object.waterfallFarIndexStart != 0) {
         return;
     }
     if (!std::isfinite(bounds.radius) || bounds.radius <= 0) {
@@ -222,8 +223,9 @@ void RasterMeshOccluder(const RenderViewInputs& ctx, const RenderObject& object,
 
     // 画面上の大きさ (深度画像のセル数) を概算する。小さすぎる物はセルをほとんど埋められないので、三角形の予算を大きい遮蔽物へ回す。
     // ごく小さい投影はセルを十分に埋めにくいため、大きい遮蔽物へ三角形予算を使う。
-    const Camera& occlusionCamera = OcclusionCamera(ViewVisibility{ctx});
-    const math::Vector3 occlusionForward = ctx.occlusionCamera ? occlusionCamera.GetForward() : ctx.cullCameraForward;
+    const Camera& occlusionCamera = OcclusionCamera(visibility);
+    const math::Vector3 occlusionForward = visibility.occlusion.occlusionCamera
+        ? occlusionCamera.GetForward() : visibility.culling.cullCameraForward;
     const float viewDepth = math::Vector3::Dot(bounds.center - occlusionCamera.m_position, occlusionForward);
     const float nearestDepth = IsOrthographicProjection(occlusionCamera.m_projection)
         ? 1.0f : std::max(viewDepth - bounds.radius, occlusionCamera.m_near);
@@ -237,10 +239,11 @@ void RasterMeshOccluder(const RenderViewInputs& ctx, const RenderObject& object,
     // 資源の取得では待ちが入り、その間に別のビューが同じ遮蔽器を初期化 (深度を消去) する場合がある。初期化の回数を前後で比べ、変わっていたら書き込まない。
     // 資源の解決中に別ビューが同じ遮蔽器を初期化した場合、そこへ書き込まない。
     const uint64_t depthResetCount = culler->GetDepthResetCount();
-    if (!ctx.resources.Get(shader) || !ReadOccluderMesh(ctx.resources, item, scratch)) {
+    ResourceManager& resources = visibility.core.Resources();
+    if (!resources.Get(shader) || !ReadOccluderMesh(resources, item, scratch)) {
         return;
     }
-    if (ctx.occlusionCuller != culler || culler->GetDepthResetCount() != depthResetCount) {
+    if (visibility.occlusion.occlusionCuller != culler || culler->GetDepthResetCount() != depthResetCount) {
         return;
     }
 

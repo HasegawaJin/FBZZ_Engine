@@ -4,6 +4,7 @@
 /// @date    2026-10-21
 #include <TestKit/TestKit.hpp>
 #include "../../../../Graphics/Fixtures/EmptyOwnerFixture.hpp"
+#include "../../../../Graphics/Fixtures/PassRunFixture.hpp"
 #include <TestKit/Engine/MaterialAuthoring.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Scene/Components/VFX/FiberComponent.hpp>
@@ -746,7 +747,8 @@ protected:
             r::ExecuteFiberGBufferPass(r::GeometryDrawParts{context}, outputs);
             if (deferred) {
                 r::ExecuteDeferredDepthCopyPass(r::ViewCore{context}, r::ReadPart<r::CommonRenderResources>(context));
-                r::ExecuteDeferredLightingPass(context, outputs);
+                r::DeferredLightingPass lightingPass;
+                renderer_test::ExecutePassOutsideGraph(lightingPass, context, outputs);
             } else {
                 device.SetRenderTarget(color, resources);
                 device.Clear({0, 0, 0, 0});

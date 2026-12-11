@@ -114,12 +114,18 @@ struct OcclusionPreparationStamp {
     uint64_t resourceFrame = 0; ///< 遮蔽を準備した資源のフレーム番号。
 };
 
+/// @brief GPU 遮蔽を使う見込みの計画。パスの計画 (IsEnabled・Setup) が読めるよう、値だけの小さな型に分けた。
+/// @note RenderOcclusionState の基底。RenderPipeline (CollectEnabledSetups) だけが書く。
+struct RenderGpuOcclusionPlan {
+    bool gpuOcclusionEnabled = false; ///< GPU 遮蔽に必要な資源とパス構成がそろっているかどうか。
+};
+
 /// @brief CPU・GPU 遮蔽カリングの準備状態と、準備時の同一性照合用の記録。
 /// @note RenderViewInputs が束ねる基底型の 1 つ。メンバー名は束ねる前と同じ (準備の記録だけ OcclusionPreparationStamp にまとめた)。
+/// @note 計画が読む gpuOcclusionEnabled は基底の RenderGpuOcclusionPlan にある (この型は shared_ptr・vector を持ち、計画の部品にできないため)。
 /// @see Docs/design/graphics-library.md
-struct RenderOcclusionState {
+struct RenderOcclusionState : RenderGpuOcclusionPlan {
     OcclusionCuller*      occlusionCuller = nullptr; ///< 当該ビューの遮蔽を準備する借用カリング器。
-    bool gpuOcclusionEnabled = false; ///< GPU 遮蔽に必要な資源とパス構成がそろっているかどうか。
     bool gpuOcclusionTerrain = false; ///< このビューの CPU 地形深度を遮蔽の準備で参照できるかどうか。
     /// @note 遮蔽深度の準備完了と、メッシュ項目ごとの作業領域 (間接引数への対応・遮蔽物の候補・統計の計上済み) は Execute の結果なので、ブラックボード (OcclusionBlackboardKeys.hpp) が持つ。
     OcclusionPreparationStamp occlusionPrepared; ///< 遮蔽を準備したときの条件の記録。PrepareViewOcclusion だけが書く。

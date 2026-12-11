@@ -207,37 +207,16 @@ void InstanceSetSubmitter::BindForwardInputs(DrawCall& draw,const RenderInstance
     draw.constantBuffers[cb::MATERIAL]=material.paramsBuffer;
     draw.constantBuffers[cb::LIGHT]=core.Owner<CommonRenderResources>().lightCB;
     draw.constantBuffers[cb::SHADOW]=core.Owner<ShadowResources>().shadowCB;
-    if (m_plan.pass != InstancePass::CAPTURE) {
-        BindForwardShadingResources(draw, m_parts);
-        draw.textures[srv::SHADOW] = m_resources.RenderTargets().GetDepthTexture(core.Res().Target(resname::SHADOW_MAP));
+    if (m_plan.pass == InstancePass::CAPTURE) {
+        // 撮影のパスは、通常のメッシュの撮影と同じ束縛 (撮影用の影・メインビューのテクスチャを外す・面撮影の IBL) を使う。
+        BindProbeCaptureLightingResources(draw, m_parts);
+        return;
     }
+    BindForwardShadingResources(draw, m_parts);
+    draw.textures[srv::SHADOW] = m_resources.RenderTargets().GetDepthTexture(core.Res().Target(resname::SHADOW_MAP));
     draw.textures[srv::IBL_IRRADIANCE]=m_parts.environment.iblIrradiance;
     draw.textures[srv::IBL_PREFILTER]=m_parts.environment.iblPrefilter;
     draw.textures[srv::IBL_BRDF_LUT]=core.Owner<SkyResources>().iblBrdfLut;
-    if (m_plan.pass==InstancePass::CAPTURE) {
-        BindCaptureInputs(draw);
-    }
-}
-
-void InstanceSetSubmitter::BindCaptureInputs(DrawCall& draw) const
-{
-    // 撮影のパスでは、撮影用の影の定数を使い、メインビューの影・画面空間の効果に使うテクスチャを外す。メインビューの影のテクスチャを読むと、撮影の絵が、メインの画面に依存してしまうため。
-    const ViewVisibility& visibility = m_parts.visibility;
-    const ViewCore& core = visibility.core;
-    const auto& probeCapture = core.Owner<ProbeCaptureResources>();
-    draw.constantBuffers[cb::SHADOW]=probeCapture.reflectionProbeCaptureShadowCB;
-    BindForwardShadingResources(draw,m_parts,true);
-    draw.constantBuffers[cb::PUNCTUAL_SHADOW]=probeCapture.reflectionProbeCapturePunctualCB;
-    for (uint32_t slot : {8u,16u,17u,18u,23u,24u,28u,31u}) {
-        draw.textures[slot]={};
-    }
-    // 鏡などの面撮影は、通常のメッシュと同じく主ビューの IBL と画面空間の項を切った b8 で照らす。
-    if (m_parts.environment.surfaceCaptureAdvancedCB.IsValid()) {
-        draw.constantBuffers[cb::ADVANCED_GRAPHICS]=m_parts.environment.surfaceCaptureAdvancedCB;
-        draw.textures[srv::IBL_IRRADIANCE]=m_parts.environment.iblIrradiance;
-        draw.textures[srv::IBL_PREFILTER]=m_parts.environment.iblPrefilter;
-        draw.textures[srv::IBL_BRDF_LUT]=core.Owner<SkyResources>().iblBrdfLut;
-    }
 }
 
 bool InstanceSetSubmitter::BindInstancing(const SetDraw& set,const RenderInstancePart& part,uint32_t partIndex,DrawCall& draw) const

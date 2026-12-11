@@ -566,22 +566,30 @@ void ExecuteFiberGeometry(const GeometryDrawParts& parts, RenderPassOutputs& out
     }
 }
 }
-void FiberRenderPass::Setup(PassBuilder& builder, const RenderViewInputs& ctx) const
+void FiberRenderPass::Setup(PassBuilder& builder, const Plan& plan) const
 {
     // フレームグラフへ、このパスが読み書きする資源を宣言する。HDR は読み書き、影・点光源影・ライトクッキーは読み取り。
     // 水媒質が計画されていれば水のアトラスも読み、画面空間のオクルージョン (AO) の読み取りも宣言する。
     builder.ReadWrite(resname::HDR).Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP).Read(resname::LIGHT_COOKIE_ATLAS);
-    if (ctx.waterMediumPlanned) {
+    if (plan.water.waterMediumPlanned) {
         builder.Read(resname::WATER_MEDIUM_ATLAS).ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED);
     }
-    DeclareScreenSpaceOcclusionReads(builder, ctx);
+    DeclareScreenSpaceOcclusionReads(builder, plan.screenSpace, plan.contactShadow);
 }
 
-bool FiberRenderPass::IsEnabled(const RenderViewInputs& ctx) const
+bool FiberRenderPass::IsEnabled(const Plan& plan) const
 {
-    // 描く繊維があるときだけこのパスを有効にする。
-    return ctx.renderInputs && !ctx.renderInputs->View().fibers.empty();
+    // 描く繊維があるときだけこのパスを有効にする。繊維の有無はビューを組む側が 1 回だけ数えて fibersPresent へ載せている。
+    return plan.fibers.fibersPresent;
 }
+
+void FiberRenderPass::Run(PassResources&, const Inputs& in, RenderPassOutputs& out)
+{
+    // 繊維を HDR へ描く。
+    ExecuteFiberPass(in.Parts(), out);
+}
+
+FBZZ_DEFINE_PASS_WITH(FiberRenderPass, FBZZ_GRAPHICS_API);
 void ExecuteFiberSelectionMask(const GeometryDrawParts& parts, RenderPassOutputs& out)
 {
     // エディターの選択アウトライン用マスクへ、選択中の繊維を描く。

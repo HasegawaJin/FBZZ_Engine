@@ -70,12 +70,13 @@ void GatherObjectItems(const RenderInputs& input, const RenderObject& object, fl
 
 /// @brief 描くメッシュ項目を集める。見えない物体は除く。DETAILED なら可視判定の時間を測る。
 template<bool DETAILED>
-void GatherForwardOpaque(const RenderViewInputs& ctx, RenderPassOutputs& out, const RenderInputs& input, ForwardLists& lists, ForwardTimings& timings)
+void GatherForwardOpaque(const ViewVisibility& visibility, RenderPassOutputs& out, const RenderInputs& input, ForwardLists& lists, ForwardTimings& timings)
 {
+    const ViewCore& core = visibility.core;
     // 同じ距離のときの順序が以前と変わらないよう、静的な物を先に、スキンドを後に集める。
     for (bool skinned : { false, true }) {
         for (const auto& object : input.Objects()) {
-            if (object.skinned != skinned || !object.colorEligible || !MatchesView(ctx.cullingMask, object)) {
+            if (object.skinned != skinned || !object.colorEligible || !MatchesView(core.CullingMask(), object)) {
                 continue;
             }
             if (!skinned && !HasColorGeometry(input.items[object.firstItem])) {
@@ -87,12 +88,12 @@ void GatherForwardOpaque(const RenderViewInputs& ctx, RenderPassOutputs& out, co
                 visibilityBegin = std::chrono::steady_clock::now();
             }
             // 物体が見えるか (視錐台・距離・遮蔽による判定) を調べる。遮蔽の GPU 判定が視錐台も見る物は、CPU では視錐台で落とさない。
-            const bool visible = IsRenderObjectVisible(ViewVisibility{ctx}, out, object, CullsFrustumOnGpu(ctx, object));
+            const bool visible = IsRenderObjectVisible(visibility, out, object, CullsFrustumOnGpu(visibility, object));
             if constexpr (DETAILED) {
                 timings.cullingMs += ElapsedMs(visibilityBegin);
             }
             if (visible) {
-                GatherObjectItems(input, object, (object.sortPosition - ctx.camera.m_position).LengthSq(), lists);
+                GatherObjectItems(input, object, (object.sortPosition - core.GetCamera().m_position).LengthSq(), lists);
             }
         }
     }
@@ -100,7 +101,7 @@ void GatherForwardOpaque(const RenderViewInputs& ctx, RenderPassOutputs& out, co
 
 /// @brief 一覧を提出するときの共通の入力。
 struct ForwardSubmitScope {
-    const RenderViewInputs& ctx; ///< 描画の文脈。
+    const GeometryDrawParts& parts; ///< 描画先・設定・環境・資源を読む部品の束。
     RenderPassOutputs& out; ///< 統計と提出数の書き込み先。
     const RenderInputs& input; ///< 描画データ。
     ResourceHandle<StructuredBufferTag> arguments; ///< GPU 遮蔽の描画引数。無効なら使わない。
@@ -112,31 +113,32 @@ struct ForwardSubmitScope {
 template<bool DETAILED>
 void SubmitForwardEntry(ForwardSubmitScope& scope, const Entry& entry)
 {
-    auto& ctx = scope.ctx;
+    const ViewVisibility& visibility = scope.parts.visibility;
+    const ViewCore& core = visibility.core;
     auto& out = scope.out;
     if (!entry.item->material.valid || !entry.item->material.shader.IsValid()) {
         return;
     }
     if (!scope.bindings) {
-        scope.bindings = ForwardPassBindings(GeometryDrawParts{ctx});
+        scope.bindings = ForwardPassBindings(scope.parts);
     }
     std::chrono::steady_clock::time_point begin;
     if constexpr (DETAILED) {
         begin = std::chrono::steady_clock::now();
     }
     const auto constants = ObjectConstants(*entry.object);
-    ctx.resources.Update(ReadPart<CommonRenderResources>(ctx).objectCB, &constants, sizeof(constants));
+    core.Resources().Update(core.Owner<CommonRenderResources>().objectCB, &constants, sizeof(constants));
     std::chrono::steady_clock::time_point uploaded;
     if constexpr (DETAILED) {
         uploaded = std::chrono::steady_clock::now();
     }
-    auto draw = ForwardDrawWithBindings(ViewVisibility{ctx}, *entry.object, *entry.item, *scope.bindings);
-    (void)BindMeshOcclusionArguments(ctx, out, scope.input, entry.item - scope.input.items.data(), scope.arguments, draw);
+    auto draw = ForwardDrawWithBindings(visibility, *entry.object, *entry.item, *scope.bindings);
+    (void)BindMeshOcclusionArguments(visibility, out, scope.input, entry.item - scope.input.items.data(), scope.arguments, draw);
     std::chrono::steady_clock::time_point prepared;
     if constexpr (DETAILED) {
         prepared = std::chrono::steady_clock::now();
     }
-    SubmitCounted(ViewCore{ctx}, out, draw);
+    SubmitCounted(core, out, draw);
     if constexpr (DETAILED) {
         const auto submitted = std::chrono::steady_clock::now();
         scope.timings.objectUploadMs += std::chrono::duration<double, std::milli>(uploaded - begin).count();
@@ -156,37 +158,40 @@ void SubmitForwardEntries(ForwardSubmitScope& scope, const std::vector<Entry>& e
 
 }
 
-void ExecuteForwardPasses(const RenderViewInputs& ctx, RenderPassOutputs& out)
+void ForwardOpaquePass::Run(PassResources&, const Inputs& in, RenderPassOutputs& out)
 {
     // Forward 描画 (材質のシェーダーが、ライティングまで 1 回で計算して色を描く方式) の不透明パス。HDR バッファへ直接、不透明な物を描く。
     // 見えるメッシュを集めて、描画キューと距離で並べ、順に提出する。Forward 方式のフレームでは、描画の中心となるパス。
-    // 資源の読み込み中にコールバックが ctx.renderInputs を差し替えることがある。この関数で作る一覧が壊れないよう、描画データの持ち主を手元で握っておく。
-    const auto sceneOwner = ctx.renderInputs;
-    auto& resources = ctx.resources;
-    const auto& common = ReadPart<CommonRenderResources>(ctx);
-    const auto& input = sceneOwner ? *sceneOwner : SceneInput(ctx);
-    const auto arguments = ctx.gpuOcclusionEnabled
-        ? ctx.Res().Blackboard(bbkey::OCCLUSION_ARGUMENTS_BUFFER) : ResourceHandle<StructuredBufferTag>{};
+    // 資源の読み込み中にコールバックが renderInputs を差し替えることがある。この関数で作る一覧が壊れないよう、描画データの持ち主を手元で握っておく。
+    const GeometryDrawParts parts{in.core, in.view, in.environment, in.access};
+    const ViewVisibility& visibility = parts.visibility;
+    const ViewCore& core = in.core;
+    ResourceManager& resources = core.Resources();
+    const auto& common = core.Owner<CommonRenderResources>();
+    const auto sceneOwner = core.PassInputs().renderInputs;
+    const auto& input = sceneOwner ? *sceneOwner : SceneInput(core.PassInputs());
+    const auto arguments = visibility.occlusion.gpuOcclusionEnabled
+        ? core.Res().Blackboard(bbkey::OCCLUSION_ARGUMENTS_BUFFER) : ResourceHandle<StructuredBufferTag>{};
     // 描き込み先を HDR バッファにして、カメラの設定どおりに消去する。続いて、カメラ・ライト・影の定数を GPU へ書き込む。
-    ctx.commands.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
-    ClearForCamera(ctx.commands, ctx.camera);
-    const auto frame = MakeCameraFrameCB(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
+    core.Commands().SetRenderTarget(core.Res().Target(resname::HDR), resources);
+    ClearForCamera(core.Commands(), core.GetCamera());
+    const auto frame = MakeCameraFrameCB(core.GetCamera(), core.Layout().taaJitterNdcX, core.Layout().taaJitterNdcY);
     resources.Update(common.frameCB, &frame, sizeof(frame));
-    resources.Update(common.lightCB, &ctx.Lighting().lightData, sizeof(renderer::LightConstantsCB));
-    UpdateShadowConstants(ViewCore{ctx}, ctx.settings.shadow);
-    UpdatePunctualShadowConstants(ViewCore{ctx}, ctx.settings.shadow);
+    resources.Update(common.lightCB, &core.PassInputs().Lighting().lightData, sizeof(renderer::LightConstantsCB));
+    UpdateShadowConstants(core, in.shadow);
+    UpdatePunctualShadowConstants(core, in.shadow);
     // 静的なメッシュとスキンド (骨で変形する) メッシュを、別々の一覧に集める。
     ForwardLists lists;
-    ForwardSubmitScope scope{ctx, out, input, arguments, std::nullopt, {}};
+    ForwardSubmitScope scope{parts, out, input, arguments, std::nullopt, {}};
     // 詳細な計測が要求されているときだけ、段階ごとの時間も測る。DETAILED というテンプレート引数で、計測しないときは時計を呼ぶコードが丸ごと無くなる。
     const bool detailed = profiler::Profiler::IsEnabled()
         && profiler::Profiler::GetRequestedCaptureFilter().scope == "ForwardOpaque";
     const auto gatherProfile = profiler::Profiler::BeginScope({"ForwardOpaque::Gather", "Rendering"});
     if (detailed) {
-        GatherForwardOpaque<true>(ctx, out, input, lists, scope.timings);
+        GatherForwardOpaque<true>(visibility, out, input, lists, scope.timings);
     }
     else {
-        GatherForwardOpaque<false>(ctx, out, input, lists, scope.timings);
+        GatherForwardOpaque<false>(visibility, out, input, lists, scope.timings);
     }
     profiler::Profiler::EndScope(gatherProfile);
     // 描画キューの番号順に並べ、同じ番号の中では手前 (カメラに近い) から奥へ並べる。手前を先に描くと、奥の画素が深度テストで省かれ、塗りつぶしの無駄が減る。
@@ -211,14 +216,14 @@ void ExecuteForwardPasses(const RenderViewInputs& ctx, RenderPassOutputs& out)
         SubmitForwardEntries<false>(scope, lists.skinnedOpaque);
     }
     // 最後に、インスタンシングで描く物と、繊維 (風で揺れる細い物) を描く。Hi-Z (遮蔽判定用の深度の階層) があれば、隠れたインスタンスを省くために渡す。
-    const auto hierarchy = ReadViewGpuHiZ(ctx);
+    const auto hierarchy = ReadViewGpuHiZ(visibility);
     if (hierarchy.depths.IsValid()) {
-        ExecuteInstanceForward(GeometryDrawParts{ctx}, out, hierarchy);
+        ExecuteInstanceForward(parts, out, hierarchy);
     }
     else {
-        ExecuteInstanceForward(GeometryDrawParts{ctx}, out);
+        ExecuteInstanceForward(parts, out);
     }
-    ExecuteFiberPass(GeometryDrawParts{ctx}, out);
+    ExecuteFiberPass(parts, out);
     if (detailed) {
         // これらの合計値は、診断用の集計。段階の時間は重なり合っており (可視判定は収集の中に含まれる)、描画ごとの時計の呼び出しが、この実行の時間に影響する。
         profiler::Profiler::PushSample({"ForwardOpaque::CullingAggregate", "Rendering"}, scope.timings.cullingMs);
@@ -228,28 +233,24 @@ void ExecuteForwardPasses(const RenderViewInputs& ctx, RenderPassOutputs& out)
     }
 }
 
-void ForwardOpaquePass::Setup(PassBuilder& builder, const RenderViewInputs& ctx) const
+void ForwardOpaquePass::Setup(PassBuilder& builder, const Plan& plan) const
 {
     // 影・ライトクッキーを読み、HDR へ書くことを宣言する。GPU 遮蔽を使うときは Hi-Z と間接引数も読む。
     builder.Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP).Read(resname::LIGHT_COOKIE_ATLAS).Write(resname::HDR);
-    if (ctx.gpuOcclusionEnabled) {
+    if (plan.gpuOcclusion.gpuOcclusionEnabled) {
         builder.Read(OCCLUSION_HIZ, PassBuilder::Purpose::SHADER_READ).Read(OCCLUSION_DRAW_ARGUMENTS)
                .ReadBlackboardIfWritten(bbkey::OCCLUSION_HIZ_BUFFER).ReadBlackboardIfWritten(bbkey::OCCLUSION_ARGUMENTS_BUFFER);
         bbkey::DeclareOcclusionWorkspaceUse(builder);
     }
     // GBuffer プリパスが走ったフレームだけ画面空間の遮蔽が存在する。
     // 走っていないのに申告すると、誰も書かない名前を読むことになり Plan が落ちる。
-    if (ctx.gbufferDepthReady) {
-        DeclareScreenSpaceOcclusionReads(builder, ctx);
+    if (plan.layout.gbufferDepthReady) {
+        DeclareScreenSpaceOcclusionReads(builder, plan.screenSpace, plan.contactShadow);
     }
-    if (ctx.waterMediumPlanned) {
+    if (plan.water.waterMediumPlanned) {
         builder.Read(resname::WATER_MEDIUM_ATLAS).ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED);
     }
 }
 
-void ForwardOpaquePass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
-{
-    // Forward の不透明描画を実行する。
-    ExecuteForwardPasses(ctx, out);
-}
+FBZZ_DEFINE_PASS_WITH(ForwardOpaquePass, FBZZ_GRAPHICS_API);
 }

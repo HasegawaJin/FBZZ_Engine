@@ -33,47 +33,64 @@
 namespace fbzz::renderer {
 namespace {
 
-class OccluderDepthPass final : public IRenderPass {
+/// @brief 遮蔽用の深度 (オクルーダー深度) を描くパス。RenderPassWith で書いた。
+/// @note 計画 (IsEnabled・Setup) は GPU 遮蔽を使う見込みか (gpuOcclusionEnabled) だけを読む。
+class OccluderDepthPass final : public RenderPassWith<OccluderDepthPass> {
 public:
+    /// @brief 計画 (IsEnabled・Setup) が読む部品。
+    struct Plan {
+        const RenderGpuOcclusionPlan& gpuOcclusion; ///< GPU 遮蔽を使う見込みか。
+    };
+    /// @brief 記録 (Run) が読む部品。
+    struct Inputs {
+        const ViewCore& core; ///< 描画の記録・資源の管理器・可視性の束の元。
+        const RenderOcclusionState& occlusion; ///< 遮蔽判定に別カメラを使うか (occlusionCamera)。
+    };
+
     std::string_view Name() const override { return DEPTH_PREPASS; }
-    bool IsEnabled(const RenderViewInputs& ctx) const override { return ctx.gpuOcclusionEnabled; }
-    void Setup(PassBuilder& builder, const RenderViewInputs&) const override
+    bool IsEnabled(const Plan& plan) const { return plan.gpuOcclusion.gpuOcclusionEnabled; }
+    void Setup(PassBuilder& builder, const Plan&) const
     {
         builder.Write(OCCLUDER_DEPTH).SetAutoTarget(OCCLUDER_DEPTH)
                .WriteBlackboard(bbkey::OCCLUDER_DEPTH_READY).WriteBlackboard(bbkey::OCCLUDER_ITEMS);
     }
 
-    void Execute(PassResources& resources, const RenderViewInputs& ctx, RenderPassOutputs& out) override
+    void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out)
     {
         // 遮蔽用の深度 (オクルーダー深度) を作る。後の「隠れている物を描かない」判定 (オクルージョンカリング) で使う、簡易な深度画像。
         // 描画先が無い、またはビューの状態が古いときは何もしない。
+        const ViewCore& core = in.core;
+        const ViewVisibility visibility = core.Visibility();
         const auto target = resources.Target(OCCLUDER_DEPTH);
-        if (!ctx.resources.Get(target) || !IsViewOcclusionCurrent(ViewVisibility{ctx})) {
+        if (!core.Resources().Get(target) || !IsViewOcclusionCurrent(visibility)) {
             return;
         }
         // 深度を最も遠い値で塗りつぶしてから、地形と不透明メッシュの深度だけを描く (色は描かない)。
-        ctx.commands.ClearDepth();
-        const bool terrainSubmitted = DrawTerrainOccluderDepth(ViewVisibility{ctx}, out);
-        const bool meshSubmitted = DrawOpaqueOccluderDepth(ctx, out);
+        core.Commands().ClearDepth();
+        const bool terrainSubmitted = DrawTerrainOccluderDepth(visibility, out);
+        const bool meshSubmitted = DrawOpaqueOccluderDepth(visibility, out);
         // 何か描けたときだけ「深度が使える」という合図 (ブラックボード) を立てる。後続のパスはこの合図を見て実行を決める。
-        resources.Blackboard(bbkey::OCCLUDER_DEPTH_READY) = (terrainSubmitted || meshSubmitted) && IsViewOcclusionCurrent(ViewVisibility{ctx});
+        resources.Blackboard(bbkey::OCCLUDER_DEPTH_READY) = (terrainSubmitted || meshSubmitted) && IsViewOcclusionCurrent(visibility);
     }
 };
 
 /// @brief 遮蔽深度から Hi-Z (階層的な深度) を作るパス。RenderPassWith で書いた。
-/// @note Plan は持たない (IsEnabled が遮蔽の状態という Plan にできない部品を読むので、毎フレーム評価する)。
+/// @note 計画 (IsEnabled・Setup) は GPU 遮蔽を使う見込みか (gpuOcclusionEnabled) だけを読む。
 class OcclusionHiZPass final : public RenderPassWith<OcclusionHiZPass> {
 public:
-    /// @brief IsEnabled と記録 (Run) が読む部品。
+    /// @brief 計画 (IsEnabled・Setup) が読む部品。
+    struct Plan {
+        const RenderGpuOcclusionPlan& gpuOcclusion; ///< GPU 遮蔽を使う見込みか。
+    };
+    /// @brief 記録 (Run) が読む部品。
     struct Inputs {
         const ViewCore& core; ///< 描画の記録・資源の管理器・遮蔽の準備が今の条件か。
         const RenderViewLayout& layout; ///< Hi-Z の大きさと照合するビューの解像度。
-        const RenderOcclusionState& occlusion; ///< GPU 遮蔽が使えるか。
     };
 
     std::string_view Name() const override { return BUILD_OCCLUSION_HIZ; }
-    bool IsEnabled(const Inputs& in) const { return in.occlusion.gpuOcclusionEnabled; }
-    void Setup(PassBuilder& builder) const
+    bool IsEnabled(const Plan& plan) const { return plan.gpuOcclusion.gpuOcclusionEnabled; }
+    void Setup(PassBuilder& builder, const Plan&) const
     {
         builder.Read(OCCLUDER_DEPTH, PassBuilder::Purpose::SHADER_READ).Write(OCCLUSION_HIZ, PassBuilder::Purpose::UAV)
                .ReadBlackboardIfWritten(bbkey::OCCLUDER_DEPTH_READY)
@@ -99,11 +116,22 @@ public:
     }
 };
 
-class MeshOcclusionPass final : public IRenderPass {
+/// @brief 遮蔽の GPU 判定でメッシュごとの描画引数を作るパス。RenderPassWith で書いた。
+/// @note 計画 (IsEnabled・Setup) は GPU 遮蔽を使う見込みか (gpuOcclusionEnabled) だけを読む。
+class MeshOcclusionPass final : public RenderPassWith<MeshOcclusionPass> {
 public:
+    /// @brief 計画 (IsEnabled・Setup) が読む部品。
+    struct Plan {
+        const RenderGpuOcclusionPlan& gpuOcclusion; ///< GPU 遮蔽を使う見込みか。
+    };
+    /// @brief 記録 (Run) が読む部品。
+    struct Inputs {
+        const ViewCore& core; ///< 描画の記録・資源の管理器・可視性の束の元。
+    };
+
     std::string_view Name() const override { return CULL_OCCLUDED_MESHES; }
-    bool IsEnabled(const RenderViewInputs& ctx) const override { return ctx.gpuOcclusionEnabled; }
-    void Setup(PassBuilder& builder, const RenderViewInputs&) const override
+    bool IsEnabled(const Plan& plan) const { return plan.gpuOcclusion.gpuOcclusionEnabled; }
+    void Setup(PassBuilder& builder, const Plan&) const
     {
         builder.Read(OCCLUSION_HIZ, PassBuilder::Purpose::SHADER_READ)
             .Write(OCCLUSION_DRAW_ARGUMENTS, PassBuilder::Purpose::UAV)
@@ -113,11 +141,12 @@ public:
             .WriteBlackboard(bbkey::OCCLUSION_COUNTED)
             .WriteBlackboard(bbkey::OCCLUSION_ARGUMENTS_BUFFER);
     }
-    void Execute(PassResources& resources, const RenderViewInputs& ctx, RenderPassOutputs&) override
+    void Run(PassResources& resources, const Inputs& in, RenderPassOutputs&)
     {
         // 判定できなかったフレームに前回のハンドルが残らないよう、先に無効へ戻す。
         resources.Blackboard(bbkey::OCCLUSION_ARGUMENTS_BUFFER) = {};
-        CullOccludedMeshes(ctx, ReadViewGpuHiZ(ctx));
+        const ViewVisibility visibility = in.core.Visibility();
+        CullOccludedMeshes(visibility, ReadViewGpuHiZ(visibility));
     }
 };
 
@@ -148,7 +177,7 @@ void BuildForwardOpaque(RenderPipeline& pipeline, bool depthNormalPrepass)
     // フォワード方式 (物を描くとき同時にライティングも計算する方式) の不透明物パスを登録する。
     // depthNormalPrepass が true のときは、先に深度と法線だけを描いて AO などの画面空間の結果を用意し、本描画で読めるようにする。
     if (depthNormalPrepass) {
-        pipeline.AddPass<GBufferPass>(GBufferPassMode::DepthNormalPrepass);
+        pipeline.AddPass<DepthNormalPrepassPass>();
         // 地形も AO の遮蔽者・受け手になるためプリパスへ含める。
         pipeline.AddPass<TerrainGBufferPass>();
         // Forward は各材質が遮蔽を読むため、本描画前に結果を揃える。
@@ -172,13 +201,13 @@ void BuildDeferredOpaque(RenderPipeline& pipeline, const std::function<void()>& 
     // ディファード方式 (まず法線・色などを GBuffer に書き、あとで画面単位でまとめてライティングする方式) の不透明物パスを登録する。
     // 流れ: GBuffer 描画 -> 深度コピー -> 画面空間の遮蔽 -> ライティング -> 空と雲 -> フォワードで描く不透明物 -> 反射 (SSR)。
     // hybridScreenFirst が true のときは、レイトレーシング併用のため、先に基準の照明と SSR を済ませてから最終のライティングを行う。
-    pipeline.AddPass<GBufferPass>(GBufferPassMode::Deferred);
+    pipeline.AddPass<GBufferPass>();
     pipeline.AddPass<TerrainGBufferPass>();
     pipeline.AddPass<DeferredDepthCopyPass>();
     BuildScreenSpaceOcclusion(pipeline);
     if (hybridScreenFirst) {
         // SSR の入力は baseline の一度目の照明。最終 resolve の RT/SSR を循環参照しない。
-        pipeline.AddPass<DeferredLightingPass>(true);
+        pipeline.AddPass<ReflectionSourceLightingPass>();
         BuildSkyBackground(pipeline);
         pipeline.AddPass<SSRPass>();
     }
@@ -236,7 +265,11 @@ void BuildGeometryPipeline(RenderPipeline& pipeline, const renderer::OpaqueRende
 void BuildGeometryTransparency(RenderPipeline& pipeline, const renderer::OpaqueRenderPlan& plan)
 {
     // 半透明物 (ガラス・パーティクルなど) の描画パスを登録する。ディファードかどうかで描き方が少し変わる。
-    pipeline.AddPass<ForwardTransparentPass>(plan.UsesDeferredLighting());
+    if (plan.UsesDeferredLighting()) {
+        pipeline.AddPass<DeferredForwardTransparentPass>();
+        return;
+    }
+    pipeline.AddPass<ForwardTransparentPass>();
 }
 
 void BuildWaterComposition(RenderPipeline& pipeline)
@@ -248,7 +281,7 @@ void BuildWaterComposition(RenderPipeline& pipeline)
     pipeline.AddPass<VolumetricLightPass>();
     pipeline.AddPass<WaterCausticsPass>();
     pipeline.AddPass<WaterRenderPass>();
-    pipeline.AddPass<ForwardTransparentPass>(false, true);
+    pipeline.AddPass<WaterfallSurfacesPass>();
 }
 
 } // namespace fbzz::renderer

@@ -40,6 +40,7 @@ struct RenderViewInputs :
     RenderOcclusionState,
     RenderScreenSpaceState,
     RenderWaterState,
+    RenderFiberState,
     RenderShadowState,
     RenderEnvironmentState,
     RenderDebugDrawState {};

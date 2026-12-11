@@ -37,6 +37,7 @@
 #include <Graphics/Features/Geometry/DeferredForwardOpaquePass.hpp>
 #include <Graphics/Features/Geometry/ForwardOpaquePass.hpp>
 #include <Graphics/Features/Geometry/GBufferPass.hpp>
+#include "../../../../Graphics/Fixtures/PassRunFixture.hpp"
 #include <Graphics/Features/Geometry/Lighting/ShadowPass.hpp>
 #include <Graphics/Features/Geometry/MaterialPipelines.hpp>
 #include <Graphics/Features/Geometry/ViewOcclusion.hpp>
@@ -1835,7 +1836,8 @@ TEST_F(ShadowPreparationRenderTest, UsesCurrentPoseBoundsForSkinnedDirectionalAn
                 context.Lighting().punctualShadowViews[0].texelAngularSize = 0;
                 const auto before = m_backend.drawSubmits;
 
-                r::ExecuteShadowPass(context, outputs);
+                r::ShadowPass shadowPass;
+                renderer_test::ExecutePassOutsideGraph(shadowPass, context, outputs);
 
                 const uint32_t expected = boundsCase == 1 ? 0u : 1u;
                 EXPECT_EQ(m_backend.drawSubmits - before, expected);
@@ -2034,9 +2036,11 @@ TEST_F(MaterialExtractionSharingTest, FiltersOpaqueCoverageInForwardAndGBufferOc
             const auto before = m_backend.drawSubmits;
 
             if (gbuffer) {
-                r::ExecuteGBufferPass(context, outputs);
+                r::GBufferPass gbufferPass;
+                renderer_test::ExecutePassOutsideGraph(gbufferPass, context, outputs);
             } else {
-                r::ExecuteForwardPasses(context, outputs);
+                r::ForwardOpaquePass forwardPass;
+                renderer_test::ExecutePassOutsideGraph(forwardPass, context, outputs);
             }
 
             const bool provenOpaque = materialCase == 0 || materialCase == 19 || materialCase == 20 || materialCase == 23;
@@ -2128,7 +2132,8 @@ TEST_F(MaterialExtractionSharingTest, CpuOcclusionUsesTheDrawnSurfaceOfOpenOpaqu
         context.isDeferred = true;
         context.resourceRegistry.BindTarget("HDR", target);
         r::PrepareViewOcclusion(context);
-        r::ExecuteDeferredForwardOpaquePass(context, outputs);
+        r::DeferredForwardOpaquePass opaquePass;
+        renderer_test::ExecutePassOutsideGraph(opaquePass, context, outputs);
         counts.emplace_back(outputs.statsOcclusionCulled, outputs.statsDrawCalls);
     }
     const uint32_t allDraws = std::size(centers);

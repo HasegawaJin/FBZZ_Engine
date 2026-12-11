@@ -7,7 +7,8 @@
 #include <Graphics/Features/Geometry/GeometryDrawParts.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
-#include <Graphics/Frame/Passes/IRenderPass.hpp>
+#include <Graphics/Frame/Passes/RenderPassWith.hpp>
+#include <Graphics/Frame/View/Settings/AdvancedGraphicsSettings.hpp>
 #include <Graphics/Frame/RenderData/Effects/RenderFiberInput.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Graphics/RHI/Resources/Format.hpp>
@@ -26,13 +27,25 @@ FBZZ_GRAPHICS_API void SubmitFiberShadowCasters(const GeometryDrawParts& parts, 
                              const math::Frustum& lightFrustum);
 
 
-class FiberRenderPass final : public IRenderPass {
+/// @brief 繊維 (毛・草) を HDR へ描くパス。RenderPassWith で書いた。
+/// @note 計画 (IsEnabled・Setup) は、描く繊維があるか (ビューを組む側が数えた fibersPresent) と、水・画面空間の読み取りの見込みだけを読む。
+class FiberRenderPass final : public RenderPassWith<FiberRenderPass> {
 public:
+    /// @brief 計画 (IsEnabled・Setup) が読む部品。
+    struct Plan {
+        const RenderFiberState& fibers; ///< 描く繊維があるか (fibersPresent)。
+        const RenderWaterState& water; ///< 水の媒質アトラスを読む見込みか (waterMediumPlanned)。
+        const RenderScreenSpaceState& screenSpace; ///< 画面空間の AO を読む見込みか (ssaoEnabled・gtaoActive)。
+        const ContactShadowSettings& contactShadow; ///< 接触影の結果を読む見込みか (enabled)。
+    };
+    using Inputs = GeometryPassInputs;
+
     std::string_view Name() const override { return "FiberForward"; }
-    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderViewInputs& ctx) const override;
-    FBZZ_GRAPHICS_API bool IsEnabled(const RenderViewInputs& ctx) const override;
-    void Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out) override { ExecuteFiberPass(GeometryDrawParts{ctx}, out); }
+    FBZZ_GRAPHICS_API bool IsEnabled(const Plan& plan) const;
+    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const Plan& plan) const;
+    FBZZ_GRAPHICS_API void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
 };
+FBZZ_DECLARE_PASS_WITH(FiberRenderPass, FBZZ_GRAPHICS_API);
 
 } // namespace fbzz::renderer
 

@@ -49,7 +49,7 @@ using deferred_detail::MeshEntry;
 namespace {
 /// GBuffer パス 1 回ぶんの共有状態。メッシュ項目ごとの描画関数が、同じ値を読み書きするためにまとめる。
 struct GBufferPassState {
-    const RenderViewInputs& ctx;                          ///< 描画の文脈。
+    const GeometryDrawParts& parts;                       ///< 描画先・設定・環境・資源を読む部品の束。
     RenderPassOutputs& out;                         ///< 統計と提出数の書き込み先。
     const RenderInputs& input;                       ///< 描画するシーンの入力。
     ResourceHandle<StructuredBufferTag> arguments;   ///< GPU 遮蔽判定の描画引数。使わないビューでは無効。
@@ -65,12 +65,14 @@ struct GBufferPassState {
 };
 
 /// GPU インスタンシング (同じメッシュを 1 回の描画命令でまとめて描く方式) が視錐台カリングを GPU で行える条件。満たすなら、CPU の可視判定を一部省く。
-bool CanCullFrustumOnGpu(const RenderViewInputs& ctx, const RenderObject& object, bool skinned, bool hasOcclusionArguments)
+bool CanCullFrustumOnGpu(const ViewVisibility& visibility, const RenderObject& object, bool skinned, bool hasOcclusionArguments)
 {
+    const GeometrySettings& geometry = visibility.geometry;
+    const ViewCore& core = visibility.core;
     return !hasOcclusionArguments && !skinned && object.boundsRadius > 0 && object.lodDither == 0
-        && (ctx.settings.geometry.drawMode == GeometryDrawMode::GPU_INDIRECT
-            || ctx.settings.geometry.drawMode == GeometryDrawMode::GPU_INSTANCE_INDIRECT) && ctx.settings.geometry.gpuInstancing
-        && ctx.info.SupportsIndirectDraw() && ctx.resources.Get(ReadPart<DeferredResources>(ctx).gbufferInstancedShader);
+        && (geometry.drawMode == GeometryDrawMode::GPU_INDIRECT
+            || geometry.drawMode == GeometryDrawMode::GPU_INSTANCE_INDIRECT) && geometry.gpuInstancing
+        && core.Info().SupportsIndirectDraw() && core.Resources().Get(core.Owner<DeferredResources>().gbufferInstancedShader);
 }
 
 /// スキンド (骨で変形する) 項目が描けるか。材質が有効で、変形済み・準備済みの頂点か、頂点シェーダーでスキニングできる頂点が要る。
@@ -84,11 +86,12 @@ bool CanDrawSkinnedItem(const DeferredResources& deferred, const RenderMeshItem&
 /// GBuffer へ描くメッシュ項目を集める。見えない物 (カリングで外れる物)、GBuffer の経路ではない材質は除く。
 std::vector<MeshEntry> CollectGBufferQueue(const GBufferPassState& s, bool skinned)
 {
-    auto& ctx = s.ctx;
+    const ViewVisibility& visibility = s.parts.visibility;
+    const ViewCore& core = visibility.core;
     auto& out = s.out;
     std::vector<MeshEntry> queue;
     for (const auto& object : s.input.Objects()) {
-        if (object.skinned != skinned || !object.colorEligible || !MatchesView(ctx.cullingMask, object)) {
+        if (object.skinned != skinned || !object.colorEligible || !MatchesView(core.CullingMask(), object)) {
             continue;
         }
         if (!skinned) {
@@ -100,8 +103,8 @@ std::vector<MeshEntry> CollectGBufferQueue(const GBufferPassState& s, bool skinn
             ++out.statsTotalObjects;
         }
         // GPU インスタンシングか、遮蔽の GPU 判定が視錐台も見るときは、CPU は視錐台で落とさない。
-        const bool gpuFrustum = CanCullFrustumOnGpu(ctx, object, skinned, s.arguments.IsValid()) || CullsFrustumOnGpu(ctx, object);
-        if (!IsRenderObjectVisible(ViewVisibility{ctx}, out, object, gpuFrustum)) {
+        const bool gpuFrustum = CanCullFrustumOnGpu(visibility, object, skinned, s.arguments.IsValid()) || CullsFrustumOnGpu(visibility, object);
+        if (!IsRenderObjectVisible(visibility, out, object, gpuFrustum)) {
             continue;
         }
         for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
@@ -110,10 +113,10 @@ std::vector<MeshEntry> CollectGBufferQueue(const GBufferPassState& s, bool skinn
                 renderer::ResolveGeometryRoute(item.material.capabilities, true) != renderer::GeometryRoute::GBuffer) {
                 continue;
             }
-            if (skinned && !CanDrawSkinnedItem(ReadPart<DeferredResources>(ctx), item)) {
+            if (skinned && !CanDrawSkinnedItem(core.Owner<DeferredResources>(), item)) {
                 continue;
             }
-            queue.push_back({ &object, &item, (object.sortPosition - ctx.camera.m_position).LengthSq(),
+            queue.push_back({ &object, &item, (object.sortPosition - core.GetCamera().m_position).LengthSq(),
                 MakeMarkedGBufferParams(item.material) });
         }
     }
@@ -168,8 +171,9 @@ bool BindGBufferGeometry(const DeferredResources& deferred, const MeshEntry& ent
 void BindGBufferMaterial(GBufferPassState& s, InstanceBatcher& batcher, const MeshEntry& entry, DrawCall& dc)
 {
     const auto& material = entry.item->material;
-    dc.pipelineState = MaterialPipeline(ViewVisibility{s.ctx}, material);
-    dc.constantBuffers[cb::CAMERA] = ReadPart<CommonRenderResources>(s.ctx).frameCB;
+    const ViewCore& core = s.parts.visibility.core;
+    dc.pipelineState = MaterialPipeline(s.parts.visibility, material);
+    dc.constantBuffers[cb::CAMERA] = core.Owner<CommonRenderResources>().frameCB;
     if (!material.valid) {
         return;
     }
@@ -177,10 +181,10 @@ void BindGBufferMaterial(GBufferPassState& s, InstanceBatcher& batcher, const Me
     if (!s.parameterBuffer.IsValid() || params != s.boundParameters) {
         batcher.Flush();
         s.parameterBuffer = material.directGBufferParams && params == material.gbufferParams
-            && s.ctx.resources.Get(material.paramsBuffer) ? material.paramsBuffer
+            && core.Resources().Get(material.paramsBuffer) ? material.paramsBuffer
             : renderer::ResourceHandle<renderer::ConstantBufferTag>{};
         if (!s.parameterBuffer.IsValid()) {
-            s.ctx.resources.Update(s.materialCB, params.data(), params.size());
+            core.Resources().Update(s.materialCB, params.data(), params.size());
             s.parameterBuffer = s.materialCB;
         }
         s.boundParameters = params;
@@ -189,7 +193,7 @@ void BindGBufferMaterial(GBufferPassState& s, InstanceBatcher& batcher, const Me
 }
 
 /// 骨のパレット・風の定数・拡張グラフィックスの定数・材質のテクスチャを描画コールへ結び付ける。
-void BindGBufferObjectInputs(const RenderViewInputs& ctx, const MeshEntry& entry, bool skinned, DrawCall& dc)
+void BindGBufferObjectInputs(const GeometryDrawParts& parts, const MeshEntry& entry, bool skinned, DrawCall& dc)
 {
     // 頂点シェーダーでスキニングするなら、骨のパレットを渡す。葉が風で揺れる物には、風の定数も渡す。
     if (UsesVertexSkinning(*entry.item, skinned)) {
@@ -197,9 +201,9 @@ void BindGBufferObjectInputs(const RenderViewInputs& ctx, const MeshEntry& entry
         BindGpuBonePalette(dc, *entry.object);
     }
     if (entry.object->leafWindBoundsPadding > 0.0f) {
-        dc.constantBuffers[cb::POSTPROC] = MeshletWindFrame(ViewCore{ctx});
+        dc.constantBuffers[cb::POSTPROC] = MeshletWindFrame(parts.visibility.core);
     }
-    dc.constantBuffers[cb::ADVANCED_GRAPHICS] = ReadPart<RenderViewResources>(ctx).advancedGraphicsCB;
+    dc.constantBuffers[cb::ADVANCED_GRAPHICS] = parts.view.advancedGraphicsCB;
     // 材質のテクスチャ (色・法線など) をスロットへ結び付ける。
     const auto& material = entry.item->material;
     for (size_t i = 0; i < material.textures.size(); ++i) {
@@ -213,14 +217,15 @@ bool TrySubmitGBufferIndirect(GBufferPassState& s, InstanceBatcher& batcher, con
     if (!s.arguments.IsValid() || itemIndex >= s.occlusionArguments.size() || s.occlusionArguments[itemIndex] == UINT32_MAX) {
         return false;
     }
-    auto& ctx = s.ctx;
+    const ViewCore& core = s.parts.visibility.core;
     auto& out = s.out;
     batcher.Flush();
     const auto constants = ObjectConstants(*entry.object);
-    ctx.resources.Update(ReadPart<CommonRenderResources>(ctx).objectCB, &constants, sizeof(constants));
-    dc.constantBuffers[cb::OBJECT] = ReadPart<CommonRenderResources>(ctx).objectCB;
-    (void)BindMeshOcclusionArguments(ctx, out, s.input, itemIndex, s.arguments, dc);
-    SubmitCounted(ViewCore{ctx}, out, dc);
+    const auto objectCB = core.Owner<CommonRenderResources>().objectCB;
+    core.Resources().Update(objectCB, &constants, sizeof(constants));
+    dc.constantBuffers[cb::OBJECT] = objectCB;
+    (void)BindMeshOcclusionArguments(s.parts.visibility, out, s.input, itemIndex, s.arguments, dc);
+    SubmitCounted(core, out, dc);
     batcher.InvalidateObjectConstants();
     return true;
 }
@@ -229,12 +234,13 @@ bool TrySubmitGBufferIndirect(GBufferPassState& s, InstanceBatcher& batcher, con
 bool TrySubmitGBufferMeshlet(GBufferPassState& s, InstanceBatcher& batcher, const MeshEntry& entry, bool skinned, size_t itemIndex,
     const DrawCall& dc)
 {
-    auto& ctx = s.ctx;
+    const ViewVisibility& visibility = s.parts.visibility;
+    const ViewCore& core = visibility.core;
     auto& out = s.out;
     // メッシュ選択が失敗してもインスタンスが Hi-Z を使う場合、初期描画項目はインデックス付きの面を保持する。
-    const bool seeded = s.occluderDepthReady && ctx.renderInputs.get() == &s.input
+    const bool seeded = s.occluderDepthReady && core.PassInputs().renderInputs.get() == &s.input
         && itemIndex < s.occluderItems.size() && s.occluderItems[itemIndex];
-    if (seeded || ctx.settings.geometry.drawMode != GeometryDrawMode::MESH_SHADER) {
+    if (seeded || visibility.geometry.drawMode != GeometryDrawMode::MESH_SHADER) {
         return false;
     }
     renderer::DrawCall meshCall = dc;
@@ -244,16 +250,17 @@ bool TrySubmitGBufferMeshlet(GBufferPassState& s, InstanceBatcher& batcher, cons
         objectClusterView.skinDisplacement = entry.object->skinClusterDisplacement;
     }
     const MeshletDrawRequest meshRequest{s.frame.viewProjection, entry.object->world, MeshletDrawPass::GBUFFER,
-        *entry.item, skinned, ctx.frustumCullingEnabled, false,
+        *entry.item, skinned, visibility.culling.frustumCullingEnabled, false,
         clusterEligible ? &objectClusterView : nullptr, &s.clusterHierarchy};
-    if (!TryPrepareMeshletDraw(ctx.resources, ctx.info, ctx.resourceOps, meshRequest, meshCall)) {
+    if (!TryPrepareMeshletDraw(core.Resources(), core.Info(), core.ResourceOps(), meshRequest, meshCall)) {
         return false;
     }
     batcher.Flush();
-    const renderer::PerObjectCB objectCB = ObjectConstants(*entry.object);
-    ctx.resources.Update(ReadPart<CommonRenderResources>(ctx).objectCB, &objectCB, sizeof(objectCB));
-    meshCall.constantBuffers[cb::OBJECT] = ReadPart<CommonRenderResources>(ctx).objectCB;
-    SubmitMeshletDraw(ViewCore{ctx}, out, meshCall, MeshletDrawPass::GBUFFER);
+    const renderer::PerObjectCB objectConstants = ObjectConstants(*entry.object);
+    const auto objectCB = core.Owner<CommonRenderResources>().objectCB;
+    core.Resources().Update(objectCB, &objectConstants, sizeof(objectConstants));
+    meshCall.constantBuffers[cb::OBJECT] = objectCB;
+    SubmitMeshletDraw(core, out, meshCall, MeshletDrawPass::GBUFFER);
     batcher.InvalidateObjectConstants();
     return true;
 }
@@ -263,64 +270,94 @@ bool TrySubmitGBufferMeshlet(GBufferPassState& s, InstanceBatcher& batcher, cons
 void SubmitGBufferEntry(GBufferPassState& s, InstanceBatcher& batcher, const MeshEntry& entry, bool skinned)
 {
     renderer::DrawCall dc;
-    if (!BindGBufferGeometry(ReadPart<DeferredResources>(s.ctx), entry, skinned, dc)) {
+    if (!BindGBufferGeometry(s.parts.visibility.core.Owner<DeferredResources>(), entry, skinned, dc)) {
         return;
     }
     BindGBufferMaterial(s, batcher, entry, dc);
-    BindGBufferObjectInputs(s.ctx, entry, skinned, dc);
+    BindGBufferObjectInputs(s.parts, entry, skinned, dc);
     const size_t itemIndex = entry.item - s.input.items.data();
     if (TrySubmitGBufferIndirect(s, batcher, entry, itemIndex, dc)
         || TrySubmitGBufferMeshlet(s, batcher, entry, skinned, itemIndex, dc)) {
         return;
     }
     // どの経路にもならなかった項目は、バッチ処理器へ追加する。
-    const auto bounds = RenderBounds(s.ctx, *entry.object);
+    const auto bounds = RenderBounds(s.parts.visibility.culling, *entry.object);
     batcher.Add(dc, ObjectConstants(*entry.object), {bounds.center.x, bounds.center.y, bounds.center.z,
         bounds.radius > 0 ? bounds.radius : -1.0f});
+}
+
+/// 通常のメッシュとスキンド (骨で変形する) メッシュを、別々の組として集め、並べ、インスタンシングのバッチ処理器を通して提出する。
+void DrawGBufferMeshes(GBufferPassState& state, const DeferredResources& deferred)
+{
+    // 材質の値が同じ項目は、同じ定数バッファ (b2 のスロット) を共有して使う。前のグループの描画を確定してから中身を書き換えないと、描画前に値が変わってしまう。
+    // 整列済みの値グループは b2 を共有する。ビュー所有の代替バッファを更新する前に前グループの描画を確定し、キューの更新が入力バイト列を所有する。
+    // ネイティブ Submit は後続の順序付き更新より先に CB の内容を転送領域へ写す。材質スロットのバッファは変更しない。
+    /// @see Docs/design/runtime-workset-optimization.md GBuffer材質の同値共有。
+    // 通常のメッシュと、スキンド (骨で変形する) メッシュを別々の組として処理する。
+    const ViewVisibility& visibility = state.parts.visibility;
+    for (bool skinned : { false, true }) {
+        auto queue = CollectGBufferQueue(state, skinned);
+        SortGBufferQueue(queue, skinned);
+        // インスタンシングのバッチ処理器を用意する。同じ設定の描画を溜めて、まとめて 1 回で描く。
+        const auto gpuFrustum = math::Frustum::FromViewProjection(state.frame.viewProjection);
+        InstanceBatcher batcher(visibility, state.out, deferred.gbufferShader,
+            visibility.geometry.gpuInstancing ? deferred.gbufferInstancedShader : renderer::ResourceHandle<renderer::ShaderTag>{}, false, &gpuFrustum);
+        // 並べたメッシュ項目ごとに、描画コールを組み立てて提出する。
+        for (const auto& entry : queue) {
+            SubmitGBufferEntry(state, batcher, entry, skinned);
+        }
+        batcher.Flush();
+    }
 }
 }
 
 /// @name GBuffer パス
-void ExecuteGBufferPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
+void RecordGBufferPass(const GBufferPassInputs& in, RenderPassOutputs& out)
 {
     // GBuffer パス。Deferred 描画で、不透明なメッシュの色・法線・粗さなどを、画面と同じ大きさの複数のテクスチャ (GBuffer) へ書き込む。
     // 後のライティングパスが GBuffer を読み、画素ごとに光を計算する。フレームの描画の前半で 1 回実行される。
-    auto& resources = ctx.resources;
-    const auto& common = ReadPart<CommonRenderResources>(ctx);
-    const auto& deferred = ReadPart<DeferredResources>(ctx);
-    const auto sceneOwner = ctx.renderInputs;
-    const auto& input = sceneOwner ? *sceneOwner : SceneInput(ctx);
+    const GeometryDrawParts parts{in.core, in.view, in.environment, in.access};
+    const ViewVisibility& visibility = parts.visibility;
+    const ViewCore& core = in.core;
+    const RenderViewLayout& layout = core.Layout();
+    ResourceManager& resources = core.Resources();
+    const auto& common = core.Owner<CommonRenderResources>();
+    const auto& deferred = core.Owner<DeferredResources>();
+    const auto sceneOwner = core.PassInputs().renderInputs;
+    const auto& input = sceneOwner ? *sceneOwner : SceneInput(core.PassInputs());
     // GPU の遮蔽判定を使うビューでは、判定結果の描画引数と、遮蔽物を描いた項目の表を取り出しておく。使わないビューでは空の表を使う。
-    const auto arguments = ctx.isDeferred && ctx.gpuOcclusionEnabled
-        ? ctx.Res().Blackboard(bbkey::OCCLUSION_ARGUMENTS_BUFFER) : ResourceHandle<StructuredBufferTag>{};
+    const bool gpuOcclusion = visibility.occlusion.gpuOcclusionEnabled;
+    const auto arguments = layout.isDeferred && gpuOcclusion
+        ? core.Res().Blackboard(bbkey::OCCLUSION_ARGUMENTS_BUFFER) : ResourceHandle<StructuredBufferTag>{};
     // GPU 遮蔽の作業領域は、遮蔽を使うビューだけが引く。項目ごとのループの外で 1 度だけ参照を取る。
     const std::vector<uint32_t> noArguments;
     const std::vector<bool> noItems;
-    GBufferPassState state{ctx, out, input, arguments,
-        ctx.gpuOcclusionEnabled ? ctx.Res().Blackboard(bbkey::OCCLUSION_MESH_ARGUMENTS) : noArguments,
-        ctx.gpuOcclusionEnabled ? ctx.Res().Blackboard(bbkey::OCCLUDER_ITEMS) : noItems};
-    state.occluderDepthReady = ctx.gpuOcclusionEnabled && ctx.Res().Blackboard(bbkey::OCCLUDER_DEPTH_READY);
+    GBufferPassState state{parts, out, input, arguments,
+        gpuOcclusion ? core.Res().Blackboard(bbkey::OCCLUSION_MESH_ARGUMENTS) : noArguments,
+        gpuOcclusion ? core.Res().Blackboard(bbkey::OCCLUDER_ITEMS) : noItems};
+    state.occluderDepthReady = gpuOcclusion && core.Res().Blackboard(bbkey::OCCLUDER_DEPTH_READY);
     // 描き込み先を GBuffer に切り替え、全チャンネルを 0 で消去する。前フレームの内容が残らないようにするため。
-    ctx.commands.SetRenderTarget(ctx.Res().Target(resname::GBUFFER), resources);
-    ctx.commands.Clear({ 0.0f, 0.0f, 0.0f, 0.0f });
+    core.Commands().SetRenderTarget(core.Res().Target(resname::GBUFFER), resources);
+    core.Commands().Clear({ 0.0f, 0.0f, 0.0f, 0.0f });
     // カメラの定数 (ビュー・射影行列、TAA ジッター) を作る。メッシュシェーダー経路では、クラスターの LOD 判定に使うビュー情報も用意する。
-    state.frame = MakeCameraFrameCB(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
-    if (ctx.settings.geometry.drawMode == GeometryDrawMode::MESH_SHADER) {
-        state.clusterView = {ctx.camera.GetGpuProjectionMatrix() * state.frame.view, ctx.width, ctx.height};
-        if (ctx.isDeferred) {
-            state.clusterHierarchy = ReadViewGpuHiZ(ctx);
+    const Camera& camera = core.GetCamera();
+    state.frame = MakeCameraFrameCB(camera, layout.taaJitterNdcX, layout.taaJitterNdcY);
+    if (visibility.geometry.drawMode == GeometryDrawMode::MESH_SHADER) {
+        state.clusterView = {camera.GetGpuProjectionMatrix() * state.frame.view, layout.width, layout.height};
+        if (layout.isDeferred) {
+            state.clusterHierarchy = ReadViewGpuHiZ(visibility);
         }
     }
     // フレーム・ライト・影の定数を GPU へ書き込む。後の描画コールは、これらを定数バッファとして読む。
     resources.Update(common.frameCB, &state.frame, sizeof(state.frame));
-    resources.Update(common.lightCB, &ctx.Lighting().lightData, sizeof(renderer::LightConstantsCB));
-    UpdateShadowConstants(ViewCore{ctx}, ctx.settings.shadow);
-    UpdatePunctualShadowConstants(ViewCore{ctx}, ctx.settings.shadow);
+    resources.Update(common.lightCB, &core.PassInputs().Lighting().lightData, sizeof(renderer::LightConstantsCB));
+    UpdateShadowConstants(core, in.shadow);
+    UpdatePunctualShadowConstants(core, in.shadow);
     // GBuffer シェーダーが無ければ描けない。材質定数用の 96 バイトの定数バッファも無ければ作る。
     if (!deferred.gbufferShader.IsValid()) {
         return;
     }
-    auto& materialCB = WritePart<RenderViewResources>(ctx).gbufferMaterialCB;
+    auto& materialCB = in.view.gbufferMaterialCB;
     if (!resources.Get(materialCB)) {
         materialCB = resources.Buffers().CreateConstant(96);
     }
@@ -328,31 +365,14 @@ void ExecuteGBufferPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
     if (!resources.Get(materialCB)) {
         return;
     }
-    // 材質の値が同じ項目は、同じ定数バッファ (b2 のスロット) を共有して使う。前のグループの描画を確定してから中身を書き換えないと、描画前に値が変わってしまう。
-    // 整列済みの値グループは b2 を共有する。ビュー所有の代替バッファを更新する前に前グループの描画を確定し、キューの更新が入力バイト列を所有する。
-    // ネイティブ Submit は後続の順序付き更新より先に CB の内容を転送領域へ写す。材質スロットのバッファは変更しない。
-    /// @see Docs/design/runtime-workset-optimization.md GBuffer材質の同値共有。
-    // 通常のメッシュと、スキンド (骨で変形する) メッシュを別々の組として処理する。
-    for (bool skinned : { false, true }) {
-        auto queue = CollectGBufferQueue(state, skinned);
-        SortGBufferQueue(queue, skinned);
-        // インスタンシングのバッチ処理器を用意する。同じ設定の描画を溜めて、まとめて 1 回で描く。
-        const auto gpuFrustum = math::Frustum::FromViewProjection(state.frame.viewProjection);
-        InstanceBatcher batcher(ViewVisibility{ctx}, out, deferred.gbufferShader,
-            ctx.settings.geometry.gpuInstancing ? deferred.gbufferInstancedShader : renderer::ResourceHandle<renderer::ShaderTag>{}, false, &gpuFrustum);
-        // 並べたメッシュ項目ごとに、描画コールを組み立てて提出する。
-        for (const auto& entry : queue) {
-            SubmitGBufferEntry(state, batcher, entry, skinned);
-        }
-        batcher.Flush();
-    }
+    DrawGBufferMeshes(state, deferred);
     // 最後に、インスタンシングで描くメッシュの GBuffer 描画を実行する。Hi-Z (遮蔽判定用の深度の階層) があればそれを使って隠れた物を省く。
-    const auto hierarchy = ctx.isDeferred ? ReadViewGpuHiZ(ctx) : GpuHiZ{};
+    const auto hierarchy = layout.isDeferred ? ReadViewGpuHiZ(visibility) : GpuHiZ{};
     if (hierarchy.depths.IsValid()) {
-        ExecuteInstanceGBuffer(GeometryDrawParts{ctx}, out, hierarchy);
+        ExecuteInstanceGBuffer(parts, out, hierarchy);
     }
     else {
-        ExecuteInstanceGBuffer(GeometryDrawParts{ctx}, out);
+        ExecuteInstanceGBuffer(parts, out);
     }
 }
 

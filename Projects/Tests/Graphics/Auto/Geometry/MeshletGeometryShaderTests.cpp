@@ -29,6 +29,7 @@
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include "../../Fixtures/EmptyOwnerFixture.hpp"
+#include "../../Fixtures/PassRunFixture.hpp"
 #include <Graphics/Features/Pipeline/Geometry/MeshletDrawHelpers.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
 #include <Graphics/RHI/Diagnostics/GpuProfiler.hpp>
@@ -586,7 +587,8 @@ protected:
             cascade.eyePos = shadowView->m_position;
             cascade.frustum = math::Frustum::FromViewProjection(cascade.viewProjection);
             cascade.viewportSize = EXTENT;
-            r::ExecuteShadowPass(ctx, ctxOutputs);
+            r::ShadowPass shadowPass;
+            renderer_test::ExecutePassOutsideGraph(shadowPass, ctx, ctxOutputs);
         } else {
             ctx.resourceRegistry.BindTarget("ShadowMap", m_shadowDepthOnly);
             ctx.resourceRegistry.BindTarget("PunctualShadowMap", target);
@@ -598,7 +600,8 @@ protected:
             view.eyePos = shadowView->m_position;
             view.frustum = math::Frustum::FromViewProjection(view.viewProjection);
             view.viewportSize = EXTENT;
-            r::ExecuteShadowPass(ctx, ctxOutputs);
+            r::ShadowPass shadowPass;
+            renderer_test::ExecutePassOutsideGraph(shadowPass, ctx, ctxOutputs);
         }
     }
 
@@ -1477,7 +1480,8 @@ TEST_F(MeshletGeometryShaderTest, PunctualStaticCachePreservesDepthWithMovingCas
         }
         r::SeedStaticShadowKeys(ctx, ctxOutputs);
         Begin();
-        r::ExecuteShadowPass(ctx, ctxOutputs);
+        r::ShadowPass shadowPass;
+        renderer_test::ExecutePassOutsideGraph(shadowPass, ctx, ctxOutputs);
         End();
         if (useCache) {
             const auto& result = ctxOutputs.staticPunctualShadowCache;
@@ -1549,7 +1553,8 @@ TEST_F(MeshletGeometryShaderTest, StaticCascadeCacheRestoresDepthAndDrawsMovedCa
         }
         r::SeedStaticShadowKeys(ctx, ctxOutputs);
         Begin();
-        r::ExecuteShadowPass(ctx, ctxOutputs);
+        r::ShadowPass shadowPass;
+        renderer_test::ExecutePassOutsideGraph(shadowPass, ctx, ctxOutputs);
         End();
         if (useCache) {
             const auto& result = ctxOutputs.staticShadowCache;
@@ -1687,7 +1692,8 @@ TEST_F(MeshletGeometryShaderTest, DirectionalShadowBakeRestoresStaticTerrainAndK
         profiler::Profiler::SetEnabled(true);
         Begin();
         profiler::Profiler::BeginFrame();
-        r::ExecuteShadowPass(ctx, ctxOutputs);
+        r::ShadowPass shadowPass;
+        renderer_test::ExecutePassOutsideGraph(shadowPass, ctx, ctxOutputs);
         profiler::Profiler::EndFrame();
         End();
         const auto& records = profiler::Profiler::GetLastFrameRecords();

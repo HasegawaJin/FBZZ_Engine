@@ -135,7 +135,7 @@ Target2 の alpha は整数部に Hybrid マーカー (0、1、2)、小数部に
 
 ## 4. Forward 側の名前
 
-Forward が走らせている `GBufferPass(GBufferPassMode::ForwardPrepass)` は、**ライティングには使わない**。
+Forward が走らせている `DepthNormalPrepassPass` は、**ライティングには使わない**。
 SSAO / GTAO / SSR / 接触影へ深度と法線を渡すためだけのプリパスで、DeferredLighting は動かない。
 
 名前が `GBufferPass` なので「Forward にも GBuffer がある」と読めてしまう。

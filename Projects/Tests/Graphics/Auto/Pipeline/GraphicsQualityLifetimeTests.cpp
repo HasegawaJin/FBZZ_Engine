@@ -6,6 +6,7 @@
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
 #include "../../Fixtures/GraphicsQualityFixture.hpp"
 #include "../../Fixtures/EmptyOwnerFixture.hpp"
+#include "../../Fixtures/PassRunFixture.hpp"
 #include <Graphics/Features/Geometry/VelocityResources.hpp>
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 #include <Graphics/Features/PostProcess/PostProcessResources.hpp>
@@ -249,7 +250,8 @@ protected:
             r::RenderPassOutputs outputs;
             context.frustumCullingEnabled = false;
             context.renderInputs = std::move(scene);
-            r::ExecuteGBufferPass(context, outputs);
+            r::GBufferPass gbufferPass;
+            renderer_test::ExecutePassOutsideGraph(gbufferPass, context, outputs);
         };
         const auto verify = [&](uint8_t base, size_t offset, r::ResourceHandle<r::ConstantBufferTag> expected) {
             const auto& deferred = resources.Lifetime().AcquireOwnedSystem<r::DeferredResources>();
@@ -336,17 +338,18 @@ TEST_F(GBufferParameterReuseTest, MissingViewBufferRetainsCreationFailureAndNext
     context.viewResources = &view;
     context.renderInputs = std::make_shared<const r::RenderInputs>();
     trace.failCreation = true;
-    r::ExecuteGBufferPass(context, outputs);
+    r::GBufferPass gbufferPass;
+    renderer_test::ExecutePassOutsideGraph(gbufferPass, context, outputs);
     EXPECT_FALSE(view.gbufferMaterialCB.IsValid());
     EXPECT_TRUE(trace.draws.empty());
     EXPECT_EQ(trace.attempted, 1u);
     EXPECT_EQ(trace.created, 0u);
     trace.failCreation = false;
-    r::ExecuteGBufferPass(context, outputs);
+    renderer_test::ExecutePassOutsideGraph(gbufferPass, context, outputs);
     EXPECT_TRUE(resources.Get(view.gbufferMaterialCB));
     EXPECT_EQ(trace.attempted, 2u);
     EXPECT_EQ(trace.created, 1u);
-    r::ExecuteGBufferPass(context, outputs);
+    renderer_test::ExecutePassOutsideGraph(gbufferPass, context, outputs);
     EXPECT_EQ(trace.attempted, 2u);
     EXPECT_EQ(trace.created, 1u);
 }
@@ -519,7 +522,8 @@ TEST_F(GraphicsQualityShaderTest, GBufferGroupsEqualValuesWithoutMutatingInstanc
         context.frustumCullingEnabled = false;
         context.renderInputs = scene;
         context.resourceRegistry.BindTarget("GBuffer", output);
-        r::GBufferPass pass(r::GBufferPassMode::Deferred);
+        r::GBufferPass concretePass;
+        r::IRenderPass& pass = concretePass;
         r::PassBuilder builder;
         pass.Setup(builder, context);
         r::PassResources access(context.resourceRegistry, builder.Accesses(), pass.Name(), context.outsideGraphBlackboard.get());
@@ -820,7 +824,8 @@ TEST_F(GraphicsQualityShaderTest, ForwardSkinnedSurfaceReceivesEnvironmentSpecul
     }
     m_resources->Update(item.material.paramsBuffer, material.data(), sizeof(material));
     m_resources->Update(object.skinningPalette, bones.data(), sizeof(bones));
-    r::ExecuteForwardPasses(context, outputs);
+    r::ForwardOpaquePass forwardPass;
+    renderer_test::ExecutePassOutsideGraph(forwardPass, context, outputs);
     End();
 
     std::vector<float> pixels;

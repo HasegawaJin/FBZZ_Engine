@@ -320,7 +320,7 @@ private:
     /// @brief 計画の省略 (HasPlanSnapshot が true のパス) のために、前フレームの «入力と結果» を位置ごとに覚えておく表。
     /// @note 省略してよい根拠: pass オブジェクトは毎フレーム作り直され状態を持たない。IsEnabled と Setup は Plan の部品だけから決まる。
     /// @note よって «同じ型・同じ名前・Plan のバイト列が同じ・パイプライン側の条件が同じ» なら、前フレームの結果と必ず同じになる。
-    /// @note パイプライン側の条件とは、パス上書き (FindOverride) と ctx.gpuOcclusionEnabled。どちらも Plan の外から結果へ効くので一緒に比べる。
+    /// @note パイプライン側の条件とは、パス上書き (FindOverride)。Plan の外から結果へ効くので一緒に比べる。GPU 遮蔽を使う見込み (gpuOcclusionEnabled) は、読むパスが RenderGpuOcclusionPlan を Plan に書くので、バイト列の比較に含まれる。
     /// @note 部品の中のポインターは値 (アドレス) だけを比べる。指す先の中身が変わる部品は、Plan に入れず Inputs に置く契約。
     struct PlanCache {
         bool                                 valid = false; ///< 下の入力が有効な記録か。HasPlanSnapshot が false のパスの位置では常に false。
@@ -328,7 +328,6 @@ private:
         std::string                          passName; ///< 記録したときのパス名 (同じ型で名前が動的な LambdaPass 等との取り違えを防ぐ)。
         std::vector<std::byte>               snapshot; ///< 記録したときの Plan のバイト列 (WritePlanSnapshot の出力)。
         std::optional<renderer::RenderPassOverride> over; ///< 記録したときに適用された上書きの写し。無ければ上書き無し。
-        bool                                 gpuOcclusionEnabled = false; ///< 記録したときの ctx.gpuOcclusionEnabled。
         bool                                 enabled = false; ///< 前回の結果: パスがこのビューのグラフに載ったか (IsEnabled と上書きの結果)。
         uint64_t                             passHash = 0; ///< enabled のとき、確定した申告の GraphFingerprint::HashPass の値。
     };
@@ -353,7 +352,7 @@ private:
 
     /// @brief 今の入力が PlanCache の記録と完全に同じか。同じなら前回の結果を使ってよい。
     [[nodiscard]] bool IsPlanCacheHit(const PlanCache& cache, const IRenderPass& pass, const renderer::RenderPassOverride* over,
-                                      bool gpuOcclusionEnabled, size_t snapshotSize) const;
+                                      size_t snapshotSize) const;
 
     /// @brief 位置 index の Setup を呼び、上書きを反映して確定値にする。HasPlanSnapshot のパスは申告の指紋も記録する。
     void RunPassSetup(RenderViewInputs& ctx, size_t index);

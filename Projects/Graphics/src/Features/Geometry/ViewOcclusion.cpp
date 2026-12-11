@@ -132,9 +132,9 @@ bool IsViewAabbOccluded(const ViewVisibility& view, const math::Matrix4& world,
 namespace {
 
 /// @brief 深度だけで遮蔽物にできる静的なオブジェクトか (スキンド・風・LOD ディザー・範囲外の項目を除く)。
-bool IsOpaqueOccluderObject(const RenderViewInputs& ctx, const RenderInputs& scene, const RenderObject& object)
+bool IsOpaqueOccluderObject(const ViewVisibility& visibility, const RenderInputs& scene, const RenderObject& object)
 {
-    if (!object.colorEligible || object.skinned || object.waterfallFarIndexStart || !MatchesView(ctx.cullingMask, object)
+    if (!object.colorEligible || object.skinned || object.waterfallFarIndexStart || !MatchesView(visibility.core.CullingMask(), object)
         || object.lodDither != 0.0f || object.leafWindBoundsPadding != 0.0f) {
         return false;
     }
@@ -143,44 +143,49 @@ bool IsOpaqueOccluderObject(const RenderViewInputs& ctx, const RenderInputs& sce
 }
 
 /// @brief 遮蔽深度の描画に要るシェーダーと定数バッファを、無ければ作る。1 つでも欠けたら false。
-bool PrepareOccluderDepthResources(const RenderViewInputs& ctx, MeshOcclusionResources& occlusion)
+bool PrepareOccluderDepthResources(const ViewVisibility& visibility, MeshOcclusionResources& occlusion)
 {
-    auto& resources = ctx.resources;
+    const ViewCore& core = visibility.core;
+    ResourceManager& resources = core.Resources();
+    const bool isDeferred = core.Layout().isDeferred;
+    const auto& common = core.Owner<CommonRenderResources>();
     if (!resources.Get(occlusion.opaqueOccluderDepthShader)) {
         occlusion.opaqueOccluderDepthShader = resources.Shaders().Load("Assets/Shaders/Pipeline/OpaqueOccluderDepth.hlsl");
     }
-    if (ctx.isDeferred && !resources.Get(occlusion.opaqueOccluderMaterialCB)) {
+    if (isDeferred && !resources.Get(occlusion.opaqueOccluderMaterialCB)) {
         occlusion.opaqueOccluderMaterialCB = resources.Buffers().CreateConstant(96);
     }
-    return resources.Get(occlusion.opaqueOccluderDepthShader) && resources.Get(ReadPart<CommonRenderResources>(ctx).frameCB)
-        && resources.Get(ReadPart<CommonRenderResources>(ctx).objectCB)
-        && !(ctx.isDeferred && (!resources.Get(ReadPart<DeferredResources>(ctx).gbufferShader)
+    return resources.Get(occlusion.opaqueOccluderDepthShader) && resources.Get(common.frameCB)
+        && resources.Get(common.objectCB)
+        && !(isDeferred && (!resources.Get(core.Owner<DeferredResources>().gbufferShader)
             || !resources.Get(occlusion.opaqueOccluderMaterialCB)));
 }
 
 /// @brief オブジェクトが、見えていて画面上で十分大きい (遮蔽物にする価値がある) か。
-bool IsLargeVisibleOccluder(const RenderViewInputs& ctx, const RenderObject& object, const PerFrameCB& frame)
+bool IsLargeVisibleOccluder(const ViewVisibility& visibility, const RenderObject& object, const PerFrameCB& frame)
 {
-    const auto bounds = RenderBounds(ctx, object);
+    const auto bounds = RenderBounds(visibility.culling, object);
     const auto clip = frame.viewProjection * math::Vector4{bounds.center, 1.0f};
     // 画面上の直径 (ピクセル) を概算し、小さい物は深度だけの描画の手間に見合わないので省く。
     // 遮蔽物にする最小の大きさ。画面上の直径で約 64 ピクセル。
     constexpr float MIN_OCCLUDER_PIXELS = 64.0f;
-    const float diameter = bounds.radius * std::abs(frame.projection.m[1][1]) * static_cast<float>(ctx.height) / clip.w;
+    const float diameter = bounds.radius * std::abs(frame.projection.m[1][1]) * static_cast<float>(visibility.core.Layout().height) / clip.w;
     return !(clip.w <= 0.0f || !std::isfinite(diameter) || diameter < MIN_OCCLUDER_PIXELS
-        || EvaluateVisibility(CullingView(ViewVisibility{ctx}), {bounds.center, bounds.radius, DrawDistance(ctx, object)})
+        || EvaluateVisibility(CullingView(visibility), {bounds.center, bounds.radius, DrawDistance(visibility.culling, object)})
             != VisibilityResult::VISIBLE
-        || IsViewOccluded(ViewVisibility{ctx}, bounds.center, bounds.radius));
+        || IsViewOccluded(visibility, bounds.center, bounds.radius));
 }
 
 /// @brief 項目 1 件の深度描画コールを組み立てる。深度に使えない項目なら false。
-bool BuildOccluderDraw(const RenderViewInputs& ctx, MeshOcclusionResources& occlusion, const RenderObject& object,
+bool BuildOccluderDraw(const ViewVisibility& visibility, MeshOcclusionResources& occlusion, const RenderObject& object,
                        const RenderMeshItem& item, DrawCall& draw)
 {
-    auto& resources = ctx.resources;
-    const auto* material = MeshOcclusionMaterial(ctx, item);
-    if (!material || UsesClusteredDepth(ctx, object, item) || !material->shaderCapabilities.SupportsGBuffer()
-        || (ctx.isDeferred && ResolveGeometryRoute(item.material.capabilities, true) != GeometryRoute::GBuffer)
+    const ViewCore& core = visibility.core;
+    ResourceManager& resources = core.Resources();
+    const bool isDeferred = core.Layout().isDeferred;
+    const auto* material = MeshOcclusionMaterial(visibility, item);
+    if (!material || UsesClusteredDepth(visibility, object, item) || !material->shaderCapabilities.SupportsGBuffer()
+        || (isDeferred && ResolveGeometryRoute(item.material.capabilities, true) != GeometryRoute::GBuffer)
         || !resources.Get(item.Geometry().vertexBuffer) || !resources.Get(item.Geometry().indexBuffer)) {
         return false;
     }
@@ -202,12 +207,13 @@ bool BuildOccluderDraw(const RenderViewInputs& ctx, MeshOcclusionResources& occl
     draw.indexCount = item.Geometry().indexCount;
     draw.vertexCount = item.Geometry().vertexCount;
     draw.shader = occlusion.opaqueOccluderDepthShader;
-    draw.pipelineState = MaterialPipeline(ViewVisibility{ctx}, item.material);
-    draw.constantBuffers[cb::CAMERA] = ReadPart<CommonRenderResources>(ctx).frameCB;
-    draw.constantBuffers[cb::OBJECT] = ReadPart<CommonRenderResources>(ctx).objectCB;
+    draw.pipelineState = MaterialPipeline(visibility, item.material);
+    const auto& common = core.Owner<CommonRenderResources>();
+    draw.constantBuffers[cb::CAMERA] = common.frameCB;
+    draw.constantBuffers[cb::OBJECT] = common.objectCB;
     draw.textures[srv::ALBEDO] = material->textures[srv::ALBEDO];
     // Deferred では GBuffer 用の材質定数を専用バッファへ書く。Forward では材質自身の定数バッファを使う。
-    if (ctx.isDeferred) {
+    if (isDeferred) {
         const auto params = MakeMarkedGBufferParams(*material);
         resources.Update(occlusion.opaqueOccluderMaterialCB, params.data(), params.size());
         draw.constantBuffers[cb::MATERIAL] = occlusion.opaqueOccluderMaterialCB;
@@ -222,51 +228,54 @@ bool BuildOccluderDraw(const RenderViewInputs& ctx, MeshOcclusionResources& occl
 
 } // namespace
 
-bool DrawOpaqueOccluderDepth(const RenderViewInputs& ctx, RenderPassOutputs& out)
+bool DrawOpaqueOccluderDepth(const ViewVisibility& visibility, RenderPassOutputs& out)
 {
     // 大きな不透明物を、遮蔽判定に使う深度として先に描く (深度だけを書く簡易パス)。
     // GPU の遮蔽判定は深度の階層 (Hi-Z) を読むので、その元になる深度を、見える大きな物だけで先に作っておく。1 つでも描けたら真を返す。
-    const auto scene = ctx.renderInputs;
-    if (!scene || scene->items.empty() || !IsViewOcclusionCurrent(ViewVisibility{ctx})) {
+    const ViewCore& core = visibility.core;
+    const auto scene = core.PassInputs().renderInputs;
+    if (!scene || scene->items.empty() || !IsViewOcclusionCurrent(visibility)) {
         return false;
     }
-    auto& resources = ctx.resources;
+    ResourceManager& resources = core.Resources();
+    const bool isDeferred = core.Layout().isDeferred;
+    const auto& common = core.Owner<CommonRenderResources>();
     // 必要なシェーダーと定数バッファを、無ければここで作る。1 つでも欠けたら描かずに終わる。
     auto& occlusion = resources.Lifetime().AcquireOwnedSystem<MeshOcclusionResources>();
-    if (!PrepareOccluderDepthResources(ctx, occlusion)) {
+    if (!PrepareOccluderDepthResources(visibility, occlusion)) {
         return false;
     }
 
     // カメラの定数 (ビュー行列や射影行列) を作って GPU へ書き込む。遮蔽の深度なので、遮蔽判定に使うカメラから見て描く。
-    const auto frame = MakeOcclusionFrameCB(ctx);
-    resources.Update(ReadPart<CommonRenderResources>(ctx).frameCB, &frame, sizeof(frame));
+    const auto frame = MakeOcclusionFrameCB(visibility);
+    resources.Update(common.frameCB, &frame, sizeof(frame));
     // 描いた項目に印を付ける表を作る。後続の処理が、どの項目をすでに深度へ描いたかを知るために使う。
-    auto& occluderItems = ctx.Res().Blackboard(bbkey::OCCLUDER_ITEMS);
+    auto& occluderItems = core.Res().Blackboard(bbkey::OCCLUDER_ITEMS);
     occluderItems.assign(scene->items.size(), false);
     bool submitted = false;
     // オブジェクトごとに、遮蔽物としてふさわしいかを調べる。スキンド・風で揺れる葉・LOD ディザー (距離で切り替える際の細かい点描の遷移) 中の物などは形が一定でないため除く。
     for (const auto& object : scene->Objects()) {
-        if (!IsOpaqueOccluderObject(ctx, *scene, object) || !IsLargeVisibleOccluder(ctx, object, frame)) {
+        if (!IsOpaqueOccluderObject(visibility, *scene, object) || !IsLargeVisibleOccluder(visibility, object, frame)) {
             continue;
         }
         const auto& first = scene->items[object.firstItem];
-        if (!HasColorGeometry(first) || (ctx.isDeferred
+        if (!HasColorGeometry(first) || (isDeferred
             && ResolveGeometryRoute(first.material.capabilities, true) != GeometryRoute::GBuffer)) {
             continue;
         }
         // オブジェクトの定数 (ワールド行列など) を書き込み、項目ごとに描画コールを組み立てる。
         const auto constants = ObjectConstants(object);
-        resources.Update(ReadPart<CommonRenderResources>(ctx).objectCB, &constants, sizeof(constants));
+        resources.Update(common.objectCB, &constants, sizeof(constants));
         for (uint32_t index = object.firstItem; index < object.firstItem + object.itemCount; ++index) {
             DrawCall draw;
-            if (!BuildOccluderDraw(ctx, occlusion, object, scene->items[index], draw)) {
+            if (!BuildOccluderDraw(visibility, occlusion, object, scene->items[index], draw)) {
                 continue;
             }
-            if (!IsViewOcclusionCurrent(ViewVisibility{ctx})) {
+            if (!IsViewOcclusionCurrent(visibility)) {
                 return false;
             }
             // 描画コールを提出し、この項目を描いたと記録する。
-            SubmitCounted(ViewCore{ctx}, out, draw);
+            SubmitCounted(core, out, draw);
             occluderItems[index] = true;
             submitted = true;
         }
@@ -274,57 +283,59 @@ bool DrawOpaqueOccluderDepth(const RenderViewInputs& ctx, RenderPassOutputs& out
     return submitted;
 }
 
-GpuHiZ ReadViewGpuHiZ(const RenderViewInputs& ctx)
+GpuHiZ ReadViewGpuHiZ(const ViewVisibility& visibility)
 {
     // GPU の遮蔽判定が読む Hi-Z (深度を縮小して階層にしたバッファ。遠い側の深度を代表値にして、粗く速く隠れ判定ができる) の情報を返す。
     // 遮蔽用の深度がまだ準備できていない・古いときは空の値を返す。
-    if (!ctx.gpuOcclusionEnabled || !ctx.Res().Blackboard(bbkey::OCCLUDER_DEPTH_READY) || !IsViewOcclusionCurrent(ViewVisibility{ctx})) {
+    const ViewCore& core = visibility.core;
+    if (!visibility.occlusion.gpuOcclusionEnabled || !core.Res().Blackboard(bbkey::OCCLUDER_DEPTH_READY) || !IsViewOcclusionCurrent(visibility)) {
         return {};
     }
-    return {ctx.Res().Blackboard(bbkey::OCCLUSION_HIZ_BUFFER), ctx.width, ctx.height, true};
+    return {core.Res().Blackboard(bbkey::OCCLUSION_HIZ_BUFFER), core.Layout().width, core.Layout().height, true};
 }
 
 namespace {
 
 /// @brief このビューで、遮蔽の GPU 判定に回す通常メッシュの視錐台判定を GPU で行うか。
 /// @note 候補集め (CPU で視錐台を見ない) とシェーダーの flags (MESH_CULL_FRUSTUM) は、必ずこの 1 つの式で揃える。
-bool TestsFrustumOnGpu(const RenderViewInputs& ctx)
+bool TestsFrustumOnGpu(const ViewVisibility& visibility)
 {
-    return ctx.gpuFrustumCulling && ctx.frustumCullingEnabled && ctx.cameraFrustum;
+    return visibility.culling.gpuFrustumCulling && visibility.culling.frustumCullingEnabled && visibility.core.Layout().cameraFrustum;
 }
 
 /// @brief 判定対象のメッシュ項目を、境界球とインデックス数の組として集める。
 /// @note 視錐台を CPU で判定するときは、視錐台の外の物を先に除く。GPU で判定するときは、距離と極小物だけを見る。
-/// @param[in,out] ctx 描画の文脈。OCCLUSION_MESH_ARGUMENTS の対応表を書く。
+/// @param[in] visibility このビューの可視性の部品の束。OCCLUSION_MESH_ARGUMENTS の対応表はブラックボードへ書く。
 /// @param[in] scene 描画データ。
 /// @param[out] candidates 集めた候補。
-void CollectMeshOcclusionCandidates(const RenderViewInputs& ctx, const RenderInputs& scene,
+void CollectMeshOcclusionCandidates(const ViewVisibility& visibility, const RenderInputs& scene,
                                     std::vector<MeshOcclusionCandidate>& candidates)
 {
-    auto& occlusionArguments = ctx.Res().Blackboard(bbkey::OCCLUSION_MESH_ARGUMENTS);
+    const ViewCore& core = visibility.core;
+    auto& occlusionArguments = core.Res().Blackboard(bbkey::OCCLUSION_MESH_ARGUMENTS);
     occlusionArguments.assign(scene.items.size(), UINT32_MAX);
-    ctx.Res().Blackboard(bbkey::OCCLUSION_COUNTED).assign(scene.Objects().size(), false);
-    auto view = CullingView(ViewVisibility{ctx});
-    if (TestsFrustumOnGpu(ctx)) {
+    core.Res().Blackboard(bbkey::OCCLUSION_COUNTED).assign(scene.Objects().size(), false);
+    auto view = CullingView(visibility);
+    if (TestsFrustumOnGpu(visibility)) {
         view.frustum = nullptr;
     }
     for (const auto& object : scene.Objects()) {
         if (!object.colorEligible || object.skinned || object.waterfallFarIndexStart
-            || !MatchesView(ctx.cullingMask, object) || object.leafWindBoundsPadding < 0.0f) {
+            || !MatchesView(core.CullingMask(), object) || object.leafWindBoundsPadding < 0.0f) {
             continue;
         }
         if (object.firstItem > scene.items.size() || object.itemCount > scene.items.size() - object.firstItem) {
             continue;
         }
-        const auto bounds = RenderBounds(ctx, object);
+        const auto bounds = RenderBounds(visibility.culling, object);
         if (bounds.radius <= 0.0f
-            || EvaluateVisibility(view, {bounds.center, bounds.radius, DrawDistance(ctx, object)}) != VisibilityResult::VISIBLE) {
+            || EvaluateVisibility(view, {bounds.center, bounds.radius, DrawDistance(visibility.culling, object)}) != VisibilityResult::VISIBLE) {
             continue;
         }
         for (uint32_t index = object.firstItem; index < object.firstItem + object.itemCount; ++index) {
             const auto& item = scene.items[index];
             // 候補になった項目ごとに、候補の番号を occlusionArguments へ控える。描画側が、自分の項目の判定結果が何番目かを引くための対応表。
-            if (!MeshOcclusionMaterial(ctx, item) || UsesClusteredDepth(ctx, object, item)) {
+            if (!MeshOcclusionMaterial(visibility, item) || UsesClusteredDepth(visibility, object, item)) {
                 continue;
             }
             occlusionArguments[index] = static_cast<uint32_t>(candidates.size());
@@ -391,46 +402,48 @@ ResourceHandle<StructuredBufferTag> DispatchMeshCull(IRenderContext& commands, R
     return arguments;
 }
 
-void CullOccludedMeshes(const RenderViewInputs& ctx, const GpuHiZ& hierarchy)
+void CullOccludedMeshes(const ViewVisibility& visibility, const GpuHiZ& hierarchy)
 {
     // GPU のコンピュートシェーダーで、各メッシュが Hi-Z の深度に隠れているかを一括で判定する。
     // gpuFrustumCulling が有効なら視錐台の判定も同じシェーダーで行い、CPU の候補集めでは視錐台を見ない。
     // 候補を集めて GPU へ送り、判定結果 (描画引数) を GPU バッファに書かせる。この結果は、描画側が間接描画の引数として使う。
     FBZZ_PROFILE_SCOPE("CullOccludedMeshes");
-    const auto scene = ctx.renderInputs;
+    const ViewCore& core = visibility.core;
+    const auto scene = core.PassInputs().renderInputs;
     if (!scene || !hierarchy.depths.IsValid()) {
         return;
     }
     std::vector<MeshOcclusionCandidate> candidates;
-    CollectMeshOcclusionCandidates(ctx, *scene, candidates);
+    CollectMeshOcclusionCandidates(visibility, *scene, candidates);
     if (candidates.empty()) {
         return;
     }
-    const auto frame = MakeOcclusionFrameCB(ctx);
+    const auto frame = MakeOcclusionFrameCB(visibility);
     MeshOcclusionView view{frame.viewProjection};
-    view.width = ctx.width;
-    view.height = ctx.height;
+    view.width = core.Layout().width;
+    view.height = core.Layout().height;
     view.flags = MESH_CULL_OCCLUSION;
-    if (TestsFrustumOnGpu(ctx)) {
-        WriteFrustumPlanes(*ctx.cameraFrustum, view);
+    if (TestsFrustumOnGpu(visibility)) {
+        WriteFrustumPlanes(*core.Layout().cameraFrustum, view);
         view.flags |= MESH_CULL_FRUSTUM;
     }
     // 借りた後と Dispatch の後に、遮蔽用の深度がまだ有効か確かめる。成功したときだけ描画引数のバッファをブラックボードへ公開する。
-    const auto arguments = DispatchMeshCull(ctx.commands, ctx.resources, view, candidates, hierarchy.depths,
-        [&ctx] { return IsViewOcclusionCurrent(ViewVisibility{ctx}); });
+    const auto arguments = DispatchMeshCull(core.Commands(), core.Resources(), view, candidates, hierarchy.depths,
+        [&visibility] { return IsViewOcclusionCurrent(visibility); });
     if (arguments.IsValid()) {
-        ctx.Res().Blackboard(bbkey::OCCLUSION_ARGUMENTS_BUFFER) = arguments;
+        core.Res().Blackboard(bbkey::OCCLUSION_ARGUMENTS_BUFFER) = arguments;
     }
 }
 
-bool CullsFrustumOnGpu(const RenderViewInputs& ctx, const RenderObject& object)
+bool CullsFrustumOnGpu(const ViewVisibility& visibility, const RenderObject& object)
 {
     // 物の項目がすべて GPU の判定結果 (描画引数) を持つときだけ、視錐台の判定を GPU に任せる。
     // 1 つでも外れた項目があると、その項目は通常の描画で視錐台の判定を受けないまま描かれるので、CPU で判定する。
-    if (!TestsFrustumOnGpu(ctx) || !ctx.Res().Blackboard(bbkey::OCCLUSION_ARGUMENTS_BUFFER).IsValid() || object.itemCount == 0) {
+    const ViewCore& core = visibility.core;
+    if (!TestsFrustumOnGpu(visibility) || !core.Res().Blackboard(bbkey::OCCLUSION_ARGUMENTS_BUFFER).IsValid() || object.itemCount == 0) {
         return false;
     }
-    const auto& occlusionArguments = ctx.Res().Blackboard(bbkey::OCCLUSION_MESH_ARGUMENTS);
+    const auto& occlusionArguments = core.Res().Blackboard(bbkey::OCCLUSION_MESH_ARGUMENTS);
     if (object.firstItem > occlusionArguments.size() || object.itemCount > occlusionArguments.size() - object.firstItem) {
         return false;
     }
@@ -438,16 +451,17 @@ bool CullsFrustumOnGpu(const RenderViewInputs& ctx, const RenderObject& object)
         [](uint32_t row) { return row != UINT32_MAX; });
 }
 
-bool BindMeshOcclusionArguments(const RenderViewInputs& ctx, RenderPassOutputs& out, const RenderInputs& scene, size_t index,
+bool BindMeshOcclusionArguments(const ViewVisibility& visibility, RenderPassOutputs& out, const RenderInputs& scene, size_t index,
     ResourceHandle<StructuredBufferTag> arguments, DrawCall& draw)
 {
+    const ViewCore& core = visibility.core;
     // 遮蔽判定の結果 (描画引数) を、描画コールの間接引数として結び付ける。
     // 結果が無い項目や、深度が古い場合は偽を返し、呼び出し側は通常の描画へ戻る。
-    if (!arguments.IsValid() || ctx.renderInputs.get() != &scene) {
+    if (!arguments.IsValid() || core.PassInputs().renderInputs.get() != &scene) {
         return false;
     }
-    const auto& occlusionArguments = ctx.Res().Blackboard(bbkey::OCCLUSION_MESH_ARGUMENTS);
-    if (index >= occlusionArguments.size() || occlusionArguments[index] == UINT32_MAX || !IsViewOcclusionCurrent(ViewVisibility{ctx})) {
+    const auto& occlusionArguments = core.Res().Blackboard(bbkey::OCCLUSION_MESH_ARGUMENTS);
+    if (index >= occlusionArguments.size() || occlusionArguments[index] == UINT32_MAX || !IsViewOcclusionCurrent(visibility)) {
         return false;
     }
     const auto& item = scene.items[index];
@@ -455,7 +469,7 @@ bool BindMeshOcclusionArguments(const RenderViewInputs& ctx, RenderPassOutputs& 
     draw.indirectArguments = arguments;
     draw.indirectArgumentOffset = uint64_t{occlusionArguments[index]} * OCCLUSION_DRAW_ARGUMENT_STRIDE;
     // 同じオブジェクトを 1 回だけ「GPU に任せた物」として統計に数える。
-    auto& counted = ctx.Res().Blackboard(bbkey::OCCLUSION_COUNTED);
+    auto& counted = core.Res().Blackboard(bbkey::OCCLUSION_COUNTED);
     if (item.Geometry().objectIndex < counted.size() && !counted[item.Geometry().objectIndex]) {
         counted[item.Geometry().objectIndex] = true;
         ++out.statsGpuVisibilityUnknownObjects;
@@ -517,7 +531,7 @@ bool RegisterMeshOccluder(const OcclusionCullerGuard& guard, const OcclusionPass
     const auto shader = gbuffer ? ReadPart<DeferredResources>(ctx).gbufferShader : material.shader;
     const float interior = item.Geometry().occluderRadius;
     if (interior <= 0) {
-        RasterMeshOccluder(ctx, object, item, bounds, shader, meshScratch);
+        RasterMeshOccluder(ViewVisibility{ctx}, object, item, bounds, shader, meshScratch);
         return guard.Same();
     }
     // Get は CPU 描画の完了待ちを伴うことがある。被覆を確かめられない候補と、画面外の候補には呼ばない。

@@ -13,20 +13,23 @@
 #include <Graphics/Features/Pipeline/View/ViewPipeline.hpp>
 #include <Graphics/RHI/Diagnostics/DebugDraw.hpp>
 #include <Engine/Scene/Rendering/SceneRenderState.hpp>
+#include <Graphics/Frame/Passes/ViewCore.hpp>
+#include <Graphics/Frame/View/RenderSettings.hpp>
 
 namespace fbzz::scene {
 
 namespace {
 
 /// @pre パイプラインの実行が終わるまで passCtx と scriptGizmoCapture は有効であること。
-void AppendUISelectionMask(const RenderViewInputs& context)
+void AppendUISelectionMask(const SceneViewState& view, const renderer::ViewCore& core, const renderer::RenderViewLayout& layout,
+    const renderer::SelectionSettings& selectionSettings)
 {
-    const auto& ui = *context.uiOptions;
-    const auto width = ui.viewportWidth > 0.0f ? ui.viewportWidth : static_cast<float>(context.outputWidth);
-    const auto height = ui.viewportHeight > 0.0f ? ui.viewportHeight : static_cast<float>(context.outputHeight);
-    const RenderSelectionLookup selection(context.settings.selection.selectedObjects);
-    const auto& camera = context.camera;
-    UISelectionMaskSystem(context.scene, context.commands, context.resources, *ui.context,
+    const auto& ui = *view.uiOptions;
+    const auto width = ui.viewportWidth > 0.0f ? ui.viewportWidth : static_cast<float>(layout.outputWidth);
+    const auto height = ui.viewportHeight > 0.0f ? ui.viewportHeight : static_cast<float>(layout.outputHeight);
+    const RenderSelectionLookup selection(selectionSettings.selectedObjects);
+    const auto& camera = core.GetCamera();
+    UISelectionMaskSystem(view.scene, core.Commands(), core.Resources(), *ui.context,
         { width, height, camera.m_position, camera.m_rotation, camera.GetViewProjection(), ui.targetView },
         [&selection](GameObject& object) { return selection.Contains(object.GetID()); });
 }
@@ -57,12 +60,13 @@ renderer::ViewPipelineExtensions MakeViewPipelineExtensions(
     return extensions;
 }
 
-void AppendUISelectionMaskIfEnabled(const RenderViewInputs& context)
+void AppendUISelectionMaskIfEnabled(const SceneViewState& view, const renderer::ViewCore& core, const renderer::RenderViewLayout& layout,
+    const renderer::SelectionSettings& selection)
 {
     // 選択輪郭を描かないビューは SelectionMask 自体が走らないため、UI の有効条件だけを見る。
-    const auto* ui = context.uiOptions;
-    if (context.selectionOutlineEnabled && ui && ui->enabled && ui->context) {
-        AppendUISelectionMask(context);
+    const auto* ui = view.uiOptions;
+    if (layout.selectionOutlineEnabled && ui && ui->enabled && ui->context) {
+        AppendUISelectionMask(view, core, layout, selection);
     }
 }
 

@@ -282,15 +282,15 @@ size_t RenderPipeline::WritePlanBytes(const RenderViewInputs& ctx, const IRender
 }
 
 bool RenderPipeline::IsPlanCacheHit(const PlanCache& cache, const IRenderPass& pass, const renderer::RenderPassOverride* over,
-                                    bool gpuOcclusionEnabled, size_t snapshotSize) const
+                                    size_t snapshotSize) const
 {
     // 前フレームの記録と、今の入力が 1 つ残らず同じかを調べる。1 つでも違えば IsEnabled と Setup を呼び直す。
     // 並びの確認: 同じ位置に同じ型・同じ名前のパスが来ているか。型が違えば Plan のバイト列の意味も違う。
     if (!cache.valid || cache.passType == nullptr || *cache.passType != typeid(pass) || cache.passName != pass.Name()) {
         return false;
     }
-    // パイプライン側の条件: 上書きの有無と中身、GPU 遮蔽の可否。Plan の外から結果へ効く。
-    if (cache.gpuOcclusionEnabled != gpuOcclusionEnabled || cache.over.has_value() != (over != nullptr)) {
+    // パイプライン側の条件: 上書きの有無と中身。Plan の外から結果へ効く。GPU 遮蔽の可否は、読むパスの Plan に入っている。
+    if (cache.over.has_value() != (over != nullptr)) {
         return false;
     }
     if (over != nullptr && !(*over == *cache.over)) {
@@ -325,7 +325,7 @@ bool RenderPipeline::ResolvePassEnabled(RenderViewInputs& ctx, size_t index)
     size_t snapshotSize = 0;
     if (skippable) {
         snapshotSize = WritePlanBytes(ctx, pass);
-        if (IsPlanCacheHit(slot.cache, pass, over, ctx.gpuOcclusionEnabled, snapshotSize)) {
+        if (IsPlanCacheHit(slot.cache, pass, over, snapshotSize)) {
             // 前フレームの enabled・accesses・autoTarget・allowCulling・指紋をそのまま使う。slot は触らない。
             return slot.cache.enabled;
         }
@@ -348,7 +348,6 @@ bool RenderPipeline::ResolvePassEnabled(RenderViewInputs& ctx, size_t index)
         if (over) {
             cache.over = *over;
         }
-        cache.gpuOcclusionEnabled = ctx.gpuOcclusionEnabled;
         cache.enabled = enabled;
         cache.passHash = 0;
     }

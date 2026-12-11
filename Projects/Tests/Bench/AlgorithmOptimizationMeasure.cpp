@@ -5,6 +5,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
 #include "../Graphics/Fixtures/EmptyOwnerFixture.hpp"
+#include "../Graphics/Fixtures/PassRunFixture.hpp"
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Frame/Constants/ObjectConstantsCB.hpp>
@@ -1093,7 +1094,8 @@ Result LandscapeCase(LandscapePass pass, const std::string& scenario, uint32_t c
         }
         if (prior) {
             ctx.renderInputs = prior;
-            renderer::ExecuteShadowPass(ctx, ctxOutputs);
+            renderer::ShadowPass shadowPass;
+            renderer_test::ExecutePassOutsideGraph(shadowPass, ctx, ctxOutputs);
             if (ctxOutputs.statsShadowDrawCalls == 0) {
                 result.valid = false;
             }
@@ -1123,9 +1125,11 @@ Result LandscapeCase(LandscapePass pass, const std::string& scenario, uint32_t c
             renderer::RasterTerrainOccluders(renderer::ViewVisibility{ctx});
             break;
         case LandscapePass::TERRAIN_SHADOW:
-        case LandscapePass::SHADOW:
-            renderer::ExecuteShadowPass(ctx, ctxOutputs);
+        case LandscapePass::SHADOW: {
+            renderer::ShadowPass shadowPass;
+            renderer_test::ExecutePassOutsideGraph(shadowPass, ctx, ctxOutputs);
             break;
+        }
         }
         const auto end = Clock::now();
         if (sample < 0) {

@@ -87,10 +87,6 @@ private:
     /// @param[in] part 描く部品。
     void BindForwardInputs(DrawCall& draw, const RenderInstancePart& part) const;
 
-    /// @brief 撮影のパスで、撮影用の影と IBL の束縛へ差し替える。
-    /// @param[in,out] draw 束縛を差し替える DrawCall。
-    void BindCaptureInputs(DrawCall& draw) const;
-
     /// @brief GPU 側の配置のバッファーで描ける場合に、インスタンス描画の設定を draw へ書く。
     /// @param[in] set このセットの共有値。
     /// @param[in] part 描く部品。
