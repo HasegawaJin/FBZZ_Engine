@@ -3176,9 +3176,13 @@ TEST_F(MaterialExtractionSharingTest, KeepsProjectedTextureRequestsAndSkinContra
     const auto output = Extract();
 
     ASSERT_EQ(output->items.size(), 4u);
-    EXPECT_EQ(m_backend.constantBufferUpdates, 3u);
+    // テクスチャ付きの既定材質は、投影サイズを 2 の冪の区間へ切り上げた要求ごとに同期結果を共有する。
+    // items[0] と items[3] はスキンなしで同じ区間 (64 px) なので共有し、items[2] は別の区間 (32 px) なので共有しない。
+    // スキンありの items[1] は鍵 (スキンの有無) が違うので、どれとも共有しない。同期 (定数バッファの更新) は 2 回。
+    EXPECT_EQ(m_backend.constantBufferUpdates, 2u);
     EXPECT_NE(output->items[0].material.paramsBuffer, output->items[2].material.paramsBuffer);
-    EXPECT_NE(output->items[0].material.paramsBuffer, output->items[3].material.paramsBuffer);
+    EXPECT_EQ(output->items[0].material.paramsBuffer, output->items[3].material.paramsBuffer);
+    EXPECT_NE(output->items[0].material.paramsBuffer, output->items[1].material.paramsBuffer);
     ASSERT_NE(m_resources->Get(output->items[1].material.shader), nullptr);
     EXPECT_EQ(m_resources->Get(output->items[1].material.shader)->GetPath(), r::ERROR_SKINNED_SHADER);
 }
