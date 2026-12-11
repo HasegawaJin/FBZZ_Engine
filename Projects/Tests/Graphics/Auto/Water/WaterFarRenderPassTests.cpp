@@ -1187,10 +1187,10 @@ TEST_F(WaterFarRenderPassTest, AuxiliaryPassesPinTheirWaterInputsAcrossSnapshotR
         renderer::WaterMediumAtlasPass atlasPass;
         renderer::WaterInterfacePass interfacePass;
         if (mode == 0) {
-            atlasPass.Setup(builder, context);
+            static_cast<renderer::IRenderPass&>(atlasPass).Setup(builder, context);
         }
         if (mode == 1) {
-            interfacePass.Setup(builder, context);
+            static_cast<renderer::IRenderPass&>(interfacePass).Setup(builder, context);
         }
         if (mode == 2) {
             builder.Read("WaterMediumAtlas");
@@ -1272,14 +1272,14 @@ TEST_F(WaterFarRenderPassTest, ContinuousHeightFieldColumnsCullAcrossTilesWithou
     context.occlusionCuller = &culler;
     backend.cpuFrameWaits = 0;
     culler.Reset(camera);
-    renderer::RasterTerrainOccluders(context);
+    renderer::RasterTerrainOccluders(renderer::ViewVisibility{context});
     EXPECT_EQ(backend.cpuFrameWaits, 0u);
     EXPECT_FALSE(culler.TestAndRaster({-1,3,20},0.05f));
     EXPECT_TRUE(culler.TestAndRaster({-1,10,20},0.05f));
     camera.m_position.y = -1;
     camera.LookAt({0, -1, 10});
     culler.Reset(camera);
-    renderer::RasterTerrainOccluders(context);
+    renderer::RasterTerrainOccluders(renderer::ViewVisibility{context});
     EXPECT_TRUE(culler.TestAndRaster({-1,3,20},0.05f));
     camera.m_position.y = 2;
     camera.LookAt({0, 2, 10});
@@ -1292,7 +1292,7 @@ TEST_F(WaterFarRenderPassTest, ContinuousHeightFieldColumnsCullAcrossTilesWithou
         patch.indexBufferLOD[lod] = resources.Buffers().CreateIndex(gpu.data(),uint32_t(gpu.size()));
     }
     culler.Reset(camera);
-    renderer::RasterTerrainOccluders(context);
+    renderer::RasterTerrainOccluders(renderer::ViewVisibility{context});
     EXPECT_TRUE(culler.TestAndRaster({-1,3,20},0.05f));
     // 視点を平地に置き、遠景の二本の遮蔽列の間から見える配置を確認する。
     auto distantScene = std::make_shared<renderer::RenderInputs>();
@@ -1310,7 +1310,7 @@ TEST_F(WaterFarRenderPassTest, ContinuousHeightFieldColumnsCullAcrossTilesWithou
     camera.m_aspect = 1;
     camera.LookAt({0, 2, 10});
     culler.Reset(camera);
-    renderer::RasterTerrainOccluders(context);
+    renderer::RasterTerrainOccluders(renderer::ViewVisibility{context});
     EXPECT_FALSE(culler.TestAndRaster({-3.9f, 2, 20}, 0.02f));
     EXPECT_TRUE(culler.TestAndRaster({0, 2, 20}, 0.02f));
 }
@@ -1386,7 +1386,7 @@ TEST_F(WaterFarRenderPassTest, ReusesImmutableHeightFieldProofAcrossViewMasksAnd
         resources.Lifetime().AdvanceFrame();
         culler.Reset(camera);
         profiler::Profiler::BeginFrame();
-        renderer::RasterTerrainOccluders(context);
+        renderer::RasterTerrainOccluders(renderer::ViewVisibility{context});
         profiler::Profiler::EndFrame();
         EXPECT_TRUE(profiler::Profiler::GetSnapshot().complete);
         const auto& records = profiler::Profiler::GetLastFrameRecords();
@@ -1729,7 +1729,7 @@ TEST_F(WaterFarRenderPassTest, HeightFieldCacheRejectsInternalChunkCracksAndReco
     context.occlusionCullingEnabled = true;
     const auto visible = [&] {
         culler.Reset(camera);
-        renderer::RasterTerrainOccluders(context);
+        renderer::RasterTerrainOccluders(renderer::ViewVisibility{context});
         return culler.TestAndRaster({12,4,2}, 0.01f);
     };
     ASSERT_FALSE(visible());
@@ -1809,7 +1809,7 @@ TEST_F(WaterFarRenderPassTest, HeightFieldColumnsRespectSelectedLodDrawCountsAnd
     context.occlusionCullingEnabled = true;
     const auto visible = [&] {
         culler.Reset(camera);
-        renderer::RasterTerrainOccluders(context);
+        renderer::RasterTerrainOccluders(renderer::ViewVisibility{context});
         return culler.TestAndRaster({-1,3,20}, 0.05f);
     };
     ASSERT_FALSE(visible());
@@ -1927,7 +1927,7 @@ TEST_F(WaterFarRenderPassTest, OrthographicParallelRaysDoNotUsePerspectiveHeight
     context.occlusionCullingEnabled = true;
 
     culler.Reset(camera);
-    renderer::RasterTerrainOccluders(context);
+    renderer::RasterTerrainOccluders(renderer::ViewVisibility{context});
 
     // This parallel ray enters the terrain at (2,0.9,0), below the plateau; it crosses no front-facing terrain before the target.
     EXPECT_TRUE(culler.TestAndRaster(visible, 0.01f));
@@ -1988,7 +1988,7 @@ TEST_F(WaterFarRenderPassTest, TerrainOcclusionBridgesInternalTessellationButPre
     context.occlusionCuller = &culler;
     context.occlusionCullingEnabled = true;
     culler.Reset(camera);
-    renderer::RasterTerrainOccluders(context);
+    renderer::RasterTerrainOccluders(renderer::ViewVisibility{context});
     EXPECT_FALSE(culler.TestAndRaster({-1,3,40},0.05f));
     EXPECT_TRUE(culler.TestAndRaster({-1,12,40},0.05f));
     EXPECT_TRUE(culler.TestAndRaster({-1,3,-2},0.05f));
@@ -2003,7 +2003,7 @@ TEST_F(WaterFarRenderPassTest, TerrainOcclusionBridgesInternalTessellationButPre
     world.m[0][3] = -512;
     world.m[2][3] = 3000;
     culler.Reset(camera);
-    renderer::RasterTerrainOccluders(context);
+    renderer::RasterTerrainOccluders(renderer::ViewVisibility{context});
     EXPECT_FALSE(culler.TestAndRaster({0,450,6000},3));
     EXPECT_TRUE(culler.TestAndRaster({0,2000,6000},3));
     camera = savedCamera;
@@ -2018,7 +2018,7 @@ TEST_F(WaterFarRenderPassTest, TerrainOcclusionBridgesInternalTessellationButPre
         scene->EditView().terrains[0].patches[0].indexBufferLOD[lod] = resources.Buffers().CreateIndex(indices.data(), uint32_t(indices.size()));
     }
     culler.Reset(camera);
-    renderer::RasterTerrainOccluders(context);
+    renderer::RasterTerrainOccluders(renderer::ViewVisibility{context});
     EXPECT_TRUE(culler.TestAndRaster({-1,3,40},0.05f));
 }
 

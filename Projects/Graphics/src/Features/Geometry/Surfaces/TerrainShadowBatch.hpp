@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-07
 #pragma once
+#include <Graphics/Frame/Passes/ViewVisibility.hpp>
 #include <Graphics/Frame/RenderData/RenderInputsFwd.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
 #include <Graphics/RHI/Resources/ResourceEpoch.hpp>
@@ -21,21 +22,20 @@ struct Matrix4;
 namespace fbzz::renderer {
 
 struct InstanceShadowView;
-struct RenderViewInputs;
 struct RenderPassOutputs;
 struct RenderTerrainInput;
 
 enum class TerrainShadowCasterFilter { ALL, STATIC_ONLY, DYNAMIC_ONLY };
 
 /// @brief 地形が方向光の静的影のベイクとキャッシュの対象か。メッシュシェーダー以外の GPU 選択の LOD は深度の再利用対象外なので、その場合は対象外。
-/// @param[in] ctx 描画設定を持つパスの文脈。
+/// @param[in] visibility 描画設定を持つパスの文脈。
 /// @param[in] input 判定する地形。
-[[nodiscard]] bool IsStaticShadowTerrain(const RenderViewInputs& ctx, const RenderTerrainInput& input);
+[[nodiscard]] bool IsStaticShadowTerrain(const ViewVisibility& visibility, const RenderTerrainInput& input);
 
 /// @note CPU LOD とメッシュレットは同じインデックスを使う。GPU 選択の LOD は深度の再利用対象外。
 /// @note カメラ移動による LOD の変更は、そのパッチを描くカスケードにだけ反映する。
 [[nodiscard]] std::array<uint64_t, kMaxShadowCascades> TerrainShadowCacheContentKeys(
-    const RenderViewInputs& ctx, uint32_t mask);
+    const ViewVisibility& visibility, uint32_t mask);
 
 struct PreparedTerrainShadowSet {
     ResourceHandle<ShaderTag> shader;  ///< 影用のシェーダー。
@@ -50,7 +50,7 @@ struct PreparedTerrainShadowBatch {
     std::vector<PreparedTerrainShadowSet> sets;  ///< 準備した影の描画セット。
 };
 
-[[nodiscard]] PreparedTerrainShadowBatch PrepareTerrainShadowBatch(const RenderViewInputs& ctx,
+[[nodiscard]] PreparedTerrainShadowBatch PrepareTerrainShadowBatch(const ViewVisibility& visibility,
     std::span<const InstanceShadowView> views, std::vector<ComputeCall>& commands, size_t bakedViewIndex);
 
 /// @brief 地形の影を描くときに使う、シェーダー・PSO・定数バッファのハンドル。
@@ -72,11 +72,11 @@ struct TerrainShadowSelection {
 };
 
 /// @note Invalid or rejected selection falls back to CPU geometry for this tile.
-/// @param[in,out] ctx 描画の文脈。
+/// @param[in,out] visibility 描画の文脈。
 /// @param[in] frustum ライトの視錐台。
 /// @param[in] handles 影の描画に使うハンドル。
 /// @param[in] selection 描く地形の選択条件。lightViewProjection を持つこと。
-void SubmitTerrainShadowBatchView(const RenderViewInputs& ctx, RenderPassOutputs& out, const math::Frustum& frustum,
+void SubmitTerrainShadowBatchView(const ViewVisibility& visibility, RenderPassOutputs& out, const math::Frustum& frustum,
     const TerrainShadowHandles& handles, const TerrainShadowSelection& selection);
 
 } // namespace fbzz::renderer

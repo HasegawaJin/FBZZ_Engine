@@ -13,10 +13,6 @@
 #include <cstdint>
 #include <vector>
 
-namespace fbzz::renderer {
-struct RenderViewInputs;
-} // namespace fbzz::renderer
-
 namespace fbzz::renderer::instancing {
 /// @brief InstanceCpuSelector が判定する対象と条件。
 struct InstanceCpuSelectorTarget {
@@ -35,11 +31,10 @@ class InstanceCpuSelector {
 public:
     using VisibleSlots = std::array<std::vector<uint32_t>, 4>; ///< LOD 番号ごとの、可視な配置スロット (昇順)。
 
-    /// @param[in,out] ctx 描画の文脈。
     /// @param[in,out] out 統計の加算先。
     /// @param[in] target 判定の対象と条件 (配置セット・配置元・ビュー・視錐台・遮蔽判定器・統計の可否)。
-    InstanceCpuSelector(const RenderViewInputs& ctx, RenderPassOutputs& out, const InstanceCpuSelectorTarget& target)
-        : m_ctx(ctx), m_out(out), m_input(target.input), m_source(target.source), m_view(target.view), m_frustum(target.frustum),
+    InstanceCpuSelector(RenderPassOutputs& out, const InstanceCpuSelectorTarget& target)
+        : m_out(out), m_input(target.input), m_source(target.source), m_view(target.view), m_frustum(target.frustum),
           m_occlusion(target.occlusion), m_countStatistics(target.countStatistics)
     {
     }
@@ -60,7 +55,6 @@ private:
     /// @brief 遮蔽用の境界階層 (BVH) をたどり、可視な葉の配置スロットを調べる。
     void SelectFromSpatialBounds();
 
-    const RenderViewInputs& m_ctx; ///< 描画の文脈。
     RenderPassOutputs& m_out; ///< 統計の加算先。
     const RenderInstanceInput& m_input; ///< 描画する配置セット。
     InstanceSource& m_source; ///< 判定する配置元。

@@ -63,9 +63,9 @@ struct RenderSettings {
     HybridQualitySettings hybridQuality;  ///< Hybrid 描画の品質設定。
 
     /// @brief ワイヤーフレーム表示 (Lit または Unlit) か。
-    bool IsWireframe() const { return plan.viewMode == ViewMode::WireframeLit || plan.viewMode == ViewMode::WireframeUnlit; }
+    bool IsWireframe() const { return plan.IsWireframe(); }
     /// @brief ライティングを使わない表示 (Unlit またはワイヤーフレーム Unlit) か。
-    bool IsUnlit()     const { return plan.viewMode == ViewMode::Unlit        || plan.viewMode == ViewMode::WireframeUnlit; }
+    bool IsUnlit()     const { return plan.IsUnlit(); }
 
     /// @brief Graphics が描く診断表示 (ワイヤーフレーム・パスビューア・カスケード / ヒートマップ等) をすべて切る。
     /// @note Game View へ渡す設定を作るときに使う。Scene View で点けた表示をゲーム画面へ漏らさない。

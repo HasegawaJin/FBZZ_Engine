@@ -19,18 +19,18 @@
 namespace fbzz::renderer {
 namespace {
 
-void DrawParticleEmitter(const RenderParticleInput& emitter, const RenderViewInputs& context, RenderPassOutputs& out, particle_draw::ParticlePassScratch& scratch)
+void DrawParticleEmitter(const RenderParticleInput& emitter, const GeometryDrawParts& parts, RenderPassOutputs& out, particle_draw::ParticlePassScratch& scratch)
 {
     // エミッター (粒子の発生源) 1 つを描く関数。レイヤー・カリング・描画数を確かめ、定数を更新して、GPU 粒子なら GPU 経路へ、CPU 粒子なら CPU 経路へ振り分ける。
     // このビューのカリングマスクに含まれないレイヤーのエミッターは描かない。
     constexpr auto LAYER_MASK_BITS = std::numeric_limits<uint32_t>::digits;
-    if (emitter.layer >= LAYER_MASK_BITS || (context.cullingMask & (uint32_t{1} << emitter.layer)) == 0) {
+    if (emitter.layer >= LAYER_MASK_BITS || (parts.visibility.core.CullingMask() & (uint32_t{1} << emitter.layer)) == 0) {
         return;
     }
     // 描く粒子が無くても、GPU 粒子は動きだけ進める。
     if (emitter.drawCount <= 0) {
         if (emitter.gpu && emitter.simulate) {
-            particle_draw::TickGpuEmitter(emitter, {}, context, out, false);
+            particle_draw::TickGpuEmitter(emitter, {}, parts, out, false);
         }
         return;
     }
@@ -38,62 +38,61 @@ void DrawParticleEmitter(const RenderParticleInput& emitter, const RenderViewInp
     ++out.statsTotalObjects;
     // エミッターの境界球が、他の物体に隠れて見えない (遮蔽カリング) なら描かない。ただし GPU 粒子は動きだけ進める。
     const float boundsRadius = emitter.boundsRadius > 0.0f
-        ? emitter.boundsRadius + (std::max)(context.cullingBoundsPadding, 0.0f) : 0.0f;
-    if (IsViewOccluded(ViewVisibility{context}, emitter.boundsCenter, boundsRadius)) {
+        ? emitter.boundsRadius + (std::max)(parts.visibility.culling.cullingBoundsPadding, 0.0f) : 0.0f;
+    if (IsViewOccluded(parts.visibility, emitter.boundsCenter, boundsRadius)) {
         ++out.statsOcclusionCulled;
         ++out.statsParticleCulled;
         if (emitter.gpu) {
-            particle_draw::TickGpuEmitter(emitter, {}, context, out, false);
+            particle_draw::TickGpuEmitter(emitter, {}, parts, out, false);
         }
         return;
     }
 
     // エミッターの描画用定数に画面の大きさを入れて、GPU の定数バッファーを更新する。
     auto constants = emitter.constants;
-    constants.screenWidth = static_cast<float>(context.width);
-    constants.screenHeight = static_cast<float>(context.height);
-    context.resources.Update(emitter.runtime.renderCB, &constants, sizeof(constants));
+    constants.screenWidth = static_cast<float>(parts.visibility.core.Layout().width);
+    constants.screenHeight = static_cast<float>(parts.visibility.core.Layout().height);
+    parts.visibility.core.Resources().Update(emitter.runtime.renderCB, &constants, sizeof(constants));
 
     if (emitter.gpu) {
-        particle_draw::RecaptureDistortionSource(emitter, context, scratch);
-        particle_draw::TickGpuEmitter(emitter, scratch.sceneColor, context, out);
+        particle_draw::RecaptureDistortionSource(emitter, parts, scratch);
+        particle_draw::TickGpuEmitter(emitter, scratch.sceneColor, parts, out);
         return;
     }
-    particle_draw::DrawCpuParticleEmitter(emitter, context, out, scratch);
+    particle_draw::DrawCpuParticleEmitter(emitter, parts, out, scratch);
 }
 
 } // namespace
 
-void ExecuteParticlePass(const RenderViewInputs& context, RenderPassOutputs& out)
+void ExecuteParticlePass(const GeometryDrawParts& parts, particle_draw::ParticlePassScratch& scratch, RenderPassOutputs& out)
 {
     // パーティクル (粒子) を HDR バッファーへ描くパス。不透明な物体の後、透明物として描かれる。
     // 最初に、後続のパス (反応マスクや重なり表示) が同じ描画を再現できるよう、描画記録の置き場 (ブラックボード) を初期化する。
-    auto& draws = context.Res().Blackboard(bbkey::PARTICLE_VIEW_DRAWS);
+    auto& draws = parts.visibility.core.Res().Blackboard(bbkey::PARTICLE_VIEW_DRAWS);
     draws.billboards.clear();
     draws.gpu.clear();
-    const auto snapshot = context.renderInputs;
+    const auto snapshot = parts.visibility.core.PassInputs().renderInputs;
     draws.snapshot = snapshot;
-    draws.frame = context.resources.Lifetime().FrameStamp();
-    draws.resourceEpoch = context.resources.Lifetime().CurrentEpoch();
+    draws.frame = parts.visibility.core.Resources().Lifetime().FrameStamp();
+    draws.resourceEpoch = parts.visibility.core.Resources().Lifetime().CurrentEpoch();
     // 粒子用のシェーダーかインデックスバッファーが無ければ、何も描かない。
-    if (!snapshot || !ReadPart<ParticleResources>(context).particleShader.IsValid()
-        || !ReadPart<ParticleResources>(context).particleIB.IsValid()) {
+    if (!snapshot || !parts.visibility.core.Owner<ParticleResources>().particleShader.IsValid()
+        || !parts.visibility.core.Owner<ParticleResources>().particleIB.IsValid()) {
         return;
     }
 
     const auto& emitters = snapshot->View().particles;
-    particle_draw::ParticlePassScratch scratch;
     // 屈折 (背景を歪める) 材質のエミッターがあれば、先に画面の色をコピーしておく。
     const bool needsSceneColor = std::any_of(emitters.begin(), emitters.end(), [](const auto& emitter) {
         return emitter.drawCount > 0 && emitter.runtime.material.distortion;
     });
     if (needsSceneColor) {
-        scratch.sceneColor = particle_draw::CaptureParticleSceneColor(context);
+        scratch.sceneColor = particle_draw::CaptureParticleSceneColor(parts, scratch.sceneColorTarget);
     }
 
     // 現カメラでも順序が正しければ直接描く。別カメラで再生するときも同順位の入力順は保つ。
     // 描画順を決める比較関数。優先度が低い方から、同じ優先度ならカメラから遠い方から先に描く。透明物は奥から描くため。
-    const auto cameraPosition = context.camera.m_position;
+    const auto cameraPosition = parts.visibility.core.GetCamera().m_position;
     const auto emitterBefore = [cameraPosition](const RenderParticleInput& left, const RenderParticleInput& right) {
         if (left.priority != right.priority) {
             return left.priority < right.priority;
@@ -103,7 +102,7 @@ void ExecuteParticlePass(const RenderViewInputs& context, RenderPassOutputs& out
     // すでにこの順に並んでいれば、並べ替えずにそのまま描く。
     if (std::is_sorted(emitters.begin(), emitters.end(), emitterBefore)) {
         for (const auto& emitter : emitters) {
-            DrawParticleEmitter(emitter, context, out, scratch);
+            DrawParticleEmitter(emitter, parts, out, scratch);
         }
         return;
     }
@@ -118,11 +117,11 @@ void ExecuteParticlePass(const RenderViewInputs& context, RenderPassOutputs& out
         return emitterBefore(*left, *right);
     });
     for (const auto* emitter : order) {
-        DrawParticleEmitter(*emitter, context, out, scratch);
+        DrawParticleEmitter(*emitter, parts, out, scratch);
     }
 }
 
-void ParticlePass::Setup(PassBuilder& builder, const RenderViewInputs&) const
+void ParticlePass::Setup(PassBuilder& builder) const
 {
     // パーティクルが読むもの (デカールの深度・影・ライト Cookie) と、読み書きするもの (HDR)、描画記録の書き込みを宣言する。
     builder.Read(resname::DECAL_DEPTH).Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP)
@@ -130,9 +129,13 @@ void ParticlePass::Setup(PassBuilder& builder, const RenderViewInputs&) const
            .WriteBlackboard(bbkey::PARTICLE_VIEW_DRAWS);
 }
 
-void ParticlePass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
+void ParticlePass::Run(PassResources&, const Inputs& in, RenderPassOutputs& out)
 {
-    // パス実行の入口。実処理は ExecuteParticlePass に任せる。
-    ExecuteParticlePass(ctx, out);
+    // 部品の束と作業領域を作り、粒子を描く。屈折元の退避先は、このビューの書き込める資源から借りる。
+    const GeometryDrawParts parts{in.core, in.view, in.environment, in.access};
+    particle_draw::ParticlePassScratch scratch{in.view.particleSceneColorRT, in.particles};
+    ExecuteParticlePass(parts, scratch, out);
 }
+
+FBZZ_DEFINE_PASS_WITH(ParticlePass, FBZZ_GRAPHICS_API);
 }

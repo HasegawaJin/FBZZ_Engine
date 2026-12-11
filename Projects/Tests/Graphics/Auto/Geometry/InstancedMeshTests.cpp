@@ -258,13 +258,13 @@ protected:
             frame.projection = m_camera.GetProjectionMatrix();
             frame.viewProjection = frame.projection * frame.view;
             m_resources->Update(m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().frameCB,&frame,sizeof(frame));
-            r::SubmitInstanceShadows(ctx, ctxOutputs,math::Frustum::FromViewProjection(frame.viewProjection),m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().frameCB);
-        } else if (forward) r::ExecuteInstanceForward(ctx, ctxOutputs);
+            r::SubmitInstanceShadows(r::GeometryDrawParts{ctx}, ctxOutputs,math::Frustum::FromViewProjection(frame.viewProjection),m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().frameCB);
+        } else if (forward) r::ExecuteInstanceForward(r::GeometryDrawParts{ctx}, ctxOutputs);
         else if (hierarchy) {
-            EXPECT_TRUE(r::HasTerrainHiZInstanceCandidates(ctx));
-            r::ExecuteInstanceGBuffer(ctx, ctxOutputs,*hierarchy);
+            EXPECT_TRUE(r::HasTerrainHiZInstanceCandidates(r::ViewVisibility{ctx}));
+            r::ExecuteInstanceGBuffer(r::GeometryDrawParts{ctx}, ctxOutputs,*hierarchy);
         } else {
-            r::ExecuteInstanceGBuffer(ctx, ctxOutputs);
+            r::ExecuteInstanceGBuffer(r::GeometryDrawParts{ctx}, ctxOutputs);
         }
         m_uploadBytes = ctxOutputs.statsInstanceUploadBytes;
         m_draws = shadow ? ctxOutputs.statsShadowDrawCalls : ctxOutputs.statsDrawCalls;
@@ -1314,7 +1314,7 @@ TEST_F(InstancedMeshTest, GpuVisibilityCandidatesStayUnknownAndPrepassRollbackRe
     m_bundle.renderer->SetRenderTarget(m_target,*m_resources);
     {
         const r::CullStatsRollback rollback(ctxOutputs);
-        r::ExecuteInstanceGBuffer(ctx, ctxOutputs);
+        r::ExecuteInstanceGBuffer(r::GeometryDrawParts{ctx}, ctxOutputs);
         EXPECT_EQ(ctxOutputs.statsGpuVisibilityUnknownObjects,130);
         EXPECT_EQ(ctxOutputs.statsTotalObjects,130);
     }

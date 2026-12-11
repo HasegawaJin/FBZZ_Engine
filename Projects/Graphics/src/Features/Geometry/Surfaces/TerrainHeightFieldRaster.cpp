@@ -8,7 +8,7 @@
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Graphics/Features/Pipeline/Capture/DirectionalShadowBake.hpp>
 #include <Graphics/Frame/Culling/OcclusionCuller.hpp>
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/ViewVisibility.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <algorithm>
@@ -159,19 +159,19 @@ bool AccumulatePatchMaxHeight(const NearPatchSource& source, int lod, const Near
     return true;
 }
 
-bool NearPlaneAboveTerrainHeightField(const RenderViewInputs& ctx, const TerrainHeightFieldProof& proof, const NearFootprint& footprint)
+bool NearPlaneAboveTerrainHeightField(const ViewVisibility& visibility, const TerrainHeightFieldProof& proof, const NearFootprint& footprint)
 {
     // カメラの近クリップ面 (これより手前は描かれない面) の範囲が、地形の表面より確実に上にあるかを調べる。上にあれば、カメラは地形の中に潜っていないので、地形を遮蔽物として使ってよい。
     // 近クリップ面の XZ の範囲に重なる地形の三角形をすべて調べ、その高さの最大値より、近クリップ面の最下点が上かを返す。調べきれないときは、安全側として偽を返す。
     FBZZ_PROFILE_SCOPE("ViewOcclusion::TerrainNear");
-    const auto camera = ctx.camera.m_position;
+    const auto camera = visibility.core.GetCamera().m_position;
     // 地形全体の最も高い所より上にあるなら、細かく調べる必要はない。
     if (footprint.low.y > proof.High().y + 0.01f) {
         return true;
     }
     double maximum = -std::numeric_limits<double>::infinity();
-    for (const auto& input : ctx.renderInputs->View().terrains) {
-        if (input.layer >= 32 || !(ctx.cullingMask & (1u << input.layer))) {
+    for (const auto& input : visibility.core.PassInputs().renderInputs->View().terrains) {
+        if (input.layer >= 32 || !(visibility.core.CullingMask() & (1u << input.layer))) {
             continue;
         }
         const auto& world = input.constants.worldMatrix;
@@ -193,11 +193,11 @@ bool NearPlaneAboveTerrainHeightField(const RenderViewInputs& ctx, const Terrain
 
 /// 近クリップ面の 4 隅をワールド空間へ戻し、範囲の最小値・最大値を求める。両側へ 0.01 [m] ずつ余白を足す。
 /// 4 隅のどれかが有限でなければ false を返す。
-bool ComputeNearFootprint(const RenderViewInputs& ctx, const math::Matrix4& projection, const math::Matrix4& inverseView, NearFootprint& out)
+bool ComputeNearFootprint(const ViewVisibility& visibility, const math::Matrix4& projection, const math::Matrix4& inverseView, NearFootprint& out)
 {
     out.low = {INFINITY, INFINITY, INFINITY};
     out.high = {-INFINITY, -INFINITY, -INFINITY};
-    const float nearZ = ctx.camera.m_near, nearW = projection.m[3][2] * nearZ + projection.m[3][3];
+    const float nearZ = visibility.core.GetCamera().m_near, nearW = projection.m[3][2] * nearZ + projection.m[3][3];
     for (int corner = 0; corner < 4; ++corner) {
         const auto p = inverseView * math::Vector4{(((corner & 1) ? 1.0f : -1.0f) * nearW - projection.m[0][2] * nearZ - projection.m[0][3]) / projection.m[0][0],
             (((corner & 2) ? 1.0f : -1.0f) * nearW - projection.m[1][2] * nearZ - projection.m[1][3]) / projection.m[1][1], nearZ, 1};
@@ -211,9 +211,9 @@ bool ComputeNearFootprint(const RenderViewInputs& ctx, const math::Matrix4& proj
 }
 
 /// 射影行列が、ずれ・傾きのない通常の透視投影の形かを返す (0 であるべき成分が 0 で、対角が正)。
-bool IsStandardPerspective(const RenderViewInputs& ctx, const math::Matrix4& projection)
+bool IsStandardPerspective(const ViewVisibility& visibility, const math::Matrix4& projection)
 {
-    return ctx.camera.m_near > 0 && ctx.camera.m_far > ctx.camera.m_near
+    return visibility.core.GetCamera().m_near > 0 && visibility.core.GetCamera().m_far > visibility.core.GetCamera().m_near
         && projection.m[0][0] > 0 && projection.m[1][1] > 0
         && projection.m[0][1] == 0 && projection.m[0][3] == 0
         && projection.m[1][0] == 0 && projection.m[1][3] == 0
@@ -265,10 +265,10 @@ bool AllMatricesFinite(const math::Matrix4& view, const math::Matrix4& inverseVi
 
 /// 面ごとの選択 (カメラ側を向く面だけを書く) が使えるかを確かめる。
 /// 射影行列とビュー行列が通常の透視投影の形で、数値が有限で、ビュー行列が回転だけのときだけ使う。条件に合わなければ、すべての面を書く。
-bool CanSelectFaces(const RenderViewInputs& ctx, const math::Matrix4& projection, const math::Matrix4& view, const math::Matrix4& inverseView)
+bool CanSelectFaces(const ViewVisibility& visibility, const math::Matrix4& projection, const math::Matrix4& view, const math::Matrix4& inverseView)
 {
-    return !IsOrthographicProjection(ctx.camera.m_projection)
-        && IsStandardPerspective(ctx, projection)
+    return !IsOrthographicProjection(visibility.core.GetCamera().m_projection)
+        && IsStandardPerspective(visibility, projection)
         && AllMatricesFinite(view, inverseView, projection)
         && IsRigidView(view, inverseView);
 }
@@ -297,7 +297,7 @@ bool ComputeEyeRange(const math::Vector3& camera, const TerrainVolume& bounds, c
 
 /// 証明済みの列の木をたどり、カメラ側を向く面だけを箱として書き込む作業の状態。
 struct TerrainBoxRasterizer {
-    const RenderViewInputs& ctx;                 ///< 描画の文脈。occlusionCuller へ描き、視錐台を読む。
+    const ViewVisibility& visibility;                 ///< 描画の文脈。occlusionCuller へ描き、視錐台を読む。
     const TerrainHeightFieldProof& proof;   ///< 列の木 (地形の証明)。
     math::Vector3 camera;                   ///< カメラの位置 (ワールド) [m]。
     bool inside = false;                    ///< カメラが地形全体の XZ の範囲の中にあるか。
@@ -347,7 +347,7 @@ struct TerrainBoxRasterizer {
                 faceMask |= uint8_t(1u << index);
             }
         }
-        ctx.occlusionCuller->RasterBox(box.low, box.high, faceMask);
+        visibility.occlusion.occlusionCuller->RasterBox(box.low, box.high, faceMask);
     }
 
     /// 遠くて起伏の小さい節を、列を 1 つずつ書かずに、最も低い上面までの 1 つの箱として書く。書いたら true。
@@ -390,11 +390,11 @@ struct TerrainBoxRasterizer {
         if (box.low.y > box.high.y) {
             return;
         }
-        if (ctx.frustumCullingEnabled && ctx.cameraFrustum
-            && !ctx.cameraFrustum->IntersectsAABB((box.low + box.high) * 0.5f, (box.high - box.low) * 0.5f)) {
+        if (visibility.culling.frustumCullingEnabled && visibility.core.Layout().cameraFrustum
+            && !visibility.core.Layout().cameraFrustum->IntersectsAABB((box.low + box.high) * 0.5f, (box.high - box.low) * 0.5f)) {
             return;
         }
-        if (!ctx.occlusionCuller->TestAabb(box.low, box.high)) {
+        if (!visibility.occlusion.occlusionCuller->TestAabb(box.low, box.high)) {
             return;
         }
         if (TryDrawFarFlatNode(node)) {
@@ -416,38 +416,38 @@ struct TerrainBoxRasterizer {
 
 /// @note 連続した高さ場の上から列 (高さの柱) の中へ入る視線は、列より手前で必ず実際の地表を横切る。穴・段差・近クリップ面との交差は、この性質が成り立たないので、証明の対象にしない。
 /// @see https://www.pbr-book.org/4ed/Shapes/Basic_Shape_Interface Conservative bounds must enclose the represented surface.
-bool RasterTerrainHeightField(const RenderViewInputs& ctx)
+bool RasterTerrainHeightField(const ViewVisibility& visibility)
 {
     // 平行投影 (正射影) では視線が平行で、1 点から広がらないので、ここで使う証明が成り立たない。使わず偽を返す。
     // TerrainHeightFieldProof が作る「列の木構造」を、カメラに近い側から順に調べ、見えている列だけを箱として書く。三角形を 1 つずつ書くより少ない処理で済む。
     // 正投影の平行レイは camera を共通始点とする領域進入の証明を満たさない。
-    if (IsOrthographicProjection(ctx.camera.m_projection)) {
+    if (IsOrthographicProjection(visibility.core.GetCamera().m_projection)) {
         return false;
     }
     // 列の木構造 (地形の証明) を作る。スレッドごとの変数に持って、毎フレームのメモリ確保を減らす。作れなければ偽を返す。
     // thread_local でも他スレッドからの無効化漏れは起きない。Build が毎回入力の鍵 (地形の形状・世代) を比べ、違えば作り直すため、無効化の通知を必要としない。
     thread_local TerrainHeightFieldProof proof;
-    if (!proof.Build(ctx)) {
+    if (!proof.Build(visibility)) {
         return false;
     }
-    const auto projection = MakeJitteredProjection(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
-    const auto view = ctx.camera.GetViewMatrix();
+    const auto projection = MakeJitteredProjection(visibility.core.GetCamera(), visibility.core.Layout().taaJitterNdcX, visibility.core.Layout().taaJitterNdcY);
+    const auto view = visibility.core.GetCamera().GetViewMatrix();
     const auto inverseView = math::Matrix4::Inverse(view);
     NearFootprint footprint;
-    if (!ComputeNearFootprint(ctx, projection, inverseView, footprint)) {
+    if (!ComputeNearFootprint(visibility, projection, inverseView, footprint)) {
         return true;
     }
-    const auto camera = ctx.camera.m_position;
+    const auto camera = visibility.core.GetCamera().m_position;
     // カメラが、地形全体の XZ の範囲の中にあるかを調べる。外にあるなら、カメラが地形より高い位置にある場合だけ書き込む。中にあるなら、近クリップ面が地形より上にあることを確かめてから書く。
     const bool inside = camera.x >= proof.Low().x && camera.x <= proof.High().x && camera.z >= proof.Low().z && camera.z <= proof.High().z;
     if ((!inside && (footprint.low.y <= proof.High().y + 0.01f || camera.y <= proof.High().y + 0.01f))
-        || (inside && !NearPlaneAboveTerrainHeightField(ctx, proof, footprint))) {
+        || (inside && !NearPlaneAboveTerrainHeightField(visibility, proof, footprint))) {
         return true;
     }
     FBZZ_PROFILE_SCOPE("ViewOcclusion::TerrainRaster");
     // 箱のうち、カメラ側を向く面 (カメラが面の外側にある面) だけを書く。判定が不確実な箱は、両方の面を残す。
     /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d11/ns-d3d11-d3d11_rasterizer_desc FrontCounterClockwise and back-face culling.
-    TerrainBoxRasterizer rasterizer{ctx, proof, camera, inside, CanSelectFaces(ctx, projection, view, inverseView)};
+    TerrainBoxRasterizer rasterizer{visibility, proof, camera, inside, CanSelectFaces(visibility, projection, view, inverseView)};
     if (rasterizer.selectFaces) {
         rasterizer.selectFaces = ComputeEyeRange(camera, proof.Nodes()[0].bounds, inverseView, rasterizer.eyeLow, rasterizer.eyeHigh);
     }

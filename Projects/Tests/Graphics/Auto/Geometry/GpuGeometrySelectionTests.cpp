@@ -27,6 +27,7 @@
 #include <Windows.h>
 #include <objbase.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -37,6 +38,7 @@
 #include <string_view>
 #include <vector>
 #include <Graphics/Features/Geometry/DeferredResources.hpp>
+#include <Math/Geometry/Frustum.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -388,6 +390,81 @@ TEST_F(GpuGeometrySelectionTest, GpuHiZReducesActualAtlasDepthAndPreservesIndepe
         SCOPED_TRACE(i);
         EXPECT_FLOAT_EQ(pixels[i * 4], expected[i]);
         EXPECT_FLOAT_EQ(pixels[i * 4 + 1], 1.0f);
+    }
+}
+
+/// @brief GPU のメッシュ判定 (MESH_CULL_FRUSTUM) が、境界をまたぐ球も含めて CPU の Frustum::IntersectsSphere と同じ結果を出す。
+TEST_F(GpuGeometrySelectionTest, GpuMeshFrustumCullingMatchesCpuFrustumForEveryCandidate)
+{
+    auto& device = *m_bundle.renderer;
+    auto& resources = *m_resources;
+    if (!device.SupportsIndirectDraw()) {
+        GTEST_SKIP() << "Indexed indirect drawing is unavailable";
+    }
+
+    struct ProbeConstants {
+        float depth;
+        uint32_t index;
+        uint32_t readPyramid;
+        float centerY;
+    };
+    // 単位行列の視錐台は x, y が [-1, 1]、z が [0, 1] の箱。各平面の内側・外側・またぐ位置に球を並べる。
+    const math::Frustum frustum = math::Frustum::FromViewProjection(math::Matrix4::Identity());
+    std::vector<renderer::MeshOcclusionCandidate> candidates;
+    std::vector<bool> expected;
+    constexpr std::array ROWS{0.0f, 1.15f, -1.25f};
+    constexpr std::array DEPTHS{0.5f, -0.12f, 1.08f, 0.95f};
+    for (uint32_t index = 0; index < 60; ++index) {
+        const float t = static_cast<float>(index) / 59.0f;
+        const float x = -1.6f + 3.2f * t;
+        const float y = ROWS[index % ROWS.size()];
+        const float z = DEPTHS[index % DEPTHS.size()];
+        const float radius = 0.05f + 0.1f * static_cast<float>(index % 5);
+        candidates.push_back({{x, y, z, radius}, 3});
+        expected.push_back(frustum.IntersectsSphere({x, y, z}, radius));
+    }
+    ASSERT_TRUE(std::count(expected.begin(), expected.end(), true) > 5);
+    ASSERT_TRUE(std::count(expected.begin(), expected.end(), false) > 5);
+
+    renderer::MeshOcclusionView view{math::Matrix4::Identity()};
+    view.width = kExtent;
+    view.height = kExtent;
+    view.flags = renderer::MESH_CULL_FRUSTUM;
+    renderer::WriteFrustumPlanes(frustum, view);
+    // 視錐台だけの判定では Hi-Z を読まない。シェーダーの束縛のために 1 要素の深度を渡す。
+    const float farDepth = 0.0f;
+    const auto hierarchy = resources.Buffers().CreateStructured(&farDepth, 1, sizeof(float));
+    const auto shader = resources.Shaders().Load(FBZZ_GPU_HI_Z_PROBE_SHADER);
+    const auto constants = resources.Buffers().CreateConstant(sizeof(ProbeConstants));
+    ASSERT_TRUE(hierarchy.IsValid() && resources.Get(shader) && constants.IsValid());
+
+    resources.Lifetime().AdvanceFrame();
+    device.BeginFrame();
+    const auto arguments = renderer::DispatchMeshCull(device, resources, view, candidates, hierarchy);
+    ASSERT_TRUE(arguments.IsValid());
+    device.SetRenderTarget(m_target, resources);
+    device.Clear({0.0f, 0.0f, 0.0f, 0.0f});
+    renderer::DrawCall draw;
+    draw.shader = shader;
+    draw.constantBuffers[0] = constants;
+    draw.vertexCount = 3;
+    draw.pipelineState = m_pipelineState;
+    draw.vsBuffers[0] = arguments;
+    for (uint32_t index = 0; index < candidates.size(); ++index) {
+        const ProbeConstants values{0.5f, index, 6, 0.0f};
+        resources.Update(constants, &values, sizeof(values));
+        device.SetViewport(index, 0, 1, 1);
+        device.Submit(draw, resources);
+    }
+    device.SetRenderTarget({}, resources);
+    device.EndFrame();
+
+    std::vector<float> pixels;
+    ASSERT_TRUE(Capture(pixels));
+    for (size_t index = 0; index < candidates.size(); ++index) {
+        SCOPED_TRACE(index);
+        EXPECT_FLOAT_EQ(pixels[index * 4], expected[index] ? 1.0f : 0.0f);
+        EXPECT_FLOAT_EQ(pixels[index * 4 + 1], 1.0f);
     }
 }
 

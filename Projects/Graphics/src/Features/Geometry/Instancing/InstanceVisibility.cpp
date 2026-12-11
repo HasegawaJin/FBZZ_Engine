@@ -4,7 +4,7 @@
 /// @date    2026-12-07
 #include "InstanceVisibility.hpp"
 #include "InstanceLodRules.hpp"
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/ViewVisibility.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Features/Geometry/ViewOcclusion.hpp>
 #include <algorithm>
@@ -42,31 +42,34 @@ uint32_t SourceShadowMinimumLod(const InstanceSource& source,float shadowLodScal
     // 配置元で最も大きい球から、影として描いてよい最小の LOD を返す。境界が有限でなければ制限しない (0)。
     return source.finiteBounds ? ShadowCasterMinimumLod(shadowLodScale,{0,0,0,source.maxActiveRadius}) : 0u;
 }
-InstanceView MakeInstanceView(const RenderViewInputs& ctx,const RenderInstanceInput& input,const math::Frustum& frustum,bool shadow)
+InstanceView MakeInstanceView(const ViewVisibility& visibility,const RenderInstanceInput& input,const math::Frustum& frustum,bool shadow)
 {
     // 配置物 1 セットのための、GPU カリング (と CPU の選別) が使うビュー入力を作る関数。カメラ・画面・距離・LOD・植生の設定をまとめて詰める。
+    const Camera& camera=visibility.core.GetCamera();
+    const RenderCullingState& culling=visibility.culling;
+    const uint32_t height=visibility.core.Layout().height;
     InstanceView result;
     SetFrustumPlanes(result,frustum);
     // 縦方向の射影倍率 (画面の高さ [px] の半分に、射影行列の拡大率を掛けたもの)。物体が画面で何 px になるかを求めるのに使う。
-    const float scale=std::abs(ctx.camera.GetProjectionMatrix().m[1][1])*static_cast<float>(std::max(ctx.height,1u))*0.5f;
-    result.cameraProjection={ctx.camera.m_position.x,ctx.camera.m_position.y,ctx.camera.m_position.z,scale};
+    const float scale=std::abs(camera.GetProjectionMatrix().m[1][1])*static_cast<float>(std::max(height,1u))*0.5f;
+    result.cameraProjection={camera.m_position.x,camera.m_position.y,camera.m_position.z,scale};
     // 描画距離の上限。レイヤーごとの設定があればそれ、無ければ全体の設定を使い、配置物自身の上限があれば、小さい方を使う。0 は無制限。
-    float distance=ctx.hasLayerCullDistances && ctx.cullLayerDistances[input.layer]>0 ? ctx.cullLayerDistances[input.layer] : ctx.cullMaxDistance;
+    float distance=culling.hasLayerCullDistances && culling.cullLayerDistances[input.layer]>0 ? culling.cullLayerDistances[input.layer] : culling.cullMaxDistance;
     if (input.maxDistance>0) {
         distance=distance>0 ? std::min(distance,input.maxDistance) : input.maxDistance;
     }
     // 画面の高さ、ニアクリップ (最低 0.001)、描画距離の上限、平行投影かどうかのフラグ。
-    result.metrics={static_cast<float>(std::max(ctx.height,1u)),std::max(ctx.camera.m_near,0.001f),distance,
-        GetProjectionModeTraits(ctx.camera.m_projection).shaderFlag};
+    result.metrics={static_cast<float>(std::max(height,1u)),std::max(camera.m_near,0.001f),distance,
+        GetProjectionModeTraits(camera.m_projection).shaderFlag};
     result.heights={input.lodHeights[0],input.lodHeights[1],input.lodHeights[2],input.lodHeights[3]};
     // 配置数・LOD 数・部品数・視錐台判定を行うかのフラグ。影のときは必ず視錐台で判定する。
-    result.counts={static_cast<uint32_t>(input.data->placements.size()),input.lodCount,static_cast<uint32_t>(input.parts.size()),shadow||ctx.frustumCullingEnabled ? 1u : 0u};
+    result.counts={static_cast<uint32_t>(input.data->placements.size()),input.lodCount,static_cast<uint32_t>(input.parts.size()),shadow||culling.frustumCullingEnabled ? 1u : 0u};
     result.firstParts.fill(UINT32_MAX);
-    const auto forward = ctx.camera.GetForward();
+    const auto forward = camera.GetForward();
     result.forward = {forward.x, forward.y, forward.z, 0};
     // カリング用の値。境界の余白、小物カリングの閾値 (影では使わない)、距離を測る方法、CPU の遮蔽データが有効か (影では使わない)。
-    result.culling={std::max(ctx.cullingBoundsPadding,0.0f),shadow ? 0.0f : ctx.smallObjectScreenHeight,ctx.cullDistanceSpherical ? 0.0f : 1.0f,
-        !shadow && IsViewOcclusionCurrent(ViewVisibility{ctx}) ? 1.0f : 0.0f};
+    result.culling={std::max(culling.cullingBoundsPadding,0.0f),shadow ? 0.0f : culling.smallObjectScreenHeight,culling.cullDistanceSpherical ? 0.0f : 1.0f,
+        !shadow && IsViewOcclusionCurrent(visibility) ? 1.0f : 0.0f};
     // 植生の予算が有効なときは、区画あたりの詳細度の上限を設定する。影なら影の上限、通常なら描画と近距離の上限を使う。
     if (input.vegetationBudget.enabled) {
         const auto& budget=input.vegetationBudget;
@@ -145,7 +148,7 @@ bool IsVegetationCellOccluded(const VegetationCell& cell, float boundsPadding, c
     return !occlusion->TestAabb(cell.low - padding, cell.high + padding);
 }
 
-void CountRejected(const RenderViewInputs& ctx, RenderPassOutputs& out,VisibilityResult result,int count)
+void CountRejected(RenderPassOutputs& out,VisibilityResult result,int count)
 {
     // 除外された配置の数を、除外の理由に応じた統計へ足す。
     switch (result) {

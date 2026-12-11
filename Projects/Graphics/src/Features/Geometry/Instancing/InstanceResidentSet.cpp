@@ -3,7 +3,6 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include "InstanceResidentSet.hpp"
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Frame/Constants/PostProcessConstantsCB.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
@@ -194,19 +193,19 @@ bool InstanceSource::Matches(const RenderInstanceInput& input) const
         && SameMatrix(world,input.world)
         && SameVector(center,input.localBoundsCenter) && radius==input.localBoundsRadius;
 }
-void InstanceResources::UpdateWindFrame(const RenderViewInputs& ctx)
+void InstanceResources::UpdateWindFrame(ResourceManager& resources, float time)
 {
     // 風の時刻の定数 (今の時刻と前フレームの時刻) を GPU へ書く。
     // 風の時刻はフレームごとに 1 度だけ進める。前フレームの時刻は、初回なら今の時刻で代用する。
-    if (windStamp != ctx.resources.Lifetime().FrameStamp()) {
-        previousWindTime = windStamp == UINT64_MAX ? ctx.time : windTime;
-        windTime = ctx.time;
-        windStamp = ctx.resources.Lifetime().FrameStamp();
+    if (windStamp != resources.Lifetime().FrameStamp()) {
+        previousWindTime = windStamp == UINT64_MAX ? time : windTime;
+        windTime = time;
+        windStamp = resources.Lifetime().FrameStamp();
     }
     PostProcCB constants{};
     constants.time = windTime;
     constants.customParameters[0] = previousWindTime;
-    ctx.resources.Update(windFrame,&constants,sizeof(constants));
+    resources.Update(windFrame,&constants,sizeof(constants));
 }
 
 ResourceHandle<ShaderTag> InstanceResources::ForwardShader(ResourceManager& resources, const RenderMaterial& material)
@@ -380,11 +379,11 @@ void UploadChangedRows(ResourceManager& resources,RenderPassOutputs& out,Instanc
 }
 } // namespace
 
-InstanceSource* InstanceResources::PrepareSource(const RenderViewInputs& ctx, RenderPassOutputs& out,const RenderInstanceInput& input,
+InstanceSource* InstanceResources::PrepareSource(ResourceManager& resources, RenderPassOutputs& out,const RenderInstanceInput& input,
     const SubmitPendingFunction& submitPending)
 {
     // 配置元 (1 セットの全配置の位置・境界) を準備し、変わった配置だけ GPU の常駐バッファーへ書き込む関数。1 フレームに同じ配置元を何度も準備しても、1 回しか更新しない。
-    const uint64_t frame=ctx.resources.Lifetime().FrameStamp();
+    const uint64_t frame=resources.Lifetime().FrameStamp();
     auto& source=sources[input.identity];
     source.lastSeen=frame;
     const bool unchanged=source.Matches(input);
@@ -412,24 +411,24 @@ InstanceSource* InstanceResources::PrepareSource(const RenderViewInputs& ctx, Re
     const bool partial=source.data && input.data->parentRevision==source.data->revision && source.rows.size()<=input.data->placements.size()
         && SameMatrix(source.world,input.world) && SameVector(source.center,input.localBoundsCenter) && source.radius==input.localBoundsRadius;
     if (!unchanged) {
-        RebuildChangedRows(ctx.resources,source,input,changed,partial);
+        RebuildChangedRows(resources,source,input,changed,partial);
     }
     if (input.vegetationBudget.enabled && !source.vegetationPrepared) {
         source.PrepareVegetationCells();
     }
     source.preparedFrame=frame;
     // GPU の常駐バッファーが無い、または要素数が足りなければ、作り直す。要素数は 64 から 2 倍ずつ増やして、配置数以上にする。予算に空きが作れなければ、警告を出して CPU で描く (GPU は使わない)。
-    const auto* buffer=ctx.resources.Get(source.gpu);
+    const auto* buffer=resources.Get(source.gpu);
     if (!source.rows.empty() && (!buffer || buffer->GetElementCount()<source.rows.size())) {
-        ReleaseResidentGpu(ctx.resources,source);
+        ReleaseResidentGpu(resources,source);
         uint32_t capacity=64;
         while (capacity<source.rows.size()) {
             capacity*=2;
         }
         const uint64_t required=static_cast<uint64_t>(capacity)*sizeof(ResidentInstanceRecord);
-        if (MakeResidentGpuRoom(ctx.resources,required,frame)) {
-            source.gpu=ctx.resources.Buffers().CreateRWStructured(nullptr,capacity,sizeof(ResidentInstanceRecord));
-            if (const auto* created=ctx.resources.Get(source.gpu)) {
+        if (MakeResidentGpuRoom(resources,required,frame)) {
+            source.gpu=resources.Buffers().CreateRWStructured(nullptr,capacity,sizeof(ResidentInstanceRecord));
+            if (const auto* created=resources.Get(source.gpu)) {
                 source.gpuBytes=created->GetSize();
                 residentGpuBytes+=source.gpuBytes;
             }
@@ -440,8 +439,8 @@ InstanceSource* InstanceResources::PrepareSource(const RenderViewInputs& ctx, Re
     }
     // 更新するスロット番号を、昇順に並べて、重複を除く。
     SortUnique(changed);
-    if (ctx.resources.Get(source.gpu)) {
-        UploadChangedRows(ctx.resources,out,*this,source,changed);
+    if (resources.Get(source.gpu)) {
+        UploadChangedRows(resources,out,*this,source,changed);
     }
     return &source;
 }

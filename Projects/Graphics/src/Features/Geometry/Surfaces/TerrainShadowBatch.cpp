@@ -11,7 +11,7 @@
 #include "TerrainMeshletView.hpp"
 #include "../Instancing/InstanceShadowBatch.hpp"
 #include <Graphics/Features/Pipeline/Capture/DirectionalShadowBake.hpp>
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/ViewVisibility.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
@@ -23,14 +23,14 @@
 
 namespace fbzz::renderer {
 
-bool IsStaticShadowTerrain(const RenderViewInputs& ctx, const RenderTerrainInput& input)
+bool IsStaticShadowTerrain(const ViewVisibility& visibility, const RenderTerrainInput& input)
 {
     // 静的な地形の影 (ライトと地形が動かないので、結果を保存して使い回せる影) として扱ってよい地形かを返す。形状のハッシュがあり、GPU 間接描画ではない (またはメッシュシェーダー描画の) ときに真。
     return IsDirectionalShadowBakeTerrain(input) && input.shadowBakeGeometryHash != 0
-        && (!UsesGpuIndirectTerrain(ctx) || TerrainMeshletView::IsSupported(ctx));
+        && (!UsesGpuIndirectTerrain(visibility.culling, visibility.geometry) || TerrainMeshletView::IsSupported(visibility));
 }
 
-std::array<uint64_t, kMaxShadowCascades> TerrainShadowCacheContentKeys(const RenderViewInputs& ctx, uint32_t mask)
+std::array<uint64_t, kMaxShadowCascades> TerrainShadowCacheContentKeys(const ViewVisibility& visibility, uint32_t mask)
 {
     // ハッシュには FNV-1a (値を 1 つずつ混ぜて 64 ビットにまとめる簡単な方式) を使う。
     // カスケードごとに、地形の影の「内容を表す鍵」(ハッシュ値) を求める。鍵が前回と同じなら、保存した影をそのまま使える。
@@ -39,14 +39,14 @@ std::array<uint64_t, kMaxShadowCascades> TerrainShadowCacheContentKeys(const Ren
     std::array<uint64_t, kMaxShadowCascades> keys;
     keys.fill(HASH_OFFSET);
     mask &= (1u << kMaxShadowCascades) - 1u;
-    if (!ctx.renderInputs || mask == 0) {
+    if (!visibility.core.PassInputs().renderInputs || mask == 0) {
         return keys;
     }
     // 鍵に値を 1 つ混ぜる関数。
     const auto append = [](uint64_t& key, uint64_t value) { key = (key ^ value) * ::fbzz::util::FNV1A_64_PRIME; };
-    for (const auto& input : ctx.renderInputs->View().terrains) {
-        if (input.layer >= 32 || (ctx.cullingMask & (1u << input.layer)) == 0
-            || !IsStaticShadowTerrain(ctx, input)) {
+    for (const auto& input : visibility.core.PassInputs().renderInputs->View().terrains) {
+        if (input.layer >= 32 || (visibility.core.CullingMask() & (1u << input.layer)) == 0
+            || !IsStaticShadowTerrain(visibility, input)) {
             continue;
         }
         const auto& world = input.constants.worldMatrix;
@@ -60,7 +60,7 @@ std::array<uint64_t, kMaxShadowCascades> TerrainShadowCacheContentKeys(const Ren
             // 区画 (パッチ) ごとに、その区画がどのカスケード (視点からの距離で分けた影の範囲) の視錐台に入るかを、ビットの集合として求める。
             for (uint32_t candidates = mask; candidates != 0; candidates &= candidates - 1u) {
                 const auto cascade = std::countr_zero(candidates);
-                if (ctx.Lighting().shadowCascades[cascade].frustum.IntersectsAABB(bounds.center, bounds.halfExtents)) {
+                if (visibility.core.PassInputs().Lighting().shadowCascades[cascade].frustum.IntersectsAABB(bounds.center, bounds.halfExtents)) {
                     patchMask |= 1u << cascade;
                 }
             }
@@ -68,7 +68,7 @@ std::array<uint64_t, kMaxShadowCascades> TerrainShadowCacheContentKeys(const Ren
                 continue;
             }
             // どのカスケードにも入る区画だけ、LOD を選び、鍵へ区画の番号と LOD を混ぜる。
-            const int lod = terrain_lod_detail::SelectTerrainLOD(input, patch, ctx.camera.m_position);
+            const int lod = terrain_lod_detail::SelectTerrainLOD(input, patch, visibility.core.GetCamera().m_position);
             if (patch.indexCountLOD[lod] == 0) {
                 continue;
             }
@@ -98,23 +98,23 @@ std::array<uint64_t, kMaxShadowCascades> TerrainShadowCacheContentKeys(const Ren
     return keys;
 }
 
-PreparedTerrainShadowBatch PrepareTerrainShadowBatch(const RenderViewInputs& ctx,
+PreparedTerrainShadowBatch PrepareTerrainShadowBatch(const ViewVisibility& visibility,
     std::span<const InstanceShadowView> views, std::vector<ComputeCall>& commands, size_t bakedViewIndex)
 {
     // 影のためのビュー (カスケードなど) ごと・地形ごとに、GPU の LOD 選択と視錐台カリングの呼び出しを、まとめて前もって準備する。
     // 呼び出しは commands へ積み、後でまとめて実行される。実行結果は、影の描画 (SubmitTerrainShadowBatchView) が使う。
     PreparedTerrainShadowBatch batch;
-    batch.scene = ctx.renderInputs;
-    batch.resourceEpoch = ctx.resources.Lifetime().CurrentEpoch();
-    batch.resourceFrame = ctx.resources.Lifetime().FrameStamp();
+    batch.scene = visibility.core.PassInputs().renderInputs;
+    batch.resourceEpoch = visibility.core.Resources().Lifetime().CurrentEpoch();
+    batch.resourceFrame = visibility.core.Resources().Lifetime().FrameStamp();
     // 地形が無い、GPU 間接描画ではない、メッシュシェーダー描画を使う、影のシェーダーが無い場合は、準備しない (空の結果を返す)。
-    if (!batch.scene || batch.scene->View().terrains.empty() || !UsesGpuIndirectTerrain(ctx)
-        || TerrainMeshletView::IsSupported(ctx)
-        || !ReadPart<ShadowResources>(ctx).shadowShader.IsValid() || !ReadPart<CommonRenderResources>(ctx).defaultPSO.IsValid()) {
+    if (!batch.scene || batch.scene->View().terrains.empty() || !UsesGpuIndirectTerrain(visibility.culling, visibility.geometry)
+        || TerrainMeshletView::IsSupported(visibility)
+        || !visibility.core.Owner<ShadowResources>().shadowShader.IsValid() || !visibility.core.Owner<CommonRenderResources>().defaultPSO.IsValid()) {
         return batch;
     }
-    const auto shader = TerrainGpuResources::GpuShader(ctx.resources, TerrainShaderVariant::SHADOW);
-    if (!ctx.resources.Get(shader)) {
+    const auto shader = TerrainGpuResources::GpuShader(visibility.core.Resources(), TerrainShaderVariant::SHADOW);
+    if (!visibility.core.Resources().Get(shader)) {
         return batch;
     }
     const auto& terrains = batch.scene->View().terrains;
@@ -123,7 +123,7 @@ PreparedTerrainShadowBatch PrepareTerrainShadowBatch(const RenderViewInputs& ctx
     for (size_t view = 0; view < views.size(); ++view) {
         for (size_t index = 0; index < terrains.size(); ++index) {
             const auto& input = terrains[index];
-            if (input.layer >= 32 || (ctx.cullingMask & (1u << input.layer)) == 0) {
+            if (input.layer >= 32 || (visibility.core.CullingMask() & (1u << input.layer)) == 0) {
                 continue;
             }
             if (view == bakedViewIndex && IsDirectionalShadowBakeTerrain(input)) {
@@ -131,7 +131,7 @@ PreparedTerrainShadowBatch PrepareTerrainShadowBatch(const RenderViewInputs& ctx
             }
             auto& prepared = batch.sets[view * terrains.size() + index];
             ComputeCall compute;
-            if (!PrepareTerrainGpu(ctx, input, views[view].frustum, prepared.dispatch, false, &compute)) {
+            if (!PrepareTerrainGpu(visibility, input, views[view].frustum, prepared.dispatch, false, &compute)) {
                 continue;
             }
             prepared.shader = shader;

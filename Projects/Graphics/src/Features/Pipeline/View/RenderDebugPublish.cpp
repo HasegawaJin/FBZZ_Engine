@@ -8,6 +8,7 @@
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
+#include <Graphics/Frame/Culling/GpuHiZ.hpp>
 #include <Graphics/RHI/Diagnostics/RenderDebugOverlay.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <algorithm>
@@ -37,6 +38,10 @@ void PublishRenderDebugView(const RenderViewInputs& context, const RenderPassOut
     // CPU 側のパスごとの所要時間 (ミリ秒) を詰める。
     for (const auto& profile : pipeline.LastReport().profiles) {
         dbgSnap.passTimings.push_back({ profile.name, profile.cpuMilliseconds });
+        // 視錐台を CPU と GPU のどちらで判定したかで変わるメッシュ判定パスの CPU 時間は、Stats で並べるため別にも持たせる。
+        if (profile.name == CULL_OCCLUDED_MESHES) {
+            dbgSnap.renderStats.meshCullCpuMs = profile.cpuMilliseconds;
+        }
     }
 
     // 遅延値は出自を保持し、別ビュー・旧 Plan・再生成前の資源へ帰属させない。
@@ -61,6 +66,7 @@ void PublishRenderDebugView(const RenderViewInputs& context, const RenderPassOut
     dbgSnap.renderStats.occlusionCulled = out.statsOcclusionCulled;
     dbgSnap.renderStats.frustumCullingEnabled = context.frustumCullingEnabled;
     dbgSnap.renderStats.occlusionCullingEnabled = context.occlusionCullingEnabled;
+    dbgSnap.renderStats.gpuFrustumCulling = context.gpuFrustumCulling;
     dbgSnap.renderStats.distanceCulled    = out.statsDistanceCulled;
     dbgSnap.renderStats.smallObjectCulled = out.statsSmallObjectCulled;
     dbgSnap.renderStats.gpuVisibilityUnknownObjects = out.statsGpuVisibilityUnknownObjects;

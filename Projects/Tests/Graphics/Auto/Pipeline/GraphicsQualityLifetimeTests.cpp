@@ -721,7 +721,8 @@ TEST_F(GraphicsQualityShaderTest, TerrainRendersWhenManagersAlternateAndOneReset
         context.frustumCullingEnabled = false;
         context.renderInputs = scene;
         context.resourceRegistry.BindTarget("GBuffer", output);
-        r::TerrainRenderPass pass(r::TerrainDrawMode::GBuffer);
+        r::TerrainGBufferPass concretePass;
+        r::IRenderPass& pass = concretePass;
         r::PassBuilder builder;
         pass.Setup(builder, context);
         r::PassResources access(context.resourceRegistry, builder.Accesses(), pass.Name(), context.outsideGraphBlackboard.get());
@@ -952,7 +953,8 @@ TEST_F(GraphicsQualityShaderTest, MovingCutoutVelocityPreservesTextureAndMateria
         Begin();
         m_bundle.renderer->SetRenderTarget(hdr, *m_resources);
         m_bundle.renderer->Clear({0, 0, 0, 1});
-        r::VelocityPass pass;
+        r::VelocityPass concretePass;
+        r::IRenderPass& pass = concretePass;
         r::PassBuilder builder;
         pass.Setup(builder, context);
         r::PassResources access(context.resourceRegistry, builder.Accesses(), pass.Name(), context.outsideGraphBlackboard.get());

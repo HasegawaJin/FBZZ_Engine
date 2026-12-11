@@ -41,26 +41,26 @@ namespace particle_draw {
 namespace {
 
 /// @brief 描画予算にかかわらず、GPU 上の粒子プールを進める。
-void DispatchGpuParticleSimulation(const RenderParticleInput& emitter, uint32_t particleCapacity, const RenderViewInputs& ctx)
+void DispatchGpuParticleSimulation(const RenderParticleInput& emitter, uint32_t particleCapacity, const GeometryDrawParts& parts)
 {
     // GPU 上の粒子の動き (生成・移動・寿命など) を、コンピュートシェーダーで 1 回進める関数。描画する・しないに関係なく、毎フレーム進める。
     // エミッターのシミュレーション用の定数 (行列・画面の大きさなど) を更新する。
-    auto& resources = ctx.resources;
+    auto& resources = parts.visibility.core.Resources();
     auto constants = emitter.simulation;
-    constants.viewProjection = MakeJitteredViewProjection(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
-    constants.screenWidth = static_cast<float>(ctx.width);
-    constants.screenHeight = static_cast<float>(ctx.height);
+    constants.viewProjection = MakeJitteredViewProjection(parts.visibility.core.GetCamera(), parts.visibility.core.Layout().taaJitterNdcX, parts.visibility.core.Layout().taaJitterNdcY);
+    constants.screenWidth = static_cast<float>(parts.visibility.core.Layout().width);
+    constants.screenHeight = static_cast<float>(parts.visibility.core.Layout().height);
     resources.Update(emitter.runtime.gpuEmitterCB, &constants, sizeof(constants));
 
     // HLSL 側の ParticleGpuSim.cs.hlsl とスレッドグループ幅を揃える。
     constexpr uint32_t SIMULATION_THREADS_PER_GROUP = 64;
     // コンピュート呼び出しを組み立てる。入力は、新しく生む粒子の情報・力・深度 (衝突判定用)・速度場。出力は粒子のバッファー (UAV: シェーダーが書き込める)。
     ComputeCall call;
-    call.shader = ReadPart<ParticleResources>(ctx).particleGpuSimCS;
+    call.shader = parts.visibility.core.Owner<ParticleResources>().particleGpuSimCS;
     call.constantBuffers[cb::PARTICLE_EMITTER] = emitter.runtime.gpuEmitterCB;
     call.srvBuffers[srv::GPU_SPAWN] = emitter.runtime.gpuSpawnBuffer;
     call.srvBuffers[srv::PARTICLE_FORCES] = emitter.runtime.gpuForceBuffer;
-    call.srvInputs[srv::DEPTH] = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::DECAL_DEPTH));
+    call.srvInputs[srv::DEPTH] = resources.RenderTargets().GetDepthTexture(parts.visibility.core.Res().Target(resname::DECAL_DEPTH));
     // 速度場の Texture3D を束縛し、Texture2D の null ディスクリプタが入るのを防ぐ。
     call.srvInputs[srv::VELOCITY_FIELD] = emitter.velocityField;
     call.uavBuffers[StructuredUavIndex(uav::GPU_PARTICLES)] = emitter.runtime.gpuParticleBuffer;
@@ -69,18 +69,18 @@ void DispatchGpuParticleSimulation(const RenderParticleInput& emitter, uint32_t 
     call.dispatchY = 1;
     call.dispatchZ = 1;
     // コンピュート呼び出しを提出する。その後、描画先が外れてしまうので、HDR バッファーへ戻す。
-    ctx.commands.Dispatch(call, resources);
+    parts.visibility.core.Commands().Dispatch(call, resources);
     // Dispatch が解除した描画先を復元し、後続の Draw を HDR に出す。
-    ctx.commands.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
+    parts.visibility.core.Commands().SetRenderTarget(parts.visibility.core.Res().Target(resname::HDR), resources);
 }
 
 /// @brief ビューごとに、粒子本体を動かさずソートキーと添字を並べ替える。
 /// @return ソート用の結果バッファが必要だが存在しない場合は false。
-bool PrepareGpuParticleOrder(const RenderParticleInput& emitter, int particleCapacity, const RenderViewInputs& ctx)
+bool PrepareGpuParticleOrder(const RenderParticleInput& emitter, int particleCapacity, const GeometryDrawParts& parts)
 {
     // GPU 上で、粒子をカメラからの距離順に並べ替える関数。粒子のデータは動かさず、ソート用のバッファーに距離のキーと番号を並べ替える。
     // バイトニックソート (比較の組み合わせを段階ごとに固定する、GPU で並列に動かしやすいソート) を使う。ソートが不要なときは何もせず true。
-    const auto& particles = ReadPart<ParticleResources>(ctx);
+    const auto& particles = parts.visibility.core.Owner<ParticleResources>();
     const uint32_t paddedCount = GetGpuParticleSortCapacity(emitter.settings.sortMode, particleCapacity, particles);
     if (paddedCount == 0) {
         return true;
@@ -93,9 +93,9 @@ bool PrepareGpuParticleOrder(const RenderParticleInput& emitter, int particleCap
         return true;
     }
 
-    auto& resources = ctx.resources;
+    auto& resources = parts.visibility.core.Resources();
     GpuParticleSortCB sortConstants{};
-    sortConstants.cameraPos = ctx.camera.m_position;
+    sortConstants.cameraPos = parts.visibility.core.GetCamera().m_position;
     sortConstants.aliveCount = static_cast<uint32_t>(particleCapacity);
     sortConstants.paddedCount = paddedCount;
     sortConstants.backToFront = emitter.settings.sortMode == ParticleSortMode::BackToFront ? 1u : 0u;
@@ -114,7 +114,7 @@ bool PrepareGpuParticleOrder(const RenderParticleInput& emitter, int particleCap
         }
         call.uavBuffers[StructuredUavIndex(uav::GPU_SORT)] = emitter.runtime.gpuSortBuffer;
         call.dispatchX = groupCount;
-        ctx.commands.Dispatch(call, resources);
+        parts.visibility.core.Commands().Dispatch(call, resources);
     };
 
     // まず、粒子ごとのソートキー (カメラまでの距離) を作る。
@@ -133,31 +133,31 @@ bool PrepareGpuParticleOrder(const RenderParticleInput& emitter, int particleCap
             break;
         }
     }
-    ctx.commands.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
+    parts.visibility.core.Commands().SetRenderTarget(parts.visibility.core.Res().Target(resname::HDR), resources);
     return true;
 }
 
 } // namespace
 
 void TickGpuEmitter(const RenderParticleInput& emitter, ResourceHandle<TextureTag> sceneColor,
-    const RenderViewInputs& ctx, RenderPassOutputs& out, bool drawVisible)
+    const GeometryDrawParts& parts, RenderPassOutputs& out, bool drawVisible)
 {
     // GPU エミッター 1 つを進めて描く関数。シミュレーション → 並べ替え → 描画の順に行う。drawVisible が false なら、粒子を進めるだけで描かない。
     const int particleCapacity = (std::max)(emitter.settings.maxParticles, 1);
     if (emitter.simulate) {
-        DispatchGpuParticleSimulation(emitter, static_cast<uint32_t>(particleCapacity), ctx);
+        DispatchGpuParticleSimulation(emitter, static_cast<uint32_t>(particleCapacity), parts);
     }
 
     if (!drawVisible) {
         return;
     }
-    if (!PrepareGpuParticleOrder(emitter, particleCapacity, ctx)) {
+    if (!PrepareGpuParticleOrder(emitter, particleCapacity, parts)) {
         return;
     }
 
     const int drawCount = (std::min)(emitter.drawCount, particleCapacity);
-    const auto& particles = ReadPart<ParticleResources>(ctx);
-    const auto& trails = ReadPart<TrailResources>(ctx);
+    const auto& particles = parts.visibility.core.Owner<ParticleResources>();
+    const auto& trails = parts.visibility.core.Owner<TrailResources>();
 
     // メッシュパーティクル (インスタンス描画)
     // CPU 経路は粒子 1 個につき DrawCall 1 本だが、GPU では粒子データが既に
@@ -176,7 +176,7 @@ void TickGpuEmitter(const RenderParticleInput& emitter, ResourceHandle<TextureTa
         // (標準頂点レイアウト + ALPHA_BLEND + DEPTH_READ) を流用する。
         meshDc.pipelineState = trails.meshTrailPSO;
         meshDc.layer = renderer::RenderLayer::TRANSPARENT_LAYER;
-        meshDc.constantBuffers[cb::CAMERA] = ReadPart<CommonRenderResources>(ctx).frameCB;
+        meshDc.constantBuffers[cb::CAMERA] = parts.visibility.core.Owner<CommonRenderResources>().frameCB;
         meshDc.constantBuffers[kParticleConstantSlot] = emitter.runtime.renderCB;
         meshDc.textures[srv::ALBEDO]  = emitter.runtime.texture;
         // t14
@@ -184,7 +184,7 @@ void TickGpuEmitter(const RenderParticleInput& emitter, ResourceHandle<TextureTa
         // t15 (ソート無効時は無効ハンドル)
         meshDc.vsBuffers[VertexBufferIndex(vsSlot::BUFFER1)] = emitter.runtime.gpuSortBuffer;
         meshDc.instanceCount = static_cast<uint32_t>(drawCount);
-        SubmitCounted(ViewCore{ctx}, out, meshDc);
+        SubmitCounted(parts.visibility.core, out, meshDc);
         return;
     }
 
@@ -204,10 +204,10 @@ void TickGpuEmitter(const RenderParticleInput& emitter, ResourceHandle<TextureTa
     const ParticleViewDraws::Gpu record{
         ReadParticleBindings(emitter), emitter.runtime.gpuParticleBuffer, emitter.runtime.gpuSortBuffer, drawCount,
     };
-    auto draw = MakeGpuParticleBillboardDraw(record, ViewCore{ctx}, gpuShader, gpuPSO);
-    BindParticleColorInputs(draw, emitter, sceneColor, ctx);
-    SubmitCounted(ViewCore{ctx}, out, draw);
-    ctx.Res().Blackboard(bbkey::PARTICLE_VIEW_DRAWS).gpu.push_back(record);
+    auto draw = MakeGpuParticleBillboardDraw(record, parts.visibility.core, gpuShader, gpuPSO);
+    BindParticleColorInputs(draw, emitter, sceneColor, parts);
+    SubmitCounted(parts.visibility.core, out, draw);
+    parts.visibility.core.Res().Blackboard(bbkey::PARTICLE_VIEW_DRAWS).gpu.push_back(record);
 }
 
 } // namespace particle_draw

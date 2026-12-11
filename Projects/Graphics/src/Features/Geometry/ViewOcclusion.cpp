@@ -24,6 +24,7 @@
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
+#include <Math/Geometry/Frustum.hpp>
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -41,8 +42,6 @@ using occluder_detail::RasterMeshOccluder;
 using occluder_detail::UsesClusteredDepth;
 using occluder_detail::OcclusionCamera;
 using occluder_detail::CaptureOcclusionView;
-using occluder_detail::MeshOcclusionCandidate;
-using occluder_detail::MeshOcclusionView;
 using occluder_detail::OccluderMeshScratch;
 
 bool SupportsViewGpuOcclusion(const RenderViewInputs& ctx)
@@ -53,7 +52,7 @@ bool SupportsViewGpuOcclusion(const RenderViewInputs& ctx)
     return ctx.occlusionCullingEnabled && ctx.occlusionCuller && !ctx.settings.IsWireframe()
         && ctx.width != 0 && ctx.height != 0 && ctx.renderInputs && ctx.info.SupportsIndirectDraw()
         && (mode == GeometryDrawMode::GPU_INDIRECT || mode == GeometryDrawMode::MESH_SHADER)
-        && (!ctx.renderInputs->items.empty() || HasTerrainHiZInstanceCandidates(ctx));
+        && (!ctx.renderInputs->items.empty() || HasTerrainHiZInstanceCandidates(ViewVisibility{ctx}));
 }
 
 bool IsViewOcclusionCurrent(const ViewVisibility& view)
@@ -203,7 +202,7 @@ bool BuildOccluderDraw(const RenderViewInputs& ctx, MeshOcclusionResources& occl
     draw.indexCount = item.Geometry().indexCount;
     draw.vertexCount = item.Geometry().vertexCount;
     draw.shader = occlusion.opaqueOccluderDepthShader;
-    draw.pipelineState = MaterialPipeline(ctx, item.material);
+    draw.pipelineState = MaterialPipeline(ViewVisibility{ctx}, item.material);
     draw.constantBuffers[cb::CAMERA] = ReadPart<CommonRenderResources>(ctx).frameCB;
     draw.constantBuffers[cb::OBJECT] = ReadPart<CommonRenderResources>(ctx).objectCB;
     draw.textures[srv::ALBEDO] = material->textures[srv::ALBEDO];
@@ -287,7 +286,15 @@ GpuHiZ ReadViewGpuHiZ(const RenderViewInputs& ctx)
 
 namespace {
 
-/// @brief 判定対象のメッシュ項目を、境界球とインデックス数の組として集める。視錐台の外の物は先に除く。
+/// @brief このビューで、遮蔽の GPU 判定に回す通常メッシュの視錐台判定を GPU で行うか。
+/// @note 候補集め (CPU で視錐台を見ない) とシェーダーの flags (MESH_CULL_FRUSTUM) は、必ずこの 1 つの式で揃える。
+bool TestsFrustumOnGpu(const RenderViewInputs& ctx)
+{
+    return ctx.gpuFrustumCulling && ctx.frustumCullingEnabled && ctx.cameraFrustum;
+}
+
+/// @brief 判定対象のメッシュ項目を、境界球とインデックス数の組として集める。
+/// @note 視錐台を CPU で判定するときは、視錐台の外の物を先に除く。GPU で判定するときは、距離と極小物だけを見る。
 /// @param[in,out] ctx 描画の文脈。OCCLUSION_MESH_ARGUMENTS の対応表を書く。
 /// @param[in] scene 描画データ。
 /// @param[out] candidates 集めた候補。
@@ -297,6 +304,10 @@ void CollectMeshOcclusionCandidates(const RenderViewInputs& ctx, const RenderInp
     auto& occlusionArguments = ctx.Res().Blackboard(bbkey::OCCLUSION_MESH_ARGUMENTS);
     occlusionArguments.assign(scene.items.size(), UINT32_MAX);
     ctx.Res().Blackboard(bbkey::OCCLUSION_COUNTED).assign(scene.Objects().size(), false);
+    auto view = CullingView(ViewVisibility{ctx});
+    if (TestsFrustumOnGpu(ctx)) {
+        view.frustum = nullptr;
+    }
     for (const auto& object : scene.Objects()) {
         if (!object.colorEligible || object.skinned || object.waterfallFarIndexStart
             || !MatchesView(ctx.cullingMask, object) || object.leafWindBoundsPadding < 0.0f) {
@@ -307,8 +318,7 @@ void CollectMeshOcclusionCandidates(const RenderViewInputs& ctx, const RenderInp
         }
         const auto bounds = RenderBounds(ctx, object);
         if (bounds.radius <= 0.0f
-            || EvaluateVisibility(CullingView(ViewVisibility{ctx}), {bounds.center, bounds.radius, DrawDistance(ctx, object)})
-                != VisibilityResult::VISIBLE) {
+            || EvaluateVisibility(view, {bounds.center, bounds.radius, DrawDistance(ctx, object)}) != VisibilityResult::VISIBLE) {
             continue;
         }
         for (uint32_t index = object.firstItem; index < object.firstItem + object.itemCount; ++index) {
@@ -325,28 +335,26 @@ void CollectMeshOcclusionCandidates(const RenderViewInputs& ctx, const RenderInp
 
 } // namespace
 
-void CullOccludedMeshes(const RenderViewInputs& ctx, const GpuHiZ& hierarchy)
+void WriteFrustumPlanes(const math::Frustum& frustum, MeshOcclusionView& view)
 {
-    // GPU のコンピュートシェーダーで、各メッシュが Hi-Z の深度に隠れているかを一括で判定する。
-    // 候補を集めて GPU へ送り、判定結果 (描画引数) を GPU バッファに書かせる。この結果は、描画側が間接描画の引数として使う。
-    const auto scene = ctx.renderInputs;
-    if (!scene || !hierarchy.depths.IsValid()) {
-        return;
+    // CPU の Frustum::IntersectsSphere が使う平面をそのまま渡し、GPU と CPU で同じ式・同じ値で判定させる。
+    for (int index = 0; index < math::Frustum::PLANE_COUNT; ++index) {
+        const auto plane = frustum.GetPlane(index);
+        view.planes[index] = {plane.normal.x, plane.normal.y, plane.normal.z, plane.distance};
     }
+}
+
+ResourceHandle<StructuredBufferTag> DispatchMeshCull(IRenderContext& commands, ResourceManager& resources,
+    MeshOcclusionView view, std::span<const MeshOcclusionCandidate> candidates,
+    ResourceHandle<StructuredBufferTag> hierarchy, const std::function<bool()>& isCurrent)
+{
     // シェーダーのスレッドグループの大きさ (1 グループ 64 スレッド)。候補数の上限は、Dispatch の X 方向のグループ数の上限 65535 から決まる。
     constexpr uint32_t GROUP_SIZE = 64;
     constexpr uint32_t MAX_CANDIDATES = 65535u * GROUP_SIZE;
-    if (scene->items.size() > MAX_CANDIDATES) {
-        return;
+    if (candidates.empty() || candidates.size() > MAX_CANDIDATES || !hierarchy.IsValid()) {
+        return {};
     }
-    // 判定の対象になるメッシュ項目を、境界球とインデックス数の組として集める。視錐台の外の物は先に除く。
-    std::vector<MeshOcclusionCandidate> candidates;
-    CollectMeshOcclusionCandidates(ctx, *scene, candidates);
-    if (candidates.empty()) {
-        return;
-    }
-
-    auto& resources = ctx.resources;
+    const auto stillCurrent = [&isCurrent] { return !isCurrent || isCurrent(); };
     auto& occlusion = resources.Lifetime().AcquireOwnedSystem<MeshOcclusionResources>();
     // 判定用のシェーダーとビューの定数バッファを、無ければ作る。
     if (!resources.Get(occlusion.meshOcclusionShader)) {
@@ -356,31 +364,78 @@ void CullOccludedMeshes(const RenderViewInputs& ctx, const GpuHiZ& hierarchy)
         occlusion.meshOcclusionViewCB = resources.Buffers().CreateConstant(sizeof(MeshOcclusionView));
     }
     if (!resources.Get(occlusion.meshOcclusionShader) || !resources.Get(occlusion.meshOcclusionViewCB)) {
-        return;
+        return {};
     }
     // 入力 (候補) と出力 (描画引数) のバッファをプールから借りる。借りている間に遮蔽用の深度が古くなっていないかも確かめる。
     const auto inputs = occlusion.meshOcclusionCandidates.Acquire(resources, candidates.size(), sizeof(MeshOcclusionCandidate));
     const auto arguments = occlusion.meshOcclusionArguments.Acquire(resources, candidates.size(), OCCLUSION_DRAW_ARGUMENT_STRIDE);
-    if (!resources.Get(inputs) || !resources.Get(arguments) || !IsViewOcclusionCurrent(ViewVisibility{ctx})) {
-        return;
+    if (!resources.Get(inputs) || !resources.Get(arguments) || !stillCurrent()) {
+        return {};
     }
-    const auto frame = MakeOcclusionFrameCB(ctx);
     // ビューの定数と候補を GPU へ書き込む。
-    const MeshOcclusionView view{frame.viewProjection, ctx.width, ctx.height, static_cast<uint32_t>(candidates.size())};
+    view.candidateCount = static_cast<uint32_t>(candidates.size());
     resources.Update(occlusion.meshOcclusionViewCB, &view, sizeof(view));
-    resources.Update(inputs, candidates.data(), candidates.size() * sizeof(MeshOcclusionCandidate));
+    resources.Update(inputs, candidates.data(), candidates.size_bytes());
     // コンピュートの呼び出しを組み立てる。候補と Hi-Z は読み取り (SRV)、描画引数は書き込み (UAV) として渡す。
     ComputeCall compute;
     compute.shader = occlusion.meshOcclusionShader;
     compute.constantBuffers[cb::MESH_OCCLUSION_VIEW] = occlusion.meshOcclusionViewCB;
     compute.srvBuffers[srv::CULL_CANDIDATES] = inputs;
-    compute.srvBuffers[srv::TERRAIN_HIZ] = hierarchy.depths;
+    compute.srvBuffers[srv::TERRAIN_HIZ] = hierarchy;
     compute.uavBuffers[StructuredUavIndex(uav::MESH_OCCLUSION_ARGUMENTS)] = arguments;
     compute.dispatchX = (view.candidateCount + GROUP_SIZE - 1) / GROUP_SIZE;
-    // Dispatch の前後で深度がまだ有効なことを確かめ、成功したときだけ描画引数のバッファをブラックボードへ公開する。
-    if (IsViewOcclusionCurrent(ViewVisibility{ctx}) && ctx.commands.TryDispatch(compute, resources) && IsViewOcclusionCurrent(ViewVisibility{ctx})) {
+    // Dispatch の後も条件が変わっていないときだけ、結果のバッファを返す。
+    if (!commands.TryDispatch(compute, resources) || !stillCurrent()) {
+        return {};
+    }
+    return arguments;
+}
+
+void CullOccludedMeshes(const RenderViewInputs& ctx, const GpuHiZ& hierarchy)
+{
+    // GPU のコンピュートシェーダーで、各メッシュが Hi-Z の深度に隠れているかを一括で判定する。
+    // gpuFrustumCulling が有効なら視錐台の判定も同じシェーダーで行い、CPU の候補集めでは視錐台を見ない。
+    // 候補を集めて GPU へ送り、判定結果 (描画引数) を GPU バッファに書かせる。この結果は、描画側が間接描画の引数として使う。
+    FBZZ_PROFILE_SCOPE("CullOccludedMeshes");
+    const auto scene = ctx.renderInputs;
+    if (!scene || !hierarchy.depths.IsValid()) {
+        return;
+    }
+    std::vector<MeshOcclusionCandidate> candidates;
+    CollectMeshOcclusionCandidates(ctx, *scene, candidates);
+    if (candidates.empty()) {
+        return;
+    }
+    const auto frame = MakeOcclusionFrameCB(ctx);
+    MeshOcclusionView view{frame.viewProjection};
+    view.width = ctx.width;
+    view.height = ctx.height;
+    view.flags = MESH_CULL_OCCLUSION;
+    if (TestsFrustumOnGpu(ctx)) {
+        WriteFrustumPlanes(*ctx.cameraFrustum, view);
+        view.flags |= MESH_CULL_FRUSTUM;
+    }
+    // 借りた後と Dispatch の後に、遮蔽用の深度がまだ有効か確かめる。成功したときだけ描画引数のバッファをブラックボードへ公開する。
+    const auto arguments = DispatchMeshCull(ctx.commands, ctx.resources, view, candidates, hierarchy.depths,
+        [&ctx] { return IsViewOcclusionCurrent(ViewVisibility{ctx}); });
+    if (arguments.IsValid()) {
         ctx.Res().Blackboard(bbkey::OCCLUSION_ARGUMENTS_BUFFER) = arguments;
     }
+}
+
+bool CullsFrustumOnGpu(const RenderViewInputs& ctx, const RenderObject& object)
+{
+    // 物の項目がすべて GPU の判定結果 (描画引数) を持つときだけ、視錐台の判定を GPU に任せる。
+    // 1 つでも外れた項目があると、その項目は通常の描画で視錐台の判定を受けないまま描かれるので、CPU で判定する。
+    if (!TestsFrustumOnGpu(ctx) || !ctx.Res().Blackboard(bbkey::OCCLUSION_ARGUMENTS_BUFFER).IsValid() || object.itemCount == 0) {
+        return false;
+    }
+    const auto& occlusionArguments = ctx.Res().Blackboard(bbkey::OCCLUSION_MESH_ARGUMENTS);
+    if (object.firstItem > occlusionArguments.size() || object.itemCount > occlusionArguments.size() - object.firstItem) {
+        return false;
+    }
+    return std::all_of(occlusionArguments.begin() + object.firstItem, occlusionArguments.begin() + object.firstItem + object.itemCount,
+        [](uint32_t row) { return row != UINT32_MAX; });
 }
 
 bool BindMeshOcclusionArguments(const RenderViewInputs& ctx, RenderPassOutputs& out, const RenderInputs& scene, size_t index,
@@ -450,7 +505,7 @@ bool RegisterMeshOccluder(const OcclusionCullerGuard& guard, const OcclusionPass
     }
     const auto& material = item.material;
     if (!IsOpaqueBlend(material.capabilities.blend) || material.depthBias != 0
-        || material.depthBiasSlope != 0 || !HasOpaqueOccluderCoverage(ctx, object, material)) {
+        || material.depthBiasSlope != 0 || !HasOpaqueOccluderCoverage(ctx.settings.plan, object, material)) {
         return true;
     }
     const auto bounds = RenderBounds(ctx, object);
@@ -558,7 +613,7 @@ void PrepareViewOcclusion(RenderViewInputs& ctx, OcclusionPasses passes)
         return;
     }
     if (terrainReady) {
-        RasterTerrainOccluders(ctx);
+        RasterTerrainOccluders(ViewVisibility{ctx});
         if (!sameCuller()) {
             return;
         }

@@ -8,7 +8,7 @@
 #include "../Instancing/InstanceShadowBatch.hpp"
 #include "../Surfaces/TerrainShadowBatch.hpp"
 #include <Graphics/Frame/Constants/PunctualShadowConstantsCB.hpp>
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include "ShadowViewParts.hpp"
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -30,11 +30,11 @@ enum class ShadowTilePhase { ALL, OCCLUDERS, INSTANCES };
 /// @note caster 配列と可視性の準備結果は全タイルで共有し、タイルごとに違う行列とビューポートだけを受け取る。
 class ShadowTileRenderer {
 public:
-    /// @param[in,out] ctx パスの文脈。
+    /// @param[in] view 描画の束と影の状態。
     /// @param[in,out] out 統計と提出数の書き込み先。
     /// @param[in] casters 光源に近い順に並んだ caster。呼び出し側がタイル描画の間保持する。
     /// @param[in] selections 可視性の準備結果。呼び出し側がタイル描画の間保持する。
-    ShadowTileRenderer(const RenderViewInputs& ctx, RenderPassOutputs& out, const std::vector<ShadowCaster>& casters, const ShadowSelections& selections);
+    ShadowTileRenderer(const ShadowViewParts& view, RenderPassOutputs& out, const std::vector<ShadowCaster>& casters, const ShadowSelections& selections);
 
     /// @brief カスケード 1 枚をアトラスの担当タイルへ描く。
     /// @param[in] cascade 描くカスケード。
@@ -56,15 +56,15 @@ public:
         ResourceHandle<TextureTag> staticDepth, ShadowTilePhase phase) const;
 
     /// @brief 描き終えたタイルの範囲だけ Hi-Z を作り、各ビューへ割り当てる。
-    /// @param[in,out] ctx パスの文脈。
+    /// @param[in] visibility 可視性の束 (コマンド・資源を読む)。
     /// @param[in] atlas 深度を書いたアトラス。
     /// @param[in,out] views アトラス内のビュー。選んだビューへ Hi-Z と範囲内の座標を書く。
     /// @param[in] viewMask Hi-Z を作るビューのビットマスク。
-    static void PrepareAtlasHiZ(const RenderViewInputs& ctx, ResourceHandle<RenderTargetTag> atlas,
+    static void PrepareAtlasHiZ(const ViewVisibility& visibility, ResourceHandle<RenderTargetTag> atlas,
         std::span<InstanceShadowView> views, uint32_t viewMask);
 
 private:
-    const RenderViewInputs& m_ctx; ///< パスの文脈。
+    ShadowViewParts m_view; ///< 描画の束と影の状態。
     RenderPassOutputs& m_out; ///< 統計と提出数の書き込み先。
     const std::vector<ShadowCaster>& m_casters; ///< 光源に近い順の caster。
     const ShadowSelections& m_selections; ///< 可視性の準備結果。

@@ -18,10 +18,10 @@
 #include <cmath>
 #include <limits>
 namespace fbzz::renderer {
-void WaterMediumAtlasPass::Setup(PassBuilder& builder, const RenderViewInputs& ctx) const
+void WaterMediumAtlasPass::Setup(PassBuilder& builder, const Plan& plan) const
 {
     // 水中の媒質のアトラス (水域ごとの水中の情報を、1 枚のテクスチャへ区画に分けて並べた物) を書くことを宣言する。
-    if (ctx.waterMediumPlanned) {
+    if (plan.water.waterMediumPlanned) {
         builder.Write(resname::WATER_MEDIUM_ATLAS)
                .WriteBlackboard(bbkey::WATER_MEDIUM_INVALIDATED)
                .WriteBlackboard(bbkey::WATER_INTERFACE_INVALIDATED);
@@ -77,29 +77,31 @@ struct AtlasTileJob {
     const RenderWaterInput& input; ///< 水域の描画入力。
     uint32_t bodyIndex = 0u; ///< 媒質表での水域の番号 (0 始まり)。
     uint32_t tileResolution = 0u; ///< タイル 1 枚の辺の長さ [px]。
+    bool ssrEnabled = false; ///< SSR が有効か (水面のカメラ定数へ渡す)。
 };
 
 // 1 つの水域をアトラスのタイルへ描く。アトラス用のカメラとキャプチャ設定 (水域の番号と水深の上限) を書き、描画範囲 (ビューポート) をその水域のタイルに絞って、水面のパッチを描く。
-void DrawWaterBodyTile(const RenderViewInputs& ctx, RenderPassOutputs& out, const WaterDrawResources& handles,
+void DrawWaterBodyTile(const ViewVisibility& visibility, RenderPassOutputs& out, const WaterDrawResources& handles,
                        const AtlasTileJob& job, float worldMinY, float worldMaxY)
 {
+    const ViewCore& core = visibility.core;
     const auto& body = job.body;
     const auto& input = job.input;
     Camera atlasCamera = BuildAtlasCamera(body, input.margin.vertical, worldMinY, worldMaxY);
-    handles.UpdateCamera(ViewVisibility{ctx}, ctx.settings.ssr.enabled, &atlasCamera);
+    handles.UpdateCamera(visibility, job.ssrEnabled, &atlasCamera);
     // アトラスの書き込みの設定 (水域の番号と、水深の上限) を定数バッファへ書き、描画範囲 (ビューポート) をその水域のタイルに絞る。
     const math::Vector4 capture{static_cast<float>(job.bodyIndex + 1u),
         (std::max)(input.medium.depthLimit, 0.0f), 0.0f, 0.0f};
-    ctx.resources.Update(handles.mediumCaptureCB, &capture, sizeof(capture));
-    ctx.commands.SetViewport(body.tileX * job.tileResolution, body.tileY * job.tileResolution,
+    core.Resources().Update(handles.mediumCaptureCB, &capture, sizeof(capture));
+    core.Commands().SetViewport(body.tileX * job.tileResolution, body.tileY * job.tileResolution,
         job.tileResolution, job.tileResolution);
 
     const bool connectedOcean = input.farOceanEnabled && input.constants.horizonWaveSeams.front().w > 0.0f;
     // 水面のパッチ (区画) ごとの描画を受け取り、描画コールを組み立てて提出する。カメラはアトラス用のものを使う。
-    VisitWaterPatchDraws(input, ViewVisibility{ctx}, out,
-        {.countStatistics = connectedOcean, .cameraOverride = &atlasCamera, .viewportHeight = ctx.height, .lodCameraOverride = &ctx.camera},
+    VisitWaterPatchDraws(input, visibility, out,
+        {.countStatistics = connectedOcean, .cameraOverride = &atlasCamera, .viewportHeight = core.Layout().height, .lodCameraOverride = &core.GetCamera()},
         [&](auto vertexBuffer, const WaterRasterIndices& indices, const WaterCB& cb, auto instanceBuffer, uint32_t instanceCount, const WaterGpuDraw&) {
-            ctx.resources.Update(handles.waterCB, &cb, sizeof(cb));
+            core.Resources().Update(handles.waterCB, &cb, sizeof(cb));
             renderer::DrawCall call;
             call.vertexBuffer = vertexBuffer;
             indices.Apply(call);
@@ -114,44 +116,47 @@ void DrawWaterBodyTile(const RenderViewInputs& ctx, RenderPassOutputs& out, cons
             call.textures[srv::WATER_DETAIL_NOISE] = input.detailNoise;
             call.textures[srv::WATER_RIPPLE] = input.ripple.IsValid() ? input.ripple : handles.neutralRipple;
             call.textures[srv::VELOCITY_FIELD] = input.velocityField;
-            ctx.commands.Submit(call, ctx.resources);
+            core.Commands().Submit(call, core.Resources());
         });
 }
 
 } // namespace
 
-void WaterMediumAtlasPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
+void WaterMediumAtlasPass::Run(PassResources&, const Inputs& in, RenderPassOutputs& out)
 {
+    // 共通部分と可視性の束は、この呼び出しの間だけ使う。
+    const ViewCore& core = in.core;
+    const ViewVisibility visibility = core.Visibility();
     // 資源の取得や提出のコールバックが、描画データを差し替えることがある。この呼び出しの入力が消えないよう、持ち主を手元で握っておく。
     // 後のパスが、アトラスを読んで、水中を通る光の吸収や濁りを求める。
     // Resource and Submit callbacks may replace the context publication; keep this invocation's immutable inputs alive.
-    const auto sceneOwner = ctx.renderInputs;
-    if (!ctx.waterMediumPlanned || !sceneOwner) {
+    const auto sceneOwner = core.PassInputs().renderInputs;
+    if (!in.water.waterMediumPlanned || !sceneOwner) {
         return;
     }
     // 必要な資源 (水域の一覧・アトラス・媒質の表・シェーダー) が無ければ、媒質の状態を「無効」にして終わる。
-    const auto& view = ReadPart<RenderViewResources>(ctx);
+    const auto& view = in.view;
     const auto& medium = view.waterMedium;
     if (medium.bodies.empty() || !view.waterMediumAtlasRT.IsValid() || !medium.table.IsValid()
-        || !ctx.resources.Get(medium.table))
+        || !core.Resources().Get(medium.table))
     {
-        WaterMediumViewState(ViewCore{ctx}, WritePart<RenderViewResources>(ctx)).Invalidate();
+        WaterMediumViewState(core, in.view).Invalidate();
         return;
     }
 
-    const auto& handles = GetWaterDrawResources(ctx.resources);
+    const auto& handles = GetWaterDrawResources(core.Resources());
     if (!handles.mediumAtlasShader.IsValid() || !handles.mediumAtlasPSO.IsValid()) {
-        WaterMediumViewState(ViewCore{ctx}, WritePart<RenderViewResources>(ctx)).Invalidate();
+        WaterMediumViewState(core, in.view).Invalidate();
         return;
     }
 
     // 描き込み先をアトラスにして、色と深度を消去する。
-    ctx.commands.SetRenderTarget(view.waterMediumAtlasRT, ctx.resources);
-    ctx.commands.Clear({0.0f, 0.0f, 0.0f, 0.0f});
-    ctx.commands.ClearDepth();
+    core.Commands().SetRenderTarget(view.waterMediumAtlasRT, core.Resources());
+    core.Commands().Clear({0.0f, 0.0f, 0.0f, 0.0f});
+    core.Commands().ClearDepth();
     const uint32_t tileResolution = medium.tileResolution;
     if (tileResolution == 0u) {
-        WaterMediumViewState(ViewCore{ctx}, WritePart<RenderViewResources>(ctx)).Invalidate();
+        WaterMediumViewState(core, in.view).Invalidate();
         return;
     }
 
@@ -159,26 +164,28 @@ void WaterMediumAtlasPass::Execute(PassResources&, const RenderViewInputs& ctx, 
     for (uint32_t bodyIndex = 0; bodyIndex < medium.bodies.size(); ++bodyIndex) {
         const auto& body = medium.bodies[bodyIndex];
         if (body.waterInputIndex >= sceneOwner->View().water.size()) {
-            WaterMediumViewState(ViewCore{ctx}, WritePart<RenderViewResources>(ctx)).Invalidate();
+            WaterMediumViewState(core, in.view).Invalidate();
             return;
         }
         const auto& input = sceneOwner->View().water[body.waterInputIndex];
         const float spanX = body.worldBoundsXZ.z - body.worldBoundsXZ.x;
         const float spanZ = body.worldBoundsXZ.w - body.worldBoundsXZ.y;
         if (!(spanX > 1.0e-4f) || !(spanZ > 1.0e-4f)) {
-            WaterMediumViewState(ViewCore{ctx}, WritePart<RenderViewResources>(ctx)).DisableExclusionOwner(body.waterInputIndex);
+            WaterMediumViewState(core, in.view).DisableExclusionOwner(body.waterInputIndex);
             continue;
         }
 
         float worldMinY = 0.0f;
         float worldMaxY = 0.0f;
         if (!ComputeWorldHeightRange(input, worldMinY, worldMaxY)) {
-            WaterMediumViewState(ViewCore{ctx}, WritePart<RenderViewResources>(ctx)).DisableExclusionOwner(body.waterInputIndex);
+            WaterMediumViewState(core, in.view).DisableExclusionOwner(body.waterInputIndex);
             continue;
         }
-        DrawWaterBodyTile(ctx, out, handles, {body, input, bodyIndex, tileResolution}, worldMinY, worldMaxY);
+        DrawWaterBodyTile(visibility, out, handles, {body, input, bodyIndex, tileResolution, in.ssr.enabled}, worldMinY, worldMaxY);
     }
     // ビューポートを元の画面全体へ戻す。
-    ctx.commands.SetViewport(0, 0, ctx.width, ctx.height);
+    core.Commands().SetViewport(0, 0, core.Layout().width, core.Layout().height);
 }
+
+FBZZ_DEFINE_PASS_WITH(WaterMediumAtlasPass, FBZZ_GRAPHICS_API);
 }

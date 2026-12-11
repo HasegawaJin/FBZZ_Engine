@@ -127,11 +127,13 @@ private:
 /// 描画物の可視判定。Forward の前段で既に数えた統計を二重に数えないよう、必要な場合は統計を巻き戻して判定する。
 bool IsForwardObjectVisible(const RenderViewInputs& ctx, RenderPassOutputs& out, renderer::GeometryRoute route, const RenderObject& object)
 {
+    // 遮蔽の GPU 判定が視錐台も見る物は、CPU では視錐台で落とさない。
+    const bool gpuFrustum = CullsFrustumOnGpu(ctx, object);
     if (route == renderer::GeometryRoute::ForwardTransparent && (!ctx.isDeferred || object.skinned)) {
         CullStatsRollback rollback(out);
-        return IsRenderObjectVisible(ViewVisibility{ctx}, out, object);
+        return IsRenderObjectVisible(ViewVisibility{ctx}, out, object, gpuFrustum);
     }
-    return IsRenderObjectVisible(ViewVisibility{ctx}, out, object);
+    return IsRenderObjectVisible(ViewVisibility{ctx}, out, object, gpuFrustum);
 }
 
 /// Forward の描画物を集めるときの条件。経路 (不透明か透明か) と、滝だけを集めるかどうか。
@@ -250,11 +252,11 @@ void SubmitForwardRoute(const RenderViewInputs& ctx, RenderPassOutputs& out, ren
     const auto viewForward = waterfalls ? ctx.camera.GetForward() : math::Vector3{};
     for (const auto& entry : queue) {
         if (!bindings) {
-            bindings = ForwardPassBindings(ctx);
+            bindings = ForwardPassBindings(GeometryDrawParts{ctx});
         }
         const auto constants = ObjectConstants(*entry.object);
         ctx.resources.Update(ReadPart<CommonRenderResources>(ctx).objectCB, &constants, sizeof(constants));
-        auto draw = ForwardDrawWithBindings(ctx, *entry.object, *entry.item, *bindings);
+        auto draw = ForwardDrawWithBindings(ViewVisibility{ctx}, *entry.object, *entry.item, *bindings);
         if (route == GeometryRoute::ForwardTransparent && !waterfalls) {
             refractionSource.Bind(ctx, draw);
         }
@@ -272,7 +274,7 @@ void ExecuteDeferredForwardOpaquePass(const RenderViewInputs& ctx, RenderPassOut
     // Deferred の流れの中で、GBuffer では描けない不透明物を HDR へ Forward 描画する。ライティング後に実行され、インスタンシングの物もここで描く。
     ctx.commands.SetRenderTarget(ctx.Res().Target(resname::HDR), ctx.resources);
     SubmitForwardRoute(ctx, out, renderer::GeometryRoute::ForwardOpaque);
-    ExecuteInstanceForward(ctx, out);
+    ExecuteInstanceForward(GeometryDrawParts{ctx}, out);
 }
 
 void ExecuteForwardTransparency(const RenderViewInputs& ctx, RenderPassOutputs& out, bool waterfalls)
@@ -285,8 +287,8 @@ void ExecuteForwardTransparency(const RenderViewInputs& ctx, RenderPassOutputs& 
     const auto frame = MakeCameraFrameCB(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
     ctx.resources.Update(ReadPart<CommonRenderResources>(ctx).frameCB, &frame, sizeof(frame));
     ctx.resources.Update(ReadPart<CommonRenderResources>(ctx).lightCB, &ctx.Lighting().lightData, sizeof(renderer::LightConstantsCB));
-    UpdateShadowConstants(ctx);
-    UpdatePunctualShadowConstants(ctx);
+    UpdateShadowConstants(ViewCore{ctx}, ctx.settings.shadow);
+    UpdatePunctualShadowConstants(ViewCore{ctx}, ctx.settings.shadow);
     SubmitForwardRoute(ctx, out, renderer::GeometryRoute::ForwardTransparent, waterfalls);
 }
 

@@ -14,21 +14,6 @@ namespace fbzz::renderer::occluder_detail {
 /// @brief 遮蔽判定に使うカメラ。検証用の別カメラ (occlusionCamera) があればそれ、なければ描くカメラ。
 const Camera& OcclusionCamera(const ViewVisibility& view);
 
-/// @brief GPU の遮蔽判定シェーダーへ渡す、候補メッシュ 1 件ぶんの入力。HLSL 側の構造体と同じ並びで、32 バイト固定。
-struct MeshOcclusionCandidate {
-    math::Vector4 bounds;  ///< ワールド空間の境界球 (xyz=中心、w=半径)。
-    uint32_t indexCount;  ///< メッシュのインデックス数。
-    uint32_t padding[3]{};  ///< GPU 構造体の 16 バイト境界へ合わせる詰め物。
-};
-static_assert(sizeof(MeshOcclusionCandidate) == 32);
-
-/// @brief GPU の遮蔽判定シェーダーへ渡す、ビュー全体の定数。ビュー射影行列と、深度画像の大きさ、候補数を持つ。80 バイト固定。
-struct MeshOcclusionView {
-    math::Matrix4 viewProjection;  ///< オクルージョン判定に使うビュー射影行列。
-    uint32_t width, height, candidateCount, padding = 0;  ///< 深度バッファの幅・高さ [px]、候補数と詰め物。
-};
-static_assert(sizeof(MeshOcclusionView) == 80);
-
 /// @brief 1 つのビューで、通常メッシュから遮蔽物として検査する三角形数の上限。超えた分は読み取らず、処理時間が際限なく増えないようにする。
 constexpr size_t MESH_OCCLUDER_TRIANGLE_BUDGET = 100000;
 

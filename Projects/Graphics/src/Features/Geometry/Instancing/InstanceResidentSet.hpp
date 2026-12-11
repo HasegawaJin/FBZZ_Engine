@@ -24,7 +24,6 @@
 
 namespace fbzz::renderer {
 class ResourceManager;
-struct RenderViewInputs;
 struct RenderPassOutputs;
 } // namespace fbzz::renderer
 
@@ -158,8 +157,9 @@ struct InstanceResources final : IGpuResourceOwner {
     [[nodiscard]] bool MakeResidentGpuRoom(ResourceManager& resources, uint64_t requiredBytes, uint64_t frame);
 
     /// @brief このフレームの風の時刻を更新し、風の定数バッファへ書き込む。
-    /// @param[in,out] ctx 時刻と ResourceManager を持つ文脈。
-    void UpdateWindFrame(const RenderViewInputs& ctx);
+    /// @param[in,out] resources 風の定数の書き込み先と、フレーム番号を持つ管理器。
+    /// @param[in] time 描画のアニメーションへ渡すシミュレーション経過時間 [s]。
+    void UpdateWindFrame(ResourceManager& resources, float time);
 
     /// @brief Forward 経路で配置物を常駐描画するシェーダーを返す。標準材質は共通の常駐シェーダー、独自シェーダーは ".Resident" 版を読む。
     /// @param[in,out] resources シェーダーの読み込み先。
@@ -168,11 +168,12 @@ struct InstanceResources final : IGpuResourceOwner {
     [[nodiscard]] ResourceHandle<ShaderTag> ForwardShader(ResourceManager& resources, const RenderMaterial& material);
 
     /// @brief 描画入力に合わせて配置元の常駐データを更新し、変更のあった行だけ GPU へ送る。
-    /// @param[in,out] ctx 統計とリソースの文脈。
+    /// @param[in,out] resources 常駐バッファーの確保・更新先。
+    /// @param[in,out] out 統計の加算先。
     /// @param[in] input このフレームの描画入力。
     /// @param[in] submitPending 同じフレームで同じ identity の別データが来たとき、先に描き切るための関数。false を返すと中断する。
     /// @return 準備済みの配置元。同一フレームの差し替えを描き切れなければ nullptr。
-    [[nodiscard]] InstanceSource* PrepareSource(const RenderViewInputs& ctx, RenderPassOutputs& out, const RenderInstanceInput& input,
+    [[nodiscard]] InstanceSource* PrepareSource(ResourceManager& resources, RenderPassOutputs& out, const RenderInstanceInput& input,
         const SubmitPendingFunction& submitPending);
 };
 } // namespace fbzz::renderer::instancing

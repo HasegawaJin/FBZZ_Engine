@@ -6,9 +6,17 @@
 #include <Graphics/Frame/RenderData/RenderInputsFwd.hpp>
 #include <Graphics/Api.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
+#include <Math/LinearAlgebra/Matrix4.hpp>
+#include <Math/LinearAlgebra/Vector4.hpp>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <span>
 #include <string_view>
+
+namespace fbzz::math {
+struct Frustum;
+}
 
 namespace fbzz::renderer {
 
@@ -26,6 +34,28 @@ inline constexpr std::string_view DEPTH_PREPASS = "DepthPrePass";
 inline constexpr std::string_view BUILD_OCCLUSION_HIZ = "BuildOcclusionHiZ";
 inline constexpr std::string_view CULL_OCCLUDED_MESHES = "CullOccludedMeshes";
 inline constexpr uint32_t OCCLUSION_DRAW_ARGUMENT_STRIDE = 20;
+/// @note MeshOcclusionView::flags のビット。MeshOcclusionCull.cs.hlsl と同じ値。
+inline constexpr uint32_t MESH_CULL_FRUSTUM = 1u; ///< 視錐台の 6 平面で判定する。
+inline constexpr uint32_t MESH_CULL_OCCLUSION = 2u; ///< Hi-Z で遮蔽を判定する。
+
+/// @brief GPU のメッシュ判定シェーダーへ渡す、候補メッシュ 1 件ぶんの入力。HLSL 側の Candidate と同じ並びで、32 バイト固定。
+struct MeshOcclusionCandidate {
+    math::Vector4 bounds;  ///< ワールド空間の境界球 (xyz=中心、w=半径)。
+    uint32_t indexCount;  ///< メッシュのインデックス数。
+    uint32_t padding[3]{};  ///< GPU 構造体の 16 バイト境界へ合わせる詰め物。
+};
+static_assert(sizeof(MeshOcclusionCandidate) == 32);
+
+/// @brief GPU のメッシュ判定シェーダーへ渡す、ビュー全体の定数。HLSL 側の OcclusionView と同じ並びで、176 バイト固定。
+struct MeshOcclusionView {
+    math::Matrix4 viewProjection;  ///< 遮蔽の判定に使うビュー射影行列。
+    math::Vector4 planes[6]{};  ///< 視錐台の 6 平面 (xyz = 内向きの単位法線、w = 距離)。MESH_CULL_FRUSTUM のときだけ読む。
+    uint32_t width = 0;  ///< Hi-Z の元になった深度の幅 [px]。
+    uint32_t height = 0;  ///< Hi-Z の元になった深度の高さ [px]。
+    uint32_t candidateCount = 0;  ///< 候補数。
+    uint32_t flags = 0;  ///< MESH_CULL_FRUSTUM と MESH_CULL_OCCLUSION の組み合わせ。
+};
+static_assert(sizeof(MeshOcclusionView) == 176);
 
 /// @note float の各段を row-major で連結する。先頭段は 4×4 ピクセルを覆い、各軸の段寸法は切り上げる。
 /// @note 寸法はビュー内のピクセル数。描画を続ける同じビューと深度書き込みだけに対応する。
@@ -58,5 +88,20 @@ void CullOccludedMeshes(const RenderViewInputs& ctx, const GpuHiZ& hierarchy);
 [[nodiscard]] GpuHiZ ReadViewGpuHiZ(const RenderViewInputs& ctx);
 [[nodiscard]] bool BindMeshOcclusionArguments(const RenderViewInputs& ctx, RenderPassOutputs& out, const RenderInputs& scene, std::size_t itemIndex,
     ResourceHandle<StructuredBufferTag> arguments, DrawCall& draw);
+
+/// @brief 視錐台の 6 平面を、MeshOcclusionView::planes の形 (xyz = 内向きの単位法線、w = 距離) で書き込む。
+/// @param[in] frustum CPU の視錐台判定と同じ視錐台。並びは Frustum::GetPlane と同じ。
+/// @param[out] view 平面を書き込む先。ほかの項目は変えない。
+FBZZ_GRAPHICS_API void WriteFrustumPlanes(const math::Frustum& frustum, MeshOcclusionView& view);
+
+/// @brief 候補を GPU へ送り、メッシュ判定のコンピュート (MeshOcclusionCull.cs.hlsl) を 1 回呼ぶ。
+/// @param[in] view ビューの定数。candidateCount は candidates の数で上書きする。
+/// @param[in] candidates 判定する候補。空なら何もしない。
+/// @param[in] hierarchy MESH_CULL_OCCLUSION のとき読む Hi-Z。視錐台だけのときも、シェーダーの束縛のため有効なバッファを渡す。
+/// @param[in] isCurrent バッファを借りた後と dispatch の後に呼び、false ならそこで打ち切る。空なら確かめない。
+/// @return 描画引数 (候補 1 件につき OCCLUSION_DRAW_ARGUMENT_STRIDE バイトの D3D12_DRAW_INDEXED_ARGUMENTS) のバッファ。呼べなければ無効なハンドル。
+[[nodiscard]] FBZZ_GRAPHICS_API ResourceHandle<StructuredBufferTag> DispatchMeshCull(IRenderContext& commands,
+    ResourceManager& resources, MeshOcclusionView view, std::span<const MeshOcclusionCandidate> candidates,
+    ResourceHandle<StructuredBufferTag> hierarchy, const std::function<bool()>& isCurrent = {});
 
 } // namespace fbzz::renderer

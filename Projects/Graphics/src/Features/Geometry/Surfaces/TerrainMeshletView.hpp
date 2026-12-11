@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #pragma once
+#include <Graphics/Frame/Passes/ViewVisibility.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Math/Geometry/Frustum.hpp>
@@ -15,7 +16,6 @@
 namespace fbzz::renderer {
 
 class ResourceManager;
-struct RenderViewInputs;
 
 constexpr uint32_t kTerrainMeshletVertexStride = 44;
 constexpr uint32_t kTerrainMeshletMaximumGroups = 65535;
@@ -38,8 +38,8 @@ static_assert(sizeof(TerrainMeshletConstants) == 128);
 class TerrainMeshletView {
 public:
     /// @brief 描画がメッシュシェーダー経路を使うか。
-    /// @param[in] ctx 描画設定と GPU の能力を持つパスの文脈。
-    [[nodiscard]] static bool IsSupported(const RenderViewInputs& ctx);
+    /// @param[in] visibility 描画設定と GPU の能力を持つパスの文脈。
+    [[nodiscard]] static bool IsSupported(const ViewVisibility& visibility);
 
     /// @brief 地形 1 枚・1 ビュー分の視点定数を組み立てる。
     /// @param[in] shader メッシュシェーダー。無効なら無効な状態を返す。

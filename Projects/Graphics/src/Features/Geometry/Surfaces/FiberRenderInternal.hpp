@@ -152,7 +152,7 @@ renderer::ResourceHandle<renderer::ShaderTag> GetFiberShader(FiberResources& cac
                                                              FiberPassMode mode, FiberShape shape, bool skinned,
                                                              const FiberAppearance* appearance = nullptr);
 
-FiberMotionHistory& AdvanceFiberHistory(FiberResources& cache, const RenderFiberInput& input, const RenderViewInputs& ctx,
+FiberMotionHistory& AdvanceFiberHistory(FiberResources& cache, const RenderFiberInput& input, const ViewCore& core,
     const FiberFrameCB& frame, uint64_t surfaceKey);
 
 } // namespace fbzz::renderer::fiber_detail

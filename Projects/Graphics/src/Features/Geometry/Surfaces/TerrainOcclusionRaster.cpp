@@ -10,7 +10,7 @@
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Graphics/Features/Geometry/ViewOcclusion.hpp>
 #include <Graphics/Frame/Culling/OcclusionCuller.hpp>
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/ViewVisibility.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <algorithm>
@@ -178,7 +178,7 @@ bool AllTrianglesFrontFacing(GridProjection& grid, std::span<const uint16_t> ind
 
 /// 深度画像上の矩形を、遮蔽器へ四角形として書き込む。矩形を置く深度は、区画のどの点よりも遠くにして、手前の面を隠さないようにする。
 /// 0.05 と距離の 1/100000 は、数値誤差の余裕。
-void RasterFarRect(const RenderViewInputs& ctx, const KernelInput& in, float farthest, const ScreenPoint& center, double halfX, double halfY)
+void RasterFarRect(const ViewVisibility& visibility, const KernelInput& in, float farthest, const ScreenPoint& center, double halfX, double halfY)
 {
     const auto& projection = in.projection;
     const double planeZ = farthest + 0.05 + farthest * 0.00001;
@@ -193,14 +193,14 @@ void RasterFarRect(const RenderViewInputs& ctx, const KernelInput& in, float far
         const auto p = in.inverseView * math::Vector4{float(px), float(py), float(planeZ), 1};
         return math::Vector3{p.x, p.y, p.z};
     };
-    ctx.occlusionCuller->RasterQuad(unproject(center.x - halfX, center.y + halfY), unproject(center.x - halfX, center.y - halfY),
+    visibility.occlusion.occlusionCuller->RasterQuad(unproject(center.x - halfX, center.y + halfY), unproject(center.x - halfX, center.y - halfY),
         unproject(center.x + halfX, center.y - halfY), unproject(center.x + halfX, center.y + halfY));
 }
 
 /// @note 穴のないパッチの全表面が正面を向く場合だけ、投影境界の kernel 内にある矩形を使う。
 /// @note 矩形の深度は全表面より遠い。内部 tessellation の継ぎ目に生じる未被覆セルを遮蔽漏れにしない。
 /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d11/conservative-rasterization Underestimated coverage.
-bool RasterTerrainKernel(const RenderViewInputs& ctx, const KernelInput& in)
+bool RasterTerrainKernel(const ViewVisibility& visibility, const KernelInput& in)
 {
     // 地形の区画 (パッチ) を、CPU の遮蔽用の深度画像へ「大きな 1 枚の四角形」として書き込む。成功したら真を返す。
     // 区画の三角形をすべて書くより速く済むが、地形の継ぎ目に隙間が出る恐れがあるので、画面に投影した区画の内側に収まる矩形だけを、全体より遠い深度で書く。
@@ -220,7 +220,7 @@ bool RasterTerrainKernel(const RenderViewInputs& ctx, const KernelInput& in)
     thread_local std::vector<uint8_t> projected;
     points.resize(heights.size());
     projected.assign(heights.size(), 0);
-    GridProjection gridProjection{grid, heights, in.view * in.world, in.projection, ctx.camera.m_near, points, projected};
+    GridProjection gridProjection{grid, heights, in.view * in.world, in.projection, visibility.core.GetCamera().m_near, points, projected};
     if (in.indices.empty() || in.indices.size() % 3 || !AllTrianglesFrontFacing(gridProjection, in.indices)) {
         return false;
     }
@@ -232,7 +232,7 @@ bool RasterTerrainKernel(const RenderViewInputs& ctx, const KernelInput& in)
     if (!ClipScreenToBoundary(gridProjection, boundary, polygon, clipped) || !FitInscribedRect(polygon, center, halfX, halfY)) {
         return false;
     }
-    RasterFarRect(ctx, in, gridProjection.farthest, center, halfX, halfY);
+    RasterFarRect(visibility, in, gridProjection.farthest, center, halfX, halfY);
     return true;
 }
 
@@ -257,11 +257,11 @@ bool IsFiniteAffine(const math::Matrix4& world)
 
 /// 選んだ LOD のパッチが、遮蔽用に書き込める状態かを返す。
 /// 実際に描画する LOD の GPU バッファと、CPU 側の三角形 (遮蔽用) が一致しないと、実際の描画と深度がずれる。高さの格子が完全で、1 セルの大きさが有効で、整数が桁あふれしないことも確かめる。
-bool IsOcclusionDrawablePatch(const RenderViewInputs& ctx, const RenderTerrainPatch& patch, int lod)
+bool IsOcclusionDrawablePatch(const ViewVisibility& visibility, const RenderTerrainPatch& patch, int lod)
 {
     const auto& indices = patch.occlusion->indices[lod];
     const auto& grid = patch.gpuPatch;
-    const bool drawableLod = HasTerrainBuffer(ctx.resources, patch.indexBufferLOD[lod])
+    const bool drawableLod = HasTerrainBuffer(visibility.core.Resources(), patch.indexBufferLOD[lod])
         && !indices.empty() && indices.size() % 3 == 0 && indices.size() == patch.indexCountLOD[lod];
     const bool completeHeightGrid = grid.columns != 0 && grid.rows != 0
         && uint64_t(grid.columns) * grid.rows == patch.occlusion->heights.size();
@@ -270,11 +270,11 @@ bool IsOcclusionDrawablePatch(const RenderViewInputs& ctx, const RenderTerrainPa
 }
 
 /// 視錐台の外の区画や、遮蔽に使えない区画を除き、カメラの距離から LOD を選んで、LOD ごとの配列へ入れる。
-std::array<std::vector<TerrainCandidate>, TERRAIN_LOD_STEPS.size()> CollectTerrainCandidates(const RenderViewInputs& ctx)
+std::array<std::vector<TerrainCandidate>, TERRAIN_LOD_STEPS.size()> CollectTerrainCandidates(const ViewVisibility& visibility)
 {
     std::array<std::vector<TerrainCandidate>, TERRAIN_LOD_STEPS.size()> candidates;
-    for (const auto& input : ctx.renderInputs->View().terrains) {
-        if (input.layer >= 32 || (ctx.cullingMask & (1u << input.layer)) == 0) {
+    for (const auto& input : visibility.core.PassInputs().renderInputs->View().terrains) {
+        if (input.layer >= 32 || (visibility.core.CullingMask() & (1u << input.layer)) == 0) {
             continue;
         }
         const auto& world = input.constants.worldMatrix;
@@ -282,13 +282,13 @@ std::array<std::vector<TerrainCandidate>, TERRAIN_LOD_STEPS.size()> CollectTerra
             continue;
         }
         for (const auto& patch : input.patches) {
-            if (!patch.occlusion || !HasTerrainBuffer(ctx.resources, patch.vertexBuffer)
-                || (ctx.frustumCullingEnabled && ctx.cameraFrustum && !IsTerrainChunkVisible(*ctx.cameraFrustum,
+            if (!patch.occlusion || !HasTerrainBuffer(visibility.core.Resources(), patch.vertexBuffer)
+                || (visibility.culling.frustumCullingEnabled && visibility.core.Layout().cameraFrustum && !IsTerrainChunkVisible(*visibility.core.Layout().cameraFrustum,
                     world, patch.aabbMin, patch.aabbMax))) {
                 continue;
             }
-            const int lod = terrain_lod_detail::SelectTerrainLOD(input, patch, ctx.camera.m_position);
-            if (IsOcclusionDrawablePatch(ctx, patch, lod)) {
+            const int lod = terrain_lod_detail::SelectTerrainLOD(input, patch, visibility.core.GetCamera().m_position);
+            if (IsOcclusionDrawablePatch(visibility, patch, lod)) {
                 candidates[lod].push_back({&input, &patch, lod});
             }
         }
@@ -297,7 +297,7 @@ std::array<std::vector<TerrainCandidate>, TERRAIN_LOD_STEPS.size()> CollectTerra
 }
 
 /// パッチの三角形を 1 つずつ書く。隣り合う 2 つの三角形が、同じ四角形を構成しているときは、まとめて四角形として書き、予算を節約する。
-void RasterPatchTriangles(const RenderViewInputs& ctx, const TerrainCandidate& candidate, size_t& triangleBudget)
+void RasterPatchTriangles(const ViewVisibility& visibility, const TerrainCandidate& candidate, size_t& triangleBudget)
 {
     const auto& geometry = *candidate.patch->occlusion;
     const auto& indices = geometry.indices[candidate.lod];
@@ -316,35 +316,35 @@ void RasterPatchTriangles(const RenderViewInputs& ctx, const TerrainCandidate& c
         }
         if (i + 5 < indices.size() && triangleBudget > 1 && indices[i + 3] == indices[i + 2]
             && indices[i + 4] == indices[i + 1] && indices[i + 5] < geometry.heights.size()) {
-            ctx.occlusionCuller->RasterQuad(position(indices[i + 1]), position(indices[i + 5]),
+            visibility.occlusion.occlusionCuller->RasterQuad(position(indices[i + 1]), position(indices[i + 5]),
                 position(indices[i + 2]), position(indices[i]));
             i += 3;
             --triangleBudget;
             continue;
         }
-        ctx.occlusionCuller->RasterTriangle(position(indices[i]), position(indices[i + 1]), position(indices[i + 2]));
+        visibility.occlusion.occlusionCuller->RasterTriangle(position(indices[i]), position(indices[i + 1]), position(indices[i + 2]));
     }
 }
 } // namespace
 
-void RasterTerrainOccluders(const RenderViewInputs& ctx)
+void RasterTerrainOccluders(const ViewVisibility& visibility)
 {
     // 地形を、CPU の遮蔽用の深度画像へ書き込む。後でメッシュが手前の地形に隠れているかの判定に使われる。ビューの準備 (PrepareViewOcclusion) の中で呼ばれる。
-    if (!ctx.renderInputs || !ctx.occlusionCuller || !ctx.occlusionCullingEnabled || ctx.settings.IsWireframe()) {
+    if (!visibility.core.PassInputs().renderInputs || !visibility.occlusion.occlusionCuller || !visibility.culling.occlusionCullingEnabled || visibility.plan.IsWireframe()) {
         return;
     }
     FBZZ_PROFILE_SCOPE("ViewOcclusion::Terrain");
     // 高さの場 (HeightField) として一括で書き込めたら、ここで終わる。書けない場合は、区画ごとの方式へ進む。
-    if (RasterTerrainHeightField(ctx)) {
+    if (RasterTerrainHeightField(visibility)) {
         return;
     }
-    const auto candidates = CollectTerrainCandidates(ctx);
+    const auto candidates = CollectTerrainCandidates(visibility);
     // 遠方の粗い実形状を先に処理する。予算超過は遮蔽不足になるだけで可視物を消さない。
     // 書き込む三角形の上限。遠くて粗い LOD の物から先に書き、上限に達したら打ち切る。足りなくなるのは遮蔽が弱くなるだけで、見える物を消すことはない。
     size_t triangleBudget = 100000;
     // カメラの行列を用意する。続いて、候補を順に、まず矩形 1 枚で書く方式 (RasterTerrainKernel) を試し、使えなければ三角形を 1 つずつ書く。
-    const auto view = ctx.camera.GetViewMatrix();
-    const auto projection = MakeJitteredProjection(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
+    const auto view = visibility.core.GetCamera().GetViewMatrix();
+    const auto projection = MakeJitteredProjection(visibility.core.GetCamera(), visibility.core.Layout().taaJitterNdcX, visibility.core.Layout().taaJitterNdcY);
     const auto inverseView = math::Matrix4::Inverse(view);
     for (auto lod = candidates.rbegin(); lod != candidates.rend(); ++lod) {
         for (const auto& candidate : *lod) {
@@ -355,14 +355,14 @@ void RasterTerrainOccluders(const RenderViewInputs& ctx)
             }
             const auto& world = candidate.input->constants.worldMatrix;
             if (indices.size() / 3 <= triangleBudget
-                && RasterTerrainKernel(ctx, {patch, world, indices, view, projection, inverseView})) {
+                && RasterTerrainKernel(visibility, {patch, world, indices, view, projection, inverseView})) {
                 triangleBudget -= indices.size() / 3;
                 if (!triangleBudget) {
                     return;
                 }
                 continue;
             }
-            RasterPatchTriangles(ctx, candidate, triangleBudget);
+            RasterPatchTriangles(visibility, candidate, triangleBudget);
             if (!triangleBudget) {
                 return;
             }

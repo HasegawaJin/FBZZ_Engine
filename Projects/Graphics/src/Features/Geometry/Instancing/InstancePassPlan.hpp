@@ -6,7 +6,7 @@
 #include "InstanceResidentSet.hpp"
 #include "InstanceShadowBatch.hpp"
 #include <Graphics/Frame/Culling/GpuHiZ.hpp>
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/ViewCore.hpp>
 #include <Graphics/RHI/Geometry/RenderGeometryInput.hpp>
 #include <Math/Geometry/Frustum.hpp>
 #include <cstdint>
@@ -34,9 +34,9 @@ struct InstancePassPlan {
         return pass == InstancePass::FORWARD || pass == InstancePass::CAPTURE;
     }
 
-    ResourceHandle<ConstantBufferTag> CameraBuffer(const RenderViewInputs& context) const
+    ResourceHandle<ConstantBufferTag> CameraBuffer(const ViewCore& core) const
     {
-        return pass == InstancePass::SHADOW ? lightFrame : ReadPart<CommonRenderResources>(context).frameCB;
+        return pass == InstancePass::SHADOW ? lightFrame : core.Owner<CommonRenderResources>().frameCB;
     }
 
     static bool All(const RenderInstanceInput&, bool, uint64_t) { return true; }

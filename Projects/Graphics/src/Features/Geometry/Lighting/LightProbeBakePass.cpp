@@ -197,7 +197,7 @@ math::Matrix4 RenderFace(const RenderViewInputs& ctx, const RenderLightProbeInpu
         draw.textures[srv::IBL_PREFILTER] = ctx.iblPrefilter;
         draw.textures[srv::IBL_BRDF_LUT] = ReadPart<SkyResources>(ctx).iblBrdfLut;
         // 捕捉用に用意したライトと影のリソースを DrawCall へ束縛する。
-        BindProbeCaptureLightingResources(draw, ctx);
+        BindProbeCaptureLightingResources(draw, GeometryDrawParts{ctx});
         // 多重反射の焼きでは «このボリュームの前回の結果» だけを受けた面を描く。メインビューが選んだボリュームとは限らないので上書きする。
         draw.textures[srv::LIGHT_PROBE_SH] = probeInput;
         draw.textures[srv::LIGHT_PROBE_SH_OUTER] = {};

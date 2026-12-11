@@ -306,11 +306,11 @@ protected:
     void Poison(r::RenderViewInputs& context, bool enabled)
     {
         Begin();
-        auto shadow = r::MakeShadowConstants(context);
+        auto shadow = r::MakeShadowConstants(r::ViewCore{context}, context.settings.shadow);
         shadow.shadowStrength = enabled ? 1.0f : 0.0f;
         shadow.cloudShadowStrength = enabled ? 1.0f : 0.0f;
         shadow.cascadeDebugView = enabled ? 1 : 0;
-        auto punctual = r::MakePunctualShadowConstants(context);
+        auto punctual = r::MakePunctualShadowConstants(r::ViewCore{context}, context.settings.shadow);
         punctual.legacyShapedLightCount = 0;
         punctual.punctualShadowCount = punctual.lightCookieCount = enabled ? 1 : 0;
         m_resources->Update(m_resources->Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB, &shadow, sizeof(shadow));
@@ -583,7 +583,7 @@ TEST_F(ReflectionProbeCaptureTest, KeepsCurrentCloudAndLightShapeWhileUnbindingC
     EXPECT_FLOAT_EQ(punctual.legacyPunctualSlots[0].x, -1);
     EXPECT_FLOAT_EQ(punctual.legacyPunctualSlots[0].y, -1);
     EXPECT_FLOAT_EQ(punctual.legacyPunctualSlots[0].z, 0.25f);
-    const auto expected = r::MakePunctualShadowConstants(context);
+    const auto expected = r::MakePunctualShadowConstants(r::ViewCore{context}, context.settings.shadow);
     for (int i = 0; i < r::kLegacyShapedLightStride; ++i) {
         auto light = expected.legacyShapedLight[i];
         if (i == 5) {

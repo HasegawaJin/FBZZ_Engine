@@ -8,6 +8,7 @@
 #include "InstanceViewData.hpp"
 #include <Graphics/Frame/Culling/GpuHiZ.hpp>
 #include <Graphics/Frame/Culling/OcclusionCuller.hpp>
+#include <Graphics/Frame/Passes/ViewVisibility.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
 #include <Graphics/Frame/RenderData/RenderInputsFwd.hpp>
 #include <Graphics/RHI/Geometry/RenderGeometryInput.hpp>
@@ -19,7 +20,6 @@
 #include <vector>
 
 namespace fbzz::renderer {
-struct RenderViewInputs;
 struct RenderPassOutputs;
 } // namespace fbzz::renderer
 
@@ -38,14 +38,14 @@ struct HiZSource {
 };
 
 /// @brief 1 つのビュー文脈で、配置セットの GPU カリング (InstanceLodCull.cs.hlsl) を用意する。
-/// @note 文脈と InstanceResources は呼び出しの間だけ借用する。バッファは資源フレームの間だけ貸し出される。
+/// @note 部品の束と InstanceResources は呼び出しの間だけ借用する。バッファは資源フレームの間だけ貸し出される。
 class InstanceGpuCuller {
 public:
-    /// @param[in] ctx 資源・設定・遮蔽データを持つ文脈。
+    /// @param[in] visibility 資源・設定・遮蔽データを読む部品の束。
     /// @param[in,out] out 遮蔽の行バッファ (occlusionGpuRows) を作って置く出力。
     /// @param[in,out] cache 可視 ID・引数・ビューのバッファの貸し出し元と、カリング用シェーダー。
-    InstanceGpuCuller(const RenderViewInputs& ctx, RenderPassOutputs& out, InstanceResources& cache)
-        : m_ctx(ctx), m_out(out), m_cache(cache) {}
+    InstanceGpuCuller(const ViewVisibility& visibility, RenderPassOutputs& out, InstanceResources& cache)
+        : m_visibility(visibility), m_resources(visibility.core.Resources()), m_out(out), m_cache(cache) {}
 
     /// @brief この配置元を GPU でカリングしてよいか調べる。
     /// @param[in] input 描画入力。全部品が G-buffer 対応であること。
@@ -98,7 +98,8 @@ private:
     [[nodiscard]] static VegetationCandidates PrepareVegetationDispatch(const InstanceSource& source,const InstanceView& view,
         std::span<const math::Frustum> frusta,std::vector<uint32_t>& parameters,const OcclusionCuller* occlusion);
 
-    const RenderViewInputs& m_ctx; ///< 資源・設定・遮蔽データを持つ文脈。
+    ViewVisibility m_visibility; ///< 資源・設定・遮蔽データを読む部品の束。
+    ResourceManager& m_resources; ///< m_visibility の資源の管理器 (毎回引かないための別名)。
     RenderPassOutputs& m_out; ///< 遮蔽の行バッファを置く出力。
     InstanceResources& m_cache; ///< バッファの貸し出し元とカリング用シェーダー。
 };

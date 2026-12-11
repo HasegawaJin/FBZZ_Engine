@@ -11,12 +11,12 @@
 
 namespace fbzz::renderer::particle_draw {
 
-bool PrepareParticleSelfShadowTarget(const RenderViewInputs& ctx, bool& inoutClearedThisPass)
+bool PrepareParticleSelfShadowTarget(const GeometryDrawParts& parts, bool& inoutClearedThisPass)
 {
     // 自己影 (粒子の塊が、自分自身に落とす影) の準備をする関数。光源から見た粒子の密度を積むテクスチャを、そのパスで 1 回だけクリアし、光源側のカメラ定数を書く。
     // 必要なシェーダー・テクスチャ・定数バッファーがそろっていれば true。
-    auto& resources = ctx.resources;
-    const auto& particles = ReadPart<ParticleResources>(ctx);
+    auto& resources = parts.visibility.core.Resources();
+    const auto& particles = parts.visibility.core.Owner<ParticleResources>();
     if (!particles.particleSelfShadowShader.IsValid()) {
         return false;
     }
@@ -26,17 +26,17 @@ bool PrepareParticleSelfShadowTarget(const RenderViewInputs& ctx, bool& inoutCle
 
     // まだこのパスで準備していなければ、密度のテクスチャを 0 でクリアし、光源視点の定数を書く。2 回目以降は、前のエミッターの密度の上に積み重ねるため、クリアしない。
     if (!inoutClearedThisPass) {
-        ctx.commands.SetRenderTarget(particles.particleSelfShadowRT, resources);
+        parts.visibility.core.Commands().SetRenderTarget(particles.particleSelfShadowRT, resources);
         // 密度 0 でクリア。alpha=1 は積算へ影響しないが、他所で読み違えないよう明示する。
-        ctx.commands.Clear({ 0.0f, 0.0f, 0.0f, 1.0f });
-        ctx.commands.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
+        parts.visibility.core.Commands().Clear({ 0.0f, 0.0f, 0.0f, 1.0f });
+        parts.visibility.core.Commands().SetRenderTarget(parts.visibility.core.Res().Target(resname::HDR), resources);
 
         // b0 を光源視点へ差し替える CB。VS が view の列 0/1 から右/上を取るので、
         // これだけでビルボードが光源へ正対する (シャドウマップと同じ扱いになる)。
         PerFrameCB lightFrame{};
-        lightFrame.view = ctx.Lighting().lightView;
-        lightFrame.viewProjection = ctx.Lighting().lightVP;
-        lightFrame.cameraPos = ctx.Lighting().lightEyePos;
+        lightFrame.view = parts.visibility.core.PassInputs().Lighting().lightView;
+        lightFrame.viewProjection = parts.visibility.core.PassInputs().Lighting().lightVP;
+        lightFrame.cameraPos = parts.visibility.core.PassInputs().Lighting().lightEyePos;
         lightFrame.nearZ = 1.0f;
         lightFrame.farZ = 1000.0f;
         resources.Update(particles.particleSelfShadowFrameCB, &lightFrame, sizeof(lightFrame));
@@ -54,12 +54,12 @@ bool PrepareParticleSelfShadowTarget(const RenderViewInputs& ctx, bool& inoutCle
 /// @brief メモリを二重に持つことになるのでこの近似を採る)。
 void AccumulateParticleSelfShadowDensity(const RenderParticleInput& emitter, int quadCount,
                                          renderer::ResourceHandle<renderer::BufferTag> vertexBuffer,
-                                         const RenderViewInputs& ctx)
+                                         const GeometryDrawParts& parts)
 {
     // エミッター 1 つぶんの粒子を、光源から見た密度のテクスチャへ描き足す (加算) 関数。粒子が重なるほど値が大きくなり、光が通りにくい (影が濃い) 部分を表す。
-    auto& resources = ctx.resources;
-    auto& renderer = ctx.commands;
-    const auto& particles = ReadPart<ParticleResources>(ctx);
+    auto& resources = parts.visibility.core.Resources();
+    auto& renderer = parts.visibility.core.Commands();
+    const auto& particles = parts.visibility.core.Owner<ParticleResources>();
     if (quadCount <= 0 || !emitter.runtime.texture.IsValid()
         || !vertexBuffer.IsValid() || !particles.particleIB.IsValid() || !particles.particlePSO.IsValid()) {
         return;
@@ -79,7 +79,7 @@ void AccumulateParticleSelfShadowDensity(const RenderParticleInput& emitter, int
     dc.textures[srv::ALBEDO]  = emitter.runtime.texture;
     renderer.Submit(dc, resources);
     // 本番描画へ戻す。呼び出し側が続けて HDR RT へ描くため、ここで必ず張り直す。
-    renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
+    renderer.SetRenderTarget(parts.visibility.core.Res().Target(resname::HDR), resources);
 }
 
 } // namespace fbzz::renderer::particle_draw

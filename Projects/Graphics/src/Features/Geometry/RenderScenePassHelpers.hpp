@@ -5,6 +5,7 @@
 #pragma once
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/Geometry/ForwardShadingBindings.hpp>
+#include <Graphics/Features/Geometry/GeometryDrawParts.hpp>
 #include <Graphics/Features/Geometry/Lighting/ProbeCaptureResources.hpp>
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 #include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
@@ -63,10 +64,10 @@ inline WorldBounds RenderBounds(const RenderCullingState& culling, const rendere
 
 /// @note 実形状内部でも切り抜き・変形・フェード・深度移動があれば不透明被覆の証明には使えない。
 /// @see Assets/Shaders/Material/Surface/PBR.hlsl MaterialConstants とアルファ・葉の頂点契約。
-inline bool HasOpaqueOccluderCoverage(const RenderViewInputs& ctx, const RenderObject& object,
+inline bool HasOpaqueOccluderCoverage(const RenderPlanSettings& plan, const RenderObject& object,
     const RenderMaterial& material)
 {
-    if (object.skinned || object.lodDither != 0 || object.leafWindBoundsPadding != 0 || ctx.settings.IsWireframe()
+    if (object.skinned || object.lodDither != 0 || object.leafWindBoundsPadding != 0 || plan.IsWireframe()
         || !material.valid || !IsOpaqueBlend(material.capabilities.blend)
         || material.shaderCapabilities.vertex != ShaderVertexContract::STANDARD_SURFACE
         || material.shaderCapabilities.opacity == ShaderOpacityContract::UNKNOWN
@@ -163,24 +164,27 @@ inline void BindGpuBonePalette(DrawCall& draw, const RenderObject& object)
     }
 }
 
-inline auto MaterialPipeline(const RenderViewInputs& ctx, const renderer::RenderMaterial& material)
+/// @brief 材質の PSO を取る。ワイヤーフレーム表示なら辺だけを描く PSO にする。
+/// @param[in] visibility このビューの可視性の束 (資源の管理器と、表示モードを読む)。
+/// @param[in] material PSO の元になる材質。
+inline auto MaterialPipeline(const ViewVisibility& visibility, const renderer::RenderMaterial& material)
 {
-    return GetOrCreateMaterialPSO(ctx.resources, material.capabilities.blend,
-        material.doubleSided, material.depthBias, material.depthBiasSlope, ctx.settings.IsWireframe() ? renderer::MaterialFillMode::WIREFRAME : renderer::MaterialFillMode::SOLID);
+    return GetOrCreateMaterialPSO(visibility.core.Resources(), material.capabilities.blend,
+        material.doubleSided, material.depthBias, material.depthBiasSlope, visibility.plan.IsWireframe() ? renderer::MaterialFillMode::WIREFRAME : renderer::MaterialFillMode::SOLID);
 }
 
 /// @brief メインビューのシャドウ描画より前に使うプローブ撮影用の定数を更新する。
-/// @param[in,out] ctx 現在の照明設定とプローブ撮影用の定数バッファ。メインビューの定数は保持する。
+/// @param[in] ctx 現在の照明設定とプローブ撮影用の定数バッファ。メインビューの定数は保持する。撮影の入力を作る側なので、入力全体を受ける。
 /// @return 撮影用の定数バッファを更新できた場合は true。不足時は定数を更新せず false。
 [[nodiscard]] bool PrepareProbeCaptureShadowConstants(const RenderViewInputs& ctx);
 
 /// @brief プローブ撮影に線形ライト一覧と撮影専用の影設定を束縛する。
 /// @param[in,out] draw プローブ撮影の描画コマンド。
-/// @param[in] ctx プローブ撮影用の定数バッファと照明リソース。
-inline void BindProbeCaptureLightingResources(DrawCall& draw, const RenderViewInputs& ctx)
+/// @param[in] parts プローブ撮影用の定数バッファと照明資源を読む、撮影ビューの描画部品。
+inline void BindProbeCaptureLightingResources(DrawCall& draw, const GeometryDrawParts& parts)
 {
-    BindForwardShadingResources(draw, ctx, true);
-    const auto& probeCapture = ReadPart<ProbeCaptureResources>(ctx);
+    BindForwardShadingResources(draw, parts, true);
+    const auto& probeCapture = parts.visibility.core.Owner<ProbeCaptureResources>();
     draw.constantBuffers[cb::SHADOW] = probeCapture.reflectionProbeCaptureShadowCB;
     draw.constantBuffers[cb::PUNCTUAL_SHADOW] = probeCapture.reflectionProbeCapturePunctualCB;
 
@@ -191,11 +195,12 @@ inline void BindProbeCaptureLightingResources(DrawCall& draw, const RenderViewIn
 
     // 鏡などの面撮影は主ビューと同じ IBL と b8 で照らし、映り込みの環境光と天候を主ビューにそろえる。
     // キューブ撮影は自分が IBL の元になるため、面撮影の b8 が無いときは従来どおり IBL を使わない。
-    if (ctx.surfaceCaptureAdvancedCB.IsValid()) {
-        draw.constantBuffers[cb::ADVANCED_GRAPHICS] = ctx.surfaceCaptureAdvancedCB;
-        draw.textures[srv::IBL_IRRADIANCE] = ctx.iblIrradiance;
-        draw.textures[srv::IBL_PREFILTER] = ctx.iblPrefilter;
-        draw.textures[srv::IBL_BRDF_LUT] = ReadPart<SkyResources>(ctx).iblBrdfLut;
+    const RenderEnvironmentState& environment = parts.environment;
+    if (environment.surfaceCaptureAdvancedCB.IsValid()) {
+        draw.constantBuffers[cb::ADVANCED_GRAPHICS] = environment.surfaceCaptureAdvancedCB;
+        draw.textures[srv::IBL_IRRADIANCE] = environment.iblIrradiance;
+        draw.textures[srv::IBL_PREFILTER] = environment.iblPrefilter;
+        draw.textures[srv::IBL_BRDF_LUT] = parts.visibility.core.Owner<SkyResources>().iblBrdfLut;
     }
 }
 
@@ -207,26 +212,27 @@ inline bool HasColorGeometry(const renderer::RenderMeshItem& item)
 /// @note 現在のビューで解決した資源を借用する。登録簿やハンドルをパス・ビューの外に保持しない。
 /// @note 長いリソース名の一時文字列確保を個体ごとに繰り返さないよう、走査の前に解決する。
 /// @see https://github.com/microsoft/STL/blob/main/stl/inc/xstring basic_string の短い文字列の格納と string_view からの構築。
-inline DrawCall ForwardPassBindings(const RenderViewInputs& ctx, bool bindIbl = true)
+inline DrawCall ForwardPassBindings(const GeometryDrawParts& parts, bool bindIbl = true)
 {
-    const auto& common = ReadPart<CommonRenderResources>(ctx);
+    const ViewCore& core = parts.visibility.core;
+    const auto& common = core.Owner<CommonRenderResources>();
     DrawCall draw;
     draw.constantBuffers[cb::CAMERA] = common.frameCB;
     draw.constantBuffers[cb::OBJECT] = common.objectCB;
     draw.constantBuffers[cb::LIGHT] = common.lightCB;
-    draw.constantBuffers[cb::SHADOW] = ReadPart<ShadowResources>(ctx).shadowCB;
-    draw.constantBuffers[cb::ADVANCED_GRAPHICS] = ReadPart<RenderViewResources>(ctx).advancedGraphicsCB;
-    BindForwardShadingResources(draw, ctx);
-    draw.textures[srv::SHADOW] = ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
+    draw.constantBuffers[cb::SHADOW] = core.Owner<ShadowResources>().shadowCB;
+    draw.constantBuffers[cb::ADVANCED_GRAPHICS] = parts.view.advancedGraphicsCB;
+    BindForwardShadingResources(draw, parts);
+    draw.textures[srv::SHADOW] = core.Resources().RenderTargets().GetDepthTexture(core.Res().Target(resname::SHADOW_MAP));
     if (bindIbl) {
-        draw.textures[srv::IBL_IRRADIANCE] = ctx.iblIrradiance;
-        draw.textures[srv::IBL_PREFILTER] = ctx.iblPrefilter;
-        draw.textures[srv::IBL_BRDF_LUT] = ReadPart<SkyResources>(ctx).iblBrdfLut;
+        draw.textures[srv::IBL_IRRADIANCE] = parts.environment.iblIrradiance;
+        draw.textures[srv::IBL_PREFILTER] = parts.environment.iblPrefilter;
+        draw.textures[srv::IBL_BRDF_LUT] = core.Owner<SkyResources>().iblBrdfLut;
     }
     return draw;
 }
 
-inline DrawCall ForwardDrawWithBindings(const RenderViewInputs& ctx, const RenderObject& object,
+inline DrawCall ForwardDrawWithBindings(const ViewVisibility& visibility, const RenderObject& object,
                                        const RenderMeshItem& item, const DrawCall& bindings)
 {
     const auto& material = item.material;
@@ -236,7 +242,7 @@ inline DrawCall ForwardDrawWithBindings(const RenderViewInputs& ctx, const Rende
     draw.indexCount = item.Geometry().indexCount;
     draw.vertexCount = item.Geometry().vertexCount;
     draw.shader = material.shader;
-    draw.pipelineState = MaterialPipeline(ctx, material);
+    draw.pipelineState = MaterialPipeline(visibility, material);
     draw.layer = IsOpaqueBlend(material.capabilities.blend)
         ? RenderLayer::OPAQUE_LAYER : RenderLayer::TRANSPARENT_LAYER;
     draw.constantBuffers[cb::MATERIAL] = material.paramsBuffer;

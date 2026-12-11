@@ -16,7 +16,7 @@
 #include <Graphics/Features/Geometry/Effects/DecalPass.hpp>
 #include <Graphics/Features/Geometry/Effects/DecalResources.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
-#include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Features/Geometry/GeometryDrawParts.hpp>
 #include <Graphics/Frame/Passes/IRenderPass.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
@@ -32,10 +32,10 @@ bool ContainsLayer(uint32_t mask, uint32_t layer)
     return (mask & (1u << (layer & 31u))) != 0;
 }
 /// @brief スキンメッシュと同じ元の物体の静的なメッシュ (兄弟) が、すでにマスクの対象になっているか。
-bool IsStaticSiblingMarked(const RenderViewInputs& ctx, const RenderInputs& input, const RenderObject& object)
+bool IsStaticSiblingMarked(const GeometryDrawParts& parts, const RenderInputs& input, const RenderObject& object)
 {
     for (const auto& sibling : input.Objects()) {
-        if (!sibling.skinned && sibling.sourceIndex == object.sourceIndex && MatchesView(ctx.cullingMask, sibling)) {
+        if (!sibling.skinned && sibling.sourceIndex == object.sourceIndex && MatchesView(parts.visibility.core.CullingMask(), sibling)) {
             const auto& mesh = input.items[sibling.firstItem];
             return mesh.Geometry().vertexBuffer.IsValid() && mesh.Geometry().indexBuffer.IsValid();
         }
@@ -44,11 +44,11 @@ bool IsStaticSiblingMarked(const RenderViewInputs& ctx, const RenderInputs& inpu
 }
 
 /// @brief 物体のメッシュ項目ごとに、マスクへ描く命令を作って提出する。頂点かインデックスが無い項目、非表示のスキン項目は飛ばす。
-void SubmitDecalMaskItems(const RenderViewInputs& ctx, const RenderInputs& input, const RenderObject& object,
+void SubmitDecalMaskItems(const GeometryDrawParts& parts, const RenderInputs& input, const RenderObject& object,
                           ResourceHandle<TextureTag> depthTex)
 {
-    const auto& common = ReadPart<CommonRenderResources>(ctx);
-    const auto& decal = ReadPart<DecalResources>(ctx);
+    const auto& common = parts.visibility.core.Owner<CommonRenderResources>();
+    const auto& decal = parts.visibility.core.Owner<DecalResources>();
     for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
         const auto& item = input.items[i];
         if (!item.Geometry().vertexBuffer.IsValid() || !item.Geometry().indexBuffer.IsValid() || (object.skinned && !item.slotVisible)) {
@@ -69,19 +69,19 @@ void SubmitDecalMaskItems(const RenderViewInputs& ctx, const RenderInputs& input
         }
         dc.constantBuffers[cb::DECAL] = decal.decalReceiverCB;
         dc.textures[srv::DEPTH] = depthTex;
-        ctx.commands.Submit(dc, ctx.resources);
+        parts.visibility.core.Commands().Submit(dc, parts.visibility.core.Resources());
     }
 }
 
-bool RenderDecalReceiverLayers(const RenderViewInputs& ctx, uint32_t markMask)
+bool RenderDecalReceiverLayers(const GeometryDrawParts& parts, uint32_t markMask)
 {
     // デカールを受ける物体のレイヤーを、専用のマスクテクスチャ (decalMaskRT) へ描く関数。デカールが「特定のレイヤーの物体にだけ貼る」設定のときに使う。
     // 物体ごとにレイヤー番号を色として書き、デカール描画時にそれを読んで貼る・貼らないを判断する。描けたら true。
-    auto& r         = ctx.commands;
-    auto& resources = ctx.resources;
-    const auto& common = ReadPart<CommonRenderResources>(ctx);
-    const auto& decal = ReadPart<DecalResources>(ctx);
-    const auto& view = ReadPart<RenderViewResources>(ctx);
+    auto& r         = parts.visibility.core.Commands();
+    auto& resources = parts.visibility.core.Resources();
+    const auto& common = parts.visibility.core.Owner<CommonRenderResources>();
+    const auto& decal = parts.visibility.core.Owner<DecalResources>();
+    const auto& view = parts.view;
 
     // マスク用の描画先・シェーダー・PSO (描画設定の一式)・定数バッファーがそろっていなければ描けないので false。
     if (!view.decalMask.IsValid() || !decal.decalMaskShader.IsValid() ||
@@ -90,7 +90,7 @@ bool RenderDecalReceiverLayers(const RenderViewInputs& ctx, uint32_t markMask)
     }
 
     // デカール用にコピーした深度テクスチャ。マスクの描画でも、手前の物体に隠れる画素を判定するために読む。
-    const auto depthTex = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::DECAL_DEPTH));
+    const auto depthTex = resources.RenderTargets().GetDepthTexture(parts.visibility.core.Res().Target(resname::DECAL_DEPTH));
     if (!depthTex.IsValid()) {
         return false;
     }
@@ -99,22 +99,22 @@ bool RenderDecalReceiverLayers(const RenderViewInputs& ctx, uint32_t markMask)
     r.SetRenderTarget(view.decalMask, resources);
     r.Clear({ 0.0f, 0.0f, 0.0f, 0.0f });
 
-    const auto& input = SceneInput(ctx);
+    const auto& input = SceneInput(parts.visibility.core.PassInputs());
     // シーンの物体を 1 つずつ見て、マスクに描く対象かを決める。
     for (const auto& object : input.Objects()) {
         // このビューに映らない物体は飛ばす。
-        if (!MatchesView(ctx.cullingMask, object)) {
+        if (!MatchesView(parts.visibility.core.CullingMask(), object)) {
             continue;
         }
-        const auto bounds = RenderBounds(ctx, object);
-        if (IsViewOccluded(ViewVisibility{ctx}, bounds.center, bounds.radius)) {
+        const auto bounds = RenderBounds(parts.visibility.culling, object);
+        if (IsViewOccluded(parts.visibility, bounds.center, bounds.radius)) {
             continue;
         }
         // スキンしない物体は、固定のレイヤー 9 として、マスクの対象かどうかを調べる。
         const bool markStatic = !object.skinned && ContainsLayer(markMask, 9);
         // スキンメッシュには、同じ元の物体の静的なメッシュ (兄弟) が既に対象なら、重複して描かない。
         const bool staticSiblingMarked = object.skinned && ContainsLayer(markMask, 9)
-            && IsStaticSiblingMarked(ctx, input, object);
+            && IsStaticSiblingMarked(parts, input, object);
         const bool markSkinned = object.skinned && !staticSiblingMarked &&
             decal.decalMaskSkinnedShader.IsValid() && ContainsLayer(markMask, object.layer);
         if (!markStatic && !markSkinned) {
@@ -128,25 +128,26 @@ bool RenderDecalReceiverLayers(const RenderViewInputs& ctx, uint32_t markMask)
         const int receiverLayer = markStatic ? 9 : static_cast<int>(object.layer);
         layerData.layerEncoded = static_cast<float>((receiverLayer & 31) + 1);
         resources.Update(decal.decalReceiverCB, &layerData, sizeof(layerData));
-        SubmitDecalMaskItems(ctx, input, object, depthTex);
+        SubmitDecalMaskItems(parts, input, object, depthTex);
     }
     return true;
 }
 }
+namespace {
 /// デカール (壁や床などへ貼る絵やひび割れ) を描くパス。HDR バッファーへ重ねて描く。
 /// デカールごとに全画面三角形を 1 回描き、ピクセルシェーダーが深度から世界の位置を復元して、デカールの箱の外の画素を捨てる。
-void ExecuteDecalPass(const RenderViewInputs& ctx, RenderPassOutputs& out) {
-    auto& r = ctx.commands;
-    auto& resources = ctx.resources;
-    const auto& common = ReadPart<CommonRenderResources>(ctx);
-    const auto& decal = ReadPart<DecalResources>(ctx);
-    const auto& view = ReadPart<RenderViewResources>(ctx);
-    r.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
+void ExecuteDecalPass(const GeometryDrawParts& parts, RenderPassOutputs& out) {
+    auto& r = parts.visibility.core.Commands();
+    auto& resources = parts.visibility.core.Resources();
+    const auto& common = parts.visibility.core.Owner<CommonRenderResources>();
+    const auto& decal = parts.visibility.core.Owner<DecalResources>();
+    const auto& view = parts.view;
+    r.SetRenderTarget(parts.visibility.core.Res().Target(resname::HDR), resources);
     // 必要な資源がそろっていなければ戻る。
-    if (!ctx.renderInputs || !decal.decalShader.IsValid() || !decal.decalPSO.IsValid() || !decal.decalCB.IsValid() || !decal.decalMaterialCB.IsValid()) {
+    if (!parts.visibility.core.PassInputs().renderInputs || !decal.decalShader.IsValid() || !decal.decalPSO.IsValid() || !decal.decalCB.IsValid() || !decal.decalMaterialCB.IsValid()) {
         return;
     }
-    const auto depthTex = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::DECAL_DEPTH));
+    const auto depthTex = resources.RenderTargets().GetDepthTexture(parts.visibility.core.Res().Target(resname::DECAL_DEPTH));
     if (!depthTex.IsValid()) {
         return;
     }
@@ -155,13 +156,13 @@ void ExecuteDecalPass(const RenderViewInputs& ctx, RenderPassOutputs& out) {
     uint32_t alwaysReceive = ~0u;
     bool anyFiltered = false;
     // デカールを 1 つずつ見て、描くものを選ぶ。カリングマスクに無いレイヤーのデカールは飛ばし、他は統計の総数を増やす。
-    for (const auto& input : ctx.renderInputs->View().decals) {
-        if (!ContainsLayer(ctx.cullingMask, input.layer)) {
+    for (const auto& input : parts.visibility.core.PassInputs().renderInputs->View().decals) {
+        if (!ContainsLayer(parts.visibility.core.CullingMask(), input.layer)) {
             continue;
         }
         ++out.statsTotalObjects;
         // デカールの箱 (1 の立方体をデカールの行列で変換したもの) が、他の物体に完全に隠れているなら描かない。
-        if (IsViewAabbOccluded(ViewVisibility{ctx}, math::Matrix4::Inverse(input.projection.invDecalWorld),
+        if (IsViewAabbOccluded(parts.visibility, math::Matrix4::Inverse(input.projection.invDecalWorld),
                 {-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f})) {
             ++out.statsOcclusionCulled;
             continue;
@@ -176,9 +177,9 @@ void ExecuteDecalPass(const RenderViewInputs& ctx, RenderPassOutputs& out) {
     // sortOrder が小さい順に描く。同じ値なら元の順序を保つ (stable)。後から描いたものが上に重なる。
     std::stable_sort(pending.begin(), pending.end(), [](const auto* a, const auto* b) { return a->sortOrder < b->sortOrder; });
     // 絞り込みを使うデカールがあるときだけ、マスクを作る。作った後は描画先を HDR に戻す。
-    const bool receiverBufferReady = anyFiltered && RenderDecalReceiverLayers(ctx, ~alwaysReceive);
+    const bool receiverBufferReady = anyFiltered && RenderDecalReceiverLayers(parts, ~alwaysReceive);
     if (receiverBufferReady) {
-        r.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
+        r.SetRenderTarget(parts.visibility.core.Res().Target(resname::HDR), resources);
     }
     // デカールを 1 つずつ描く。
     for (const auto* input : pending) {
@@ -204,9 +205,11 @@ void ExecuteDecalPass(const RenderViewInputs& ctx, RenderPassOutputs& out) {
         else if (!input->materialParameters.empty()) {
             resources.Update(drawCall.constantBuffers[cb::MATERIAL], input->materialParameters.data(), input->materialParameters.size());
         }
-        SubmitCounted(ViewCore{ctx}, out, drawCall);
+        SubmitCounted(parts.visibility.core, out, drawCall);
     }
 }
+} // namespace
+
 void DecalDepthCopyPass::Setup(PassBuilder& builder, const Plan& plan) const
 {
     // デカール用の深度コピーが、シーンの深度 (Deferred なら G-buffer、そうでなければ HDR) を読み、デカール用の深度へ書くことを、レンダーグラフへ宣言する。
@@ -238,15 +241,17 @@ void DecalDepthCopyPass::Run(PassResources&, const Inputs& in, RenderPassOutputs
 
 FBZZ_DEFINE_PASS_WITH(DecalDepthCopyPass, FBZZ_GRAPHICS_API);
 
-void DecalPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
+void DecalPass::Setup(PassBuilder& builder) const
 {
     // デカールのパスが、デカール用の深度を読み、HDR バッファーを読み書き (重ねて描く) することを宣言する。
     builder.Read(resname::DECAL_DEPTH).ReadWrite(resname::HDR);
 }
 
-void DecalPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
+void DecalPass::Run(PassResources&, const Inputs& in, RenderPassOutputs& out)
 {
     // パス実行の入口。実処理は ExecuteDecalPass に任せる。
-    ExecuteDecalPass(ctx, out);
+    ExecuteDecalPass(in.Parts(), out);
 }
+
+FBZZ_DEFINE_PASS_WITH(DecalPass, FBZZ_GRAPHICS_API);
 } // namespace fbzz::renderer

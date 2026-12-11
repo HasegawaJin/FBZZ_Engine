@@ -165,6 +165,7 @@ ScreenSpaceViewEffects PrepareScreenSpaceViewEffects(RenderViewInputs& context,
     context.isDeferred = opaque.UsesDeferredLighting();
     context.gbufferDepthReady = screenSpaceReady;
     context.gtaoActive = settings.IsGtaoActive();
+    context.taaActive = settings.IsTaaActive();
     context.ssaoEnabled = screenSpaceReady && settings.postProcess.ambientOcclusion.enabled
         && OwnedHandle(resources, &PostProcessResources::ssaoShader).IsValid()
         && OwnedHandle(resources, &PostProcessResources::ssaoBlurShader).IsValid()

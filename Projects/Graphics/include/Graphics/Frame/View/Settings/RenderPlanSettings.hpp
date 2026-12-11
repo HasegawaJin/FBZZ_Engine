@@ -94,6 +94,11 @@ struct RenderPlanSettings {
     ViewMode          viewMode = ViewMode::Lit;  ///< 表示モード (Lit / Unlit / ワイヤーフレーム)。
     uint32_t sequenceMovieSamplesPerDispatch = 0; ///< 動画ビューの 1 ディスパッチあたりのサンプル数。0 は通常描画。
     bool projectRayQueryInputs = false; ///< Raster ビューでプロジェクトの照会パス用に材質と変形を抽出するフレームごとの要求。
+
+    /// @brief ワイヤーフレーム表示 (Lit または Unlit) か。判定の唯一の定義。RenderSettings::IsWireframe と描画パスの両方がここを呼ぶ。
+    [[nodiscard]] constexpr bool IsWireframe() const { return viewMode == ViewMode::WireframeLit || viewMode == ViewMode::WireframeUnlit; }
+    /// @brief ライティングを使わない表示 (Unlit またはワイヤーフレーム Unlit) か。判定の唯一の定義。
+    [[nodiscard]] constexpr bool IsUnlit() const { return viewMode == ViewMode::Unlit || viewMode == ViewMode::WireframeUnlit; }
 };
 
 /// @brief RenderPlanSettings の項目一覧。

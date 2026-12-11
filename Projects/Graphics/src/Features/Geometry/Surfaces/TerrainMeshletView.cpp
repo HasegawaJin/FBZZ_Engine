@@ -4,7 +4,7 @@
 /// @date    2026-12-07
 #include "TerrainMeshletView.hpp"
 #include "TerrainGpuResources.hpp"
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/ViewVisibility.hpp>
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
@@ -70,11 +70,11 @@ math::Vector4 TerrainMeshletLocalEye(const math::Matrix4& world, const math::Mat
 }
 } // namespace
 
-bool TerrainMeshletView::IsSupported(const RenderViewInputs& ctx)
+bool TerrainMeshletView::IsSupported(const ViewVisibility& visibility)
 {
     // 地形をメッシュシェーダー (メッシュレット単位の描画) で描ける状況かを返す。GPU 遮蔽を使わず、視錐台カリングが有効で、ワイヤーフレームではなく、描画モードがメッシュシェーダーで、GPU が対応しているときに真。
-    return !ctx.gpuOcclusionTerrain && ctx.frustumCullingEnabled && !ctx.settings.IsWireframe()
-        && ctx.settings.geometry.drawMode == GeometryDrawMode::MESH_SHADER && ctx.info.SupportsMeshShaders();
+    return !visibility.occlusion.gpuOcclusionTerrain && visibility.culling.frustumCullingEnabled && !visibility.plan.IsWireframe()
+        && visibility.geometry.drawMode == GeometryDrawMode::MESH_SHADER && visibility.core.Info().SupportsMeshShaders();
 }
 
 TerrainMeshletView TerrainMeshletView::Make(ResourceHandle<ShaderTag> shader, const math::Frustum& frustum,

@@ -177,7 +177,7 @@ struct ShadowPassRun {
     {
         const uint32_t readyHiZMask = drawnMask & hiZMask;
         if (phase == ShadowTilePhase::OCCLUDERS && readyHiZMask != 0 && DepthCurrent()) {
-            ShadowTileRenderer::PrepareAtlasHiZ(ctx, atlas, views, readyHiZMask);
+            ShadowTileRenderer::PrepareAtlasHiZ(ViewVisibility{ctx}, atlas, views, readyHiZMask);
         }
     }
 
@@ -219,7 +219,7 @@ struct ShadowPassRun {
     void DrawTiles(ShadowTilePhase phase)
     {
         const ShadowSelections selections{instanceBatch, terrainBatch, receipts, directionalBatchOrder};
-        const ShadowTileRenderer tiles(ctx, out, casters, selections);
+        const ShadowTileRenderer tiles(ShadowViewParts{ctx}, out, casters, selections);
         if (set.directionalViewCount > 0) {
             DrawDirectionalTiles(tiles, phase);
         }
@@ -232,7 +232,7 @@ struct ShadowPassRun {
     void Run()
     {
         auto views = Views();
-        const uint32_t hiZViewMask = DepthCurrent() ? InstanceShadowOcclusionViewMask(ctx, views) : 0u;
+        const uint32_t hiZViewMask = DepthCurrent() ? InstanceShadowOcclusionViewMask(ViewVisibility{ctx}, views) : 0u;
         directionalHiZMask = hiZViewMask & ((1u << set.directionalViewCount) - 1u);
         punctualHiZMask = hiZViewMask >> set.directionalViewCount;
         const bool useHiZ = hiZViewMask != 0;
@@ -240,9 +240,9 @@ struct ShadowPassRun {
             // GPU での可視判定の準備。Hi-Z を使わない場合は、ここでインスタンス描画のバッチも作る。地形の影のバッチは常に作る。
             FBZZ_PROFILE_SCOPE("ShadowVisibility::Prepare");
             if (!useHiZ) {
-                instanceBatch = PrepareInstanceShadowBatch(ctx, out, views, commands);
+                instanceBatch = PrepareInstanceShadowBatch(ViewVisibility{ctx}, out, views, commands);
             }
-            terrainBatch = PrepareTerrainShadowBatch(ctx, views, commands, set.bakedViewIndex);
+            terrainBatch = PrepareTerrainShadowBatch(ViewVisibility{ctx}, views, commands, set.bakedViewIndex);
         }
         // 貯めた可視判定の計算を GPU で実行する。
         Dispatch();
@@ -256,7 +256,7 @@ struct ShadowPassRun {
                     view.hierarchy = {};
                 }
             }
-            instanceBatch = PrepareInstanceShadowBatch(ctx, out, views, commands);
+            instanceBatch = PrepareInstanceShadowBatch(ViewVisibility{ctx}, out, views, commands);
             Dispatch();
         }
         DrawTiles(useHiZ ? ShadowTilePhase::INSTANCES : ShadowTilePhase::ALL);
@@ -375,11 +375,11 @@ void ExecuteShadowPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
     }
 
     // 静的キャッシュの深度を、必要なら更新する (動かない物体の影を、キャッシュ用のアトラスへ描く)。
-    UpdateStaticDirectionalShadowDepth(ctx, out, casters, cacheAtlas, cascadeCount);
+    UpdateStaticDirectionalShadowDepth(ViewVisibility{ctx}, ctx, out, casters, cacheAtlas, cascadeCount);
 
     const int localViewCount = needPunctual ? punctualViewCount : 0;
     // 点光源・スポットライト側の静的な深度キャッシュを準備する。
-    const auto staticPunctualDepth = PrepareStaticPunctualDepth(ctx, out,
+    const auto staticPunctualDepth = PrepareStaticPunctualDepth(ViewVisibility{ctx}, ctx, out,
         std::span{ctx.Lighting().punctualShadowViews}.first(localViewCount), casters);
     // ここからは、今フレーム実際に描くビューを配列へ集める。
     ShadowViewSet viewSet;

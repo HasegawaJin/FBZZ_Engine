@@ -8,7 +8,6 @@
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Frame/Visibility/GpuGeometrySelection.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Features/Geometry/ViewOcclusion.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Graphics/RHI/Materials/Material.hpp>
@@ -67,13 +66,13 @@ void InstanceGpuCuller::BindShadowHiZ(InstanceView& view,const InstanceShadowVie
 bool InstanceGpuCuller::CanPrepare(const RenderInstanceInput& input,const InstanceSource& source,uint32_t slotCount) const
 {
     // GPU カリングを使ってよい条件を調べる関数。設定が有効で、GPU が間接描画 (GPU が決めた個数で描く命令) に対応し、必要なバッファーとシェーダーがあり、配置数が下限以上で、全部品が標準の材質であること。
-    if (!m_ctx.settings.geometry.bulkInstanceGpuCulling || !m_ctx.settings.geometry.gpuInstancing || !m_ctx.info.SupportsIndirectDraw()
-        || !m_ctx.resources.Get(source.gpu) || slotCount<MIN_GPU_PLACEMENTS || !m_ctx.resources.Get(m_cache.shaders[INSTANCE_CULL_SHADER])) {
+    if (!m_visibility.geometry.bulkInstanceGpuCulling || !m_visibility.geometry.gpuInstancing || !m_visibility.core.Info().SupportsIndirectDraw()
+        || !m_resources.Get(source.gpu) || slotCount<MIN_GPU_PLACEMENTS || !m_resources.Get(m_cache.shaders[INSTANCE_CULL_SHADER])) {
         return false;
     }
     // 配置が少ないセットは、CPU で可視の ID を選ぶ方が速いという計測結果 (Native Profiler での測定) があるので、描画モードが CPU か GPU_INSTANCE_INDIRECT のときは、32768 個未満で GPU カリングを使わない。それ以外のモード (GPU_INDIRECT・メッシュシェーダーなど) では、下限を超えていれば使える。
-    if ((m_ctx.settings.geometry.drawMode==GeometryDrawMode::CPU
-        || m_ctx.settings.geometry.drawMode==GeometryDrawMode::GPU_INSTANCE_INDIRECT) && slotCount<32768) {
+    if ((m_visibility.geometry.drawMode==GeometryDrawMode::CPU
+        || m_visibility.geometry.drawMode==GeometryDrawMode::GPU_INSTANCE_INDIRECT) && slotCount<32768) {
         return false;
     }
     return std::all_of(input.parts.begin(),input.parts.end(),[](const auto& part) {
@@ -99,11 +98,11 @@ std::optional<ComputeCall> InstanceGpuCuller::PrepareBuffers(const RenderInstanc
         if (candidates.active==0) {
             return {};
         }
-        if (!m_ctx.resources.Get(source.vegetationGpu)) {
-            source.vegetationGpu=m_ctx.resources.Buffers().CreateGpuLocalStructured(source.vegetationSlots.data(),
+        if (!m_resources.Get(source.vegetationGpu)) {
+            source.vegetationGpu=m_resources.Buffers().CreateGpuLocalStructured(source.vegetationSlots.data(),
                 static_cast<uint32_t>(source.vegetationSlots.size()),sizeof(uint32_t));
         }
-        if (!m_ctx.resources.Get(source.vegetationGpu)) {
+        if (!m_resources.Get(source.vegetationGpu)) {
             return {};
         }
         if (candidateCounts) {
@@ -124,16 +123,16 @@ std::optional<ComputeCall> InstanceGpuCuller::PrepareBuffers(const RenderInstanc
         }
     }
     // バッファーをキャッシュ (プール) から借りる。借りられないものがあれば、準備を中止する。
-    const auto ids=m_cache.ids.Acquire(m_ctx.resources,static_cast<size_t>(idsPerView)*viewCount,sizeof(uint32_t));
-    const auto args=m_cache.arguments.Acquire(m_ctx.resources,initial.size(),sizeof(GpuGeometryIndexedArguments));
-    const auto viewBuffer=m_cache.views.Acquire(m_ctx.resources,viewCount,sizeof(InstanceView));
-    const auto partsBuffer=m_cache.partLods.Acquire(m_ctx.resources,parameters.size(),sizeof(uint32_t));
-    if (!m_ctx.resources.Get(ids)||!m_ctx.resources.Get(args)||!m_ctx.resources.Get(viewBuffer)||!m_ctx.resources.Get(partsBuffer)) {
+    const auto ids=m_cache.ids.Acquire(m_resources,static_cast<size_t>(idsPerView)*viewCount,sizeof(uint32_t));
+    const auto args=m_cache.arguments.Acquire(m_resources,initial.size(),sizeof(GpuGeometryIndexedArguments));
+    const auto viewBuffer=m_cache.views.Acquire(m_resources,viewCount,sizeof(InstanceView));
+    const auto partsBuffer=m_cache.partLods.Acquire(m_resources,parameters.size(),sizeof(uint32_t));
+    if (!m_resources.Get(ids)||!m_resources.Get(args)||!m_resources.Get(viewBuffer)||!m_resources.Get(partsBuffer)) {
         return {};
     }
     // LOD の表と、間接描画の引数の初期値を GPU のバッファーへ書く。
-    m_ctx.resources.Update(partsBuffer,parameters.data(),parameters.size()*sizeof(uint32_t));
-    m_ctx.resources.Update(args,initial.data(),initial.size()*sizeof(GpuGeometryIndexedArguments));
+    m_resources.Update(partsBuffer,parameters.data(),parameters.size()*sizeof(uint32_t));
+    m_resources.Update(args,initial.data(),initial.size()*sizeof(GpuGeometryIndexedArguments));
     // コンピュート呼び出しを組み立てる。入力 (SRV) は、配置の候補・ビュー・LOD の表。出力 (UAV) は、可視 ID と間接描画の引数。
     ComputeCall compute;
     compute.shader=shader;
@@ -156,9 +155,9 @@ bool InstanceGpuCuller::IsHiZCurrent(const HiZSource& hiz) const
 {
     // Hi-Z がまだ使えるか (画面サイズが同じ、シーンが同じなど) を調べる。
     const GpuHiZ* hierarchy=hiz.hierarchy;
-    return hierarchy && hierarchy->reversedZ && hierarchy->width==m_ctx.width && hierarchy->height==m_ctx.height
-        && hierarchy->width!=0 && hierarchy->height!=0 && SupportsTerrainHiZMode(m_ctx)
-        && m_ctx.resources.Get(hierarchy->depths) && m_ctx.renderInputs.get()==hiz.scene && IsViewOcclusionCurrent(ViewVisibility{m_ctx});
+    return hierarchy && hierarchy->reversedZ && hierarchy->width==m_visibility.core.Layout().width && hierarchy->height==m_visibility.core.Layout().height
+        && hierarchy->width!=0 && hierarchy->height!=0 && SupportsTerrainHiZMode(m_visibility)
+        && m_resources.Get(hierarchy->depths) && m_visibility.core.PassInputs().renderInputs.get()==hiz.scene && IsViewOcclusionCurrent(m_visibility);
 }
 bool InstanceGpuCuller::BindOcclusion(ComputeCall& compute,InstanceView& view,const HiZSource& hiz,bool useHiZ)
 {
@@ -175,17 +174,17 @@ bool InstanceGpuCuller::BindOcclusion(ComputeCall& compute,InstanceView& view,co
         return true;
     }
     // CPU の遮蔽データがあるときは、それを GPU へ送って使う。送るバッファーが無ければ作る。
-    if (!IsViewOcclusionCurrent(ViewVisibility{m_ctx})) {
+    if (!IsViewOcclusionCurrent(m_visibility)) {
         return false;
     }
-    if (!m_ctx.resources.Get(m_out.occlusionGpuRows)) {
+    if (!m_resources.Get(m_out.occlusionGpuRows)) {
         std::array<math::Vector4, OcclusionCuller::kGpuRows> rows;
-        m_ctx.occlusionCuller->CopyGpuRows(rows);
-        m_out.occlusionGpuRows=m_cache.occlusion.Acquire(m_ctx.resources,rows.size(),sizeof(math::Vector4));
-        if (!m_ctx.resources.Get(m_out.occlusionGpuRows)) {
+        m_visibility.occlusion.occlusionCuller->CopyGpuRows(rows);
+        m_out.occlusionGpuRows=m_cache.occlusion.Acquire(m_resources,rows.size(),sizeof(math::Vector4));
+        if (!m_resources.Get(m_out.occlusionGpuRows)) {
             return false;
         }
-        m_ctx.resources.Update(m_out.occlusionGpuRows,rows.data(),sizeof(rows));
+        m_resources.Update(m_out.occlusionGpuRows,rows.data(),sizeof(rows));
     }
     compute.srvBuffers[srv::INSTANCE_OCCLUSION]=m_out.occlusionGpuRows;
     return true;
@@ -197,7 +196,7 @@ std::optional<ComputeCall> InstanceGpuCuller::Prepare(const RenderInstanceInput&
     if (!CanPrepare(input,source,view.counts[0])) {
         return {};
     }
-    const auto* occlusion = view.culling.w > 0 && IsViewOcclusionCurrent(ViewVisibility{m_ctx}) ? m_ctx.occlusionCuller : nullptr;
+    const auto* occlusion = view.culling.w > 0 && IsViewOcclusionCurrent(m_visibility) ? m_visibility.occlusion.occlusionCuller : nullptr;
     auto compute=PrepareBuffers(input,source,view,std::span{&frustum,1},m_cache.shaders[INSTANCE_CULL_SHADER],{&candidateCounts,occlusion});
     if (!compute) {
         return {};
@@ -206,9 +205,9 @@ std::optional<ComputeCall> InstanceGpuCuller::Prepare(const RenderInstanceInput&
     if (!BindOcclusion(*compute,view,hiz,useHiZ)) {
         return {};
     }
-    m_ctx.resources.Update(compute->srvBuffers[srv::CULL_VIEW],&view,sizeof(view));
+    m_resources.Update(compute->srvBuffers[srv::CULL_VIEW],&view,sizeof(view));
     // バッファーの確保や更新の途中でコールバックが走り、準備したシーンやビューが無効になることがある。Hi-Z や遮蔽データが、まだ使えるかを、最後にもう一度確かめる。
-    if (useHiZ ? !IsHiZCurrent(hiz) : view.culling.w>0 && !IsViewOcclusionCurrent(ViewVisibility{m_ctx})) {
+    if (useHiZ ? !IsHiZCurrent(hiz) : view.culling.w>0 && !IsViewOcclusionCurrent(m_visibility)) {
         return {};
     }
     return compute;

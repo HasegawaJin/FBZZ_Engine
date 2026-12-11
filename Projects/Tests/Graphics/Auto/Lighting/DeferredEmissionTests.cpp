@@ -496,7 +496,12 @@ TEST_F(DeferredEmissionTest, WaterParticleOutputGainKeepsLightingAndEmissionInde
             device.ClearDepth();
             device.SetRenderTarget(hdr, resources);
             device.Clear({0, 0, 0, 0});
-            renderer::ExecuteParticlePass(context, outputs);
+            renderer::ParticlePass concretePass;
+            renderer::IRenderPass& particlePass = concretePass;
+            renderer::PassBuilder particleBuilder;
+            particlePass.Setup(particleBuilder, context);
+            renderer::PassResources particleAccess(context.resourceRegistry, particleBuilder.Accesses(), particlePass.Name(), context.outsideGraphBlackboard.get());
+            particlePass.Execute(particleAccess, context, outputs);
             device.SetRenderTarget({}, resources);
             device.EndFrame();
             std::vector<float> pixels;

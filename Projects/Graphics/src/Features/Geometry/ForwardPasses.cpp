@@ -86,8 +86,8 @@ void GatherForwardOpaque(const RenderViewInputs& ctx, RenderPassOutputs& out, co
             if constexpr (DETAILED) {
                 visibilityBegin = std::chrono::steady_clock::now();
             }
-            // 物体が見えるか (視錐台・距離・遮蔽による判定) を調べる。
-            const bool visible = IsRenderObjectVisible(ViewVisibility{ctx}, out, object);
+            // 物体が見えるか (視錐台・距離・遮蔽による判定) を調べる。遮蔽の GPU 判定が視錐台も見る物は、CPU では視錐台で落とさない。
+            const bool visible = IsRenderObjectVisible(ViewVisibility{ctx}, out, object, CullsFrustumOnGpu(ctx, object));
             if constexpr (DETAILED) {
                 timings.cullingMs += ElapsedMs(visibilityBegin);
             }
@@ -118,7 +118,7 @@ void SubmitForwardEntry(ForwardSubmitScope& scope, const Entry& entry)
         return;
     }
     if (!scope.bindings) {
-        scope.bindings = ForwardPassBindings(ctx);
+        scope.bindings = ForwardPassBindings(GeometryDrawParts{ctx});
     }
     std::chrono::steady_clock::time_point begin;
     if constexpr (DETAILED) {
@@ -130,7 +130,7 @@ void SubmitForwardEntry(ForwardSubmitScope& scope, const Entry& entry)
     if constexpr (DETAILED) {
         uploaded = std::chrono::steady_clock::now();
     }
-    auto draw = ForwardDrawWithBindings(ctx, *entry.object, *entry.item, *scope.bindings);
+    auto draw = ForwardDrawWithBindings(ViewVisibility{ctx}, *entry.object, *entry.item, *scope.bindings);
     (void)BindMeshOcclusionArguments(ctx, out, scope.input, entry.item - scope.input.items.data(), scope.arguments, draw);
     std::chrono::steady_clock::time_point prepared;
     if constexpr (DETAILED) {
@@ -173,8 +173,8 @@ void ExecuteForwardPasses(const RenderViewInputs& ctx, RenderPassOutputs& out)
     const auto frame = MakeCameraFrameCB(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
     resources.Update(common.frameCB, &frame, sizeof(frame));
     resources.Update(common.lightCB, &ctx.Lighting().lightData, sizeof(renderer::LightConstantsCB));
-    UpdateShadowConstants(ctx);
-    UpdatePunctualShadowConstants(ctx);
+    UpdateShadowConstants(ViewCore{ctx}, ctx.settings.shadow);
+    UpdatePunctualShadowConstants(ViewCore{ctx}, ctx.settings.shadow);
     // 静的なメッシュとスキンド (骨で変形する) メッシュを、別々の一覧に集める。
     ForwardLists lists;
     ForwardSubmitScope scope{ctx, out, input, arguments, std::nullopt, {}};
@@ -213,12 +213,12 @@ void ExecuteForwardPasses(const RenderViewInputs& ctx, RenderPassOutputs& out)
     // 最後に、インスタンシングで描く物と、繊維 (風で揺れる細い物) を描く。Hi-Z (遮蔽判定用の深度の階層) があれば、隠れたインスタンスを省くために渡す。
     const auto hierarchy = ReadViewGpuHiZ(ctx);
     if (hierarchy.depths.IsValid()) {
-        ExecuteInstanceForward(ctx, out, hierarchy);
+        ExecuteInstanceForward(GeometryDrawParts{ctx}, out, hierarchy);
     }
     else {
-        ExecuteInstanceForward(ctx, out);
+        ExecuteInstanceForward(GeometryDrawParts{ctx}, out);
     }
-    ExecuteFiberPass(ctx, out);
+    ExecuteFiberPass(GeometryDrawParts{ctx}, out);
     if (detailed) {
         // これらの合計値は、診断用の集計。段階の時間は重なり合っており (可視判定は収集の中に含まれる)、描画ごとの時計の呼び出しが、この実行の時間に影響する。
         profiler::Profiler::PushSample({"ForwardOpaque::CullingAggregate", "Rendering"}, scope.timings.cullingMs);

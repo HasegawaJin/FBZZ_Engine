@@ -79,7 +79,7 @@ void GBufferPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPas
         rollback.emplace(out);
     }
     ExecuteGBufferPass(ctx, out);
-    ExecuteFiberGBufferPass(ctx, out);
+    ExecuteFiberGBufferPass(GeometryDrawParts{ctx}, out);
 }
 
 void DeferredDepthCopyPass::Setup(PassBuilder& builder) const

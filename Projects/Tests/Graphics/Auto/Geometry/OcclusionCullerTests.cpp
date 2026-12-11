@@ -598,7 +598,7 @@ protected:
             configure(context);
         }
 
-        renderer::RasterTerrainOccluders(context);
+        renderer::RasterTerrainOccluders(renderer::ViewVisibility{context});
 
         return !culler.TestAndRaster(point, 0.01f);
     }

@@ -98,7 +98,7 @@ ShadowCaster MakeShadowCaster(const ShadowViewParts& view, const RenderObject& o
             : item.Geometry().deformedVertexBuffer;
     }
     // 頂点シェーダースキニングなら専用の影シェーダー、それ以外は通常の影シェーダー。
-    const auto& shadow = view.visibility.core.Owner<ShadowResources>();
+    const auto& shadow = view.draw.visibility.core.Owner<ShadowResources>();
     caster.shader = vertexSkinning ? shadow.skinnedShadowShader : shadow.shadowShader;
     if (vertexSkinning) {
         caster.skinningCB = object.skinningPalette;
@@ -115,7 +115,7 @@ void ShadowCasterCollector::Collect(std::vector<ShadowCaster>& outCasters, bool 
     // 映るものだけを outCasters へ追加する。skinned で静的/スキンの別を指定する。
     // 保存しておいた値を、短い名前で取り出す。
     const ShadowViewParts& view = m_view;
-    const ViewCore& core = view.visibility.core;
+    const ViewCore& core = view.draw.visibility.core;
     const RenderLightingInput& lighting = core.PassInputs().Lighting();
     const uint32_t updateMask = m_updateMask;
     const math::Matrix4& sortView = m_sortView;
@@ -133,11 +133,11 @@ void ShadowCasterCollector::Collect(std::vector<ShadowCaster>& outCasters, bool 
             return;
         }
         // 物体を囲む境界球。半径が 0 以下なら境界が分からないとして扱う (hasBounds が false)。
-        const auto bounds = RenderBounds(view.visibility.culling, object);
+        const auto bounds = RenderBounds(view.draw.visibility.culling, object);
         const bool hasBounds = bounds.radius > 0.0f;
         // 描画距離の外にある物体は、影も落とさない。
-        if (hasBounds && !renderer::IsWithinDrawDistance(CullingView(view.visibility),
-            { bounds.center, bounds.radius, DrawDistance(view.visibility.culling, object) })) {
+        if (hasBounds && !renderer::IsWithinDrawDistance(CullingView(view.draw.visibility),
+            { bounds.center, bounds.radius, DrawDistance(view.draw.visibility.culling, object) })) {
             return;
         }
         // どのカスケード (方向光) と、どの点光源・スポットライトの影の範囲に入るかを、ビットマスクで求める。

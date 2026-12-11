@@ -289,7 +289,15 @@ TEST_F(ParticleGpuOwnershipTest, DrawBudgetExhaustionDoesNotReopenBudgetOrSkipGp
             std::vector<renderer::DrawCall> draws;
             m_device.m_drawCalls = &draws;
             const auto dispatches = m_device.m_dispatches;
-            renderer::ExecuteParticlePass(context, outputs);
+            // この単体テストはビューの資源を持たないので、パスが書き込める空の資源を渡す。
+            renderer::RenderViewResources particleView;
+            context.viewResources = &particleView;
+            renderer::ParticlePass concretePass;
+            renderer::IRenderPass& particlePass = concretePass;
+            renderer::PassBuilder particleBuilder;
+            particlePass.Setup(particleBuilder, context);
+            renderer::PassResources particleAccess(context.resourceRegistry, particleBuilder.Accesses(), particlePass.Name(), context.outsideGraphBlackboard.get());
+            particlePass.Execute(particleAccess, context, outputs);
             m_device.m_drawCalls = nullptr;
             EXPECT_EQ(m_device.m_dispatches - dispatches, firstView ? 2u : 0u);
             std::vector<uint32_t> gpuVertexCounts;
@@ -378,7 +386,15 @@ TEST_F(ParticleGpuOwnershipTest, CpuBillboardDrawsPreserveQuadPayloadAndTrailBud
 
         std::vector<renderer::DrawCall> draws;
         m_device.m_drawCalls = &draws;
-        renderer::ExecuteParticlePass(context, outputs);
+        // この単体テストはビューの資源を持たないので、パスが書き込める空の資源を渡す。
+        renderer::RenderViewResources particleView;
+        context.viewResources = &particleView;
+        renderer::ParticlePass concretePass;
+        renderer::IRenderPass& particlePass = concretePass;
+        renderer::PassBuilder particleBuilder;
+        particlePass.Setup(particleBuilder, context);
+        renderer::PassResources particleAccess(context.resourceRegistry, particleBuilder.Accesses(), particlePass.Name(), context.outsideGraphBlackboard.get());
+        particlePass.Execute(particleAccess, context, outputs);
         auto passResources = context.Res();
         scene::ExecuteSelectionMaskPass(passResources, context, outputs);
         m_device.m_drawCalls = nullptr;
@@ -468,7 +484,15 @@ TEST_F(ParticleGpuOwnershipTest, ReplayedParticleSnapshotSortsBillboardsAndRibbo
         context.renderInputs = snapshot;
         std::vector<renderer::DrawCall> draws;
         m_device.m_drawCalls = &draws;
-        renderer::ExecuteParticlePass(context, outputs);
+        // この単体テストはビューの資源を持たないので、パスが書き込める空の資源を渡す。
+        renderer::RenderViewResources particleView;
+        context.viewResources = &particleView;
+        renderer::ParticlePass concretePass;
+        renderer::IRenderPass& particlePass = concretePass;
+        renderer::PassBuilder particleBuilder;
+        particlePass.Setup(particleBuilder, context);
+        renderer::PassResources particleAccess(context.resourceRegistry, particleBuilder.Accesses(), particlePass.Name(), context.outsideGraphBlackboard.get());
+        particlePass.Execute(particleAccess, context, outputs);
         m_device.m_drawCalls = nullptr;
         ASSERT_EQ(draws.size(), 2u);
         EXPECT_EQ(draws[0].indexCount, 6u);

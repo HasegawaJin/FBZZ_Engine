@@ -5,7 +5,6 @@
 #include "InstanceCpuSelector.hpp"
 #include "InstanceLodRules.hpp"
 #include "InstanceVisibility.hpp"
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <algorithm>
@@ -56,7 +55,7 @@ void InstanceCpuSelector::AcceptPlacement(uint32_t slot, uint32_t rank)
     // 視錐台 (カメラに映る範囲) の外にある配置を除く。視錐台の判定が有効なときだけ行う。
     if (m_view.counts[3] && !m_frustum.IntersectsSphere({sphere.x,sphere.y,sphere.z},radius)) {
         if (m_countStatistics) {
-            CountRejected(m_ctx, m_out,VisibilityResult::FRUSTUM_CULLED,1);
+            CountRejected(m_out,VisibilityResult::FRUSTUM_CULLED,1);
         }
         return;
     }
@@ -68,7 +67,7 @@ void InstanceCpuSelector::AcceptPlacement(uint32_t slot, uint32_t rank)
         // 描画距離の上限を超えた配置を除く。境界球の半径ぶん手前から判定する。
         if (m_view.metrics.z>0 && distance-radius>m_view.metrics.z) {
             if (m_countStatistics) {
-                CountRejected(m_ctx, m_out,VisibilityResult::DISTANCE_CULLED,1);
+                CountRejected(m_out,VisibilityResult::DISTANCE_CULLED,1);
             }
             return;
         }
@@ -77,7 +76,7 @@ void InstanceCpuSelector::AcceptPlacement(uint32_t slot, uint32_t rank)
         // 画面での高さが閾値より小さい配置は、見えても貢献が小さいので描かない (小物カリング)。
         if (m_view.culling.y>0 && distance>0 && screenHeight<m_view.culling.y) {
             if (m_countStatistics) {
-                CountRejected(m_ctx, m_out,VisibilityResult::SMALL_OBJECT_CULLED,1);
+                CountRejected(m_out,VisibilityResult::SMALL_OBJECT_CULLED,1);
             }
             return;
         }
@@ -101,7 +100,7 @@ void InstanceCpuSelector::SelectFromVegetationCells()
         const auto result=BoundsVisibility(cell.low,cell.high,m_view,m_frustum);
         if (result!=VisibilityResult::VISIBLE) {
             if (m_countStatistics) {
-                CountRejected(m_ctx, m_out,result,static_cast<int>(cell.count));
+                CountRejected(m_out,result,static_cast<int>(cell.count));
             }
             continue;
         }
@@ -133,7 +132,7 @@ void InstanceCpuSelector::SelectFromSpatialBounds()
         const auto result = BoundsVisibility(node.low,node.high,m_view,m_frustum);
         if (result != VisibilityResult::VISIBLE) {
             if (m_countStatistics) {
-                CountRejected(m_ctx, m_out,result,int(node.count));
+                CountRejected(m_out,result,int(node.count));
             }
             return;
         }

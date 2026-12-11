@@ -114,33 +114,32 @@ ResourceHandle<PipelineStateTag> GetOrCreateOpaqueShadowPSO(
 }
 
 
-ShadowConstantsCB MakeShadowConstants(const RenderViewInputs& ctx)
+ShadowConstantsCB MakeShadowConstants(const ViewCore& core, const ShadowSettings& shadow)
 {
     // 太陽光などの平行光源の影 (カスケードシャドウマップ) をシェーダーが読むための定数を作る。
     // カスケードは、視点からの距離で複数に分けた影の範囲。その行列・位置・バイアス・雲の影の設定を、シェーダー側の構造体へ詰める。
-    const auto& rs = ctx.settings;
     ShadowConstantsCB data{};
 
     // 全カスケードが共有する 1 枚のアトラスなので、テクセルサイズはアトラス全体基準。
     // カスケード内 UV → アトラス UV への写像は HLSL 側 (cascadeAtlasRect) が行う。
-    const float texel = 1.0f / static_cast<float>((std::max)(rs.shadow.mapResolution, 1u));
+    const float texel = 1.0f / static_cast<float>((std::max)(shadow.mapResolution, 1u));
     data.shadowMapTexelSize[0] = texel;
     data.shadowMapTexelSize[1] = texel;
 
     // カスケード数は 1 から上限の間に収める。ぼかし幅 (cascadeBlend) は 0 から 0.5 に収める。
-    const int count = std::clamp(ctx.Lighting().shadowCascadeCount, 1, renderer::kMaxShadowCascades);
+    const int count = std::clamp(core.PassInputs().Lighting().shadowCascadeCount, 1, renderer::kMaxShadowCascades);
     data.cascadeCount     = count;
-    data.cascadeBlend     = std::clamp(rs.shadow.cascadeBlend, 0.0f, 0.5f);
+    data.cascadeBlend     = std::clamp(shadow.cascadeBlend, 0.0f, 0.5f);
     // 可視化は分割している時だけ意味がある。1 分割で有効なままだと画面全体が
     // カスケード 0 の色に染まるだけなので、ここで落とす。
-    data.cascadeDebugView = (rs.shadow.debugVisualizeCascades && count > 1) ? 1 : 0;
+    data.cascadeDebugView = (shadow.debugVisualizeCascades && count > 1) ? 1 : 0;
 
     // カスケードごとの行列・アトラス上の位置・バイアスを書く。
     float bias[renderer::kMaxShadowCascades] = {};
     for (int i = 0; i < renderer::kMaxShadowCascades; ++i) {
         // 未使用スロットは最遠カスケードで埋める。HLSL 側は cascadeCount までしか
         // 見ないが、未初期化の行列が残ると RenderDoc 等で追うときに紛らわしい。
-        const ShadowCascade& cascade = ctx.Lighting().shadowCascades[(i < count) ? i : count - 1];
+        const ShadowCascade& cascade = core.PassInputs().Lighting().shadowCascades[(i < count) ? i : count - 1];
         data.cascadeViewProjection[i] = cascade.viewProjection;
         data.cascadeAtlasRect[i]      = cascade.atlasRect;
         bias[i]                       = cascade.biasNDC;
@@ -148,61 +147,60 @@ ShadowConstantsCB MakeShadowConstants(const RenderViewInputs& ctx)
     // カスケードごとの奥行きの境界 (splitFar) を書く。カスケード数が少ないときは、最後のカスケードの値で埋める。
     data.cascadeBias = { bias[0], bias[1], bias[2], bias[3] };
     data.cascadeSplitFar = {
-        ctx.Lighting().shadowCascades[0].splitFar,
-        ctx.Lighting().shadowCascades[(std::min)(1, count - 1)].splitFar,
-        ctx.Lighting().shadowCascades[(std::min)(2, count - 1)].splitFar,
-        ctx.Lighting().shadowCascades[(std::min)(3, count - 1)].splitFar
+        core.PassInputs().Lighting().shadowCascades[0].splitFar,
+        core.PassInputs().Lighting().shadowCascades[(std::min)(1, count - 1)].splitFar,
+        core.PassInputs().Lighting().shadowCascades[(std::min)(2, count - 1)].splitFar,
+        core.PassInputs().Lighting().shadowCascades[(std::min)(3, count - 1)].splitFar
     };
     // カメラの位置と向きを書く (カスケードの選択に使う)。
-    const math::Vector3 forward = ctx.camera.GetForward();
-    data.shadowCameraPosition = { ctx.camera.m_position.x, ctx.camera.m_position.y, ctx.camera.m_position.z, 0.0f };
+    const math::Vector3 forward = core.GetCamera().GetForward();
+    data.shadowCameraPosition = { core.GetCamera().m_position.x, core.GetCamera().m_position.y, core.GetCamera().m_position.z, 0.0f };
     data.shadowCameraForward = { forward.x, forward.y, forward.z, 0.0f };
 
     // 単一のライト行列で足りるパス向け (= 最遠カスケード)。
     // cascadeCount == 1 のときはカスケード 0 と同一なので、従来の単一シャドウマップ経路と一致する。
-    data.lightViewProjection = ctx.Lighting().lightVP;
-    data.shadowBias          = ctx.Lighting().shadowBiasNDC;
-    data.shadowStrength      = ctx.Lighting().shadowStrength;
-    data.shadowPcfRadius     = rs.shadow.pcfRadius;
+    data.lightViewProjection = core.PassInputs().Lighting().lightVP;
+    data.shadowBias          = core.PassInputs().Lighting().shadowBiasNDC;
+    data.shadowStrength      = core.PassInputs().Lighting().shadowStrength;
+    data.shadowPcfRadius     = shadow.pcfRadius;
 
-    data.cloudShadowStrength = ctx.Lighting().cloudShadowStrength;
-    data.cloudShadowCoverage = ctx.Lighting().cloudShadowCoverage;
-    data.cloudShadowScale    = ctx.Lighting().cloudShadowScale;
-    data.cloudShadowSpeed    = ctx.Lighting().cloudShadowSpeed;
-    data.cloudShadowTime     = ctx.Lighting().cloudShadowTime;
-    data.cloudShadowWindX    = ctx.Lighting().cloudShadowWindX;
-    data.cloudShadowWindZ    = ctx.Lighting().cloudShadowWindZ;
+    data.cloudShadowStrength = core.PassInputs().Lighting().cloudShadowStrength;
+    data.cloudShadowCoverage = core.PassInputs().Lighting().cloudShadowCoverage;
+    data.cloudShadowScale    = core.PassInputs().Lighting().cloudShadowScale;
+    data.cloudShadowSpeed    = core.PassInputs().Lighting().cloudShadowSpeed;
+    data.cloudShadowTime     = core.PassInputs().Lighting().cloudShadowTime;
+    data.cloudShadowWindX    = core.PassInputs().Lighting().cloudShadowWindX;
+    data.cloudShadowWindZ    = core.PassInputs().Lighting().cloudShadowWindZ;
 
     return data;
 }
 
-void UpdateShadowConstants(const RenderViewInputs& ctx)
+void UpdateShadowConstants(const ViewCore& core, const ShadowSettings& shadow)
 {
     // 作った影の定数を GPU の定数バッファへ書き込む。
-    const auto data = MakeShadowConstants(ctx);
-    ctx.resources.Update(ReadPart<ShadowResources>(ctx).shadowCB, &data, sizeof(data));
+    const auto data = MakeShadowConstants(core, shadow);
+    core.Resources().Update(core.Owner<ShadowResources>().shadowCB, &data, sizeof(data));
 }
 
-PunctualShadowConstantsCB MakePunctualShadowConstants(const RenderViewInputs& ctx)
+PunctualShadowConstantsCB MakePunctualShadowConstants(const ViewCore& core, const ShadowSettings& shadow)
 {
     // 点光源・スポットライト (一点から出る光) の影、ライトクッキー (光の形を決める型紙のテクスチャ)、大きさを持つ光源の定数を作る。
-    const auto& rs = ctx.settings;
     PunctualShadowConstantsCB data{};
 
     // 全スロットが 1 枚のアトラスを共有するので、テクセルサイズはアトラス全体基準。
     // タイル内 UV → アトラス UV への写像は HLSL 側 (punctualShadowRect) が行う。
     const float texel =
-        1.0f / static_cast<float>((std::max)(ctx.Lighting().punctualShadowResolution, 1u));
+        1.0f / static_cast<float>((std::max)(core.PassInputs().Lighting().punctualShadowResolution, 1u));
     data.punctualShadowTexel[0] = texel;
     data.punctualShadowTexel[1] = texel;
-    data.punctualShadowPcf      = std::clamp(rs.shadow.punctualPcfRadius, 0, 3);
+    data.punctualShadowPcf      = std::clamp(shadow.punctualPcfRadius, 0, 3);
 
     // 影のスロットごとに、行列・アトラス上の範囲・パラメーターを書く。
     // 未使用スロットは 0 のまま残す。HLSL 側は punctualShadowCount までしか見ない。
-    const int count = std::clamp(ctx.Lighting().punctualShadowViewCount, 0, kMaxPunctualShadows);
+    const int count = std::clamp(core.PassInputs().Lighting().punctualShadowViewCount, 0, kMaxPunctualShadows);
     data.punctualShadowCount = count;
     for (int i = 0; i < count; ++i) {
-        const PunctualShadowView& view = ctx.Lighting().punctualShadowViews[i];
+        const PunctualShadowView& view = core.PassInputs().Lighting().punctualShadowViews[i];
         data.punctualShadowVP[i]     = view.viewProjection;
         data.punctualShadowRect[i]   = view.atlasRect;
         data.punctualShadowParams[i] =
@@ -212,20 +210,20 @@ PunctualShadowConstantsCB MakePunctualShadowConstants(const RenderViewInputs& ct
     // ライトクッキーも 1 枚のアトラスにまとめられているので、アトラスの大きさからテクセルの大きさを求め、各クッキーの行列と範囲を書く。
     data.lightCookieTexel[0] = 1.0f / static_cast<float>(kLightCookieAtlasWidth);
     data.lightCookieTexel[1] = 1.0f / static_cast<float>(kLightCookieAtlasHeight);
-    const int cookieCount = std::clamp(ctx.Lighting().lightCookieViewCount, 0, kMaxLightCookies);
+    const int cookieCount = std::clamp(core.PassInputs().Lighting().lightCookieViewCount, 0, kMaxLightCookies);
     data.lightCookieCount = cookieCount;
     for (int i = 0; i < cookieCount; ++i) {
-        data.lightCookieVP[i]   = ctx.Lighting().lightCookieViews[i].viewProjection;
-        data.lightCookieRect[i] = ctx.Lighting().lightCookieViews[i].atlasRect;
+        data.lightCookieVP[i]   = core.PassInputs().Lighting().lightCookieViews[i].viewProjection;
+        data.lightCookieRect[i] = core.PassInputs().Lighting().lightCookieViews[i].atlasRect;
     }
 
     // レガシー経路の「大きさを持つ光源」。b3 に型が無いので実体ごと載せる。
     // レイアウトは PunctualShadowConstants.hlsli のコメントと FBZZ_PunctualAt が正本。
     // 大きさを持つ光源 (面光源) を、定数バッファの中へ 1 件あたり固定の行数で並べて書く。
-    const int shapedCount = std::clamp(ctx.Lighting().legacyShapedLightCount, 0, kMaxLegacyShapedLights);
+    const int shapedCount = std::clamp(core.PassInputs().Lighting().legacyShapedLightCount, 0, kMaxLegacyShapedLights);
     data.legacyShapedLightCount = shapedCount;
     for (int i = 0; i < shapedCount; ++i) {
-        const PunctualLightGPU& a = ctx.Lighting().legacyShapedLights[i];
+        const PunctualLightGPU& a = core.PassInputs().Lighting().legacyShapedLights[i];
         math::Vector4* dst = &data.legacyShapedLight[i * kLegacyShapedLightStride];
         dst[0] = { a.position,  a.range };
         dst[1] = { a.color,     a.intensity };
@@ -242,9 +240,9 @@ PunctualShadowConstantsCB MakePunctualShadowConstants(const RenderViewInputs& ct
     // レガシー経路のスロット番号と光源半径。「無し」は -1 (ctx 側の既定値がそう)。0 は「スロット 0」という有効な番号のため 0 埋めでは済ませられず、影を持たないライトが他のライトのシャドウマップを引いてしまう。
     for (int i = 0; i < kMaxLegacyPunctualLights; ++i) {
         data.legacyPunctualSlots[i] = {
-            static_cast<float>(ctx.Lighting().legacyShadowSlots[i]),
-            static_cast<float>(ctx.Lighting().legacyCookieSlots[i]),
-            ctx.Lighting().legacySourceRadius[i],
+            static_cast<float>(core.PassInputs().Lighting().legacyShadowSlots[i]),
+            static_cast<float>(core.PassInputs().Lighting().legacyCookieSlots[i]),
+            core.PassInputs().Lighting().legacySourceRadius[i],
             0.0f
         };
     }
@@ -252,15 +250,15 @@ PunctualShadowConstantsCB MakePunctualShadowConstants(const RenderViewInputs& ct
     return data;
 }
 
-void UpdatePunctualShadowConstants(const RenderViewInputs& ctx)
+void UpdatePunctualShadowConstants(const ViewCore& core, const ShadowSettings& shadow)
 {
     // 点光源の影の定数を GPU へ書き込む。定数バッファが作られていないなら何もしない。
-    const auto& shadow = ReadPart<ShadowResources>(ctx);
-    if (!shadow.punctualShadowCB.IsValid()) {
+    const auto& shadowResources = core.Owner<ShadowResources>();
+    if (!shadowResources.punctualShadowCB.IsValid()) {
         return;
     }
-    const auto data = MakePunctualShadowConstants(ctx);
-    ctx.resources.Update(shadow.punctualShadowCB, &data, sizeof(data));
+    const auto data = MakePunctualShadowConstants(core, shadow);
+    core.Resources().Update(shadowResources.punctualShadowCB, &data, sizeof(data));
 }
 
 

@@ -78,6 +78,9 @@ public:
         int instancedDrawsSaved = 0;  ///< インスタンシングで減ったドロー数。
         bool frustumCullingEnabled = false;  ///< 視錐台カリングが有効か。
         bool occlusionCullingEnabled = false;  ///< オクルージョンカリングが有効か。
+        bool gpuFrustumCulling = false;  ///< 遮蔽の GPU 判定に回す通常メッシュの視錐台判定を、GPU で行う設定か。
+        /// @note 視錐台を CPU で判定すると候補集めに含まれ、GPU で判定するとコンピュートに含まれる。同じパスの CPU と GPU の時間を並べて比べる。
+        double meshCullCpuMs = -1.0;  ///< メッシュ判定パス (CullOccludedMeshes) の CPU 時間 [ms]。パスが動かなかったフレームは負。
     };
 
     struct Snapshot {

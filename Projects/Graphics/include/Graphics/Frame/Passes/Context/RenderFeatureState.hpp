@@ -38,6 +38,9 @@ struct RenderScreenSpaceState {
     /// @note GTAO パスの IsEnabled が読む。ビューを組む側 (PrepareScreenSpaceViewEffects) だけが書く。
     /// @note 設定の判定 (GTAO が有効で、SSAO が無効) は PostProcessSettings を読むため、Plan に置ける値へここで落とす。
     bool gtaoActive = false; ///< 設定上 GTAO を使うかどうか (RenderSettings::IsGtaoActive と同じ)。
+    /// @note ParticleReactive パスの IsEnabled が読む。ビューを組む側 (PrepareScreenSpaceViewEffects) だけが書く。
+    /// @note 判定 (RenderSettings::IsTaaActive) は taa・postProcess・graph の 3 つの節を読むため、Plan に置ける値へここで落とす。
+    bool taaActive = false; ///< 設定上 TAA を使うかどうか (RenderSettings::IsTaaActive と同じ。判定式はそちらに 1 つだけ置く)。
     /// @note 生きた SSR 資源と pass override を確認した当該ビューの graph 宣言条件。
     [[nodiscard]] bool IsScreenFirstReflectionPlanned() const { return externalReflectionResolvePlanned && ssrPassPlanned; }
 };

@@ -99,7 +99,9 @@ std::vector<MeshEntry> CollectGBufferQueue(const GBufferPassState& s, bool skinn
             }
             ++out.statsTotalObjects;
         }
-        if (!IsRenderObjectVisible(ViewVisibility{ctx}, out, object, CanCullFrustumOnGpu(ctx, object, skinned, s.arguments.IsValid()))) {
+        // GPU インスタンシングか、遮蔽の GPU 判定が視錐台も見るときは、CPU は視錐台で落とさない。
+        const bool gpuFrustum = CanCullFrustumOnGpu(ctx, object, skinned, s.arguments.IsValid()) || CullsFrustumOnGpu(ctx, object);
+        if (!IsRenderObjectVisible(ViewVisibility{ctx}, out, object, gpuFrustum)) {
             continue;
         }
         for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
@@ -166,7 +168,7 @@ bool BindGBufferGeometry(const DeferredResources& deferred, const MeshEntry& ent
 void BindGBufferMaterial(GBufferPassState& s, InstanceBatcher& batcher, const MeshEntry& entry, DrawCall& dc)
 {
     const auto& material = entry.item->material;
-    dc.pipelineState = MaterialPipeline(s.ctx, material);
+    dc.pipelineState = MaterialPipeline(ViewVisibility{s.ctx}, material);
     dc.constantBuffers[cb::CAMERA] = ReadPart<CommonRenderResources>(s.ctx).frameCB;
     if (!material.valid) {
         return;
@@ -312,8 +314,8 @@ void ExecuteGBufferPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
     // フレーム・ライト・影の定数を GPU へ書き込む。後の描画コールは、これらを定数バッファとして読む。
     resources.Update(common.frameCB, &state.frame, sizeof(state.frame));
     resources.Update(common.lightCB, &ctx.Lighting().lightData, sizeof(renderer::LightConstantsCB));
-    UpdateShadowConstants(ctx);
-    UpdatePunctualShadowConstants(ctx);
+    UpdateShadowConstants(ViewCore{ctx}, ctx.settings.shadow);
+    UpdatePunctualShadowConstants(ViewCore{ctx}, ctx.settings.shadow);
     // GBuffer シェーダーが無ければ描けない。材質定数用の 96 バイトの定数バッファも無ければ作る。
     if (!deferred.gbufferShader.IsValid()) {
         return;
@@ -347,10 +349,10 @@ void ExecuteGBufferPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
     // 最後に、インスタンシングで描くメッシュの GBuffer 描画を実行する。Hi-Z (遮蔽判定用の深度の階層) があればそれを使って隠れた物を省く。
     const auto hierarchy = ctx.isDeferred ? ReadViewGpuHiZ(ctx) : GpuHiZ{};
     if (hierarchy.depths.IsValid()) {
-        ExecuteInstanceGBuffer(ctx, out, hierarchy);
+        ExecuteInstanceGBuffer(GeometryDrawParts{ctx}, out, hierarchy);
     }
     else {
-        ExecuteInstanceGBuffer(ctx, out);
+        ExecuteInstanceGBuffer(GeometryDrawParts{ctx}, out);
     }
 }
 

@@ -861,7 +861,8 @@ TEST_F(GraphicsQualityShaderTest, MovingLaterSubmeshWritesVelocityWhenFirstSlotI
     Begin();
     m_bundle.renderer->SetRenderTarget(hdr, *m_resources);
     m_bundle.renderer->Clear({0, 0, 0, 1});
-    r::VelocityPass pass;
+    r::VelocityPass concretePass;
+    r::IRenderPass& pass = concretePass;
     r::PassBuilder builder;
     pass.Setup(builder, context);
     r::PassResources passResources(context.resourceRegistry, builder.Accesses(), "Velocity", context.outsideGraphBlackboard.get());

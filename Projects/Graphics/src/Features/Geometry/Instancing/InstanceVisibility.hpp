@@ -7,18 +7,19 @@
 #include "InstanceShadowBatch.hpp"
 #include "InstanceViewData.hpp"
 #include <Graphics/Frame/Culling/OcclusionCuller.hpp>
+#include <Graphics/Frame/Passes/ViewVisibility.hpp>
 #include <Graphics/Frame/Visibility/RenderVisibility.hpp>
 #include <Math/Geometry/Frustum.hpp>
 #include <span>
 
 namespace fbzz::renderer::instancing {
 /// @brief 配置物 1 セットぶんの GPU カリング用ビュー入力を作る。
-/// @param[in] ctx カメラ・画面サイズ・カリング設定を持つ文脈。
+/// @param[in] visibility カメラ・画面サイズ・カリング設定・遮蔽の状態を読む部品の束。
 /// @param[in] input 描画する配置セット。LOD の閾値と部品列を読む。
 /// @param[in] frustum カメラまたはライトの視錐台。平面だけをビュー入力へ写す。
 /// @param[in] shadow 影の描画か。影では小物カリングと CPU 遮蔽を無効にし、植生の影の詳細度上限を使う。
 /// @return 視錐台・距離・LOD・植生の上限を詰めたビュー入力。
-[[nodiscard]] InstanceView MakeInstanceView(const RenderViewInputs& ctx,const RenderInstanceInput& input,
+[[nodiscard]] InstanceView MakeInstanceView(const ViewVisibility& visibility,const RenderInstanceInput& input,
     const math::Frustum& frustum,bool shadow);
 
 /// @brief 視錐台の 6 平面をビュー入力へ写す。
@@ -69,8 +70,7 @@ void ConfigureShadowLod(InstanceView& view, const InstanceShadowView& light, boo
 [[nodiscard]] bool IsVegetationCellOccluded(const VegetationCell& cell, float boundsPadding, const OcclusionCuller* occlusion);
 
 /// @brief 棄却された配置数を、棄却理由に対応する統計へ加算する。
-/// @param[in,out] ctx 統計の加算先。
 /// @param[in] result 棄却理由。VISIBLE なら何もしない。
 /// @param[in] count 棄却された配置数。
-void CountRejected(const RenderViewInputs& ctx, RenderPassOutputs& out,VisibilityResult result,int count);
+void CountRejected(RenderPassOutputs& out,VisibilityResult result,int count);
 } // namespace fbzz::renderer::instancing

@@ -13,20 +13,19 @@
 #include <span>
 #include <vector>
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
-#include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 
 namespace fbzz::renderer::shadow_detail {
 
 namespace {
 
-void UpdateStaticShadowCascade(const RenderViewInputs& ctx, RenderPassOutputs& out, const ShadowCascade& cascade, int cascadeIndex,
+void UpdateStaticShadowCascade(const ViewVisibility& visibility, RenderPassOutputs& out, const ShadowCascade& cascade, int cascadeIndex,
     const std::vector<ShadowCaster>& casters)
 {
     // 静的キャッシュ用のアトラスで、カスケード 1 枚ぶんのタイルを描き直す関数。動かない物体だけを描く。
     // このカスケードのタイルにビューポートを絞り、そのタイルの深度だけをクリアする (アトラスの他のタイルの内容は残す)。
-    ctx.commands.SetViewport(cascade.viewportX, cascade.viewportY, cascade.viewportSize, cascade.viewportSize);
-    ctx.commands.ClearDepthRegion(cascade.viewportX, cascade.viewportY, cascade.viewportSize, cascade.viewportSize);
+    visibility.core.Commands().SetViewport(cascade.viewportX, cascade.viewportY, cascade.viewportSize, cascade.viewportSize);
+    visibility.core.Commands().ClearDepthRegion(cascade.viewportX, cascade.viewportY, cascade.viewportSize, cascade.viewportSize);
     // カスケードを「カメラ」として扱うための定数 (行列・視点・平行投影・静止形状フラグ) を書く。
     PerFrameCB frame{};
     frame.viewProjection = cascade.viewProjection;
@@ -34,15 +33,15 @@ void UpdateStaticShadowCascade(const RenderViewInputs& ctx, RenderPassOutputs& o
     frame.cameraPos = cascade.eyePos;
     frame.isOrthographic = 1.0f;
     frame.cameraPassFlag = 1.0f;
-    const auto& common = ReadPart<CommonRenderResources>(ctx);
-    ctx.resources.Update(common.frameCB, &frame, sizeof(frame));
-    EmitShadowCasters(ViewVisibility{ctx}, out, casters, {cascadeIndex, false, cascade.viewProjection,
+    const auto& common = visibility.core.Owner<CommonRenderResources>();
+    visibility.core.Resources().Update(common.frameCB, &frame, sizeof(frame));
+    EmitShadowCasters(visibility, out, casters, {cascadeIndex, false, cascade.viewProjection,
         cascade.viewportSize, ShadowCasterFilter::STATIC_ONLY});
     // 準備済みの GPU 選択は無い (空の batch は現在のシーンと一致しないので CPU の選択へ戻る)。
     const PreparedTerrainShadowBatch noBatch{};
-    const TerrainShadowHandles terrainHandles{ReadPart<ShadowResources>(ctx).shadowShader, common.defaultPSO, common.frameCB, common.objectCB};
+    const TerrainShadowHandles terrainHandles{visibility.core.Owner<ShadowResources>().shadowShader, common.defaultPSO, common.frameCB, common.objectCB};
     const TerrainShadowSelection terrainSelection{&noBatch, 0, {}, &cascade.viewProjection, false, TerrainShadowCasterFilter::STATIC_ONLY};
-    SubmitTerrainShadowBatchView(ctx, out, cascade.frustum, terrainHandles, terrainSelection);
+    SubmitTerrainShadowBatchView(visibility, out, cascade.frustum, terrainHandles, terrainSelection);
 }
 
 /// @brief 静的メッシュ 1 つぶんの署名 (ハッシュ値) を作る。
@@ -67,24 +66,24 @@ uint64_t StaticMeshContentKey(const ShadowCaster& caster, uint64_t vertexVersion
 }
 
 /// @brief 点光源の静的深度キャッシュを使える資源 (深度・シェーダー・定数バッファー・領域クリア対応) がそろっているか。
-bool PunctualCacheResourcesReady(const RenderViewInputs& ctx, ResourceHandle<TextureTag> depth)
+bool PunctualCacheResourcesReady(const ViewVisibility& visibility, ResourceHandle<TextureTag> depth)
 {
-    auto& resources = ctx.resources;
-    return resources.Get(depth) && resources.Get(ReadPart<CommonRenderResources>(ctx).depthCopyShader) && resources.Get(ReadPart<CommonRenderResources>(ctx).defaultPSO)
-        && resources.Get(ReadPart<ShadowResources>(ctx).shadowShader) && resources.Get(ReadPart<CommonRenderResources>(ctx).frameCB)
-        && resources.Get(ReadPart<CommonRenderResources>(ctx).objectCB) && ctx.info.GetCapabilities().depthRegionClear;
+    auto& resources = visibility.core.Resources();
+    return resources.Get(depth) && resources.Get(visibility.core.Owner<CommonRenderResources>().depthCopyShader) && resources.Get(visibility.core.Owner<CommonRenderResources>().defaultPSO)
+        && resources.Get(visibility.core.Owner<ShadowResources>().shadowShader) && resources.Get(visibility.core.Owner<CommonRenderResources>().frameCB)
+        && resources.Get(visibility.core.Owner<CommonRenderResources>().objectCB) && visibility.core.Info().GetCapabilities().depthRegionClear;
 }
 
-std::array<uint64_t, kMaxShadowCascades> StaticShadowContentKeys(const RenderViewInputs& ctx,
+std::array<uint64_t, kMaxShadowCascades> StaticShadowContentKeys(const ViewVisibility& visibility,
     const std::vector<ShadowCaster>& casters, uint32_t mask)
 {
     // カスケードごとの「内容の署名 (ハッシュ値)」を作る関数。静的な物体の頂点・材質・位置などを混ぜ合わせた数値で、前フレームと同じなら描き直さなくてよい、という判断に使う。
     // まず地形の署名から始め、シェーダーのバージョンと描画モード (変わると見た目が変わる設定) を混ぜる。
-    auto keys = TerrainShadowCacheContentKeys(ctx, mask);
+    auto keys = TerrainShadowCacheContentKeys(visibility, mask);
     for (auto& key : keys) {
-        AppendContentHash(key, ctx.resources.Shaders().Version());
-        AppendContentHash(key, static_cast<uint64_t>(ctx.settings.geometry.rasterMode));
-        AppendContentHash(key, static_cast<uint64_t>(ctx.settings.geometry.drawMode));
+        AppendContentHash(key, visibility.core.Resources().Shaders().Version());
+        AppendContentHash(key, static_cast<uint64_t>(visibility.geometry.rasterMode));
+        AppendContentHash(key, static_cast<uint64_t>(visibility.geometry.drawMode));
     }
     // 静的キャッシュ対象の caster を 1 つずつ署名へ混ぜる。
     for (const auto& caster : casters) {
@@ -165,12 +164,12 @@ PunctualMeshSignatures CollectPunctualMeshSignatures(ResourceManager& resources,
 }
 
 // タイルの署名。シーンの世代・シェーダーのバージョン・タイルの位置と大きさ・光の行列・映る静的メッシュの署名をすべて混ぜる。
-uint64_t PunctualTileContentKey(const RenderViewInputs& ctx, const PunctualShadowView& view,
+uint64_t PunctualTileContentKey(const ViewVisibility& visibility, const PunctualShadowView& view,
                                 uint64_t meshKey, uint32_t meshCount)
 {
     uint64_t key = CONTENT_HASH_OFFSET;
-    AppendContentHash(key, ctx.renderInputs ? ctx.renderInputs->sceneGeneration : 0);
-    AppendContentHash(key, ctx.resources.Shaders().Version());
+    AppendContentHash(key, visibility.core.PassInputs().renderInputs ? visibility.core.PassInputs().renderInputs->sceneGeneration : 0);
+    AppendContentHash(key, visibility.core.Resources().Shaders().Version());
     AppendContentHash(key, view.viewportX);
     AppendContentHash(key, view.viewportY);
     AppendContentHash(key, view.viewportSize);
@@ -182,42 +181,42 @@ uint64_t PunctualTileContentKey(const RenderViewInputs& ctx, const PunctualShado
 }
 
 // 1 つのビューのタイルへ、静的な物体だけの深度を描き直す。タイルの領域だけ深度をクリアして、光のカメラ定数を書く。
-void RedrawStaticPunctualTile(const RenderViewInputs& ctx, RenderPassOutputs& out,
+void RedrawStaticPunctualTile(const ViewVisibility& visibility, RenderPassOutputs& out,
                               ResourceHandle<RenderTargetTag> atlas, std::vector<ShadowCaster>& casters,
                               const PunctualShadowView& view, size_t viewIndex)
 {
     FBZZ_PROFILE_SCOPE("PunctualStaticShadowCache::Update");
-    auto& resources = ctx.resources;
-    ctx.commands.SetRenderTarget(atlas, resources);
-    ctx.commands.SetViewport(view.viewportX, view.viewportY, view.viewportSize, view.viewportSize);
-    ctx.commands.ClearDepthRegion(view.viewportX, view.viewportY, view.viewportSize, view.viewportSize);
+    auto& resources = visibility.core.Resources();
+    visibility.core.Commands().SetRenderTarget(atlas, resources);
+    visibility.core.Commands().SetViewport(view.viewportX, view.viewportY, view.viewportSize, view.viewportSize);
+    visibility.core.Commands().ClearDepthRegion(view.viewportX, view.viewportY, view.viewportSize, view.viewportSize);
     PerFrameCB lightFrame{};
     lightFrame.viewProjection = view.viewProjection;
     lightFrame.view = view.view;
     lightFrame.cameraPos = view.eyePos;
-    resources.Update(ReadPart<CommonRenderResources>(ctx).frameCB, &lightFrame, sizeof(lightFrame));
-    EmitShadowCasters(ViewVisibility{ctx}, out, casters, {static_cast<int>(viewIndex), true, view.viewProjection, view.viewportSize,
+    resources.Update(visibility.core.Owner<CommonRenderResources>().frameCB, &lightFrame, sizeof(lightFrame));
+    EmitShadowCasters(visibility, out, casters, {static_cast<int>(viewIndex), true, view.viewProjection, view.viewportSize,
         ShadowCasterFilter::STATIC_ONLY});
 }
 
 }
 
-ResourceHandle<TextureTag> PrepareStaticPunctualDepth(const RenderViewInputs& ctx, RenderPassOutputs& out,
+ResourceHandle<TextureTag> PrepareStaticPunctualDepth(const ViewVisibility& visibility, const RenderShadowState& state, RenderPassOutputs& out,
     std::span<const PunctualShadowView> views, std::vector<ShadowCaster>& casters)
 {
     // 点光源・スポットライトの静的な影を準備する関数。タイルごとに署名を作り、前回と同じなら前回の深度をそのまま使い、変わったタイルだけ描き直す。
     // 使える静的深度のテクスチャを返す。使えないときは空のハンドルを返す。
-    const auto& cache = ctx.staticPunctualShadowCache;
+    const auto& cache = state.staticPunctualShadowCache;
     auto& result = out.staticPunctualShadowCache;
     if (!cache.atlas.IsValid() || views.empty()) {
         return {};
     }
-    const auto atlas = ctx.Res().Target(resname::STATIC_PUNCTUAL_SHADOW_MAP);
-    auto& resources = ctx.resources;
-    const bool dedicatedAtlas = atlas == cache.atlas && atlas != ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP);
+    const auto atlas = visibility.core.Res().Target(resname::STATIC_PUNCTUAL_SHADOW_MAP);
+    auto& resources = visibility.core.Resources();
+    const bool dedicatedAtlas = atlas == cache.atlas && atlas != visibility.core.Res().Target(resname::PUNCTUAL_SHADOW_MAP);
     const auto depth = dedicatedAtlas ? resources.RenderTargets().GetDepthTexture(atlas) : ResourceHandle<TextureTag>{};
     // 必要なテクスチャ・シェーダー・定数バッファーがそろい、GPU が深度の領域クリアに対応しているときだけキャッシュを使える。
-    if (!PunctualCacheResourcesReady(ctx, depth)) {
+    if (!PunctualCacheResourcesReady(visibility, depth)) {
         return {};
     }
 
@@ -239,10 +238,10 @@ ResourceHandle<TextureTag> PrepareStaticPunctualDepth(const RenderViewInputs& ct
         }
         const uint32_t physicalTile = tileY * PUNCTUAL_SHADOW_TILES_PER_SIDE + tileX;
         const uint32_t tileBit = 1u << physicalTile;
-        const uint64_t key = PunctualTileContentKey(ctx, view, signatures.keys[index], signatures.counts[index]);
+        const uint64_t key = PunctualTileContentKey(visibility, view, signatures.keys[index], signatures.counts[index]);
         // 前回再利用してよい状態でない、または署名が前回と違うタイルは、静的な深度を描き直す。
         if ((cache.reuseMask & tileBit) == 0 || cache.contentKeys[physicalTile] != key) {
-            RedrawStaticPunctualTile(ctx, out, atlas, casters, view, index);
+            RedrawStaticPunctualTile(visibility, out, atlas, casters, view, index);
             result.updateMask |= tileBit;
             result.contentKeys[physicalTile] = key;
         }
@@ -253,17 +252,17 @@ ResourceHandle<TextureTag> PrepareStaticPunctualDepth(const RenderViewInputs& ct
     return depth;
 }
 
-void UpdateStaticDirectionalShadowDepth(const RenderViewInputs& ctx, RenderPassOutputs& out, const std::vector<ShadowCaster>& casters,
+void UpdateStaticDirectionalShadowDepth(const ViewVisibility& visibility, const RenderShadowState& state, RenderPassOutputs& out, const std::vector<ShadowCaster>& casters,
     ResourceHandle<RenderTargetTag> cacheAtlas, int cascadeCount)
 {
     // 方向光の静的キャッシュを更新する関数。署名を作り、前回と違うカスケード (または再利用できない状態) のカスケードだけ描き直す。
-    auto& renderer = ctx.commands;
-    auto& resources = ctx.resources;
-    const auto& cache = ctx.staticShadowCache;
+    auto& renderer = visibility.core.Commands();
+    auto& resources = visibility.core.Resources();
+    const auto& cache = state.staticShadowCache;
     auto& result = out.staticShadowCache;
     const uint32_t cascadeMask = result.cascadeMask;
     if (cascadeMask != 0) {
-        const auto keys = StaticShadowContentKeys(ctx, casters, cascadeMask);
+        const auto keys = StaticShadowContentKeys(visibility, casters, cascadeMask);
         // 描き直すカスケードのビットマスク。再利用できない状態のものと、署名が前回と違うものを入れる。
         uint32_t updates = cascadeMask & ~cache.reuseMask;
         for (int index = 0; index < cascadeCount; ++index) {
@@ -277,7 +276,7 @@ void UpdateStaticDirectionalShadowDepth(const RenderViewInputs& ctx, RenderPassO
             renderer.SetRenderTarget(cacheAtlas, resources);
             for (int index = 0; index < cascadeCount; ++index) {
                 if ((updates & (1u << index)) != 0) {
-                    UpdateStaticShadowCascade(ctx, out, ctx.Lighting().shadowCascades[index], index, casters);
+                    UpdateStaticShadowCascade(visibility, out, visibility.core.PassInputs().Lighting().shadowCascades[index], index, casters);
                 }
             }
         }

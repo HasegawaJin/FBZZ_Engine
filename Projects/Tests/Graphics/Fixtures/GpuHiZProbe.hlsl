@@ -12,6 +12,16 @@ cbuffer ProbeConstants : register(b0)
     float g_centerY; ///< 判定する球の中心の NDC の Y。0 ならビューポートの中央。
 };
 
+/// @brief MeshOcclusionCull.cs.hlsl が書く描画引数 1 件。20 バイトのストライドを合わせて読む。
+struct ProbeIndexedArguments
+{
+    uint indexCount;
+    uint instanceCount;
+    uint startIndex;
+    int baseVertex;
+    uint startInstance;
+};
+
 cbuffer BindlessIndicesConstants : register(b14)
 {
     uint4 g_bindlessPixel[8];
@@ -30,7 +40,11 @@ ProbeVertex VSMain(uint vertex : SV_VertexID)
     ProbeVertex output;
     output.position = float4(float2(vertex & 1u, vertex >> 1u) * 4.0f - 1.0f, g_depth, 1.0f);
     output.value = 0.0f;
-    if (g_readPyramid != 0) {
+    if (g_readPyramid == 6) {
+        // 6: メッシュ判定の描画引数を読み、候補 g_probeIndex の instanceCount (0 なら判定で落ちた) を出す。
+        StructuredBuffer<ProbeIndexedArguments> arguments = ResourceDescriptorHeap[g_bindlessVertex.y];
+        output.value = (float)arguments[g_probeIndex].instanceCount;
+    } else if (g_readPyramid != 0) {
         // DrawCall::vsBuffers[0] はインスタンス用スロットの次に束縛される。
         StructuredBuffer<float> pyramid = ResourceDescriptorHeap[g_bindlessVertex.y];
         if (g_readPyramid == 1) {

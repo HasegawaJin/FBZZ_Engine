@@ -565,7 +565,8 @@ protected:
         resources.Update(resources.Lifetime().AcquireOwnedSystem<r::CommonRenderResources>().lightCB, &light, sizeof(light));
         if (!shadowView) {
             ctx.resourceRegistry.BindTarget("GBuffer", target);
-            r::TerrainRenderPass pass(r::TerrainDrawMode::GBuffer);
+            r::TerrainGBufferPass concretePass;
+            r::IRenderPass& pass = concretePass;
             r::PassBuilder builder;
             pass.Setup(builder, ctx);
             r::PassResources access(ctx.resourceRegistry, builder.Accesses(), pass.Name(), ctx.outsideGraphBlackboard.get());

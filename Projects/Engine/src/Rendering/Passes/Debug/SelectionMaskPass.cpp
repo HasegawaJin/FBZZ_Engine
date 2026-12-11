@@ -258,9 +258,9 @@ void ExecuteSelectionMaskPass(renderer::PassResources& res, const RenderViewInpu
     DrawSelectedMeshMasks(*ctx.renderInputs, ctx);
     DrawSelectedSceneMasks(ctx);
 
-    renderer::ExecuteInstanceSelection(ctx, out);
-    renderer::ExecuteFiberSelectionMask(ctx, out);
-    renderer::TerrainSelectionMaskSystem(ctx);
+    renderer::ExecuteInstanceSelection(renderer::GeometryDrawParts{ctx}, out);
+    renderer::ExecuteFiberSelectionMask(renderer::GeometryDrawParts{ctx}, out);
+    renderer::TerrainSelectionMaskSystem(renderer::ViewCore{ctx});
     renderer::WaterSelectionMaskSystem(ctx, out);
     render_view_detail::AppendUISelectionMaskIfEnabled(ctx);
 

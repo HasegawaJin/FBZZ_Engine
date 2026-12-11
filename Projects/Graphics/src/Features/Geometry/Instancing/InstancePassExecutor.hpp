@@ -7,7 +7,7 @@
 #include "InstanceResidentSet.hpp"
 #include "InstanceViewData.hpp"
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Features/Geometry/GeometryDrawParts.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
 #include <Graphics/RHI/Geometry/RenderGeometryInput.hpp>
@@ -18,15 +18,15 @@
 #include <vector>
 
 namespace fbzz::renderer::instancing {
-/// @brief 1 つの RenderViewInputs に対する、配置物の 1 パス (G-buffer・Forward・影・選択・速度・撮影) の実行。
+/// @brief 1 つのビューに対する、配置物の 1 パス (G-buffer・Forward・影・選択・速度・撮影) の実行。
 /// @note GPU カリングを使うセットは Dispatch を貯め、同じ配置元の差し替えや終了の時点でまとめて記録して描く。
 /// @note 資源の世代・資源フレーム・遮蔽データの公開状態は、コールバックで入れ替わりうるので、記録の前後で照合する。
 class InstancePassExecutor {
 public:
-    /// @param[in,out] ctx 描画先と設定を持つ文脈。実行の間、有効であること。
+    /// @param[in] parts 描画先・設定・遮蔽・資源を読む部品の束。実行の間、有効であること。
     /// @param[in,out] out 統計と提出数の書き込み先。実行の間、有効であること。
     /// @param[in] plan 対象の選別方法と、このビューで必要な入力。実行の間、有効であること。
-    InstancePassExecutor(const RenderViewInputs& ctx, RenderPassOutputs& out, const InstancePassPlan& plan);
+    InstancePassExecutor(const GeometryDrawParts& parts, RenderPassOutputs& out, const InstancePassPlan& plan);
 
     /// @brief パスを 1 回実行する。配置物が無ければ何もしない。
     void Run();
@@ -86,11 +86,12 @@ private:
     /// @brief セットを GPU カリング付きで貯めるか、順序のために貯めるか、すぐ CPU で描くかを決めて実行する。
     void QueueOrSubmitSet(const RenderInstanceInput& input, InstanceSource& source, const InstanceView& view, bool residentShaders);
 
-    const RenderViewInputs& m_ctx; ///< 描画先と設定を持つ文脈。
+    GeometryDrawParts m_parts; ///< 描画先・設定・遮蔽・資源を読む部品の束。
+    ResourceManager& m_resources; ///< m_parts の資源の管理器 (毎回引かないための別名)。
     RenderPassOutputs& m_out; ///< 統計と提出数の書き込み先。
     const InstancePassPlan& m_plan; ///< 対象の選別方法と、このビューで必要な入力。
     InstancePass m_pass; ///< m_plan のパス種別。
-    decltype(RenderViewInputs::renderInputs) m_scene; ///< Run の間保持する、このフレームの不変シーン入力。
+    std::shared_ptr<const RenderInputs> m_scene; ///< Run の間保持する、このフレームの不変シーン入力。
     InstanceResources* m_cache = nullptr; ///< 現在の資源世代のインスタンスキャッシュ。Run の開始で引く。
     uint64_t m_resourceGeneration = 0; ///< Run の開始時の資源世代。
     uint64_t m_resourceFrame = 0; ///< Run の開始時の資源フレーム。

@@ -69,16 +69,16 @@ renderer::ResourceHandle<renderer::ShaderTag> GetFiberShader(FiberResources& cac
         + (skinned ? "Skinned" : "") + SUFFIXES[static_cast<int>(mode)] + ".hlsl");
     return slot.m_handle;
 }
-FiberMotionHistory& AdvanceFiberHistory(FiberResources& cache, const RenderFiberInput& input, const RenderViewInputs& ctx,
+FiberMotionHistory& AdvanceFiberHistory(FiberResources& cache, const RenderFiberInput& input, const ViewCore& core,
     const FiberFrameCB& frame, uint64_t surfaceKey) {
     const math::Matrix4& world = input.object.world;
     const FiberMaterialSettings& settings = input.material;
     // 履歴はビュー (描画先の速度ターゲット) ごとに分ける。同じ繊維が複数のカメラから描かれても、前フレームの値が混ざらないようにする。
         // 速度パス用に、繊維の「前フレームの変形状態」を保管した履歴を 1 フレーム進めて返す。
         // 風・時刻・長さなど変形を決める値を今フレームぶんとして渡し、履歴側が前フレームの値を内部に保持する。
-    const auto target = ctx.Res().Target(resname::VELOCITY);
+    const auto target = core.Res().Target(resname::VELOCITY);
     const uint64_t key = (static_cast<uint64_t>(target.gen) << 32) | target.id;
-    const uint64_t stamp = ctx.frameStamp;
+    const uint64_t stamp = core.PassInputs().frameStamp;
     // 繊維の識別子・ビュー・表面の 3 つ組をキーに履歴を探し、無ければ新しく作る。
     auto it = cache.histories.try_emplace({input.identity, key, surfaceKey}).first;
     auto& history = it->second;

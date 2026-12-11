@@ -7,6 +7,7 @@
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Passes/ViewVisibility.hpp>
 namespace fbzz::renderer {
+struct RenderObject;
 struct OcclusionPasses {
     bool meshGBuffer = true;  ///< メッシュの G-Buffer パスでオクルージョンを使うか。
     bool meshForward = true;  ///< メッシュの Forward パスでオクルージョンを使うか。
@@ -15,7 +16,8 @@ struct OcclusionPasses {
 };
 /// @note 確定した実行計画の色・深度パスだけを登録する。影・別カメラへ深度を流用しない。
 FBZZ_GRAPHICS_API void PrepareViewOcclusion(RenderViewInputs& ctx, OcclusionPasses passes = {});
-FBZZ_GRAPHICS_API void RasterTerrainOccluders(const RenderViewInputs& ctx);
+/// @param[in] visibility このビューの可視性の部品の束。
+FBZZ_GRAPHICS_API void RasterTerrainOccluders(const ViewVisibility& visibility);
 /// @param[in] view このビューの可視性の部品の束。
 /// @return 公開データ、カメラ、カリング方針、パスの上書き設定、資源の世代のいずれかが変われば false。CPU の照会と GPU への転送はともにカリングを省く。
 [[nodiscard]] FBZZ_GRAPHICS_API bool IsViewOcclusionCurrent(const ViewVisibility& view);
@@ -31,4 +33,9 @@ FBZZ_GRAPHICS_API void RasterTerrainOccluders(const RenderViewInputs& ctx);
 /// @param[in] worldMargin ワールド空間の変形余白 [m]。ローカル AABB へ二重に加えない。
 [[nodiscard]] FBZZ_GRAPHICS_API bool IsViewAabbOccluded(const ViewVisibility& view, const math::Matrix4& world,
     const math::Vector3& low, const math::Vector3& high, float worldMargin = 0);
+/// @brief この物の視錐台の判定を、遮蔽の GPU 判定 (CullOccludedMeshes) に任せてよいか。
+/// @param[in] ctx 描画の文脈。CullOccludedMeshes の後に呼ぶ。
+/// @param[in] object 調べる物。
+/// @return gpuFrustumCulling が有効で、物の項目がすべて GPU の判定結果 (描画引数) を持つなら true。描画パスは CPU の視錐台判定を省く。
+[[nodiscard]] FBZZ_GRAPHICS_API bool CullsFrustumOnGpu(const RenderViewInputs& ctx, const RenderObject& object);
 }

@@ -6,7 +6,6 @@
 #include "TerrainDrawBinding.hpp"
 #include "TerrainGpuResources.hpp"
 #include "TerrainLodSelection.hpp"
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
@@ -16,31 +15,30 @@
 
 namespace fbzz::renderer {
 
-bool UsesGpuIndirectTerrain(const RenderViewInputs& ctx)
+bool UsesGpuIndirectTerrain(const RenderCullingState& culling, const GeometrySettings& geometry)
 {
     // 地形を、GPU が選んだ描画引数による間接描画で描くべきかを返す。視錐台カリングが有効で、CPU の遮蔽判定は使わず、描画モードが GPU 間接かメッシュシェーダーのときに真。
-    return ctx.frustumCullingEnabled && !ctx.occlusionCullingEnabled
-        && (ctx.settings.geometry.drawMode == GeometryDrawMode::GPU_INDIRECT
-            || ctx.settings.geometry.drawMode == GeometryDrawMode::MESH_SHADER);
+    return culling.frustumCullingEnabled && !culling.occlusionCullingEnabled
+        && (geometry.drawMode == GeometryDrawMode::GPU_INDIRECT || geometry.drawMode == GeometryDrawMode::MESH_SHADER);
 }
 
 /// @note LOD (遠いほど粗くする詳細度の段階) は色と影のどちらでも見ているカメラで決める。ライトの視錐台は可視判定にだけ使う。
-bool PrepareTerrainGpu(const RenderViewInputs& ctx, const RenderTerrainInput& input,
+bool PrepareTerrainGpu(const ViewVisibility& visibility, const RenderTerrainInput& input,
     const math::Frustum& frustum, GpuGeometryDispatch& output, bool selection, ComputeCall* deferred)
 {
     // GPU に、地形の各区画 (パッチ) の LOD 選択と視錐台カリングを実行させる準備をする。結果は output に入り、後の間接描画が引数として使う。
     // selection が真のときは選択マスク用で、LOD を最も細かいものに固定する。必要な GPU バッファやシェーダーがそろっていなければ偽を返す。
-    if ((ctx.settings.geometry.drawMode != GeometryDrawMode::GPU_INDIRECT
-        && ctx.settings.geometry.drawMode != GeometryDrawMode::MESH_SHADER) || !ctx.info.SupportsIndirectDraw()
-        || input.patches.empty() || !ctx.resources.Get(input.gpuHeights)
-        || !ctx.resources.Get(input.gpuPatches)
-        || (deferred ? !HasTerrainBuffer(ctx.resources, input.gpuIndices) : !ctx.resources.Get(input.gpuIndices))) {
+    if ((visibility.geometry.drawMode != GeometryDrawMode::GPU_INDIRECT
+        && visibility.geometry.drawMode != GeometryDrawMode::MESH_SHADER) || !visibility.core.Info().SupportsIndirectDraw()
+        || input.patches.empty() || !visibility.core.Resources().Get(input.gpuHeights)
+        || !visibility.core.Resources().Get(input.gpuPatches)
+        || (deferred ? !HasTerrainBuffer(visibility.core.Resources(), input.gpuIndices) : !visibility.core.Resources().Get(input.gpuIndices))) {
         return false;
     }
     // 色・GBuffer・影のすべてのシェーダーがそろってから LOD を選ぶ。一部だけ欠けた状態で選ぶと、選択結果が使われないまま無駄になるため。
     // All visible and shadow variants must be ready before selecting a GPU LOD for either pass.
     for (const auto variant : {TerrainShaderVariant::COLOR, TerrainShaderVariant::GBUFFER, TerrainShaderVariant::SHADOW}) {
-        if (!ctx.resources.Get(TerrainGpuResources::GpuShader(ctx.resources, variant))) {
+        if (!visibility.core.Resources().Get(TerrainGpuResources::GpuShader(visibility.core.Resources(), variant))) {
             return false;
         }
     }
@@ -50,12 +48,12 @@ bool PrepareTerrainGpu(const RenderViewInputs& ctx, const RenderTerrainInput& in
         const auto& plane = frustum.GetPlane(i);
         view.frustumPlanes[i] = {plane.normal.x, plane.normal.y, plane.normal.z, plane.distance};
     }
-    const float projectionScale = std::abs(ctx.camera.GetProjectionMatrix().m[1][1])
-        * static_cast<float>(std::max(ctx.height, 1u)) * 0.5f;
-    view.cameraAndProjectionScale = {ctx.camera.m_position.x, ctx.camera.m_position.y,
-        ctx.camera.m_position.z, projectionScale};
-    view.projectionMetrics = {projectionScale, 16.0f, std::max(ctx.camera.m_near, 0.001f),
-        GetProjectionModeTraits(ctx.camera.m_projection).shaderFlag};
+    const float projectionScale = std::abs(visibility.core.GetCamera().GetProjectionMatrix().m[1][1])
+        * static_cast<float>(std::max(visibility.core.Layout().height, 1u)) * 0.5f;
+    view.cameraAndProjectionScale = {visibility.core.GetCamera().m_position.x, visibility.core.GetCamera().m_position.y,
+        visibility.core.GetCamera().m_position.z, projectionScale};
+    view.projectionMetrics = {projectionScale, 16.0f, std::max(visibility.core.GetCamera().m_near, 0.001f),
+        GetProjectionModeTraits(visibility.core.GetCamera().m_projection).shaderFlag};
     const auto& world = input.constants.worldMatrix;
     // ワールド行列の XZ 方向の成分のフロベニウスノルム (全要素の 2 乗和の平方根) を、伸び率の上限として使う。拡大が非均一・負の拡大・せん断でも、伸び率を小さく見積もらない。
     const float stretch = std::sqrt(world.m[0][0]*world.m[0][0] + world.m[0][2]*world.m[0][2]
@@ -72,10 +70,10 @@ bool PrepareTerrainGpu(const RenderViewInputs& ctx, const RenderTerrainInput& in
         candidate.boundsMax = {bounds[1].x, bounds[1].y, bounds[1].z, 0};
         candidate.lodCount = 1;
         // 選択マスク用でない通常の描画では、遠くの区画が粗い LOD も使えるようにする。ただし繊維 (草など) を載せる区画は、細かさを保つために粗い LOD を使わない。
-        if (!selection && !terrain_lod_detail::PreserveFiberTerrainDetail(input, patch, ctx.camera.m_position)) {
+        if (!selection && !terrain_lod_detail::PreserveFiberTerrainDetail(input, patch, visibility.core.GetCamera().m_position)) {
             candidate.lodCount = static_cast<uint32_t>(TERRAIN_FAR_LOD_INDEX);
             if (input.farLodDistance > 0.0f && terrain_lod_detail::UseFarTerrainLOD(input, patch,
-                terrain_lod_detail::TerrainLODDistanceSquared(input, patch, ctx.camera.m_position))) {
+                terrain_lod_detail::TerrainLODDistanceSquared(input, patch, visibility.core.GetCamera().m_position))) {
                 ++candidate.lodCount;
             }
         }
@@ -87,12 +85,12 @@ bool PrepareTerrainGpu(const RenderViewInputs& ctx, const RenderTerrainInput& in
         candidates.push_back(candidate);
     }
     // 選択処理を実行する。deferred が渡されたときは、すぐ実行せずに、後で実行する呼び出しとして組み立てる。
-    auto& service = TerrainGpuResources::Selection(ctx.resources);
+    auto& service = TerrainGpuResources::Selection(visibility.core.Resources());
     if (deferred) {
-        return service.PrepareDispatch(ctx.commands, ctx.info, ctx.resources,
+        return service.PrepareDispatch(visibility.core.Commands(), visibility.core.Info(), visibility.core.Resources(),
             {view, candidates, input.gpuIndexCount, input.gpuVertexCapacity}, *deferred, output);
     }
-    return service.Prepare(ctx.commands, ctx.info, ctx.resources,
+    return service.Prepare(visibility.core.Commands(), visibility.core.Info(), visibility.core.Resources(),
         {view, candidates, input.gpuIndexCount, input.gpuVertexCapacity}, output);
 }
 

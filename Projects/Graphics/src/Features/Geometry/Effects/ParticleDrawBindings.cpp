@@ -18,23 +18,23 @@
 
 namespace fbzz::renderer::particle_draw {
 
-void BindParticleLighting(DrawCall& dc, const RenderParticleInput& emitter, const RenderViewInputs& ctx)
+void BindParticleLighting(DrawCall& dc, const RenderParticleInput& emitter, const GeometryDrawParts& parts)
 {
     // 粒子の描画命令へ、ライティングに必要なものを割り当てる関数。ライトの定数、six-way ライティング (6 方向の照明をテクスチャで持つ方式) のテクスチャ、IBL、フロクセル霧、点光源とその影を束縛する。
-    const auto& common = ReadPart<CommonRenderResources>(ctx);
-    auto& resources = ctx.resources;
+    const auto& common = parts.visibility.core.Owner<CommonRenderResources>();
+    auto& resources = parts.visibility.core.Resources();
     dc.constantBuffers[cb::LIGHT] = common.lightCB;
     dc.textures[srv::PARTICLE_NEGATIVE]        = emitter.runtime.sixWayNegativeTexture;
     dc.textures[kParticleSixWayAlbedoColorSlot] = emitter.runtime.sixWayAlbedoColorTexture;
     dc.textures[kParticleSixWayEmissionColorSlot] = emitter.runtime.sixWayEmissionColorTexture;
     // b8 + t16: 空の照度 (IBL)。iblIntensity が 0 なら PS は読まずに ambientColor を使う。
-    dc.constantBuffers[cb::ADVANCED_GRAPHICS] = ReadPart<RenderViewResources>(ctx).advancedGraphicsCB;
-    dc.textures[srv::IBL_IRRADIANCE]       = ctx.iblIrradiance;
+    dc.constantBuffers[cb::ADVANCED_GRAPHICS] = parts.view.advancedGraphicsCB;
+    dc.textures[srv::IBL_IRRADIANCE]       = parts.environment.iblIrradiance;
     // b13 + t23: フロクセル霧。粒子の奥行きの霧を逆算するのに使う (無効なら froxelGridZ = 0 で素通り)。
-    const auto froxelFogCB = ReadPart<FroxelFogResources>(ctx).froxelFogCB;
+    const auto froxelFogCB = parts.visibility.core.Owner<FroxelFogResources>().froxelFogCB;
     if (froxelFogCB.IsValid()) {
         dc.constantBuffers[cb::FROXEL_FOG] = froxelFogCB;
-        const auto froxelIntegrated = ReadPart<RenderViewResources>(ctx).froxelIntegrated;
+        const auto froxelIntegrated = parts.view.froxelIntegrated;
         if (froxelIntegrated.IsValid()) {
             dc.textures[srv::FROXEL_FOG] = froxelIntegrated;
         }
@@ -44,21 +44,21 @@ void BindParticleLighting(DrawCall& dc, const RenderParticleInput& emitter, cons
         return;
     }
     // クラスタライト方式のときは、クラスタの定数と点光源の配列、(必要なら) クラスタごとのライト番号の表を渡す。
-    if (ctx.Lighting().clusterLightMode != ClusterLightMode::Legacy) {
-        dc.constantBuffers[cb::CLUSTER] = ReadPart<ClusterLightResources>(ctx).clusterCB;
+    if (parts.visibility.core.PassInputs().Lighting().clusterLightMode != ClusterLightMode::Legacy) {
+        dc.constantBuffers[cb::CLUSTER] = parts.visibility.core.Owner<ClusterLightResources>().clusterCB;
         // t29
-        dc.psBuffers[PixelBufferIndex(srv::PUNCTUAL_LIGHTS)]       = ReadPart<RenderViewResources>(ctx).punctualLightBuffer;
-        if (UsesClusterLightIndices(ctx.Lighting().clusterLightMode)) {
+        dc.psBuffers[PixelBufferIndex(srv::PUNCTUAL_LIGHTS)]       = parts.view.punctualLightBuffer;
+        if (UsesClusterLightIndices(parts.visibility.core.PassInputs().Lighting().clusterLightMode)) {
             // t30
-            dc.psBuffers[PixelBufferIndex(srv::CLUSTER_INDICES)]   = ReadPart<ClusterLightResources>(ctx).clusterIndexBuffer;
+            dc.psBuffers[PixelBufferIndex(srv::CLUSTER_INDICES)]   = parts.visibility.core.Owner<ClusterLightResources>().clusterIndexBuffer;
         }
     }
     // 点光源の影の定数と、影のテクスチャ、ライト Cookie のアトラスを渡す。
-    const auto& shadow = ReadPart<ShadowResources>(ctx);
+    const auto& shadow = parts.visibility.core.Owner<ShadowResources>();
     if (shadow.punctualShadowCB.IsValid()) {
         dc.constantBuffers[cb::PUNCTUAL_SHADOW] = shadow.punctualShadowCB;
-        dc.textures[srv::PUNCTUAL_SHADOW]        = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::PUNCTUAL_SHADOW_MAP));
-        dc.textures[srv::LIGHT_COOKIE]        = resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::LIGHT_COOKIE_ATLAS), 0);
+        dc.textures[srv::PUNCTUAL_SHADOW]        = resources.RenderTargets().GetDepthTexture(parts.visibility.core.Res().Target(resname::PUNCTUAL_SHADOW_MAP));
+        dc.textures[srv::LIGHT_COOKIE]        = resources.RenderTargets().GetColorTexture(parts.visibility.core.Res().Target(resname::LIGHT_COOKIE_ATLAS), 0);
     }
 }
 
@@ -115,19 +115,19 @@ DrawCall MakeGpuParticleBillboardDraw(const ParticleViewDraws::Gpu& record, cons
 }
 
 void BindParticleColorInputs(DrawCall& draw, const RenderParticleInput& emitter,
-    ResourceHandle<TextureTag> sceneColor, const RenderViewInputs& context)
+    ResourceHandle<TextureTag> sceneColor, const GeometryDrawParts& parts)
 {
     // 色を描くパス専用の束縛を足す。材質の定数、影、屈折用の法線、画面の色 (HDR の退避)、速度、深度、影のテクスチャを渡し、ライティングも束縛する。
     const auto& runtime = emitter.runtime;
-    auto& resources = context.resources;
+    auto& resources = parts.visibility.core.Resources();
     draw.constantBuffers[cb::MATERIAL] = runtime.materialParamsCB;
-    draw.constantBuffers[cb::SHADOW] = ReadPart<ShadowResources>(context).shadowCB;
+    draw.constantBuffers[cb::SHADOW] = parts.visibility.core.Owner<ShadowResources>().shadowCB;
     draw.textures[srv::NORMAL] = runtime.distortionTexture;
     draw.textures[srv::PARTICLE_SCENE_COLOR] = sceneColor;
     draw.textures[srv::PARTICLE_MOTION] = runtime.motionVectorTexture;
-    draw.textures[srv::DEPTH] = resources.RenderTargets().GetDepthTexture(context.Res().Target(resname::DECAL_DEPTH));
-    draw.textures[srv::SHADOW] = resources.RenderTargets().GetDepthTexture(context.Res().Target(resname::SHADOW_MAP));
-    BindParticleLighting(draw, emitter, context);
+    draw.textures[srv::DEPTH] = resources.RenderTargets().GetDepthTexture(parts.visibility.core.Res().Target(resname::DECAL_DEPTH));
+    draw.textures[srv::SHADOW] = resources.RenderTargets().GetDepthTexture(parts.visibility.core.Res().Target(resname::SHADOW_MAP));
+    BindParticleLighting(draw, emitter, parts);
 }
 
 bool HasCurrentParticleDraws(const ViewCore& core)
@@ -164,39 +164,35 @@ renderer::ResourceHandle<renderer::PipelineStateTag> SelectParticlePSO(
     }
 }
 
-ResourceHandle<TextureTag> CaptureParticleSceneColor(const RenderViewInputs& context)
+ResourceHandle<TextureTag> CaptureParticleSceneColor(const GeometryDrawParts& parts, renderer::SizedRenderTarget& target)
 {
     // 屈折する粒子のために、今までに描いた HDR の色を別のテクスチャへコピーする関数。粒子が背景を歪めて見せる際に、同じテクスチャを読みながら書くことはできないためコピーが要る。
-    if (!context.viewResources) {
-        return {};
-    }
-    auto& resources = context.resources;
-    auto& target = context.viewResources->particleSceneColorRT;
+    auto& resources = parts.visibility.core.Resources();
     auto& shader = resources.Lifetime().AcquireOwnedSystem<CommonRenderResources>().copyColorShader;
     if (!resources.Get(shader)) {
         shader = resources.Shaders().Load("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
     }
     // コピー先のレンダーターゲットを、画面と同じ大きさで用意する。
-    (void)target.Ensure(resources, context.width, context.height, 1);
+    (void)target.Ensure(resources, parts.visibility.core.Layout().width, parts.visibility.core.Layout().height, 1);
     if (!target.IsValid() || !shader.IsValid()) {
         return {};
     }
 
-    const auto hdrTarget = context.Res().Target(resname::HDR);
-    context.commands.SetRenderTarget(target, resources);
+    const auto hdrTarget = parts.visibility.core.Res().Target(resname::HDR);
+    parts.visibility.core.Commands().SetRenderTarget(target, resources);
     // 全画面三角形 (頂点 3 つ) でコピーする。コピー後は描画先を HDR に戻す。
     DrawCall copy;
     copy.shader = shader;
-    copy.pipelineState = ReadPart<CommonRenderResources>(context).postprocPSO;
+    copy.pipelineState = parts.visibility.core.Owner<CommonRenderResources>().postprocPSO;
     constexpr uint32_t FULLSCREEN_TRIANGLE_VERTICES = 3u;
     copy.vertexCount = FULLSCREEN_TRIANGLE_VERTICES;
     copy.textures[srv::PARTICLE_SCENE_COLOR] = resources.RenderTargets().GetColorTexture(hdrTarget, 0);
-    context.commands.Submit(copy, resources);
-    context.commands.SetRenderTarget(hdrTarget, resources);
+    parts.visibility.core.Commands().Submit(copy, resources);
+    parts.visibility.core.Commands().SetRenderTarget(hdrTarget, resources);
     return resources.RenderTargets().GetColorTexture(target, 0);
 }
 
-void RecaptureDistortionSource(const RenderParticleInput& emitter, const RenderViewInputs& context, ParticlePassScratch& scratch)
+void RecaptureDistortionSource(const RenderParticleInput& emitter, const GeometryDrawParts& parts, ParticlePassScratch& scratch)
 {
     // 屈折する材質のときに、HDR のコピーを取り直す関数。全画面のコピーは重いので、回数の上限を 3 回にしている。
     // 屈折元は描画直前までの HDR。全画面コピーの回数を制限して描画負荷を抑える。
@@ -205,7 +201,7 @@ void RecaptureDistortionSource(const RenderParticleInput& emitter, const RenderV
         return;
     }
     ++scratch.recaptureCount;
-    scratch.sceneColor = CaptureParticleSceneColor(context);
+    scratch.sceneColor = CaptureParticleSceneColor(parts, scratch.sceneColorTarget);
 }
 
 } // namespace fbzz::renderer::particle_draw

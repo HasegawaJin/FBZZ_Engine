@@ -8,6 +8,8 @@
 #include "ParticleDrawOrder.hpp"
 #include <Graphics/Frame/Constants/ParticleConstantsCB.hpp>
 #include <Graphics/Frame/Passes/Context/RenderFeatureState.hpp>
+#include <Graphics/Features/Geometry/GeometryDrawParts.hpp>
+#include <Graphics/Frame/View/Settings/ParticleSettings.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Passes/ViewCore.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
@@ -26,6 +28,13 @@ inline constexpr uint32_t BILLBOARD_TRIANGLE_VERTICES = 6u;
 
 /// @brief 1 回の ExecuteParticlePass の間だけ使い回す作業領域。
 struct ParticlePassScratch {
+    /// @param[in,out] target 屈折元の HDR を退避する、このビューの描画先 (RenderViewResources::particleSceneColorRT)。
+    /// @param[in] particleSettings 粒子の設定 (重なり表示の有無)。
+    ParticlePassScratch(renderer::SizedRenderTarget& target, const ParticleSettings& particleSettings)
+        : sceneColorTarget(target), settings(particleSettings) {}
+
+    renderer::SizedRenderTarget& sceneColorTarget; ///< 屈折元の HDR を退避する描画先。パスの Inputs から借りる。
+    const ParticleSettings& settings; ///< 粒子の設定。
     ParticleOrderScratch ordering; ///< 現ビューの描画順を求める作業領域。
     std::vector<ParticleVertex> vertices; ///< 現エミッターの頂点。GPU へ転送後は次のエミッターで再利用する。
     std::vector<ParticleBillboardInstance> instances; ///< 同じ順で板 1 枚を 1 レコードにまとめる書き込み先。
@@ -37,8 +46,8 @@ struct ParticlePassScratch {
 /// @brief 光源・IBL・フロクセル霧・点光源の束縛を DrawCall へ足す。
 /// @param[in,out] dc 束縛を足す描画呼び出し。
 /// @param[in] emitter 材質の設定と six-way テクスチャを持つエミッター。
-/// @param[in,out] ctx ビューの資源ハンドル。
-void BindParticleLighting(DrawCall& dc, const RenderParticleInput& emitter, const RenderViewInputs& ctx);
+/// @param[in] parts ビューの部品の束。
+void BindParticleLighting(DrawCall& dc, const RenderParticleInput& emitter, const GeometryDrawParts& parts);
 
 /// @brief 色パスで使った束縛を、後続パスへ渡す記録の形で読み出す。
 /// @param[in] emitter 束縛を持つエミッター。
@@ -64,9 +73,9 @@ void BindParticleLighting(DrawCall& dc, const RenderParticleInput& emitter, cons
 /// @param[in,out] draw 束縛を足す描画呼び出し。
 /// @param[in] emitter 材質定数とテクスチャを持つエミッター。
 /// @param[in] sceneColor 歪みシェーダーへ渡す HDR 退避画像。
-/// @param[in,out] context ビューの文脈。
+/// @param[in] parts ビューの部品の束。
 void BindParticleColorInputs(DrawCall& draw, const RenderParticleInput& emitter,
-    ResourceHandle<TextureTag> sceneColor, const RenderViewInputs& context);
+    ResourceHandle<TextureTag> sceneColor, const GeometryDrawParts& parts);
 
 /// @brief ブラックボードの粒子描画記録が、現在のビュー・フレーム・資源世代のものか。
 /// @param[in] core 記録を読むビューの共通部分。
@@ -82,48 +91,49 @@ void BindParticleColorInputs(DrawCall& draw, const RenderParticleInput& emitter,
     ResourceHandle<PipelineStateTag> premultipliedPSO);
 
 /// @brief 屈折元として HDR を退避用の RT へコピーする。
-/// @param[in,out] context ビューの文脈。
+/// @param[in] parts ビューの部品の束。
+/// @param[in,out] target コピー先 (画面と同じ大きさで用意する)。
 /// @return 退避した画像。退避先やシェーダーが用意できなければ無効なハンドル。
-ResourceHandle<TextureTag> CaptureParticleSceneColor(const RenderViewInputs& context);
+ResourceHandle<TextureTag> CaptureParticleSceneColor(const GeometryDrawParts& parts, renderer::SizedRenderTarget& target);
 
 /// @brief 屈折する材質のとき、回数の上限まで HDR を取り直す。
 /// @param[in] emitter 屈折の有無を持つエミッター。
-/// @param[in,out] context ビューの文脈。
+/// @param[in] parts ビューの部品の束。
 /// @param[in,out] scratch 取り直し回数と退避画像を保持する作業領域。
-void RecaptureDistortionSource(const RenderParticleInput& emitter, const RenderViewInputs& context, ParticlePassScratch& scratch);
+void RecaptureDistortionSource(const RenderParticleInput& emitter, const GeometryDrawParts& parts, ParticlePassScratch& scratch);
 
 /// @brief 自己影の密度 RT を、このパスで最初の 1 回だけクリアし、光源視点の CB を書く。
-/// @param[in,out] ctx ビューの文脈。
+/// @param[in] parts ビューの部品の束。
 /// @param[in,out] inoutClearedThisPass このパスでクリア済みなら true。クリアしたら true にする。
 /// @return 自己影を描ける資源が揃っていれば true。
-bool PrepareParticleSelfShadowTarget(const RenderViewInputs& ctx, bool& inoutClearedThisPass);
+bool PrepareParticleSelfShadowTarget(const GeometryDrawParts& parts, bool& inoutClearedThisPass);
 
 /// @brief 1 エミッターぶんの密度を光源側 RT へ積む。
 /// @param[in] emitter 密度を積むエミッター。
 /// @param[in] quadCount 描く四角形の数。
 /// @param[in] vertexBuffer 色パスと同じ板の頂点バッファ。
-/// @param[in,out] ctx ビューの文脈。
+/// @param[in] parts ビューの部品の束。
 void AccumulateParticleSelfShadowDensity(const RenderParticleInput& emitter, int quadCount,
-    ResourceHandle<BufferTag> vertexBuffer, const RenderViewInputs& ctx);
+    ResourceHandle<BufferTag> vertexBuffer, const GeometryDrawParts& parts);
 
 /// @brief 1 エミッターぶんの per-particle Trail を、連続した帯 (リボン) として描く。
 /// @param[in] emitter 色・幅・テクスチャを持つエミッター。
 /// @param[in] particles 描画順の粒子。
-/// @param[in,out] ctx ビューの文脈。
-void DrawParticleTrailRibbons(const RenderParticleInput& emitter, ParticleDrawRange particles, const RenderViewInputs& ctx, RenderPassOutputs& out);
+/// @param[in] parts ビューの部品の束。
+void DrawParticleTrailRibbons(const RenderParticleInput& emitter, ParticleDrawRange particles, const GeometryDrawParts& parts, RenderPassOutputs& out);
 
 /// @brief GPU エミッター 1 つを進め、必要なら描く。
 /// @param[in] emitter 対象のエミッター。
 /// @param[in] sceneColor 歪みシェーダーへ渡す HDR 退避画像。
-/// @param[in,out] ctx ビューの文脈。
+/// @param[in] parts ビューの部品の束。
 /// @param[in] drawVisible false なら粒子プールを進めるだけで描かない。
 void TickGpuEmitter(const RenderParticleInput& emitter, ResourceHandle<TextureTag> sceneColor,
-    const RenderViewInputs& ctx, RenderPassOutputs& out, bool drawVisible = true);
+    const GeometryDrawParts& parts, RenderPassOutputs& out, bool drawVisible = true);
 
 /// @brief CPU エミッター 1 つの板を組み、自己影・色パス・リボンの順に描く。
 /// @param[in] emitter 対象のエミッター。
-/// @param[in,out] context ビューの文脈。
+/// @param[in] parts ビューの部品の束。
 /// @param[in,out] scratch 描画順・頂点の作業領域。
-void DrawCpuParticleEmitter(const RenderParticleInput& emitter, const RenderViewInputs& context, RenderPassOutputs& out, ParticlePassScratch& scratch);
+void DrawCpuParticleEmitter(const RenderParticleInput& emitter, const GeometryDrawParts& parts, RenderPassOutputs& out, ParticlePassScratch& scratch);
 
 } // namespace fbzz::renderer::particle_draw

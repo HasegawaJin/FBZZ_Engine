@@ -22,12 +22,12 @@ namespace fbzz::renderer::particle_draw {
 /// @brief ポリラインとみなして Trail ノードと同じマイター接合で帯を張る。
 /// @brief 色は帯の長さ方向へ colorStart → colorEnd を配る (Trail.hlsl の age)。粒子ごとの
 /// @brief 色ゆらぎは 1 DrawCall へまとめる都合で乗らない (要るならビルボード方式を使う)。
-void DrawParticleTrailRibbons(const RenderParticleInput& emitter, ParticleDrawRange particles, const RenderViewInputs& ctx, RenderPassOutputs& out)
+void DrawParticleTrailRibbons(const RenderParticleInput& emitter, ParticleDrawRange particles, const GeometryDrawParts& parts, RenderPassOutputs& out)
 {
     // 粒子ごとの履歴の点から、連続した帯 (リボン) を作って描く。ビルボードを点に並べる方式では、太くすると粒の連なりが目立つため、折れ線として帯を張る。色は帯の長さ方向に colorStart から colorEnd へ変わる。粒子ごとの色のばらつきは、1 回の描画命令にまとめる都合で反映されない。
-    auto& resources = ctx.resources;
-    const auto& common = ReadPart<CommonRenderResources>(ctx);
-    const auto& trailResources = ReadPart<TrailResources>(ctx);
+    auto& resources = parts.visibility.core.Resources();
+    const auto& common = parts.visibility.core.Owner<CommonRenderResources>();
+    const auto& trailResources = parts.visibility.core.Owner<TrailResources>();
     // 帯を描くシェーダー・PSO・テクスチャが無ければ描けないので戻る。粒子が 0 個のときも描くものが無い。
     if (!trailResources.trailShader.IsValid() || !trailResources.trailPSO.IsValid() || !emitter.runtime.texture.IsValid()) {
         return;
@@ -47,7 +47,7 @@ void DrawParticleTrailRibbons(const RenderParticleInput& emitter, ParticleDrawRa
 
     // 履歴点を毎回組み直す作業領域は、フレームをまたいで使い回す。Build の結果は次の Build までしか有効でないので、スレッドごとに別の領域を持つ (thread_local)。
     thread_local ParticleTrailRibbonBuilder builder;
-    const auto& vertices = builder.Build(particles, emitter.settings.trail, ctx.camera.m_position);
+    const auto& vertices = builder.Build(particles, emitter.settings.trail, parts.visibility.core.GetCamera().m_position);
     if (vertices.empty()) {
         return;
     }
@@ -85,7 +85,7 @@ void DrawParticleTrailRibbons(const RenderParticleInput& emitter, ParticleDrawRa
     dc.constantBuffers[cb::CAMERA] = common.frameCB;
     dc.constantBuffers[cb::MATERIAL] = ribbonCB;
     dc.textures[srv::ALBEDO]  = emitter.runtime.texture;
-    SubmitCounted(ViewCore{ctx}, out, dc);
+    SubmitCounted(parts.visibility.core, out, dc);
 }
 
 } // namespace fbzz::renderer::particle_draw

@@ -4,7 +4,9 @@
 /// @date    2026-10-10
 #pragma once
 #include <Graphics/Api.hpp>
+#include <Graphics/Features/Geometry/GeometryDrawParts.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/ViewVisibility.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/RHI/Resources/Format.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
@@ -13,19 +15,20 @@
 namespace fbzz::renderer {
 struct GpuHiZ;
 /// @brief 現在のカラービューに、地形の深度で GPU 可視判定できる InstanceSet があるか調べる。
-[[nodiscard]] FBZZ_GRAPHICS_API bool HasTerrainHiZInstanceCandidates(const RenderViewInputs& context);
-FBZZ_GRAPHICS_API void ExecuteInstanceGBuffer(const RenderViewInputs& context, RenderPassOutputs& out);
-FBZZ_GRAPHICS_API void ExecuteInstanceForward(const RenderViewInputs& context, RenderPassOutputs& out);
+[[nodiscard]] FBZZ_GRAPHICS_API bool HasTerrainHiZInstanceCandidates(const ViewVisibility& visibility);
+FBZZ_GRAPHICS_API void ExecuteInstanceGBuffer(const GeometryDrawParts& parts, RenderPassOutputs& out);
+FBZZ_GRAPHICS_API void ExecuteInstanceForward(const GeometryDrawParts& parts, RenderPassOutputs& out);
 /// @note 現在のカラービューとビューポートから作った階層深度を、このパスの実行中に読み取る。
-FBZZ_GRAPHICS_API void ExecuteInstanceGBuffer(const RenderViewInputs& context, RenderPassOutputs& out,const GpuHiZ& hierarchy);
-/// @copydoc ExecuteInstanceGBuffer(const RenderViewInputs&,RenderPassOutputs&,const GpuHiZ&)
-FBZZ_GRAPHICS_API void ExecuteInstanceForward(const RenderViewInputs& context, RenderPassOutputs& out,const GpuHiZ& hierarchy);
-FBZZ_GRAPHICS_API void ExecuteInstanceSelection(const RenderViewInputs& context, RenderPassOutputs& out);
-FBZZ_GRAPHICS_API void ExecuteInstanceVelocity(const RenderViewInputs& context, RenderPassOutputs& out);
+FBZZ_GRAPHICS_API void ExecuteInstanceGBuffer(const GeometryDrawParts& parts, RenderPassOutputs& out,const GpuHiZ& hierarchy);
+/// @copydoc ExecuteInstanceGBuffer(const GeometryDrawParts&,RenderPassOutputs&,const GpuHiZ&)
+FBZZ_GRAPHICS_API void ExecuteInstanceForward(const GeometryDrawParts& parts, RenderPassOutputs& out,const GpuHiZ& hierarchy);
+FBZZ_GRAPHICS_API void ExecuteInstanceSelection(const GeometryDrawParts& parts, RenderPassOutputs& out);
+FBZZ_GRAPHICS_API void ExecuteInstanceVelocity(const GeometryDrawParts& parts, RenderPassOutputs& out);
+/// @note ctx を取るのは、撮影用の別の入力 (MakeCaptureInputs) を中で作るため。他の入口は部品の束を受ける。
 /// @note 通常 Z のプローブキャプチャでは専用のカメラと影・ライトクッキーを使い、プローブの所有オブジェクトを除外する。
 FBZZ_GRAPHICS_API void ExecuteInstanceCapture(const RenderViewInputs& context,const Camera& captureCamera,uint32_t resolution,
     uint32_t excludedIndex,uint32_t excludedGeneration,std::span<const uint32_t> excludedIndices = {});
-FBZZ_GRAPHICS_API void SubmitInstanceShadows(const RenderViewInputs& context, RenderPassOutputs& out,const math::Frustum& frustum,
+FBZZ_GRAPHICS_API void SubmitInstanceShadows(const GeometryDrawParts& parts, RenderPassOutputs& out,const math::Frustum& frustum,
     ResourceHandle<ConstantBufferTag> frameConstants);
 
 } // namespace fbzz::renderer

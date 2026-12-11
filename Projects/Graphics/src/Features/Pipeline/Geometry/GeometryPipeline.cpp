@@ -53,7 +53,7 @@ public:
         }
         // 深度を最も遠い値で塗りつぶしてから、地形と不透明メッシュの深度だけを描く (色は描かない)。
         ctx.commands.ClearDepth();
-        const bool terrainSubmitted = DrawTerrainOccluderDepth(ctx, out);
+        const bool terrainSubmitted = DrawTerrainOccluderDepth(ViewVisibility{ctx}, out);
         const bool meshSubmitted = DrawOpaqueOccluderDepth(ctx, out);
         // 何か描けたときだけ「深度が使える」という合図 (ブラックボード) を立てる。後続のパスはこの合図を見て実行を決める。
         resources.Blackboard(bbkey::OCCLUDER_DEPTH_READY) = (terrainSubmitted || meshSubmitted) && IsViewOcclusionCurrent(ViewVisibility{ctx});
@@ -150,14 +150,14 @@ void BuildForwardOpaque(RenderPipeline& pipeline, bool depthNormalPrepass)
     if (depthNormalPrepass) {
         pipeline.AddPass<GBufferPass>(GBufferPassMode::DepthNormalPrepass);
         // 地形も AO の遮蔽者・受け手になるためプリパスへ含める。
-        pipeline.AddPass<TerrainRenderPass>(TerrainDrawMode::GBuffer);
+        pipeline.AddPass<TerrainGBufferPass>();
         // Forward は各材質が遮蔽を読むため、本描画前に結果を揃える。
         BuildScreenSpaceOcclusion(pipeline);
     }
 
     // 本描画: 不透明メッシュと地形を描き、空と雲を重ねる。
     pipeline.AddPass<ForwardOpaquePass>();
-    pipeline.AddPass<TerrainRenderPass>(TerrainDrawMode::Forward);
+    pipeline.AddPass<TerrainForwardPass>();
     BuildSkyComposition(pipeline);
 
     if (depthNormalPrepass) {
@@ -173,7 +173,7 @@ void BuildDeferredOpaque(RenderPipeline& pipeline, const std::function<void()>& 
     // 流れ: GBuffer 描画 -> 深度コピー -> 画面空間の遮蔽 -> ライティング -> 空と雲 -> フォワードで描く不透明物 -> 反射 (SSR)。
     // hybridScreenFirst が true のときは、レイトレーシング併用のため、先に基準の照明と SSR を済ませてから最終のライティングを行う。
     pipeline.AddPass<GBufferPass>(GBufferPassMode::Deferred);
-    pipeline.AddPass<TerrainRenderPass>(TerrainDrawMode::GBuffer);
+    pipeline.AddPass<TerrainGBufferPass>();
     pipeline.AddPass<DeferredDepthCopyPass>();
     BuildScreenSpaceOcclusion(pipeline);
     if (hybridScreenFirst) {

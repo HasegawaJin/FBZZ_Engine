@@ -316,7 +316,7 @@ struct WaterInputDrawer {
         if (!input.zoneMaterials.empty()) {
             call.constantBuffers[cb::WATER_ZONE_APPEARANCE] = handles.zoneAppearanceCB;
         }
-        BindForwardShadingResources(call, ctx);
+        BindForwardShadingResources(call, GeometryDrawParts{ctx});
         if (bindOwnerMedium) {
             call.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = ReadPart<RenderViewResources>(ctx).waterMedium.table;
             call.textures[srv::WATER_MEDIUM_ATLAS] = pass.mediumAtlas;

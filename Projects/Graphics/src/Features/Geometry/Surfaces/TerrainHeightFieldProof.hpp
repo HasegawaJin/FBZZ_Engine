@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #pragma once
+#include <Graphics/Frame/Passes/ViewVisibility.hpp>
 #include <Graphics/Frame/RenderData/Effects/RenderTerrainInput.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
@@ -15,7 +16,6 @@
 
 namespace fbzz::renderer {
 
-struct RenderViewInputs;
 
 /// @brief 遮蔽列の木の節。葉 (count が 0 でない) は volumes の連続範囲を持ち、内部の節は 2 つの子を持つ。
 struct TerrainVolumeNode {
@@ -76,9 +76,9 @@ struct TerrainSeamPatch {
 class TerrainHeightFieldProof {
 public:
     /// @brief ctx の地形について証明を作る (鍵が前回と同じなら再利用する)。
-    /// @param[in,out] ctx 描画の文脈。renderInputs の地形と cullingMask、カメラの LOD 選択を使う。
+    /// @param[in,out] visibility 描画の文脈。renderInputs の地形と cullingMask、カメラの LOD 選択を使う。
     /// @return 証明できて木が使える場合だけ true。false のときは Low / High / Nodes / Volumes を使わない。
-    [[nodiscard]] bool Build(const RenderViewInputs& ctx);
+    [[nodiscard]] bool Build(const ViewVisibility& visibility);
 
     /// @brief 高さ場全体を包む箱の最小点 (ワールド)。
     [[nodiscard]] const math::Vector3& Low() const { return m_low; }
@@ -117,11 +117,11 @@ private:
     /// @brief 入力から鍵を作り m_currentKey に入れる。
     /// @param[in,out] ownerCount 数えたパッチ数を足す。
     /// @param[in,out] sameOwners 形状の持ち主が前回と一致する間だけ真を保つ。
-    bool BuildKey(const RenderViewInputs& ctx, size_t& ownerCount, bool& sameOwners);
+    bool BuildKey(const ViewVisibility& visibility, size_t& ownerCount, bool& sameOwners);
     /// @brief 鍵が変わったときに、保持物と今回の結果の置き場を作り直す。
-    void PrepareRebuild(const RenderViewInputs& ctx, size_t ownerCount);
+    void PrepareRebuild(const ViewVisibility& visibility, size_t ownerCount);
     /// @brief 地形全体が連続した 1 枚の高さ場かを検証し、列と箱を m_current* に集める。
-    bool ProveHeightField(const RenderViewInputs& ctx);
+    bool ProveHeightField(const ViewVisibility& visibility);
     /// @brief 地形 1 枚の前提を確かめ、走査状態を作る。
     static bool BeginInput(const RenderTerrainInput& input, ProofState& state, InputScan& scan);
     /// @brief パッチ 1 つを検証し、結果を記録する。

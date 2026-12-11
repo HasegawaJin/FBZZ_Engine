@@ -7,6 +7,7 @@
 #include "InstancePassPlan.hpp"
 #include "InstanceResidentSet.hpp"
 #include "InstanceViewData.hpp"
+#include <Graphics/Features/Geometry/GeometryDrawParts.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Frame/Culling/OcclusionCuller.hpp>
 #include <Graphics/RHI/Geometry/RenderGeometryInput.hpp>
@@ -16,7 +17,6 @@
 
 namespace fbzz::renderer {
 struct DrawCall;
-struct RenderViewInputs;
 } // namespace fbzz::renderer
 
 namespace fbzz::renderer::instancing {
@@ -32,14 +32,14 @@ struct InstanceSetSelection {
 /// @note クラスターメッシュ (葉の揺れを持つ LOD 付きメッシュ) はメッシュシェーダー経路で送る。
 class InstanceSetSubmitter {
 public:
-    /// @param[in,out] ctx このビューの描画先と設定。
+    /// @param[in] parts このビューの描画先・設定・環境・資源を読む部品の束。
     /// @param[in,out] cache 現在の資源世代のインスタンスキャッシュ。
     /// @param[in] plan この送信の間有効な描画方針。
     /// @param[in] frustum カメラまたはライトの視錐台。
     /// @param[in] countStatistics 主描画ビューの可視性統計を加算するか。
-    InstanceSetSubmitter(const RenderViewInputs& ctx, RenderPassOutputs& out, InstanceResources& cache, const InstancePassPlan& plan,
+    InstanceSetSubmitter(const GeometryDrawParts& parts, RenderPassOutputs& out, InstanceResources& cache, const InstancePassPlan& plan,
         const math::Frustum& frustum, bool countStatistics)
-        : m_ctx(ctx), m_out(out), m_cache(cache), m_plan(plan), m_frustum(frustum), m_countStatistics(countStatistics)
+        : m_parts(parts), m_resources(parts.visibility.core.Resources()), m_out(out), m_cache(cache), m_plan(plan), m_frustum(frustum), m_countStatistics(countStatistics)
     {
     }
 
@@ -115,7 +115,8 @@ private:
     /// @param[in,out] draw 組み立て済みの DrawCall。個別描画用のシェーダーへ差し替える。
     void SubmitIndividually(const SetDraw& set, const RenderInstancePart& part, DrawCall& draw) const;
 
-    const RenderViewInputs& m_ctx; ///< このビューの描画先と設定。
+    GeometryDrawParts m_parts; ///< このビューの描画先・設定・環境・資源を読む部品の束。
+    ResourceManager& m_resources; ///< m_parts の資源の管理器 (毎回引かないための別名)。
     RenderPassOutputs& m_out; ///< 統計と提出数の書き込み先。
     InstanceResources& m_cache; ///< 現在の資源世代のインスタンスキャッシュ。
     const InstancePassPlan& m_plan; ///< この送信の間有効な描画方針。

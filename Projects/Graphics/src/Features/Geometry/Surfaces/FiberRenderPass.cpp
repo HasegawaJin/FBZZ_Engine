@@ -41,7 +41,7 @@ namespace {
 
 /// @brief 繊維パス 1 回ぶん (1 モード) の共通状態。繊維 1 つごとの処理へ渡す。
 struct FiberPassScope {
-    const RenderViewInputs& ctx; ///< 描画の文脈。
+    const GeometryDrawParts& parts; ///< 描画先・設定・環境・資源を読む部品の束。
     RenderPassOutputs& out; ///< 統計と提出数の書き込み先。
     FiberResources& cache; ///< この ResourceManager の繊維資源。
     FiberPassMode mode; ///< 描くモード (色・GBuffer・速度・影・選択)。
@@ -69,20 +69,21 @@ struct FiberDraw {
 void SubmitFiberCall(const FiberPassScope& scope, renderer::DrawCall& call)
 {
     if (scope.mode == FiberPassMode::SHADOW) {
-        SubmitCountedShadow(ViewCore{scope.ctx}, scope.out, call);
+        SubmitCountedShadow(scope.parts.visibility.core, scope.out, call);
     } else {
-        SubmitCounted(ViewCore{scope.ctx}, scope.out, call);
+        SubmitCounted(scope.parts.visibility.core, scope.out, call);
     }
 }
 
 /// @brief 資源・パイプライン・カメラ定数・描画先を用意する。描けないなら false。
-/// @param[in,out] ctx 描画の文脈。
+/// @param[in,out] visibility 描画の文脈。
 /// @param[in] mode 描くモード。
 /// @param[in] lightFrame 影モードの光源カメラ。影以外は null。
 /// @param[out] scope 用意した共通状態 (戻り値が true のときだけ有効)。
-bool PrepareFiberPass(const RenderViewInputs& ctx, FiberPassMode mode, const PerFrameCB* lightFrame, FiberPassScope& scope)
+bool PrepareFiberPass(const GeometryDrawParts& parts, FiberPassMode mode, const PerFrameCB* lightFrame, FiberPassScope& scope)
 {
-    auto& resources = ctx.resources;
+    const ViewVisibility& visibility = parts.visibility;
+    auto& resources = visibility.core.Resources();
     auto& cache = scope.cache;
     // 資源がまだ作られていない (初期化前やデバイス再作成直後) 場合は描かずに戻る。モードごとに必要な資源も以降で確認する。
     if (!cache.m_material.IsValid() || !cache.m_frame.IsValid() || !cache.m_pipeline.IsValid()) {
@@ -91,27 +92,27 @@ bool PrepareFiberPass(const RenderViewInputs& ctx, FiberPassMode mode, const Per
     if (mode == FiberPassMode::VELOCITY && !cache.m_motion.IsValid()) {
         return false;
     }
-    if (mode == FiberPassMode::COLOR && ctx.isDeferred && !cache.m_deferredPipeline.IsValid()) {
+    if (mode == FiberPassMode::COLOR && visibility.core.Layout().isDeferred && !cache.m_deferredPipeline.IsValid()) {
         return false;
     }
     scope.mode = mode;
     // ワイヤーフレーム表示は色パスのときだけ。専用の PSO に差し替える。
-    scope.wireframe = mode == FiberPassMode::COLOR && ctx.settings.IsWireframe();
+    scope.wireframe = mode == FiberPassMode::COLOR && visibility.plan.IsWireframe();
     scope.colorPipeline = scope.wireframe
         ? GetOrCreateMaterialPSO(resources, BlendMode::OPAQUE_BLEND, true, 0, 0.0f, renderer::MaterialFillMode::WIREFRAME)
-        : (ctx.isDeferred ? cache.m_deferredPipeline : cache.m_pipeline);
+        : (visibility.core.Layout().isDeferred ? cache.m_deferredPipeline : cache.m_pipeline);
     // カメラ定数 (ビュー・射影行列など) を作って GPU へ書く。影モードでは光源から見た値、それ以外は TAA のジッターを含む通常カメラの値を使う。
     const auto cameraData = lightFrame ? *lightFrame
-        : MakeCameraFrameCB(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
-    resources.Update(ReadPart<CommonRenderResources>(ctx).frameCB, &cameraData, sizeof(cameraData));
+        : MakeCameraFrameCB(visibility.core.GetCamera(), visibility.core.Layout().taaJitterNdcX, visibility.core.Layout().taaJitterNdcY);
+    resources.Update(visibility.core.Owner<CommonRenderResources>().frameCB, &cameraData, sizeof(cameraData));
     // 描画先をモードごとに決めて設定する。GBuffer・速度・HDR の 3 つで、影と選択マスクは呼び出し側がすでに描画先を設定済み。
     if (mode != FiberPassMode::SHADOW && mode != FiberPassMode::SELECTION) {
         std::string_view target = mode == FiberPassMode::GBUFFER ? resname::GBUFFER
             : mode == FiberPassMode::VELOCITY ? resname::VELOCITY : resname::HDR;
-        if (!ctx.Res().Target(target).IsValid()) {
+        if (!visibility.core.Res().Target(target).IsValid()) {
             return false;
         }
-        ctx.commands.SetRenderTarget(ctx.Res().Target(target), resources);
+        visibility.core.Commands().SetRenderTarget(visibility.core.Res().Target(target), resources);
     }
     return true;
 }
@@ -122,7 +123,8 @@ bool PrepareFiberPass(const RenderViewInputs& ctx, FiberPassMode mode, const Per
 /// @return 描かずに飛ばすなら true。
 bool IsFiberCulled(const FiberPassScope& scope, const RenderFiberInput& surface)
 {
-    auto& ctx = scope.ctx;
+    const GeometryDrawParts& parts = scope.parts;
+    const ViewVisibility& visibility = parts.visibility;
     auto& out = scope.out;
     // 境界球 (中心と半径) があるものは、ここで見えるかどうかを判定して、見えなければ描かずに次へ進む。
     if (!surface.hasBounds) {
@@ -136,22 +138,22 @@ bool IsFiberCulled(const FiberPassScope& scope, const RenderFiberInput& surface)
     // 通常モードの判定を順に行う。遠すぎる物 (距離カリング) → カメラの視錐台の外 (視錐台カリング) → 他の物に隠れている物 (オクルージョンカリング)。
     // 統計は色パスのときだけ加算する。
     const bool countStats = scope.mode == FiberPassMode::COLOR;
-    if (!IsWithinDrawDistance(CullingView(ViewVisibility{ctx}), {bounds.center, bounds.radius, ctx.hasLayerCullDistances && ctx.cullLayerDistances[surface.layer] > 0 ? ctx.cullLayerDistances[surface.layer] : ctx.cullMaxDistance})) {
+    if (!IsWithinDrawDistance(CullingView(visibility), {bounds.center, bounds.radius, visibility.culling.hasLayerCullDistances && visibility.culling.cullLayerDistances[surface.layer] > 0 ? visibility.culling.cullLayerDistances[surface.layer] : visibility.culling.cullMaxDistance})) {
         if (countStats) {
             ++out.statsDistanceCulled;
         }
         return true;
     }
-    if (ctx.frustumCullingEnabled && ctx.cameraFrustum
-        && !ctx.cameraFrustum->IntersectsSphere(bounds.center, bounds.radius)) {
+    if (visibility.culling.frustumCullingEnabled && visibility.core.Layout().cameraFrustum
+        && !visibility.core.Layout().cameraFrustum->IntersectsSphere(bounds.center, bounds.radius)) {
         if (countStats) {
             ++out.statsFrustumCulled;
         }
         return true;
     }
     if (scope.mode != FiberPassMode::SELECTION
-        && IsViewOccluded(ViewVisibility{ctx}, bounds.center, bounds.radius > 0
-            ? bounds.radius + std::max(ctx.cullingBoundsPadding, 0.0f) : 0)) {
+        && IsViewOccluded(visibility, bounds.center, bounds.radius > 0
+            ? bounds.radius + std::max(visibility.culling.cullingBoundsPadding, 0.0f) : 0)) {
         if (countStats) {
             ++out.statsOcclusionCulled;
         }
@@ -199,12 +201,12 @@ bool ApplyDistanceLod(const FiberDrawSettings& fiber, float distance, FiberFrame
 bool BuildFiberFrame(const FiberPassScope& scope, const RenderFiberInput& surface, bool drawBlades, FiberFrameCB& frame)
 {
     const auto& fiber = surface.settings;
-    const auto& ctx = scope.ctx;
+    const ViewVisibility& visibility = scope.parts.visibility;
     // フレーム定数をコピーし、層数と LOD (遠いほど軽くする設定) を今フレームの距離に合わせて書き換える。
     frame = surface.frame;
     frame.m_shellCount = static_cast<float>(std::clamp(fiber.m_shellCount, 1, 64));
     // LOD の基準点とカメラの距離。以降の LOD の計算はこの距離を使う。
-    const float distance=(surface.lodCenter-ctx.camera.m_position).Length();
+    const float distance=(surface.lodCenter-visibility.core.GetCamera().m_position).Length();
     const float sparseStart = fiber.m_terrainSparseLodStart;
     const bool sparseTerrain = sparseStart > 0.0f && distance >= sparseStart;
     if (fiber.m_distanceLod && !ApplyDistanceLod(fiber, distance, frame)) {
@@ -232,7 +234,7 @@ bool BuildFiberFrame(const FiberPassScope& scope, const RenderFiberInput& surfac
 bool ResolveFiberShaders(const FiberPassScope& scope, const RenderFiberInput& surface, FiberDraw& draw)
 {
     const auto mode = scope.mode;
-    auto& resources = scope.ctx.resources;
+    auto& resources = scope.parts.visibility.core.Resources();
     // スキニング (骨による変形) 済みの頂点が準備できていれば、殻はそれを使う。準備できていない場合は描かずに次へ進む。速度モードは前フレームとの比較のため常にシェーダー側で変形する。
     draw.skinnedVertices = surface.skinnedVertices;
     if (draw.skinned && draw.drawShells && surface.preparedSkinning && mode != FiberPassMode::VELOCITY
@@ -266,14 +268,14 @@ void ChooseBladeDrawStyle(const FiberPassScope& scope, const RenderFiberInput& s
         return;
     }
     frame.m_lod.w = 0.0f;
-    const auto geometryMode = scope.ctx.settings.geometry.rasterMode;
+    const auto geometryMode = scope.parts.visibility.geometry.rasterMode;
     if (geometryMode == RasterGeometryMode::TRIANGLE_LIST) {
         return;
     }
     // 専用シェーダーがインスタンス方式に対応していないなら、従来の三角形リストのままにする。
     const bool customBladeShader = surface.appearance
         && surface.appearance->shaders[static_cast<size_t>(scope.mode) * 2] == draw.bladeShader;
-    if (customBladeShader && !scope.ctx.resources.Shaders().GetCapabilities(draw.bladeShader).SupportsInstancedFiberBlade()) {
+    if (customBladeShader && !scope.parts.visibility.core.Resources().Shaders().GetCapabilities(draw.bladeShader).SupportsInstancedFiberBlade()) {
         return;
     }
     draw.bladeStrip = geometryMode == RasterGeometryMode::TRIANGLE_STRIP;
@@ -291,7 +293,7 @@ void ChooseBladeDrawStyle(const FiberPassScope& scope, const RenderFiberInput& s
 /// @param[in] surface 対象の繊維。
 void BindFiberMaterial(renderer::DrawCall& call, const FiberPassScope& scope, const RenderFiberInput& surface)
 {
-    auto& resources = scope.ctx.resources;
+    auto& resources = scope.parts.visibility.core.Resources();
     auto& cache = scope.cache;
     const auto& settings = surface.material;
     call.constantBuffers[cb::MATERIAL] = cache.m_material;
@@ -323,16 +325,17 @@ void BindFiberMaterial(renderer::DrawCall& call, const FiberPassScope& scope, co
 }
 
 /// @brief 色パスの照明用の資源 (光源・影・IBL 環境光) を結び付ける。
-void BindFiberColorResources(renderer::DrawCall& call, const RenderViewInputs& ctx)
+void BindFiberColorResources(renderer::DrawCall& call, const GeometryDrawParts& parts)
 {
-    call.constantBuffers[cb::LIGHT] = ReadPart<CommonRenderResources>(ctx).lightCB;
-    call.constantBuffers[cb::SHADOW] = ReadPart<ShadowResources>(ctx).shadowCB;
-    call.constantBuffers[cb::ADVANCED_GRAPHICS] = ReadPart<RenderViewResources>(ctx).advancedGraphicsCB;
-    BindForwardShadingResources(call, ctx);
-    call.textures[srv::SHADOW] = ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
-    call.textures[srv::IBL_IRRADIANCE] = ctx.iblIrradiance;
-    call.textures[srv::IBL_PREFILTER] = ctx.iblPrefilter;
-    call.textures[srv::IBL_BRDF_LUT] = ReadPart<SkyResources>(ctx).iblBrdfLut;
+    const ViewVisibility& visibility = parts.visibility;
+    call.constantBuffers[cb::LIGHT] = visibility.core.Owner<CommonRenderResources>().lightCB;
+    call.constantBuffers[cb::SHADOW] = visibility.core.Owner<ShadowResources>().shadowCB;
+    call.constantBuffers[cb::ADVANCED_GRAPHICS] = parts.view.advancedGraphicsCB;
+    BindForwardShadingResources(call, parts);
+    call.textures[srv::SHADOW] = visibility.core.Resources().RenderTargets().GetDepthTexture(visibility.core.Res().Target(resname::SHADOW_MAP));
+    call.textures[srv::IBL_IRRADIANCE] = parts.environment.iblIrradiance;
+    call.textures[srv::IBL_PREFILTER] = parts.environment.iblPrefilter;
+    call.textures[srv::IBL_BRDF_LUT] = visibility.core.Owner<SkyResources>().iblBrdfLut;
 }
 
 /// @brief 速度モードの定数 (前フレームの変形・TAA ジッター) を送り、深度などを結び付ける。
@@ -344,13 +347,14 @@ void BindFiberColorResources(renderer::DrawCall& call, const RenderViewInputs& c
 void BindFiberVelocity(renderer::DrawCall& call, const FiberPassScope& scope, const RenderFiberInput& surface,
                        const FiberFrameCB& frame, bool drawBlades)
 {
-    auto& ctx = scope.ctx;
-    auto& resources = ctx.resources;
+    const GeometryDrawParts& parts = scope.parts;
+    const ViewVisibility& visibility = parts.visibility;
+    auto& resources = visibility.core.Resources();
     // 速度モードは前フレームとの差から動きベクトルを作る。履歴を進めて前フレームの変形を取り出し、モーション定数へ詰める。
     const uint64_t geometryIdentity = drawBlades
         ? (static_cast<uint64_t>(surface.blades.m_blades.gen)<<32)|surface.blades.m_blades.id
         : (static_cast<uint64_t>(surface.vertices.gen)<<32)|surface.vertices.id;
-    auto& history = AdvanceFiberHistory(scope.cache, surface, ctx, frame, geometryIdentity);
+    auto& history = AdvanceFiberHistory(scope.cache, surface, visibility.core, frame, geometryIdentity);
     const auto& prev = history.m_previous;
     FiberMotionCB motion{};
     motion.m_previousWorld = prev.m_world;
@@ -359,11 +363,11 @@ void BindFiberVelocity(renderer::DrawCall& call, const FiberPassScope& scope, co
     motion.m_previousShape = {prev.m_length, prev.m_windResponse, prev.m_maxBend, prev.m_gravityBend};
     motion.m_previousGust = {prev.m_turbulence, prev.m_pulseFrequency, 0.0f, 0.0f};
     // 履歴が有効で、スキンドなら前フレームの骨行列も有効なときだけ 1 を立てる。無効なら速度は 0 として扱う。TAA のジッターも渡す。
-    motion.m_motion = {ctx.taaJitterNdcX, ctx.taaJitterNdcY, history.m_valid && (!surface.skinned || surface.validPreviousSkin) ? 1.0f : 0.0f, 0.0f};
+    motion.m_motion = {visibility.core.Layout().taaJitterNdcX, visibility.core.Layout().taaJitterNdcY, history.m_valid && (!surface.skinned || surface.validPreviousSkin) ? 1.0f : 0.0f, 0.0f};
     UploadIfChanged(resources, scope.cache.m_motion, scope.cache.m_uploadedMotion, motion);
     call.constantBuffers[cb::FIBER_MOTION] = scope.cache.m_motion;
-    call.constantBuffers[cb::ADVANCED_GRAPHICS] = ReadPart<RenderViewResources>(ctx).advancedGraphicsCB;
-    call.textures[srv::DEPTH] = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
+    call.constantBuffers[cb::ADVANCED_GRAPHICS] = parts.view.advancedGraphicsCB;
+    call.textures[srv::DEPTH] = resources.RenderTargets().GetDepthTexture(visibility.core.Res().Target(resname::HDR));
 }
 
 /// @brief 描画命令の共通部分 (PSO・定数バッファ・フロー・骨行列・モード別の資源) を組み立てる。
@@ -374,7 +378,8 @@ void BindFiberVelocity(renderer::DrawCall& call, const FiberPassScope& scope, co
 renderer::DrawCall BuildFiberCall(const FiberPassScope& scope, const RenderFiberInput& surface,
                                   const FiberDraw& draw, const FiberFrameCB& frame)
 {
-    auto& ctx = scope.ctx;
+    const GeometryDrawParts& parts = scope.parts;
+    const ViewVisibility& visibility = parts.visibility;
     const auto mode = scope.mode;
     // 描画コマンドを組み立てる。PSO と定数バッファの割り当て (カメラ・オブジェクト・材質など) を最初に決める。
     renderer::DrawCall call;
@@ -383,8 +388,8 @@ renderer::DrawCall BuildFiberCall(const FiberPassScope& scope, const RenderFiber
         // Deferred は GBuffer の深度を転写済み。DEPTH_SKY (等しい深度も通す) / 読取専用で固有の繊維照明を上書きする。
         call.pipelineState = scope.colorPipeline;
     }
-    call.constantBuffers[cb::CAMERA] = ReadPart<CommonRenderResources>(ctx).frameCB;
-    call.constantBuffers[cb::OBJECT] = ReadPart<CommonRenderResources>(ctx).objectCB;
+    call.constantBuffers[cb::CAMERA] = visibility.core.Owner<CommonRenderResources>().frameCB;
+    call.constantBuffers[cb::OBJECT] = visibility.core.Owner<CommonRenderResources>().objectCB;
     BindFiberMaterial(call, scope, surface);
     call.constantBuffers[cb::FIBER_FRAME] = scope.cache.m_frame;
     call.constantBuffers[cb::FIBER_CONTACT] = scope.cache.m_contacts;
@@ -402,7 +407,7 @@ renderer::DrawCall BuildFiberCall(const FiberPassScope& scope, const RenderFiber
     }
     // 色パスは光源・影・IBL (環境光) などの照明用の資源をまとめて渡す。
     if (mode == FiberPassMode::COLOR) {
-        BindFiberColorResources(call, ctx);
+        BindFiberColorResources(call, parts);
     }
     if (mode == FiberPassMode::VELOCITY) {
         BindFiberVelocity(call, scope, surface, frame, draw.drawBlades);
@@ -490,12 +495,13 @@ void SubmitFiberBlades(const FiberPassScope& scope, const RenderFiberInput& surf
 /// @param[in] surface 描く繊維。
 void DrawFiberSurface(const FiberPassScope& scope, const RenderFiberInput& surface)
 {
-    auto& ctx = scope.ctx;
+    const GeometryDrawParts& parts = scope.parts;
+    const ViewVisibility& visibility = parts.visibility;
     auto& out = scope.out;
-    auto& resources = ctx.resources;
+    auto& resources = visibility.core.Resources();
     const auto mode = scope.mode;
     // カメラが見るレイヤー (ビットマスク) に含まれない繊維は描かない。レイヤーは 0〜31 の 32 個。
-    if (surface.layer >= 32 || (ctx.cullingMask & (1u << surface.layer)) == 0) {
+    if (surface.layer >= 32 || (visibility.core.CullingMask() & (1u << surface.layer)) == 0) {
         return;
     }
     if (mode == FiberPassMode::SELECTION && !surface.selected) {
@@ -513,7 +519,7 @@ void DrawFiberSurface(const FiberPassScope& scope, const RenderFiberInput& surfa
     // オブジェクト定数 (ワールド行列など) はコピーして使う。ワイヤーフレームのときは照明の扱いだけ書き換える。
     auto object = surface.object;
     if (scope.wireframe) {
-        object.objectParams.y = ctx.settings.IsUnlit() ? 2.0f : 1.0f;
+        object.objectParams.y = visibility.plan.IsUnlit() ? 2.0f : 1.0f;
     }
     if (mode == FiberPassMode::SHADOW && !surface.cast) {
         return;
@@ -529,7 +535,7 @@ void DrawFiberSurface(const FiberPassScope& scope, const RenderFiberInput& surfa
     }
     ChooseBladeDrawStyle(scope, surface, draw, frame);
     // ここまでで決めた値を定数バッファへ書き込む。以降は描画コマンド (DrawCall) に、使うシェーダー・バッファ・テクスチャを順に詰めて提出する。
-    resources.Update(ReadPart<CommonRenderResources>(ctx).objectCB, &object, sizeof(object));
+    resources.Update(visibility.core.Owner<CommonRenderResources>().objectCB, &object, sizeof(object));
     UploadIfChanged(resources, scope.cache.m_material, scope.cache.m_uploadedMaterial, surface.material);
     UploadIfChanged(resources, scope.cache.m_frame, scope.cache.m_uploadedFrame, frame);
     auto call = BuildFiberCall(scope, surface, draw, frame);
@@ -538,22 +544,24 @@ void DrawFiberSurface(const FiberPassScope& scope, const RenderFiberInput& surfa
     SubmitFiberBlades(scope, surface, draw, frame, call);
 }
 
-void ExecuteFiberGeometry(const RenderViewInputs& ctx, RenderPassOutputs& out, FiberPassMode mode,
+void ExecuteFiberGeometry(const GeometryDrawParts& parts, RenderPassOutputs& out, FiberPassMode mode,
     const PerFrameCB* lightFrame = nullptr, const math::Frustum* lightFrustum = nullptr)
 {
     // 繊維 (毛・草・ひれ状の描画物) を 1 モードぶん描く本体。色・GBuffer・速度・影・選択マスクの全モードがここを通る。
     // 可視判定 (レイヤー・距離・視錐台・オクルージョン) と LOD を決めたうえで、殻 (shell)・ひれ (fin)・葉 (blade) を描画コマンドとして提出する。
     // lightFrame / lightFrustum は影モードのとき、光源から見たカメラと視錐台として渡される。
     // 描く繊維が 1 つも無ければ何もしない。
-    if (!ctx.renderInputs || ctx.renderInputs->View().fibers.empty()) {
+    const ViewVisibility& visibility = parts.visibility;
+    const auto& scene = visibility.core.PassInputs().renderInputs;
+    if (!scene || scene->View().fibers.empty()) {
         return;
     }
-    FiberPassScope scope{ctx, out, GetFiberResources(ctx.resources), mode, lightFrustum};
-    if (!PrepareFiberPass(ctx, mode, lightFrame, scope)) {
+    FiberPassScope scope{parts, out, GetFiberResources(visibility.core.Resources()), mode, lightFrustum};
+    if (!PrepareFiberPass(parts, mode, lightFrame, scope)) {
         return;
     }
     // ここから繊維 1 つごとの処理。可視判定を通ったものだけが、最後の描画提出まで進む。
-    for (const auto& surface : ctx.renderInputs->View().fibers) {
+    for (const auto& surface : scene->View().fibers) {
         DrawFiberSurface(scope, surface);
     }
 }
@@ -574,29 +582,29 @@ bool FiberRenderPass::IsEnabled(const RenderViewInputs& ctx) const
     // 描く繊維があるときだけこのパスを有効にする。
     return ctx.renderInputs && !ctx.renderInputs->View().fibers.empty();
 }
-void ExecuteFiberSelectionMask(const RenderViewInputs& ctx, RenderPassOutputs& out)
+void ExecuteFiberSelectionMask(const GeometryDrawParts& parts, RenderPassOutputs& out)
 {
     // エディターの選択アウトライン用マスクへ、選択中の繊維を描く。
-    ExecuteFiberGeometry(ctx, out, FiberPassMode::SELECTION);
+    ExecuteFiberGeometry(parts, out, FiberPassMode::SELECTION);
 }
-void ExecuteFiberPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
+void ExecuteFiberPass(const GeometryDrawParts& parts, RenderPassOutputs& out)
 {
     // Forward / Deferred の色パスとして繊維を HDR へ描く。
-    ExecuteFiberGeometry(ctx, out, FiberPassMode::COLOR);
+    ExecuteFiberGeometry(parts, out, FiberPassMode::COLOR);
 }
-void ExecuteFiberGBufferPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
+void ExecuteFiberGBufferPass(const GeometryDrawParts& parts, RenderPassOutputs& out)
 {
     // GBuffer パスとして繊維を描く。
-    ExecuteFiberGeometry(ctx, out, FiberPassMode::GBUFFER);
+    ExecuteFiberGeometry(parts, out, FiberPassMode::GBUFFER);
 }
-void ExecuteFiberVelocityPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
+void ExecuteFiberVelocityPass(const GeometryDrawParts& parts, RenderPassOutputs& out)
 {
     // 速度パスとして繊維の動きベクトルを描く。TAA やモーションブラーが使う。
-    ExecuteFiberGeometry(ctx, out, FiberPassMode::VELOCITY);
+    ExecuteFiberGeometry(parts, out, FiberPassMode::VELOCITY);
 }
-void SubmitFiberShadowCasters(const RenderViewInputs& ctx, RenderPassOutputs& out, const PerFrameCB& frame, const math::Frustum& frustum)
+void SubmitFiberShadowCasters(const GeometryDrawParts& parts, RenderPassOutputs& out, const PerFrameCB& frame, const math::Frustum& frustum)
 {
     // 影のパスから呼ばれ、繊維を影マップへ描く。frame と frustum は光源側のカメラと視錐台。
-    ExecuteFiberGeometry(ctx, out, FiberPassMode::SHADOW, &frame, &frustum);
+    ExecuteFiberGeometry(parts, out, FiberPassMode::SHADOW, &frame, &frustum);
 }
 }

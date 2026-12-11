@@ -6,7 +6,7 @@
 #include "TerrainDrawBinding.hpp"
 #include "TerrainLodSelection.hpp"
 #include <Core/Profiler/ProfileScope.hpp>
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/ViewVisibility.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Graphics/RHI/Resources/ResourceEpoch.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
@@ -268,7 +268,7 @@ bool IsTerrainInView(const RenderTerrainInput& input, uint32_t cullingMask)
 
 /// @brief 1 パッチぶんの鍵 (頂点バッファ・格子・LOD ごとの索引・高さ範囲) を key の末尾へ足す。
 /// @return 今のカメラで選ばれる LOD の GPU バッファと CPU 三角形が食い違うなら false。
-bool AppendPatchKey(std::vector<uint64_t>& key, const RenderViewInputs& ctx,
+bool AppendPatchKey(std::vector<uint64_t>& key, const ViewVisibility& visibility,
                     const RenderTerrainInput& input, const RenderTerrainPatch& patch)
 {
     // パッチごとに、頂点バッファ・格子の位置と大きさ・LOD ごとのインデックスバッファの情報を、鍵へ入れる。
@@ -276,11 +276,11 @@ bool AppendPatchKey(std::vector<uint64_t>& key, const RenderViewInputs& ctx,
     key.push_back(patch.vertexBuffer.gen);
     const auto& g = patch.gpuPatch;
     key.insert(key.end(), {g.originX,g.originZ,g.columns,g.rows,g.terrainColumns,g.terrainRows,std::bit_cast<uint32_t>(g.cellSize)});
-    const int selectedLod = terrain_lod_detail::SelectTerrainLOD(input, patch, ctx.camera.m_position);
+    const int selectedLod = terrain_lod_detail::SelectTerrainLOD(input, patch, visibility.core.GetCamera().m_position);
     const auto& selectedIndices = patch.occlusion->indices[selectedLod];
     // 今のカメラで選ばれる LOD は、GPU のバッファと CPU の三角形が一致している必要がある。そうでない物を、鍵が同じだからと再利用しない。
     // GPU のバッファが生きていなければならないのは、選ばれた LOD だけ。CPU の列の証明は、すべての LOD を覆うので、そのまま使える。
-    if (!HasTerrainBuffer(ctx.resources, patch.indexBufferLOD[selectedLod])
+    if (!HasTerrainBuffer(visibility.core.Resources(), patch.indexBufferLOD[selectedLod])
         || selectedIndices.empty() || selectedIndices.size() % 3 != 0
         || selectedIndices.size() != patch.indexCountLOD[selectedLod]) {
         return false;
@@ -326,16 +326,16 @@ bool ComputeTerrainRoot(const RenderTerrainInput& input, const TerrainGpuPatch& 
 
 } // namespace
 
-bool TerrainHeightFieldProof::BuildKey(const RenderViewInputs& ctx, size_t& ownerCount, bool& sameOwners)
+bool TerrainHeightFieldProof::BuildKey(const ViewVisibility& visibility, size_t& ownerCount, bool& sameOwners)
 {
     // 鍵には、対象の地形と、すべての LOD の形状を含める。ビューだけで決まる選択 (カメラの位置など) は、鍵に含めず、作り直しにならないようにする。
     auto& key = m_currentKey;
     key.clear();
-    const ResourceEpoch epoch = ctx.resources.Lifetime().CurrentEpoch();
+    const ResourceEpoch epoch = visibility.core.Resources().Lifetime().CurrentEpoch();
     key.push_back(epoch.GetInstanceId());
     key.push_back(epoch.GetGeneration());
-    for (const auto& input : ctx.renderInputs->View().terrains) {
-        if (!IsTerrainInView(input, ctx.cullingMask)) {
+    for (const auto& input : visibility.core.PassInputs().renderInputs->View().terrains) {
+        if (!IsTerrainInView(input, visibility.core.CullingMask())) {
             continue;
         }
         key.push_back(input.patches.size());
@@ -346,14 +346,14 @@ bool TerrainHeightFieldProof::BuildKey(const RenderViewInputs& ctx, size_t& owne
             }
         }
         for (const auto& patch : input.patches) {
-            if (!patch.occlusion || patch.occlusion->columns.empty() || !HasTerrainBuffer(ctx.resources, patch.vertexBuffer)) {
+            if (!patch.occlusion || patch.occlusion->columns.empty() || !HasTerrainBuffer(visibility.core.Resources(), patch.vertexBuffer)) {
                 return false;
             }
             // 形状の持ち主 (CPU 側の形状) が前回と同じオブジェクトかを、並び順に確かめる。
             sameOwners = sameOwners && ownerCount < m_owners.size()
                 && m_owners[ownerCount].get() == patch.occlusion.get();
             ++ownerCount;
-            if (!AppendPatchKey(key, ctx, input, patch)) {
+            if (!AppendPatchKey(key, visibility, input, patch)) {
                 return false;
             }
         }
@@ -361,7 +361,7 @@ bool TerrainHeightFieldProof::BuildKey(const RenderViewInputs& ctx, size_t& owne
     return true;
 }
 
-void TerrainHeightFieldProof::PrepareRebuild(const RenderViewInputs& ctx, size_t ownerCount)
+void TerrainHeightFieldProof::PrepareRebuild(const ViewVisibility& visibility, size_t ownerCount)
 {
     // 鍵が一致しなかったときだけ、新しい形状を保持し、成功でも失敗でも結果を覚える。比較している間、古い持ち主を保持して、アドレスの再利用による誤判定を防ぐ。
     if (m_key.empty() || m_key[0] != m_currentKey[0] || m_key[1] != m_currentKey[1]) {
@@ -372,8 +372,8 @@ void TerrainHeightFieldProof::PrepareRebuild(const RenderViewInputs& ctx, size_t
     m_owners.clear();
     m_owners.reserve(ownerCount);
     m_topology.resize(ownerCount);
-    for (const auto& input : ctx.renderInputs->View().terrains) {
-        if (!IsTerrainInView(input, ctx.cullingMask)) {
+    for (const auto& input : visibility.core.PassInputs().renderInputs->View().terrains) {
+        if (!IsTerrainInView(input, visibility.core.CullingMask())) {
             continue;
         }
         for (const auto& patch : input.patches) {
@@ -532,12 +532,12 @@ bool TerrainHeightFieldProof::ProvePatch(const RenderTerrainPatch& patch, InputS
     return RecordPatch(patch, scan, state, topology);
 }
 
-bool TerrainHeightFieldProof::ProveHeightField(const RenderViewInputs& ctx)
+bool TerrainHeightFieldProof::ProveHeightField(const ViewVisibility& visibility)
 {
     // ここからは、地形全体が 1 枚の連続した高さの場になっているかの検証。地形ごとに前提を確かめ、パッチが隙間なく順に並んでいることを確かめる。
     ProofState state;
-    for (const auto& input : ctx.renderInputs->View().terrains) {
-        if (!IsTerrainInView(input, ctx.cullingMask)) {
+    for (const auto& input : visibility.core.PassInputs().renderInputs->View().terrains) {
+        if (!IsTerrainInView(input, visibility.core.CullingMask())) {
             continue;
         }
         InputScan scan;
@@ -579,14 +579,14 @@ bool TerrainHeightFieldProof::UpdateVolumeTree()
     return true;
 }
 
-bool TerrainHeightFieldProof::Build(const RenderViewInputs& ctx)
+bool TerrainHeightFieldProof::Build(const ViewVisibility& visibility)
 {
     // 現在のビューの地形から、列の木構造と、「この地形は連続した高さの場として使える」という証明を作る。使えるなら真を返す。
     // 入力 (地形の形状・行列・LOD・バッファ) から鍵を作り、前回と同じなら前回の結果をそのまま返す。違うときだけ作り直す。
     FBZZ_PROFILE_SCOPE("ViewOcclusion::TerrainProof");
     size_t ownerCount = 0;
     bool sameOwners = true;
-    if (!BuildKey(ctx, ownerCount, sameOwners)) {
+    if (!BuildKey(visibility, ownerCount, sameOwners)) {
         return false;
     }
     // 地形が無いビューが、同じフレームの別のビューの証明を消さないよう、地形が無いときは何も変えずに終わる。
@@ -598,8 +598,8 @@ bool TerrainHeightFieldProof::Build(const RenderViewInputs& ctx)
         return m_valid;
     }
     FBZZ_PROFILE_SCOPE("ViewOcclusion::TerrainProofBuild");
-    PrepareRebuild(ctx, ownerCount);
-    if (!ProveHeightField(ctx) || !ValidateSeams()) {
+    PrepareRebuild(visibility, ownerCount);
+    if (!ProveHeightField(visibility) || !ValidateSeams()) {
         return false;
     }
     return UpdateVolumeTree();

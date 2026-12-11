@@ -60,7 +60,7 @@ bool SameMatrix(const math::Matrix4& a, const math::Matrix4& b)
 
 /// @brief 速度パスの共通入力。
 struct VelocityScope {
-    const RenderViewInputs& ctx; ///< 描画の文脈。
+    const GeometryDrawParts& parts; ///< 描画先・設定・環境・資源を読む部品の束。
     RenderPassOutputs& out; ///< 統計と提出数の書き込み先。
     const RenderInputs& input; ///< 描画データ。
     ResourceHandle<PipelineStateTag> opaquePSO; ///< 不透明の描画設定。
@@ -84,8 +84,8 @@ bool IsVelocityItem(const RenderMeshItem& item)
 void DrawVelocityAlphaItem(const VelocityScope& scope, InstanceBatcher& batcher, renderer::DrawCall& dc,
                            const RenderMeshItem& item, const PerObjectCB& constants)
 {
-    auto& resources = scope.ctx.resources;
-    const auto& common = ReadPart<CommonRenderResources>(scope.ctx);
+    auto& resources = scope.parts.visibility.core.Resources();
+    const auto& common = scope.parts.visibility.core.Owner<CommonRenderResources>();
     // 切り抜きの穴は背景の速度を保つ。材質更新と直接描画を遅延バッチの外で順序付ける。
     /// @see Assets/Shaders/Motion/VelocityAlpha.hlsl 本描画と同じ albedo・UV・alphaCutoff。
     batcher.Flush();
@@ -107,14 +107,14 @@ void DrawVelocityAlphaItem(const VelocityScope& scope, InstanceBatcher& batcher,
     dc.constantBuffers[cb::OBJECT] = common.objectCB;
     dc.constantBuffers[cb::MATERIAL] = velocity.velocityMaterialCB;
     dc.textures[srv::ALBEDO] = item.material.textures[srv::ALBEDO];
-    SubmitCounted(ViewCore{scope.ctx}, scope.out, dc);
+    SubmitCounted(scope.parts.visibility.core, scope.out, dc);
     batcher.InvalidateObjectConstants();
 }
 
 /// @brief 動いた静的物体の項目の速度を描く。切り抜き材質は個別に、それ以外はバッチ処理器へ追加する。
 void DrawStaticVelocityItems(const VelocityScope& scope, InstanceBatcher& batcher, const RenderObject& object)
 {
-    const auto& common = ReadPart<CommonRenderResources>(scope.ctx);
+    const auto& common = scope.parts.visibility.core.Owner<CommonRenderResources>();
     // オブジェクト定数に、今と前フレームのワールド行列を入れる (2 つ目の枠の意味を、速度用に変えて使う)。
     PerObjectCB constants{};
     constants.world = object.world;
@@ -129,12 +129,12 @@ void DrawStaticVelocityItems(const VelocityScope& scope, InstanceBatcher& batche
         dc.indexBuffer = item.Geometry().indexBuffer;
         dc.indexCount = item.Geometry().indexCount;
         dc.vertexCount = item.Geometry().vertexCount;
-        dc.shader = ReadPart<VelocityResources>(scope.ctx).velocityShader;
+        dc.shader = scope.parts.visibility.core.Owner<VelocityResources>().velocityShader;
         dc.pipelineState = scope.opaquePSO;
         // 描画コールを組み立てる。深度テクスチャを渡すのは、シェーダーが画面の深度を読むため。
         dc.layer = renderer::RenderLayer::OPAQUE_LAYER;
         dc.constantBuffers[cb::CAMERA] = common.frameCB;
-        dc.constantBuffers[cb::ADVANCED_GRAPHICS] = ReadPart<RenderViewResources>(scope.ctx).advancedGraphicsCB;
+        dc.constantBuffers[cb::ADVANCED_GRAPHICS] = scope.parts.view.advancedGraphicsCB;
         dc.textures[srv::DEPTH] = scope.sceneDepth;
         // アルファカットアウト (閾値より薄い画素を切り抜いて穴にする材質、例えば葉) の項目は、穴の部分の速度を描かないよう、専用のシェーダーで 1 つずつ描く。バッチの中では材質を差し替えられないので、先に溜まった分を出してから描く。
         if (item.material.alphaCutoff > 0.0f) {
@@ -149,8 +149,8 @@ void DrawStaticVelocityItems(const VelocityScope& scope, InstanceBatcher& batche
 /// @brief スキンド物体の項目の速度を描く。
 void DrawSkinnedVelocityItems(const VelocityScope& scope, const RenderObject& object)
 {
-    auto& resources = scope.ctx.resources;
-    const auto& common = ReadPart<CommonRenderResources>(scope.ctx);
+    auto& resources = scope.parts.visibility.core.Resources();
+    const auto& common = scope.parts.visibility.core.Owner<CommonRenderResources>();
     // GPU 側に今と前の骨パレットがあるか。あれば GPU のバッファを、無ければ定数バッファのパレットを使う。
     const bool gpuHistory = object.gpuBones.current.IsValid() && object.gpuBones.previous.IsValid();
     const VelocityObjectCB constants{ object.world, object.previousWorld,
@@ -169,7 +169,7 @@ void DrawSkinnedVelocityItems(const VelocityScope& scope, const RenderObject& ob
         dc.indexBuffer = item.Geometry().indexBuffer;
         dc.indexCount = item.Geometry().indexCount;
         dc.vertexCount = item.Geometry().vertexCount;
-        dc.shader = ReadPart<VelocityResources>(scope.ctx).velocitySkinnedShader;
+        dc.shader = scope.parts.visibility.core.Owner<VelocityResources>().velocitySkinnedShader;
         dc.pipelineState = scope.opaquePSO;
         dc.layer = renderer::RenderLayer::OPAQUE_LAYER;
         dc.constantBuffers[cb::CAMERA] = common.frameCB;
@@ -180,44 +180,46 @@ void DrawSkinnedVelocityItems(const VelocityScope& scope, const RenderObject& ob
         }
         dc.constantBuffers[cb::PREV_SKINNING] = gpuHistory ? ResourceHandle<ConstantBufferTag>{} : object.previousSkinningPalette;
         dc.constantBuffers[cb::SKINNING] = gpuHistory ? ResourceHandle<ConstantBufferTag>{} : object.skinningPalette;
-        dc.constantBuffers[cb::ADVANCED_GRAPHICS] = ReadPart<RenderViewResources>(scope.ctx).advancedGraphicsCB;
+        dc.constantBuffers[cb::ADVANCED_GRAPHICS] = scope.parts.view.advancedGraphicsCB;
         dc.textures[srv::DEPTH] = scope.sceneDepth;
-        SubmitCounted(ViewCore{scope.ctx}, scope.out, dc);
+        SubmitCounted(scope.parts.visibility.core, scope.out, dc);
     }
 }
 
 } // namespace
 
-void ExecuteVelocityPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
+void ExecuteVelocityPass(const GeometryDrawParts& parts, RenderPassOutputs& out)
 {
+    const ViewVisibility& visibility = parts.visibility;
+    const ViewCore& core = visibility.core;
     // 速度パス。各画素が前フレームからどれだけ画面上を動いたか (速度ベクトル) を、専用のテクスチャへ書く。
     // TAA (時間方向のアンチエイリアス) やモーションブラーが、この速度を読んで前フレームの画素を探す。本描画の後に実行される。
-    auto& renderer  = ctx.commands;
-    auto& resources = ctx.resources;
-    const auto& common = ReadPart<CommonRenderResources>(ctx);
-    const auto& velocity = ReadPart<VelocityResources>(ctx);
+    auto& renderer  = core.Commands();
+    auto& resources = core.Resources();
+    const auto& common = core.Owner<CommonRenderResources>();
+    const auto& velocity = core.Owner<VelocityResources>();
 
     // 速度テクスチャとシェーダーが無ければ何もしない。使えるなら、描き込み先を速度テクスチャにして 0 で消去する。
-    ctx.Res().Blackboard(bbkey::VELOCITY_WRITTEN) = false;
-    if (!resources.Get(ctx.Res().Target(resname::VELOCITY)) || !resources.Get(velocity.velocityShader)) {
+    core.Res().Blackboard(bbkey::VELOCITY_WRITTEN) = false;
+    if (!resources.Get(core.Res().Target(resname::VELOCITY)) || !resources.Get(velocity.velocityShader)) {
         return;
     }
 
-    renderer.SetRenderTarget(ctx.Res().Target(resname::VELOCITY), resources);
+    renderer.SetRenderTarget(core.Res().Target(resname::VELOCITY), resources);
     // B チャンネルが 0 の画素は「Velocity パスが触っていない」= 空・未描画。
     // TAA / MotionBlur はそこだけ従来の深度再投影へ落ちる。
     renderer.Clear(math::Vector4{ 0.0f, 0.0f, 0.0f, 0.0f });
-    ctx.Res().Blackboard(bbkey::VELOCITY_WRITTEN) = true;
+    core.Res().Blackboard(bbkey::VELOCITY_WRITTEN) = true;
 
     // 被覆は本描画と同じジッター。速度の UV 差分は各 shader がジッターを除いて書く。
     // カメラの定数を、本描画と同じジッター (TAA のための微小なずれ) で作って書き込む。これで、本描画と同じ画素が覆われる。
-    const PerFrameCB frameData = MakeCameraFrameCB(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
+    const PerFrameCB frameData = MakeCameraFrameCB(core.GetCamera(), core.Layout().taaJitterNdcX, core.Layout().taaJitterNdcY);
     resources.Update(common.frameCB, &frameData, sizeof(PerFrameCB));
 
     // 速度は不透明の描画設定 (PSO) で描く。深度テクスチャは、シーンの深度を参照する。
-    const VelocityScope scope{ctx, out, SceneInput(ctx),
+    const VelocityScope scope{parts, out, SceneInput(core.PassInputs()),
         GetOrCreateMaterialPSO(resources, renderer::BlendMode::OPAQUE_BLEND, false),
-        resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR))};
+        resources.RenderTargets().GetDepthTexture(core.Res().Target(resname::HDR))};
 
     // 本描画パスと同じ物体をもう一度判定するので、カリング統計はパスを抜けるときに打ち消す。
     // 本描画と同じ物体の可視判定をもう一度行うので、カリングの統計がパスの終了時に打ち消されるようにする (数えると 2 倍になるため)。
@@ -227,15 +229,15 @@ void ExecuteVelocityPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
     // いるとき (回る歯車・同じ動きの群れ) に限られる。
     /// @see Docs/design/gpu-instancing.md
     // インスタンシング (同じメッシュをまとめて 1 回の命令で描く) のバッチ処理器。動いた物体だけを描くので、まとまるのは同じメッシュが揃って動くときだけ。
-    InstanceBatcher batcher(ViewVisibility{ctx}, out, velocity.velocityShader,
-                            ctx.settings.geometry.gpuInstancing
+    InstanceBatcher batcher(visibility, out, velocity.velocityShader,
+                            visibility.geometry.gpuInstancing
                                 ? velocity.velocityInstancedShader
                                 : renderer::ResourceHandle<renderer::ShaderTag>{},
                             false);
 
     // スキンドでない物体を順に処理する。ワールド行列が前フレームと同じ (動いていない) 物体は、速度が 0 なので描かない。
     for (const auto& object : scope.input.Objects()) {
-        if (object.skinned || !MatchesView(ctx.cullingMask, object) || !IsRenderObjectVisible(ViewVisibility{ctx}, out, object)) {
+        if (object.skinned || !MatchesView(core.CullingMask(), object) || !IsRenderObjectVisible(visibility, out, object)) {
             continue;
         }
         if (SameMatrix(object.world, object.previousWorld)) {
@@ -250,8 +252,8 @@ void ExecuteVelocityPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
     // スキンドメッシュ
     // world が静止していても風だけで繊維が動く。土台の SameMatrix 判定とは独立して提出する。
     // インスタンシングで描く物と、繊維 (風で揺れる細い物) の速度を描く。繊維は、ワールド行列が静止していても風で動くので、土台の判定とは別に描く。
-    ExecuteInstanceVelocity(ctx, out);
-    ExecuteFiberVelocityPass(ctx, out);
+    ExecuteInstanceVelocity(parts, out);
+    ExecuteFiberVelocityPass(parts, out);
     resources.Update(common.frameCB, &frameData, sizeof(frameData));
 
     // スキンドメッシュの速度を描く。前フレームの骨の位置が必要なので、前フレームのスキニング情報が有効な物体だけが対象。
@@ -260,23 +262,25 @@ void ExecuteVelocityPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
     }
 
     for (const auto& object : scope.input.Objects()) {
-        if (!object.skinned || !MatchesView(ctx.cullingMask, object) || !object.previousSkinningValid ||
-            !IsRenderObjectVisible(ViewVisibility{ctx}, out, object)) {
+        if (!object.skinned || !MatchesView(core.CullingMask(), object) || !object.previousSkinningValid ||
+            !IsRenderObjectVisible(visibility, out, object)) {
             continue;
         }
         DrawSkinnedVelocityItems(scope, object);
     }
 }
 
-void VelocityPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
+void VelocityPass::Setup(PassBuilder& builder) const
 {
     // HDR を読み、速度テクスチャへ書くことを宣言する。
     builder.Read(resname::HDR).Write(resname::VELOCITY).WriteBlackboard(bbkey::VELOCITY_WRITTEN);
 }
 
-void VelocityPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
+void VelocityPass::Run(PassResources&, const Inputs& in, RenderPassOutputs& out)
 {
     // 速度パスを実行する。
-    ExecuteVelocityPass(ctx, out);
+    ExecuteVelocityPass(in.Parts(), out);
 }
+
+FBZZ_DEFINE_PASS_WITH(VelocityPass, FBZZ_GRAPHICS_API);
 } // namespace fbzz::renderer

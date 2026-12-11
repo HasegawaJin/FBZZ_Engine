@@ -1056,7 +1056,7 @@ Result LandscapeCase(LandscapePass pass, const std::string& scenario, uint32_t c
         prior = std::make_shared<renderer::RenderInputs>(*snapshot);
         for (auto& input : prior->EditView().instances) input.world.m[1][3] += 0.25f;
     }
-    renderer::TerrainRenderPass terrainPass(renderer::TerrainDrawMode::GBuffer);
+    renderer::TerrainGBufferPass terrainPass;
     renderer::Camera camera;
     camera.m_projection = occlusion ? renderer::ProjectionMode::Perspective : renderer::ProjectionMode::Orthographic;
     camera.m_orthoHeight = 210;
@@ -1111,16 +1111,16 @@ Result LandscapeCase(LandscapePass pass, const std::string& scenario, uint32_t c
         const auto begin = Clock::now();
         switch (pass) {
         case LandscapePass::VEGETATION:
-            renderer::ExecuteInstanceGBuffer(ctx, ctxOutputs);
+            renderer::ExecuteInstanceGBuffer(renderer::GeometryDrawParts{ctx}, ctxOutputs);
             break;
         case LandscapePass::GRASS:
-            renderer::ExecuteFiberGBufferPass(ctx, ctxOutputs);
+            renderer::ExecuteFiberGBufferPass(renderer::GeometryDrawParts{ctx}, ctxOutputs);
             break;
         case LandscapePass::TERRAIN:
             terrainPass.Execute(passResources, ctx, ctxOutputs);
             break;
         case LandscapePass::TERRAIN_OCCLUSION:
-            renderer::RasterTerrainOccluders(ctx);
+            renderer::RasterTerrainOccluders(renderer::ViewVisibility{ctx});
             break;
         case LandscapePass::TERRAIN_SHADOW:
         case LandscapePass::SHADOW:

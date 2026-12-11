@@ -18,13 +18,13 @@ namespace {
 
 /// @brief 描画順の板のデータを、色と後続パスが参照するバッファへ 1 回だけ転送する。
 /// @return 資源の確保に失敗した場合は空の描画記録。
-ParticleViewDraws::Billboard UploadCpuParticleBillboards(const RenderViewInputs& context,
+ParticleViewDraws::Billboard UploadCpuParticleBillboards(const GeometryDrawParts& parts,
     const RenderParticleInput& emitter, ParticleDrawRange particles, const math::Vector4& trailTint,
     ParticlePassScratch& scratch)
 {
     // CPU で動かした粒子の板のデータを、描画に使う GPU のバッファーへ転送する関数。
     // 可能ならインスタンス (板 1 枚を 1 レコード) で、そうでなければ頂点 (板 1 枚を 4 頂点) で転送する。転送できない場合は空の記録を返す。
-    auto& resources = context.resources;
+    auto& resources = parts.visibility.core.Resources();
     auto& particleOwner = resources.Lifetime().AcquireOwnedSystem<ParticleResources>();
     const auto& trail = emitter.settings.trail;
     ParticleViewDraws::Billboard record{.bindings = ReadParticleBindings(emitter)};
@@ -32,7 +32,7 @@ ParticleViewDraws::Billboard UploadCpuParticleBillboards(const RenderViewInputs&
     const bool canDrawInstances = !emitter.runtime.customShader.IsValid()
         && emitter.runtime.material.selfShadowStrength <= 0.0f
         && particleOwner.particleCpuInstanceShader.IsValid() && particleOwner.particleCpuInstanceReactiveShader.IsValid()
-        && (!context.settings.particles.overdrawView || particleOwner.particleCpuInstanceOverdrawShader.IsValid());
+        && (!scratch.settings.overdrawView || particleOwner.particleCpuInstanceOverdrawShader.IsValid());
     // インスタンスのレコードを作って、プールから借りたバッファーへ書き込む。借りられなければ頂点の方式へ進む。
     if (canDrawInstances) {
         auto& instances = scratch.instances;
@@ -60,17 +60,17 @@ ParticleViewDraws::Billboard UploadCpuParticleBillboards(const RenderViewInputs&
 
 } // namespace
 
-void DrawCpuParticleEmitter(const RenderParticleInput& emitter, const RenderViewInputs& context, RenderPassOutputs& out, ParticlePassScratch& scratch)
+void DrawCpuParticleEmitter(const RenderParticleInput& emitter, const GeometryDrawParts& parts, RenderPassOutputs& out, ParticlePassScratch& scratch)
 {
     // CPU シミュレーションの粒子エミッター 1 つを描く関数。描画順の決定 → 板のデータ転送 → (必要なら) 自己影の密度の描画 → 色の描画 → (必要なら) トレイルのリボンの描画の順で行う。
     // カメラの位置とソート方法に従って、描画順に並べた粒子を求める。粒子が 0 個なら何もしない。
     const ParticleDrawRange drawRange = OrderParticlesForDraw(emitter.runtime.particles,
-        static_cast<std::size_t>(emitter.drawCount), emitter.settings.sortMode, context.camera.m_position, scratch.ordering);
+        static_cast<std::size_t>(emitter.drawCount), emitter.settings.sortMode, parts.visibility.core.GetCamera().m_position, scratch.ordering);
     if (drawRange.Size() == 0) {
         return;
     }
 
-    const auto& particles = ReadPart<ParticleResources>(context);
+    const auto& particles = parts.visibility.core.Owner<ParticleResources>();
     // ブレンド方式から PSO を選ぶ。PSO かテクスチャが無ければ描けない。
     const auto pipelineState = SelectParticlePSO(
         emitter, particles.particlePSO, particles.particleAlphaPSO, particles.particlePremultipliedPSO);
@@ -83,19 +83,19 @@ void DrawCpuParticleEmitter(const RenderParticleInput& emitter, const RenderView
     const bool ribbonTrail = trail.trailEnabled && trail.trailRibbon;
     const auto trailTint = trail.trailEnabled && !ribbonTrail
         ? ParticleSrgbToLinear(trail.trailColorTint) : trail.trailColorTint;
-    const auto record = UploadCpuParticleBillboards(context, emitter, drawRange, trailTint, scratch);
+    const auto record = UploadCpuParticleBillboards(parts, emitter, drawRange, trailTint, scratch);
     if (record.quadCount == 0) {
         return;
     }
 
     // 自己影には、色パスへ渡すのと同じ頂点を光源から描き直して使う。
     // 屈折する材質なら、描画の前に画面の HDR の色を取り直す。
-    RecaptureDistortionSource(emitter, context, scratch);
+    RecaptureDistortionSource(emitter, parts, scratch);
     // 自己影 (粒子が自分の影を落とす効果) を使う場合は、光源側から見た粒子の密度を描いておく。
     const bool selfShadowReady = emitter.runtime.material.selfShadowStrength > 0.0f
-        && PrepareParticleSelfShadowTarget(context, scratch.selfShadowCleared);
+        && PrepareParticleSelfShadowTarget(parts, scratch.selfShadowCleared);
     if (selfShadowReady) {
-        AccumulateParticleSelfShadowDensity(emitter, record.quadCount, record.vertexBuffer, context);
+        AccumulateParticleSelfShadowDensity(emitter, record.quadCount, record.vertexBuffer, parts);
     }
 
     // 使うシェーダーを選ぶ。カスタムが無ければ標準の粒子シェーダー、インスタンス方式ならインスタンス用のシェーダー。
@@ -104,18 +104,18 @@ void DrawCpuParticleEmitter(const RenderParticleInput& emitter, const RenderView
         shader = particles.particleCpuInstanceShader;
     }
     // 描画命令を組み立て、材質・影・屈折元などの束縛を足して提出する。自己影が使えるなら、その密度テクスチャも渡す。
-    auto draw = MakeParticleBillboardDraw(record, ViewCore{context}, shader, pipelineState);
-    BindParticleColorInputs(draw, emitter, scratch.sceneColor, context);
+    auto draw = MakeParticleBillboardDraw(record, parts.visibility.core, shader, pipelineState);
+    BindParticleColorInputs(draw, emitter, scratch.sceneColor, parts);
     if (selfShadowReady) {
-        draw.textures[srv::PARTICLE_DENSITY] = context.resources.RenderTargets().GetColorTexture(particles.particleSelfShadowRT, 0);
+        draw.textures[srv::PARTICLE_DENSITY] = parts.visibility.core.Resources().RenderTargets().GetColorTexture(particles.particleSelfShadowRT, 0);
     }
-    SubmitCounted(ViewCore{context}, out, draw);
+    SubmitCounted(parts.visibility.core, out, draw);
     // 描いた内容を、ブラックボード (パス間で共有する記録置き場) へ残す。後続のパス (反応マスクや重なり表示) が同じ内容を描き直せる。
-    context.Res().Blackboard(bbkey::PARTICLE_VIEW_DRAWS).billboards.push_back(record);
+    parts.visibility.core.Res().Blackboard(bbkey::PARTICLE_VIEW_DRAWS).billboards.push_back(record);
 
     // 面積の大きな帯は本体の後に合成する。
     if (ribbonTrail) {
-        DrawParticleTrailRibbons(emitter, drawRange, context, out);
+        DrawParticleTrailRibbons(emitter, drawRange, parts, out);
     }
 }
 

@@ -157,9 +157,8 @@ void WaterDrawResources::UpdateCamera(const ViewVisibility& view, bool ssrEnable
     // 別カメラのときは、メインの画面の反射 (SSR: 画面に映っている物だけを使う反射) と診断表示を使わない。
     if (!cameraOverride) {
         data.waterSsrEnabled = layout.isDeferred && ssrEnabled ? 1.0f : 0.0f;
-        const ViewMode viewMode = view.plan.viewMode;
-        if (viewMode == ViewMode::WireframeLit || viewMode == ViewMode::WireframeUnlit) {
-            data.wireframeMode = viewMode == ViewMode::WireframeUnlit ? 2.0f : 1.0f;
+        if (view.plan.IsWireframe()) {
+            data.wireframeMode = view.plan.IsUnlit() ? 2.0f : 1.0f;
         }
     }
 
