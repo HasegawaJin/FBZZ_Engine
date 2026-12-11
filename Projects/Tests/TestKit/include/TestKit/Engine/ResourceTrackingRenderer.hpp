@@ -4,8 +4,10 @@
 /// @date    2026-10-31
 #pragma once
 #include <Graphics/RHI/IRenderer.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <cstring>
 #include <unordered_map>
+#include <vector>
 
 namespace fbzz::testkit {
 
@@ -28,6 +30,36 @@ public:
     int m_failIndexAfter = -1; ///< 失敗させるまでに許す添字バッファ生成回数。負値なら無制限。
     bool m_supportTexture3D = true; ///< 3D テクスチャの生成を許可する場合に true。
     bool m_supportRenderTargetTextures = false; ///< 描画先の色・深度の SRV ラッパー (テクスチャ) を作る場合に true。既定では作らず、テクスチャの数え方を変えない。
+    /// @brief 実描画器が確保するはずの描画先・Compute テクスチャ 1 枚の要求。m_measureAllocations が true の間だけ記録する。
+    struct Allocation {
+        enum class Kind { RENDER_TARGET, COMPUTE_TEXTURE_2D, COMPUTE_TEXTURE_3D }; ///< 確保した資源の種別。
+        Kind kind = Kind::RENDER_TARGET; ///< 確保した資源の種別。
+        uint32_t width = 0; ///< 横幅 (ピクセル)。
+        uint32_t height = 0; ///< 縦幅 (ピクセル)。
+        uint32_t depth = 1; ///< 奥行き (3D テクスチャだけ 1 より大きい)。
+        renderer::RenderTargetDesc desc{}; ///< 描画先の記述 (RENDER_TARGET のときだけ意味を持つ)。
+        const void* native = nullptr; ///< 生成した実体のアドレス。ResourceManager::Get が返すポインターと一致する。
+    };
+    /// @note 実描画器 (DX12) の確保量を GPU なしで数える測定テスト用。バイト数は記録から BytesPerPixel で求める。既定 (false) の挙動は変えない。
+    bool m_measureAllocations = false; ///< true の間、描画先の色面の数を要求どおりに返し、Compute テクスチャ (2D) も作り、確保の要求を m_allocations へ記録する。
+    std::vector<Allocation> m_allocations; ///< m_measureAllocations が true の間に確保した資源の要求を作成順に並べたもの。
+    /// @brief 束縛の記録で資源 1 つを識別する値。描画先の面 (色の番号または深度) か、テクスチャ単体の実体。
+    struct BindingKey {
+        const void* base = nullptr; ///< 描画先またはテクスチャ単体の実体のアドレス。
+        uint32_t sub = 0; ///< 描画先の面。色は面の番号、深度は DEPTH_SUB。テクスチャ単体は 0。
+        bool operator==(const BindingKey&) const = default;
+    };
+    static constexpr uint32_t DEPTH_SUB = 0xFFFFu; ///< BindingKey::sub が深度面を指す値。
+    /// @brief 描画先の設定・描画・Dispatch を、実行順に 1 件ずつ記録したもの。
+    struct BindingEvent {
+        enum class Kind { SET_TARGET, DRAW, DISPATCH }; ///< 記録した呼び出しの種別。
+        Kind kind = Kind::DRAW; ///< 記録した呼び出しの種別。
+        std::vector<BindingKey> sampled; ///< 読む資源 (描画のテクスチャ、Dispatch の SRV)。
+        std::vector<BindingKey> written; ///< 書く資源 (描画先の面、Dispatch の UAV)。
+    };
+    /// @note 実描画器の状態追跡 (DX12StateTracker) が溜める遷移の数を GPU なしで見積もる測定テスト用。m_measureAllocations と m_supportRenderTargetTextures も true にして使う。
+    bool m_recordBindings = false; ///< true の間、Submit・Dispatch・SetRenderTarget が触る資源を m_events へ記録する。
+    std::vector<BindingEvent> m_events; ///< m_recordBindings が true の間に記録した呼び出しの列。
     bool m_captureStructuredBytes = false; ///< 内容を検証するテストでだけ構造化バッファの転送バイトをコピーする。
     bool m_supportStructuredRegions = false; ///< 構造化バッファの部分転送をこのバックエンドが処理する場合に true。
     renderer::ShaderDescriptor m_shaderDescriptor; ///< 新しいシェーダーへ返す記述子のひな型。
@@ -39,20 +71,102 @@ public:
     void BeginFrame() override {}
     void EndFrame() override {}
     void Clear(const math::Vector4&) override {}
-    void Submit(const renderer::DrawCall& call, renderer::ResourceManager&) override
+    void Submit(const renderer::DrawCall& call, renderer::ResourceManager& resources) override
     {
         if (m_drawCalls) {
             m_drawCalls->push_back(call);
         }
+        if (m_recordBindings) {
+            RecordDraw(call, resources);
+        }
     }
-    void Dispatch(const renderer::ComputeCall&, renderer::ResourceManager&) override { ++m_dispatches; }
+    void Dispatch(const renderer::ComputeCall& call, renderer::ResourceManager& resources) override
+    {
+        ++m_dispatches;
+        if (m_recordBindings) {
+            RecordDispatch(call, resources);
+        }
+    }
     void Resize(uint32_t, uint32_t) override {}
     uint32_t GetWidth() const override { return 1; }
     uint32_t GetHeight() const override { return 1; }
-    void SetRenderTarget(renderer::ResourceHandle<renderer::RenderTargetTag>, renderer::ResourceManager&) override {}
+    void SetRenderTarget(renderer::ResourceHandle<renderer::RenderTargetTag> handle, renderer::ResourceManager& resources) override
+    {
+        if (m_recordBindings) {
+            RecordSetTarget(handle, resources);
+        }
+    }
     void ClearDepth() override {}
     void SetViewport(uint32_t, uint32_t, uint32_t, uint32_t) override {}
 private:
+    /// @brief テクスチャ 1 枚を識別する値へ変える。描画先の SRV ラッパーは元の描画先の面を指す。
+    BindingKey KeyOfTexture(const renderer::ITexture* texture) const
+    {
+        const auto found = m_textureSources.find(texture);
+        return found != m_textureSources.end() ? found->second : BindingKey{texture, 0};
+    }
+    /// @brief 描画のテクスチャ束縛を読む資源として記録する。
+    void RecordDraw(const renderer::DrawCall& call, renderer::ResourceManager& resources)
+    {
+        BindingEvent event;
+        event.kind = BindingEvent::Kind::DRAW;
+        for (const auto handle : call.textures) {
+            if (const auto* texture = handle.IsValid() ? resources.Get(handle) : nullptr) {
+                event.sampled.push_back(KeyOfTexture(texture));
+            }
+        }
+        m_events.push_back(std::move(event));
+    }
+    /// @brief Dispatch のテクスチャ・構造化バッファの束縛を、読む資源と書く資源に分けて記録する。
+    void RecordDispatch(const renderer::ComputeCall& call, renderer::ResourceManager& resources)
+    {
+        BindingEvent event;
+        event.kind = BindingEvent::Kind::DISPATCH;
+        for (const auto handle : call.srvInputs) {
+            if (const auto* texture = handle.IsValid() ? resources.Get(handle) : nullptr) {
+                event.sampled.push_back(KeyOfTexture(texture));
+            }
+        }
+        for (const auto handle : call.uavOutputs) {
+            if (const auto* texture = handle.IsValid() ? resources.Get(handle) : nullptr) {
+                event.written.push_back(KeyOfTexture(texture));
+            }
+        }
+        for (const auto handle : call.srvBuffers) {
+            if (const auto* buffer = handle.IsValid() ? resources.Get(handle) : nullptr) {
+                event.sampled.push_back({buffer, 0});
+            }
+        }
+        for (const auto handle : call.uavBuffers) {
+            if (const auto* buffer = handle.IsValid() ? resources.Get(handle) : nullptr) {
+                event.written.push_back({buffer, 0});
+            }
+        }
+        m_events.push_back(std::move(event));
+    }
+    /// @brief 描画先の設定を、色の全面と深度面を書く資源として記録する。深度の有無は確保の記録から引く。
+    void RecordSetTarget(renderer::ResourceHandle<renderer::RenderTargetTag> handle, renderer::ResourceManager& resources)
+    {
+        const auto* target = handle.IsValid() ? resources.Get(handle) : nullptr;
+        if (!target) {
+            return;
+        }
+        BindingEvent event;
+        event.kind = BindingEvent::Kind::SET_TARGET;
+        for (uint32_t index = 0; index < target->GetColorCount(); ++index) {
+            event.written.push_back({target, index});
+        }
+        for (auto it = m_allocations.rbegin(); it != m_allocations.rend(); ++it) {
+            if (it->native == target) {
+                if (it->desc.withDepth) {
+                    event.written.push_back({target, DEPTH_SUB});
+                }
+                break;
+            }
+        }
+        m_events.push_back(std::move(event));
+    }
+    std::unordered_map<const renderer::ITexture*, BindingKey> m_textureSources; ///< 描画先の SRV ラッパーから、元の描画先の面への対応。
     class StructuredBuffer final : public renderer::IStructuredBuffer {
     public:
         StructuredBuffer(const void* data, uint32_t count, uint32_t stride, ResourceTrackingRenderer& device)
@@ -123,15 +237,17 @@ private:
     };
     class Target final : public renderer::IRenderTarget {
     public:
-        Target(uint32_t width, uint32_t height, size_t& alive) : m_width(width), m_height(height), m_alive(alive) { ++m_alive; }
+        Target(uint32_t width, uint32_t height, uint32_t colorCount, size_t& alive)
+            : m_width(width), m_height(height), m_colorCount(colorCount), m_alive(alive) { ++m_alive; }
         ~Target() override { --m_alive; }
         uint32_t GetWidth() const override { return m_width; }
         uint32_t GetHeight() const override { return m_height; }
-        uint32_t GetColorCount() const override { return 1; }
+        uint32_t GetColorCount() const override { return m_colorCount; }
         void* GetNativeSRV(int) const override { return nullptr; }
     private:
         uint32_t m_width; ///< レンダーターゲットの横幅（ピクセル）。
         uint32_t m_height; ///< レンダーターゲットの縦幅（ピクセル）。
+        uint32_t m_colorCount; ///< カラー面の数。測定モード以外では常に 1。
         size_t& m_alive; ///< 生成元が持つ生存レンダーターゲット数。
     };
     class Texture final : public renderer::ITexture {
@@ -275,17 +391,21 @@ private:
     }
     std::unique_ptr<renderer::ITexture> CreateNativeTexture(const std::string&) override { return {}; }
     std::unique_ptr<renderer::ITexture> CreateNativeTextureFromDataMips(const renderer::TextureMipData*, uint32_t) override { return {}; }
-    std::unique_ptr<renderer::ITexture> CreateNativeTextureFromRenderTarget(renderer::IRenderTarget& target, uint32_t, renderer::RenderTargetTextureKind) override
+    std::unique_ptr<renderer::ITexture> CreateNativeTextureFromRenderTarget(renderer::IRenderTarget& target, uint32_t index, renderer::RenderTargetTextureKind kind) override
     {
         if (!m_supportRenderTargetTextures) {
             return {};
         }
         ++m_texturesCreated;
-        return std::make_unique<Texture>(target.GetWidth(), target.GetHeight(), 1, m_texturesAlive);
+        auto texture = std::make_unique<Texture>(target.GetWidth(), target.GetHeight(), 1, m_texturesAlive);
+        if (m_recordBindings) {
+            m_textureSources[texture.get()] = {&target, kind == renderer::RenderTargetTextureKind::Depth ? DEPTH_SUB : index};
+        }
+        return texture;
     }
     std::unique_ptr<renderer::IPipelineState> CreateNativePipelineState(const renderer::PipelineStateDesc& desc) override
     { return std::make_unique<Pipeline>(desc, m_pipelinesAlive); }
-    std::unique_ptr<renderer::IRenderTarget> CreateNativeRenderTarget(uint32_t width, uint32_t height, const renderer::RenderTargetDesc&) override
+    std::unique_ptr<renderer::IRenderTarget> CreateNativeRenderTarget(uint32_t width, uint32_t height, const renderer::RenderTargetDesc& desc) override
     {
         if (m_failTargetAfter == 0) {
             return {};
@@ -293,16 +413,33 @@ private:
         if (m_failTargetAfter > 0) {
             --m_failTargetAfter;
         }
-        return std::make_unique<Target>(width, height, m_targetsAlive);
+        auto target = std::make_unique<Target>(width, height, m_measureAllocations ? desc.colorCount : 1u, m_targetsAlive);
+        if (m_measureAllocations) {
+            m_allocations.push_back({Allocation::Kind::RENDER_TARGET, width, height, 1, desc, target.get()});
+        }
+        return target;
     }
-    std::unique_ptr<renderer::ITexture> CreateNativeComputeTexture(uint32_t, uint32_t) override { return {}; }
+    std::unique_ptr<renderer::ITexture> CreateNativeComputeTexture(uint32_t width, uint32_t height) override
+    {
+        if (!m_measureAllocations) {
+            return {};
+        }
+        ++m_texturesCreated;
+        auto texture = std::make_unique<Texture>(width, height, 1, m_texturesAlive);
+        m_allocations.push_back({Allocation::Kind::COMPUTE_TEXTURE_2D, width, height, 1, {}, texture.get()});
+        return texture;
+    }
     std::unique_ptr<renderer::ITexture> CreateNativeComputeTexture3D(uint32_t width, uint32_t height, uint32_t depth) override
     {
         if (!m_supportTexture3D) {
             return {};
         }
         ++m_texturesCreated;
-        return std::make_unique<Texture>(width, height, depth, m_texturesAlive);
+        auto texture = std::make_unique<Texture>(width, height, depth, m_texturesAlive);
+        if (m_measureAllocations) {
+            m_allocations.push_back({Allocation::Kind::COMPUTE_TEXTURE_3D, width, height, depth, {}, texture.get()});
+        }
+        return texture;
     }
     std::unique_ptr<renderer::IStructuredBuffer> CreateNativeStructuredBuffer(const void* data, uint32_t count, uint32_t stride) override
     { return std::make_unique<StructuredBuffer>(data, count, stride, *this); }

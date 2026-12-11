@@ -1,5 +1,5 @@
 /// @file    DX12DeviceFeatures.hpp
-/// @brief   D3D12 デバイスが対応する機能の段階 (Shader Model・DXR・Mesh Shader・Resource Binding・View Instancing) の照会結果と、必須機能の検証。
+/// @brief   D3D12 デバイスが対応する機能の段階 (Shader Model・DXR・Mesh Shader・Resource Binding・Resource Heap・Enhanced Barriers・View Instancing) の照会結果と、必須機能の検証。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #pragma once
@@ -27,6 +27,14 @@ public:
     D3D12_VIEW_INSTANCING_TIER GetViewInstancingTier() const { return m_viewInstancingTier; }
     /// @brief DXGI Options7 で取得した Mesh Shader Tier。
     D3D12_MESH_SHADER_TIER GetMeshShaderTier() const { return m_meshShaderTier; }
+    /// @brief リソースヒープの機能レベル。Tier 2 なら描画先・深度・バッファを 1 つのヒープへ混在して置ける (Tier 1 は種類ごとにヒープを分ける)。
+    /// @note 一時資源を 1 つの大きなヒープへ置いて使い回す設計 (Design-TransientBarriers.md §1-2) の分岐に使う。今は照会してログに残すだけで、振る舞いは変えない。
+    /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_resource_heap_tier D3D12_RESOURCE_HEAP_TIER
+    D3D12_RESOURCE_HEAP_TIER GetResourceHeapTier() const { return m_resourceHeapTier; }
+    /// @brief Enhanced Barriers (レイアウト・同期範囲・アクセス範囲を明示するバリア) が使えるか。
+    /// @note 今は照会してログに残すだけで、バリアの出し方は変えない。
+    /// @see https://microsoft.github.io/DirectX-Specs/d3d/D3D12EnhancedBarriers.html D3D12 Enhanced Barriers
+    bool SupportsEnhancedBarriers() const { return m_enhancedBarriersSupported; }
     /// @brief Mesh Shader pipeline と bindless geometry bindings を使えるか。
     /// @note ジオメトリを ResourceDescriptorHeap 経由で読むため、Shader Model 6.6 とリソースバインディング Tier 3 が必要。
     bool SupportsMeshShaders() const {
@@ -57,6 +65,8 @@ private:
     D3D12_VIEW_INSTANCING_TIER m_viewInstancingTier = D3D12_VIEW_INSTANCING_TIER_NOT_SUPPORTED; ///< 初期化したアダプターのビューインスタンシング機能レベル。
     D3D12_RESOURCE_BINDING_TIER m_resourceBindingTier = D3D12_RESOURCE_BINDING_TIER_1; ///< リソースバインディングの機能レベル。
     D3D12_MESH_SHADER_TIER m_meshShaderTier = D3D12_MESH_SHADER_TIER_NOT_SUPPORTED; ///< メッシュシェーダーの機能レベル。
+    D3D12_RESOURCE_HEAP_TIER m_resourceHeapTier = D3D12_RESOURCE_HEAP_TIER_1; ///< リソースヒープの機能レベル。
+    bool m_enhancedBarriersSupported = false; ///< Enhanced Barriers に対応するか。
 };
 
 } // namespace fbzz::renderer

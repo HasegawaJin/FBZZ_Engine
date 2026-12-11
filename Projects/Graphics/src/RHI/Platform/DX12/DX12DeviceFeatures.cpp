@@ -60,7 +60,14 @@ void DX12DeviceFeatures::Query(ID3D12Device* device)
     if (SUCCEEDED(device->CheckFeatureSupport(
             D3D12_FEATURE_D3D12_OPTIONS, &bindingOptions, sizeof(bindingOptions)))) {
         m_resourceBindingTier = bindingOptions.ResourceBindingTier;
+        m_resourceHeapTier = bindingOptions.ResourceHeapTier;
     }
+
+    /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_feature_data_d3d12_options12 D3D12_FEATURE_DATA_D3D12_OPTIONS12 EnhancedBarriersSupported。
+    // Enhanced Barriers (レイアウト・同期範囲・アクセス範囲を明示するバリア) に対応するかを調べる。古い OS・ドライバーでは照会自体が失敗するので、その場合は未対応として扱う。
+    D3D12_FEATURE_DATA_D3D12_OPTIONS12 barrierOptions{};
+    m_enhancedBarriersSupported = SUCCEEDED(device->CheckFeatureSupport(
+        D3D12_FEATURE_D3D12_OPTIONS12, &barrierOptions, sizeof(barrierOptions))) && barrierOptions.EnhancedBarriersSupported;
 }
 
 bool DX12DeviceFeatures::ValidateRequired() const
@@ -80,6 +87,10 @@ bool DX12DeviceFeatures::ValidateRequired() const
     FBZZ_LOG_INFO("DX12Context: Mesh Shader Tier %u / MeshShaders=%s",
                   static_cast<unsigned int>(m_meshShaderTier),
                   SupportsMeshShaders() ? "supported" : "unsupported");
+    // 今は使わない。一時資源の使い回し (ヒープの置き方) とバリアの作り方を決める材料として、実機の対応状況をログに残す。
+    FBZZ_LOG_INFO("DX12Context: Resource Heap Tier %u / Enhanced Barriers=%s",
+                  static_cast<unsigned int>(m_resourceHeapTier),
+                  m_enhancedBarriersSupported ? "supported" : "unsupported");
     // このエンジンのシェーダーは SM 6.8 を前提にしているため、満たさない GPU / ドライバーでは起動を止める。
     if (m_highestShaderModel < D3D_SHADER_MODEL_6_8) {
         FBZZ_LOG_ERROR("DX12Context: this engine requires DXC / SM 6.8. "
