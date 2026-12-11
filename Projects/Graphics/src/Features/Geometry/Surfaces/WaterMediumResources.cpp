@@ -6,7 +6,6 @@
 #include <Graphics/Features/Geometry/Surfaces/WaterRenderPass.hpp>
 #include <Graphics/Features/Geometry/Surfaces/WaterMediumResources.hpp>
 #include <Graphics/Frame/RenderData/Effects/RenderWaterInput.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Graphics/RHI/Resources/Format.hpp>

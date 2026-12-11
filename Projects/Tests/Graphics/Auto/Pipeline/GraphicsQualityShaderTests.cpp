@@ -7,6 +7,8 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
 #include <Graphics/RHI/Diagnostics/DebugDraw.hpp>
@@ -388,8 +390,7 @@ TEST_F(GraphicsQualityShaderTest, EditorDepthGridSharesModelJitterWhileOverlayRe
     m_camera.m_far = 50.0f;
     scene::Scene source;
     r::RenderSettings settings;
-    r::RenderPassHandles handles;
-    scene::RenderViewInputs context{source, {*m_bundle.renderer, *m_resources, m_camera, settings, target, ~0u, handles}};
+    scene::RenderViewInputs context{source, {*m_bundle.renderer, *m_resources, m_camera, settings, target, ~0u}};
     renderer::RenderPassOutputs outputs;
     context.debugView.showGrid = true;
     context.resourceRegistry.BindTarget("HDR", target);
@@ -844,12 +845,14 @@ TEST_F(GraphicsQualityShaderTest, MovingLaterSubmeshWritesVelocityWhenFirstSlotI
     scene->items.push_back(visible);
     r::RenderSettings settings;
     settings.geometry.gpuInstancing = false;
-    r::RenderPassHandles handles;
-    handles.frameCB = m_frame;
-    handles.objectCB = objectCB;
-    handles.advancedGraphicsCB = m_advanced;
+    auto& common = renderer_test::AcquireEmptyOwner<r::CommonRenderResources>(*m_resources);
+    r::RenderViewResources viewRes;
+    common.frameCB = m_frame;
+    common.objectCB = objectCB;
+    viewRes.advancedGraphicsCB = m_advanced;
     fbzz::renderer_test::AcquireEmptyOwner<r::VelocityResources>(*m_resources).velocityShader = shader;
-    r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, velocity, ~0u, handles}};
+    r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, velocity, ~0u}};
+    context.viewResources = &viewRes;
     context.renderInputs = scene;
     context.frustumCullingEnabled = false;
     context.resourceRegistry.BindTarget("HDR", hdr);

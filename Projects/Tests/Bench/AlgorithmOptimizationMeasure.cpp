@@ -4,7 +4,9 @@
 /// @date    2026-10-24
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
+#include "../Graphics/Fixtures/EmptyOwnerFixture.hpp"
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Frame/Constants/ObjectConstantsCB.hpp>
 #include <Graphics/Frame/Resources/PassResources.hpp>
 #include <Graphics/Features/RayTracing/RayRenderPayloads.hpp>
@@ -390,7 +392,6 @@ Result GeometryCase(const std::string& name, int count, int warmup, int samples)
     const bool ray = name == "ray2";
     renderer::Camera camera;
     renderer::RenderSettings settings;
-    renderer::RenderPassHandles handles;
     if (ray) {
         settings.modeRequest.mode = renderer::RenderMode::HYBRID;
     }
@@ -404,7 +405,7 @@ Result GeometryCase(const std::string& name, int count, int warmup, int samples)
         double first = 0, later = 0;
         for (int view = 0; view < views; ++view) {
             const auto viewBegin = Clock::now();
-            scene::RenderViewInputs context(scene, {backend, resources, camera, settings, {}, UINT32_MAX, handles});
+            scene::RenderViewInputs context(scene, {backend, resources, camera, settings, {}, UINT32_MAX});
             renderer::RenderPassOutputs outputs;
             context.experimentalFeaturesEnabled = ray;
             context.frameCount = Time::frameCount;
@@ -648,8 +649,7 @@ Result WaterCacheCase(const std::string& scenario, int count, int warmup, int sa
     }
     renderer::Camera camera;
     renderer::RenderSettings settings;
-    renderer::RenderPassHandles handles;
-    scene::RenderViewInputs context(world, {device, resources, camera, settings, {}, UINT32_MAX, handles});
+    scene::RenderViewInputs context(world, {device, resources, camera, settings, {}, UINT32_MAX});
     const auto extract = [&]() {
         renderer::EffectRenderInputs output;
         scene::CollectWaterInputs(context, output);
@@ -728,8 +728,7 @@ Result WaterMediumCase(const std::string& scenario, int count, int warmup, int s
     renderer::ResourceManager resources(device);
     renderer::Camera camera;
     renderer::RenderSettings settings;
-    renderer::RenderPassHandles handles;
-    renderer::RenderViewInputs context{{}, {device, resources, camera, settings, {}, UINT32_MAX, handles}};
+    renderer::RenderViewInputs context{{}, {device, resources, camera, settings, {}, UINT32_MAX}};
     renderer::RenderViewResources view;
     context.viewResources = &view;
     context.width = context.height = 16;
@@ -1033,12 +1032,12 @@ Result LandscapeCase(LandscapePass pass, const std::string& scenario, uint32_t c
     settings.geometry.bulkInstanceGpuCulling = false;
     settings.shadow.enabled = true;
     settings.geometry.drawMode = renderer::GeometryDrawMode::CPU;
-    renderer::RenderPassHandles handles;
-    handles.frameCB = resources.Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
-    handles.objectCB = resources.Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
+    auto& common = renderer_test::AcquireEmptyOwner<renderer::CommonRenderResources>(resources);
+    common.frameCB = resources.Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
+    common.objectCB = resources.Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
     if (pass == LandscapePass::TERRAIN_SHADOW) {
         resources.Lifetime().AcquireOwnedSystem<renderer::ShadowResources>().shadowShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Shadow/ShadowMap.hlsl");
-        handles.defaultPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID,
+        common.defaultPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_ON});
     }
     const auto target = (shadow || grass) ? resources.RenderTargets().Create(2048, 2048,
@@ -1077,7 +1076,7 @@ Result LandscapeCase(LandscapePass pass, const std::string& scenario, uint32_t c
         camera.m_position = {offset, 100, -115};
         camera.LookAt({offset, 0, 0});
         const auto frustum = math::Frustum::FromViewProjection(camera.GetGpuViewProjection());
-        renderer::RenderViewInputs ctx{{}, {device, resources, camera, settings, {}, UINT32_MAX, handles}};
+        renderer::RenderViewInputs ctx{{}, {device, resources, camera, settings, {}, UINT32_MAX}};
         renderer::RenderPassOutputs ctxOutputs;
         ctx.renderInputs = snapshot;
         ctx.width = 1024;
@@ -1169,7 +1168,6 @@ Result TerrainExtractionCase(const std::string& scenario, uint32_t count, int wa
     scene::Scene scene;
     renderer::RenderSettings settings;
     settings.geometry.drawMode = renderer::GeometryDrawMode::CPU;
-    renderer::RenderPassHandles handles;
     auto& grid = scene.CreateGameObject("Grid").AddComponent<scene::TerrainGridComponent>();
     grid.cellCountX = width;
     grid.cellCountZ = count / width;
@@ -1203,7 +1201,7 @@ Result TerrainExtractionCase(const std::string& scenario, uint32_t count, int wa
             terrain->heightDirty = true;
         }
         output.terrains.clear();
-        scene::RenderViewInputs ctx(scene, {device, resources, camera, settings, {}, UINT32_MAX, handles});
+        scene::RenderViewInputs ctx(scene, {device, resources, camera, settings, {}, UINT32_MAX});
         const auto begin = Clock::now();
         scene::CollectTerrainInputs(ctx, output);
         const auto end = Clock::now();

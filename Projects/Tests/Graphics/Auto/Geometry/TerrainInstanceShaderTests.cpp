@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-10
 #include <TestKit/TestKit.hpp>
+#include "../../Fixtures/EmptyOwnerFixture.hpp"
 #include <TestKit/Graphics/ShaderPath.hpp>
 #include <TestKit/Support/TempDir.hpp>
 #include <Graphics/Frame/RenderData/Effects/RenderTerrainInput.hpp>
@@ -17,7 +18,7 @@
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/View/Camera.hpp>
 #include <Graphics/Frame/View/RenderSettings.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Frame/Constants/ObjectConstantsCB.hpp>
 #include <Graphics/Frame/Constants/TerrainConstantsCB.hpp>
 #include <Math/Geometry/Frustum.hpp>
@@ -129,8 +130,8 @@ protected:
         prototype.shader = m_directInstance;
         // 加算描画を使い、同じ色や深度で上書きされる場合も不透明物の二重送信を検出できるようにする。
         prototype.pipelineState = resources.Pipelines().Create({r::RasterizerMode::SOLID_NOCULL, r::BlendMode::ADDITIVE, r::DepthMode::DEPTH_OFF});
-        r::RenderPassHandles handles;
-        handles.objectCB = resources.Buffers().CreateConstant(sizeof(r::PerObjectCB));
+        auto& common = renderer_test::AcquireEmptyOwner<r::CommonRenderResources>(resources);
+        common.objectCB = resources.Buffers().CreateConstant(sizeof(r::PerObjectCB));
         r::RenderSettings settings;
         settings.geometry.drawMode = r::GeometryDrawMode::GPU_INDIRECT;
         r::Camera camera;
@@ -139,7 +140,7 @@ protected:
             settings.geometry.drawMode = geometry;
             std::vector<float> reference;
             for (uint32_t mode = 0; mode < 3; ++mode) {
-                r::RenderViewInputs ctx{{}, {device, resources, camera, settings, m_target, UINT32_MAX, handles}};
+                r::RenderViewInputs ctx{{}, {device, resources, camera, settings, m_target, UINT32_MAX}};
                 r::RenderPassOutputs ctxOutputs;
                 const uint32_t count = mode == 0 ? 2 : 130;
                 Begin();

@@ -8,10 +8,10 @@
 #include <Graphics/RHI/State/RenderState.hpp>
 
 namespace fbzz::renderer {
-struct RenderViewInputs;
+class ViewCore;
 
 /// @brief 現在の HDR 深度に対し、光を遮る表裏面をステンシルへ集計する。
-/// @param[in,out] context 光源、ビューおよび描画先を持つ実行中の Deferred パス。
+/// @param[in] core 共通部分 (照明・資源・描画先・カリングマスクを読む)。
 /// @return 影の照明パスを提出する必要がある場合に true。
-bool DrawStencilShadowVolumes(const RenderViewInputs& context);
+bool DrawStencilShadowVolumes(const ViewCore& core);
 }

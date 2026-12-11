@@ -20,7 +20,6 @@
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Features/Geometry/Surfaces/WaterRenderPass.hpp>
 #include <Graphics/Features/Geometry/Surfaces/WaterDetailNoise.hpp>
@@ -577,14 +576,15 @@ protected:
         if (measurement) {
             settings.geometry.rasterMode = measurement->mode;
         }
-        renderer::RenderPassHandles handles{};
+        auto& common = renderer_test::AcquireEmptyOwner<renderer::CommonRenderResources>(resources);
+        renderer::RenderViewResources viewRes;
         renderer::RenderViewResources viewTargets;
         auto& sceneColor = viewTargets.waterSceneColorRT;
         auto& sceneDepth = viewTargets.waterSceneDepthRT;
-        handles.lightCB = m_lightCB;
+        common.lightCB = m_lightCB;
         resources.Lifetime().AcquireOwnedSystem<renderer::ShadowResources>().shadowCB = m_shadowCB;
-        handles.advancedGraphicsCB = m_advancedCB;
-        handles.defaultPSO = m_depthState;
+        viewRes.advancedGraphicsCB = m_advancedCB;
+        common.defaultPSO = m_depthState;
         resources.Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().postprocPSO = m_colorState;
         auto light = MakeDarkLight();
         light.lightColor = {1, 1, 1};
@@ -636,7 +636,8 @@ protected:
         }
         scene->EditView().water.push_back(std::move(input));
         renderer::RenderViewInputs context{{}, {device, resources, camera, settings,
-            m_selectionTarget, ~0u, handles}};
+            m_selectionTarget, ~0u}};
+        context.viewResources = &viewRes;
         context.viewResources = &viewTargets;
         renderer::RenderPassOutputs outputs;
         context.renderInputs = scene;
@@ -955,7 +956,6 @@ protected:
         auto& resources = *m_resources;
         auto& device = *m_bundle.renderer;
         renderer::RenderSettings settings;
-        renderer::RenderPassHandles handles{};
         auto& outlineMask = renderer_test::AcquireEmptyOwner<renderer::OutlineMaskResources>(resources);
         // 共通の背面カリング状態を渡し、Water が自身の両面 PSO を選ぶ統合契約を検証する。
         outlineMask.selectionMaskPso = resources.Pipelines().Create({renderer::RasterizerMode::SOLID,
@@ -978,7 +978,7 @@ protected:
         input.patches.push_back(patch);
         scene->EditView().water.push_back(std::move(input));
         renderer::RenderViewInputs context{{}, {device, resources, camera, settings,
-            m_selectionTarget, ~0u, handles}};
+            m_selectionTarget, ~0u}};
         renderer::RenderPassOutputs outputs;
         context.renderInputs = scene;
         context.width = context.height = EXTENT;
@@ -1013,7 +1013,6 @@ protected:
         auto& resources = *m_resources;
         auto& device = *m_bundle.renderer;
         renderer::RenderSettings settings;
-        renderer::RenderPassHandles handles{};
         auto& outlineMask = renderer_test::AcquireEmptyOwner<renderer::OutlineMaskResources>(resources);
         outlineMask.selectionMaskPso = m_depthState;
         auto scene = std::make_shared<renderer::RenderInputs>();
@@ -1053,7 +1052,7 @@ protected:
         }
         scene->EditView().water.push_back(std::move(input));
         renderer::RenderViewInputs context{{}, {device, resources, camera, settings,
-            m_selectionTarget, ~0u, handles}};
+            m_selectionTarget, ~0u}};
         renderer::RenderPassOutputs outputs;
         context.renderInputs = scene;
         context.width = context.height = EXTENT;
@@ -1123,7 +1122,6 @@ protected:
         camera.m_near = 0.1f;
         camera.m_far = 100;
         renderer::RenderSettings settings;
-        renderer::RenderPassHandles handles{};
         auto& outlineMask = renderer_test::AcquireEmptyOwner<renderer::OutlineMaskResources>(resources);
         renderer::RenderViewResources viewTargets;
         auto scene = std::make_shared<renderer::RenderInputs>();
@@ -1172,7 +1170,7 @@ protected:
         input.patches.push_back(std::move(patch));
         scene->EditView().water.push_back(std::move(input));
         renderer::RenderViewInputs context{{}, {device, resources, camera, settings,
-            m_colorTarget, ~0u, handles}};
+            m_colorTarget, ~0u}};
         context.viewResources = &viewTargets;
         renderer::RenderPassOutputs outputs;
         context.renderInputs = scene;

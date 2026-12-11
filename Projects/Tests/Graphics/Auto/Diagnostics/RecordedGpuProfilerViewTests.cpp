@@ -201,8 +201,7 @@ TEST_F(RecordedGpuProfilerViewTest, PipelineRecordsViewAndGraphHooksWhilePreviou
     renderer::ResourceManager resources(r);
     renderer::Camera camera;
     renderer::RenderSettings settings;
-    renderer::RenderPassHandles handles;
-    renderer::RenderViewInputs context{{}, {r, resources, camera, settings, {}, ~0u, handles}};
+    renderer::RenderViewInputs context{{}, {r, resources, camera, settings, {}, ~0u}};
     renderer::RenderPassOutputs outputs;
     renderer::RenderPipeline pipeline;
     renderer::ResolvedRenderPlan plan;

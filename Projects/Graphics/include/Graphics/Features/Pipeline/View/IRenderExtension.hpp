@@ -22,7 +22,6 @@ class ResourceManager;
 struct GraphicsCapabilities;
 struct RenderAvailability;
 struct RenderViewInputs;
-struct RenderPassHandles;
 struct RenderModeRequest;
 struct RenderSettings;
 struct RenderViewResources;
@@ -36,7 +35,6 @@ struct RenderPlanInputs {
     const RenderSettings& settings; ///< 当該ビューの描画設定。
     const RenderViewResources& view; ///< 当該ビューの資源 (拡張が預けた状態を含む)。
     const CommonRenderResources& shared; ///< ビューをまたいで共有する資源 (拡張が預けた状態を含む)。
-    const RenderPassHandles& handles; ///< 当該ビューのパス間で共有するハンドル。
     const GraphicsCapabilities& capabilities; ///< GPU の能力。
     bool experimentalFeaturesEnabled; ///< ホストが当該セッションで実験機能 (開発保留中の機能) を許可したか。
 };

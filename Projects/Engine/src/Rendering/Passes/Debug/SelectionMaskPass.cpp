@@ -8,6 +8,7 @@
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Frame/Constants/ObjectConstantsCB.hpp>
 #include <Graphics/Frame/Constants/ParticleConstantsCB.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Frame/Resources/PassResources.hpp>
 #include "SelectionPasses.hpp"
 #include "../RenderViewExtensions.hpp"
@@ -42,7 +43,7 @@ renderer::DrawCall MakeParticleMaskDraw(const ParticleEmitter& emitter, const Re
 {
     renderer::DrawCall draw;
     draw.pipelineState = renderer::ReadPart<renderer::OutlineMaskResources>(ctx).selectionMaskPso;
-    draw.constantBuffers[renderer::cb::CAMERA] = ctx.handles.frameCB;
+    draw.constantBuffers[renderer::cb::CAMERA] = renderer::ReadPart<renderer::CommonRenderResources>(ctx).frameCB;
     draw.constantBuffers[renderer::kParticleConstantSlot] = emitter.runtime.renderCB;
     draw.textures[renderer::srv::ALBEDO] = emitter.runtime.texture;
     return draw;
@@ -143,12 +144,12 @@ void DrawMeshMask(const renderer::RenderObject& object, const renderer::RenderIn
     // 同じ物体のサブメッシュは、シェーダーとオブジェクト・骨パレットの束縛を共有する。
     auto constants = renderer::ObjectConstants(object);
     constants.objectParams.x = 0.0f;
-    ctx.resources.Update(ctx.handles.objectCB, &constants, sizeof(constants));
+    ctx.resources.Update(renderer::ReadPart<renderer::CommonRenderResources>(ctx).objectCB, &constants, sizeof(constants));
     renderer::DrawCall draw;
     draw.shader = shader;
     draw.pipelineState = outline.selectionMaskPso;
-    draw.constantBuffers[renderer::cb::CAMERA] = ctx.handles.frameCB;
-    draw.constantBuffers[renderer::cb::OBJECT] = ctx.handles.objectCB;
+    draw.constantBuffers[renderer::cb::CAMERA] = renderer::ReadPart<renderer::CommonRenderResources>(ctx).frameCB;
+    draw.constantBuffers[renderer::cb::OBJECT] = renderer::ReadPart<renderer::CommonRenderResources>(ctx).objectCB;
     if (object.skinned && object.gpuBones.current.IsValid()) {
         draw.vsBuffers[renderer::VertexBufferIndex(renderer::vsSlot::BUFFER0)] = object.gpuBones.current;
     } else if (object.skinned) {
@@ -199,7 +200,7 @@ void DrawSceneObjectMask(GameObject& go, const RenderViewInputs& ctx)
     renderer::PerObjectCB objectData{};
     objectData.world = go.transform.GetWorldMatrix();
     objectData.worldInvTranspose = math::Matrix4::InverseTransposeAffine(objectData.world);
-    ctx.resources.Update(ctx.handles.objectCB, &objectData, sizeof(objectData));
+    ctx.resources.Update(renderer::ReadPart<renderer::CommonRenderResources>(ctx).objectCB, &objectData, sizeof(objectData));
 
     if (const auto* particle = go.GetComponent<ParticleEmitter>()) {
         DrawSelectedParticleMasks(go, *particle, ctx);

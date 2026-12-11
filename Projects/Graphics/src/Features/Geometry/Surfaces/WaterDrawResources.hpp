@@ -5,6 +5,7 @@
 #pragma once
 #include <Graphics/Frame/Passes/IRenderPass.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/ViewVisibility.hpp>
 #include <Graphics/RHI/Resources/Buffers/DynamicBufferPool.hpp>
 #include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
@@ -48,10 +49,11 @@ struct WaterDrawResources final : IGpuResourceOwner {
     void ReleaseResources(ResourceManager& resources) override;
 
     /// @brief 水面描画用のカメラ定数 (WaterCameraCB) を cameraCB へ書き込む。
-    /// @param[in,out] ctx 描画パスの文脈。メインカメラ・TAA ジッター・設定を読み、資源の更新を行う。
+    /// @param[in] view 描画パスのビューの見え方。メインカメラ・TAA ジッター・表示モードを読み、資源の更新を行う。
+    /// @param[in] ssrEnabled 画面空間反射 (SSR) を有効にする設定か (設定の ssr.enabled)。
     /// @param[in] cameraOverride 別カメラで描くときのカメラ。nullptr ならメインカメラ。
     /// @note 別カメラのときはジッター・画面空間反射・診断表示を適用しない。
-    void UpdateCamera(const RenderViewInputs& ctx, const Camera* cameraOverride = nullptr) const;
+    void UpdateCamera(const ViewVisibility& view, bool ssrEnabled, const Camera* cameraOverride = nullptr) const;
 
     /// @brief appearance が標準の水面シェーダーと同じファイルを指すか調べる。
     /// @param[in,out] resources シェーダーの取得に使う資源管理。

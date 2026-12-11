@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-24
 #include <TestKit/TestKit.hpp>
+#include "../../Fixtures/EmptyOwnerFixture.hpp"
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <TestKit/Graphics/ShaderPath.hpp>
 #include <Engine/Asset/AssetManager.hpp>
@@ -210,7 +211,8 @@ protected:
     renderer::RenderWaterInput Extract(scene::Scene& source, const renderer::Camera& camera, float time)
     {
         scene::RenderViewInputs context(source, {*m_bundle.renderer, *m_resources, camera, m_settings,
-            m_rasterTarget, UINT32_MAX, m_handles});
+            m_rasterTarget, UINT32_MAX});
+        context.viewResources = &m_viewRes;
         context.time = time;
         renderer::EffectRenderInputs result;
         scene::CollectWaterInputs(context, result);
@@ -284,13 +286,14 @@ protected:
         renderer::RenderViewResources viewTargets;
         auto& sceneColor = viewTargets.waterSceneColorRT;
         auto& sceneDepth = viewTargets.waterSceneDepthRT;
-        m_handles.lightCB = m_lightCB;
-        m_handles.defaultPSO = m_state;
+        m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().lightCB = m_lightCB;
+        m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().defaultPSO = m_state;
         resources.Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().postprocPSO = m_state;
         resources.Lifetime().AcquireOwnedSystem<renderer::ShadowResources>().shadowCB = m_shadowCB;
-        m_handles.advancedGraphicsCB = m_advancedCB;
+        m_viewRes.advancedGraphicsCB = m_advancedCB;
         renderer::RenderViewInputs context{{}, {device, resources, camera, m_settings,
-            m_rasterTarget, UINT32_MAX, m_handles}};
+            m_rasterTarget, UINT32_MAX}};
+        context.viewResources = &m_viewRes;
         context.viewResources = &viewTargets;
         renderer::RenderPassOutputs outputs;
         context.renderInputs = source;
@@ -347,7 +350,7 @@ protected:
     std::unique_ptr<renderer::ResourceManager> m_resources;
     testkit::TempDir m_temp{"water-render-sync"};
     renderer::RenderSettings m_settings;
-    renderer::RenderPassHandles m_handles{};
+    renderer::RenderViewResources m_viewRes; ///< ビューごとの資源 (advancedGraphicsCB など)。
     renderer::ResourceHandle<renderer::ShaderTag> m_probeShader, m_rasterShader;
     renderer::ResourceHandle<renderer::RenderTargetTag> m_probeTarget, m_rasterTarget, m_shadowTarget;
     renderer::ResourceHandle<renderer::PipelineStateTag> m_state;

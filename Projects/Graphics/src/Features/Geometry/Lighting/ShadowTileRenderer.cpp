@@ -150,7 +150,7 @@ void ShadowTileRenderer::DrawCascade(const ShadowCascade& cascade, int cascadeIn
 
     // 物体と地形の影を提出する。静的キャッシュを使うときは、動く物体 (DYNAMIC_ONLY) だけを描く。
     if (phase != ShadowTilePhase::INSTANCES) {
-        EmitShadowCasters(ctx, out, casters, {cascadeIndex, false, cascade.viewProjection, cascade.viewportSize,
+        EmitShadowCasters(ViewVisibility{ctx}, out, casters, {cascadeIndex, false, cascade.viewProjection, cascade.viewportSize,
             staticDepth.IsValid() ? ShadowCasterFilter::DYNAMIC_ONLY : ShadowCasterFilter::ALL,
             selections.directionalBatchOrder});
         const TerrainShadowHandles terrainHandles{ReadPart<ShadowResources>(ctx).shadowShader, ReadPart<CommonRenderResources>(ctx).defaultPSO, ReadPart<CommonRenderResources>(ctx).frameCB, ReadPart<CommonRenderResources>(ctx).objectCB};
@@ -187,7 +187,7 @@ void ShadowTileRenderer::DrawPunctualView(const PunctualShadowView& view, int vi
         if (staticDepth.IsValid()) {
             RestoreCachedShadowDepth(ctx, out, staticDepth);
         }
-        EmitShadowCasters(ctx, out, casters, {viewIndex, true, view.viewProjection, view.viewportSize,
+        EmitShadowCasters(ViewVisibility{ctx}, out, casters, {viewIndex, true, view.viewProjection, view.viewportSize,
             staticDepth.IsValid() ? ShadowCasterFilter::DYNAMIC_ONLY : ShadowCasterFilter::ALL});
         const TerrainShadowHandles terrainHandles{ReadPart<ShadowResources>(ctx).shadowShader, ReadPart<CommonRenderResources>(ctx).defaultPSO, ReadPart<CommonRenderResources>(ctx).frameCB, ReadPart<CommonRenderResources>(ctx).objectCB};
         const TerrainShadowSelection terrainSelection{&selections.terrain, selectionIndex, selections.receipts, &view.viewProjection, false};

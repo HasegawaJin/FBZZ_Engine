@@ -3,8 +3,10 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-10
 #include <TestKit/TestKit.hpp>
+#include "../../Fixtures/EmptyOwnerFixture.hpp"
 
 #include <Graphics/Frame/Culling/GpuHiZ.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Frame/Passes/Blackboard/OcclusionBlackboardKeys.hpp>
 #include <Graphics/Features/Pipeline/Geometry/GeometryPipeline.hpp>
 #include <Graphics/Features/Pipeline/RenderPipeline.hpp>
@@ -279,7 +281,7 @@ TEST_F(GpuGeometrySelectionTest, GpuHiZReducesActualAtlasDepthAndPreservesIndepe
         float depth;
         uint32_t index;
         uint32_t readPyramid;
-        uint32_t padding;
+        float centerY;
     };
     const auto shader = resources.Shaders().Load(FBZZ_GPU_HI_Z_PROBE_SHADER);
     const auto constants = resources.Buffers().CreateConstant(sizeof(ProbeConstants));
@@ -292,15 +294,15 @@ TEST_F(GpuGeometrySelectionTest, GpuHiZReducesActualAtlasDepthAndPreservesIndepe
     draw.constantBuffers[0] = constants;
     draw.vertexCount = 3;
     const auto writeDepth = [&](float depth) {
-        const ProbeConstants values{depth, 0, 0, 0};
+        const ProbeConstants values{depth, 0, 0, 0.0f};
         resources.Update(constants, &values, sizeof(values));
         draw.pipelineState = depthPipeline;
         draw.vsBuffers[0] = {};
         device.Submit(draw, resources);
     };
     const auto probe = [&](const renderer::GpuHiZ& hierarchy, uint32_t index, uint32_t x,
-                           float candidateDepth = 0.5f, uint32_t mode = 1) {
-        const ProbeConstants values{candidateDepth, index, mode, 0};
+                           float candidateDepth = 0.5f, uint32_t mode = 1, float centerY = 0.0f) {
+        const ProbeConstants values{candidateDepth, index, mode, centerY};
         resources.Update(constants, &values, sizeof(values));
         device.SetViewport(x, 0, 1, 1);
         draw.pipelineState = m_pipelineState;
@@ -363,14 +365,25 @@ TEST_F(GpuGeometrySelectionTest, GpuHiZReducesActualAtlasDepthAndPreservesIndepe
         probe(shadowTiles, 19, resultOffset++, behind, occlusionMode);
         probe(shadowTiles, 0, resultOffset++, behind, occlusionMode);
         probe(shadowTiles, 19, resultOffset++, inFront, occlusionMode);
+        // 上端からはみ出す候補。はみ出しを残す判定では残り、ビューポートに掛かる部分だけで判定すると隠れる。
+        constexpr float OVER_TOP_EDGE = 0.98f;
+        const uint32_t clippedMode = occlusionMode + 2u;
+        probe(shadowTiles, 19, resultOffset++, behind, occlusionMode, OVER_TOP_EDGE);
+        probe(shadowTiles, 19, resultOffset++, behind, clippedMode, OVER_TOP_EDGE);
+        probe(shadowTiles, 19, resultOffset++, inFront, clippedMode, OVER_TOP_EDGE);
+        // 遠平面をまたぐ候補は、描かれる手前側だけで判定すると隠れる。近面をまたぐ候補は残す。
+        const float acrossFar = reversedZ ? 0.03f : 0.97f;
+        const float acrossNear = reversedZ ? 0.97f : 0.03f;
+        probe(shadowTiles, 19, resultOffset++, acrossFar, clippedMode);
+        probe(shadowTiles, 19, resultOffset++, acrossNear, clippedMode);
     }
     device.SetRenderTarget({}, resources);
     device.EndFrame();
 
     std::vector<float> pixels;
     ASSERT_TRUE(Capture(pixels));
-    const std::array expected{0.5f, 0.5f, 0.5f, 1.0f, 1.0f, 0.25f, 1.0f, 1.0f, 0.0f, 0.0f,
-        0.5f, 0.5f, 0.5f, 0.0f, 0.0f, 0.75f, 0.0f, 1.0f, 0.0f, 0.0f};
+    const std::array expected{0.5f, 0.5f, 0.5f, 1.0f, 1.0f, 0.25f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f,
+        0.5f, 0.5f, 0.5f, 0.0f, 0.0f, 0.75f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f};
     for (size_t i = 0; i < expected.size(); ++i) {
         SCOPED_TRACE(i);
         EXPECT_FLOAT_EQ(pixels[i * 4], expected[i]);
@@ -390,11 +403,11 @@ TEST_F(GpuGeometrySelectionTest, DepthPrepassFeedsRegularMeshIndirectDrawsThroug
 
     const auto seed = resources.RenderTargets().Create(kExtent, kExtent, r::CameraDepthTargetDesc(0));
     const auto gbuffer = resources.RenderTargets().Create(kExtent, kExtent, r::CameraDepthTargetDesc(3));
-    r::RenderPassHandles handles;
+    auto& common = renderer_test::AcquireEmptyOwner<r::CommonRenderResources>(resources);
     resources.Lifetime().AcquireOwnedSystem<r::DeferredResources>().gbufferShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/GBuffer.hlsl");
-    handles.frameCB = resources.Buffers().CreateConstant(sizeof(r::PerFrameCB));
-    handles.objectCB = resources.Buffers().CreateConstant(sizeof(r::PerObjectCB));
-    handles.lightCB = resources.Buffers().CreateConstant(sizeof(r::LightConstantsCB));
+    common.frameCB = resources.Buffers().CreateConstant(sizeof(r::PerFrameCB));
+    common.objectCB = resources.Buffers().CreateConstant(sizeof(r::PerObjectCB));
+    common.lightCB = resources.Buffers().CreateConstant(sizeof(r::LightConstantsCB));
     ASSERT_TRUE(seed.IsValid() && gbuffer.IsValid() && resources.Lifetime().AcquireOwnedSystem<r::DeferredResources>().gbufferShader.IsValid());
 
     const std::array<r::Vertex, 4> vertices{{
@@ -449,7 +462,7 @@ TEST_F(GpuGeometrySelectionTest, DepthPrepassFeedsRegularMeshIndirectDrawsThroug
     settings.plan.pipeline = r::RenderingPipeline::Deferred;
     settings.geometry.drawMode = r::GeometryDrawMode::GPU_INDIRECT;
     r::OcclusionCuller culler;
-    r::RenderViewInputs ctx{{}, {device, resources, camera, settings, m_target, UINT32_MAX, handles}};
+    r::RenderViewInputs ctx{{}, {device, resources, camera, settings, m_target, UINT32_MAX}};
     r::RenderPassOutputs ctxOutputs;
     ctx.renderInputs = scene;
     ctx.isDeferred = true;

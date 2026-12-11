@@ -9,6 +9,7 @@
 #include <Graphics/Frame/Constants/ParticleConstantsCB.hpp>
 #include <Graphics/Frame/Passes/Context/RenderFeatureState.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/ViewCore.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Frame/RenderData/Effects/RenderParticleInput.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
@@ -45,19 +46,19 @@ void BindParticleLighting(DrawCall& dc, const RenderParticleInput& emitter, cons
 
 /// @brief CPU ビルボードの描画呼び出しを、記録と同じ形で組み立てる。
 /// @param[in] record 色パスが残した頂点またはインスタンスのバッファと粒子数。
-/// @param[in] ctx カメラ定数と共有インデックスバッファの持ち主を引くビュー入力。
+/// @param[in] core カメラ定数と共有インデックスバッファの持ち主を引く、ビューの共通部分。
 /// @param[in] shader 描画に使うシェーダー。
 /// @param[in] pipelineState 描画に使う PSO。
 [[nodiscard]] DrawCall MakeParticleBillboardDraw(const ParticleViewDraws::Billboard& record,
-    const RenderViewInputs& ctx, ResourceHandle<ShaderTag> shader, ResourceHandle<PipelineStateTag> pipelineState);
+    const ViewCore& core, ResourceHandle<ShaderTag> shader, ResourceHandle<PipelineStateTag> pipelineState);
 
 /// @brief GPU 粒子の描画呼び出しを、記録と同じ形で組み立てる (頂点バッファなし、SV_VertexID で展開)。
 /// @param[in] record 色パスが残した粒子バッファ・ソート結果・粒子数。
-/// @param[in] ctx カメラ定数の持ち主を引くビュー入力。
+/// @param[in] core カメラ定数の持ち主を引く、ビューの共通部分。
 /// @param[in] shader 描画に使うシェーダー。
 /// @param[in] pipelineState 描画に使う PSO。
 [[nodiscard]] DrawCall MakeGpuParticleBillboardDraw(const ParticleViewDraws::Gpu& record,
-    const RenderViewInputs& ctx, ResourceHandle<ShaderTag> shader, ResourceHandle<PipelineStateTag> pipelineState);
+    const ViewCore& core, ResourceHandle<ShaderTag> shader, ResourceHandle<PipelineStateTag> pipelineState);
 
 /// @brief 色パス専用の束縛 (材質定数・影・屈折元・深度・光源) を足す。
 /// @param[in,out] draw 束縛を足す描画呼び出し。
@@ -68,8 +69,8 @@ void BindParticleColorInputs(DrawCall& draw, const RenderParticleInput& emitter,
     ResourceHandle<TextureTag> sceneColor, const RenderViewInputs& context);
 
 /// @brief ブラックボードの粒子描画記録が、現在のビュー・フレーム・資源世代のものか。
-/// @param[in] ctx 記録を読むビューの文脈。
-[[nodiscard]] bool HasCurrentParticleDraws(const RenderViewInputs& ctx);
+/// @param[in] core 記録を読むビューの共通部分。
+[[nodiscard]] bool HasCurrentParticleDraws(const ViewCore& core);
 
 /// @brief blendMode から PSO を選ぶ。CPU/GPU 双方の描画経路で同じ判定を使う。
 /// @param[in] emitter 材質の blendMode と distortion を持つエミッター。

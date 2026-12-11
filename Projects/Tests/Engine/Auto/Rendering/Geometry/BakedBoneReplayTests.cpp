@@ -121,7 +121,7 @@ protected:
     }
     renderer::BoneReplayResult Replay(std::span<const renderer::BoneReplayRow> rows)
     {
-        renderer::RenderViewInputs ctx{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+        renderer::RenderViewInputs ctx{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u}};
         return renderer::ReplayBakedBones(ctx, *m_gpu, rows, m_replay);
     }
     std::vector<float> Read(renderer::ResourceHandle<renderer::StructuredBufferTag> palette, uint32_t count)
@@ -152,7 +152,6 @@ protected:
 private:
     renderer::Camera m_camera;
     renderer::RenderSettings m_settings;
-    renderer::RenderPassHandles m_handles;
     renderer::ResourceHandle<renderer::ShaderTag> m_copy, m_replay;
     renderer::ResourceHandle<renderer::PipelineStateTag> m_state;
     HRESULT m_com = E_FAIL;

@@ -104,7 +104,7 @@ void DrawCpuParticleEmitter(const RenderParticleInput& emitter, const RenderView
         shader = particles.particleCpuInstanceShader;
     }
     // 描画命令を組み立て、材質・影・屈折元などの束縛を足して提出する。自己影が使えるなら、その密度テクスチャも渡す。
-    auto draw = MakeParticleBillboardDraw(record, context, shader, pipelineState);
+    auto draw = MakeParticleBillboardDraw(record, ViewCore{context}, shader, pipelineState);
     BindParticleColorInputs(draw, emitter, scratch.sceneColor, context);
     if (selfShadowReady) {
         draw.textures[srv::PARTICLE_DENSITY] = context.resources.RenderTargets().GetColorTexture(particles.particleSelfShadowRT, 0);

@@ -200,7 +200,7 @@ struct RenderViewResources {
     /// @note ビューごとに再利用する行データ。プールのフレーム別レーンが、記録済みビューを後の更新から守る。
     renderer::DynamicStructuredBufferPool waterMediumTablePool{ 16 };
     /// @note このフレームの水中媒質の表・水域の一覧・無効にした水域の印。ViewPipeline が組み立てのたびに空へ戻し、PrepareWaterMediumResources が埋める。
-    /// @note 水のパスは `ReadPart<RenderViewResources>(ctx).waterMedium` で読む (以前の WaterPassHandles の同名の値の置き場)。
+    /// @note 水のパスは `ReadPart<RenderViewResources>(ctx).waterMedium` で読む 。
     WaterMediumViewData waterMedium;
     /// @note 歪みパーティクルの背景退避 / 重なり計数 / コースティクスの深度コピー
     /// @note 水面と同じくビュー単位。共有すると 2 ビューで寸法を取り合い、毎フレーム作り直す。
@@ -237,7 +237,7 @@ struct RenderViewResources {
     /// @note Canonical material bytes plus the typed glass marker. Survives resize, retires with this view and ResourceManager.
     ResourceHandle<ConstantBufferTag> gbufferMaterialCB; ///< G-buffer に格納する材質の指定に使う定数バッファのハンドル。
     /// @note ライト配列は CPU が書いて GPU が読むだけなので、1 枚を共有せず ClusterLightResources のプールから描くたびに借りる。
-    /// @note ビューの準備 (BindPassHandles) が毎フレーム借り直す。借りた 1 枚はそのフレームのこのビューだけが使う。
+    /// @note ビューの準備 (PrepareViewResources) が毎フレーム借り直す。借りた 1 枚はそのフレームのこのビューだけが使う。
     ResourceHandle<StructuredBufferTag> punctualLightBuffer; ///< このフレームのこのビューが引く、局所光源 (点・スポット・エリア) の配列。
 };
 
@@ -283,7 +283,10 @@ public:
     /// @brief 出力先のレンダーターゲットの返却に合わせて、それを出力先とするビューを解放する。
     /// @param[in] target 返却されるレンダーターゲットのハンドル。無効なら何もしない。
     FBZZ_GRAPHICS_API void OnRenderTargetReleased(ResourceHandle<RenderTargetTag> target) override;
-    FBZZ_GRAPHICS_API void BindPassHandles(RenderViewResources& view, RenderPassHandles& handles);
+    /// @brief ビューの描画の準備として、ビューごとの資源 (G バッファの材質 CB・局所光源バッファ・フロクセルの散乱ボリュームの向き) を毎フレーム整える。
+    /// @param[in,out] view 整える対象のビューの資源。
+    /// @note 共有の持ち主 (影・Deferred・反射プローブ・共通資源・空) もここで作っておく。ビューの描画計画は持ち主を作らずに引くため。
+    FBZZ_GRAPHICS_API void PrepareViewResources(RenderViewResources& view);
 private:
     /// @return CreateResources で覚えた Manager。持ち主として登録される前には呼ばない。
     [[nodiscard]] ResourceManager& Manager() const { return *m_resources; }

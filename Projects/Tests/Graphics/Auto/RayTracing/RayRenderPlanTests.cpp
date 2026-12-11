@@ -172,10 +172,9 @@ TEST_F(RayRenderPlanTest, HybridScreenFirstOverridesKeepCurrentReceiptsAndIndepe
                 SCOPED_TRACE(viewIndex);
                 auto& view = *views[viewIndex];
                 const auto& currentSettings = viewIndex == 0 ? settings : secondSettings;
-                renderer::RenderPassHandles handles;
-                rendering.BindPassHandles(view, handles);
+                rendering.PrepareViewResources(view);
                 renderer::RenderViewInputs context{{}, {device, resources, camera, currentSettings,
-                    outputs[viewIndex], ~0u, handles}};
+                    outputs[viewIndex], ~0u}};
                 renderer::RenderPassOutputs passOutputs;
                 context.experimentalFeaturesEnabled = true;
                 context.renderInputs = scene;
@@ -190,7 +189,7 @@ TEST_F(RayRenderPlanTest, HybridScreenFirstOverridesKeepCurrentReceiptsAndIndepe
                 // SSR パスが省略された場合、Engine が先に設定した有効フラグを引き継がない。
                 view.pipeline.Blackboard().Set(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED, true);
                 renderer::PrepareAdvancedConstants(context, view, {});
-                const auto initial = renderer::PrepareViewRenderPlan(resources, device, currentSettings, view, {shared, handles}, {true, RayTracingRenderExtensions()});
+                const auto initial = renderer::PrepareViewRenderPlan(resources, device, currentSettings, view, {shared}, {true, RayTracingRenderExtensions()});
                 ASSERT_TRUE(initial.IsValid());
                 const auto previousReflectionFrame = renderer::RayTracingView(view).reflection.reconstruction.lastFrameStamp;
                 const auto previousReflectionSurface = renderer::RayTracingView(view).reflection.reconstruction.surfaceReadIndex;
@@ -352,12 +351,10 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
         renderer::Camera camera;
         camera.m_backgroundColor = {1, 2, 3, 1};
         renderer::Camera sceneCamera;
-        renderer::RenderPassHandles handles;
-        renderer::RenderPassHandles sceneHandles;
-        renderer::RenderViewInputs context{{}, {device, resources, camera, settings, gameOutput, ~0u, handles}};
+        renderer::RenderViewInputs context{{}, {device, resources, camera, settings, gameOutput, ~0u}};
         renderer::RenderPassOutputs outputs;
         renderer::RenderViewInputs sceneContext{{}, {device, resources, sceneCamera, sceneSettings,
-            sceneOutput, ~0u, sceneHandles}};
+            sceneOutput, ~0u}};
         context.experimentalFeaturesEnabled = true;
         sceneContext.experimentalFeaturesEnabled = true;
         context.renderInputs = scene;
@@ -376,8 +373,8 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
             device.BeginFrame();
             ASSERT_TRUE(rendering.PrepareView(sceneView, device, sceneOutput, sceneSettings));
             ASSERT_TRUE(rendering.PrepareView(gameView, device, gameOutput, settings));
-            rendering.BindPassHandles(sceneView, sceneHandles);
-            rendering.BindPassHandles(gameView, handles);
+            rendering.PrepareViewResources(sceneView);
+            rendering.PrepareViewResources(gameView);
             sceneContext.iblIrradiance = sceneContext.iblPrefilter = probeTexture;
             context.iblIrradiance = context.iblPrefilter = probeTexture;
             const float bakedIntensity = frame >= 2 ? 1.0f : 0.0f;
@@ -393,7 +390,7 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
             EXPECT_EQ(preparedProbeViews, 2u);
             EXPECT_FALSE(context.weatherAltersSurfaces);
             ++scene->snapshotSerial;
-            const auto requestedPlan = renderer::PrepareViewRenderPlan(resources, device, settings, gameView, {shared, handles}, {true, RayTracingRenderExtensions()});
+            const auto requestedPlan = renderer::PrepareViewRenderPlan(resources, device, settings, gameView, {shared}, {true, RayTracingRenderExtensions()});
             ASSERT_TRUE(requestedPlan.IsValid());
             renderer::BuildViewPipeline(gameView.pipeline, context, gameView, shared, {}, WithRayTracing());
             ASSERT_EQ(gameView.renderPlan.effectiveMode, renderer::RenderMode::PATH_TRACING);
@@ -436,7 +433,7 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
             renderer::PrepareAdvancedConstants(context, gameView, input);
             EXPECT_FALSE(renderer::PrepareRayPathView(context, gameView, shared));
             EXPECT_FALSE(renderer::RayTracingView(gameView).pathPrepared);
-            const auto fallback = renderer::PrepareViewRenderPlan(resources, device, settings, gameView, {shared, handles}, {true, RayTracingRenderExtensions()});
+            const auto fallback = renderer::PrepareViewRenderPlan(resources, device, settings, gameView, {shared}, {true, RayTracingRenderExtensions()});
             EXPECT_EQ(fallback.effectiveMode, renderer::RenderMode::RASTER);
             EXPECT_EQ(settings.modeRequest.mode, renderer::RenderMode::PATH_TRACING);
         }
@@ -476,9 +473,9 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
             resources.Lifetime().AdvanceFrame();
             device.BeginFrame();
             ASSERT_TRUE(rendering.PrepareView(gameView, device, gameOutput, settings));
-            rendering.BindPassHandles(gameView, handles);
+            rendering.PrepareViewResources(gameView);
             renderer::PrepareAdvancedConstants(context, gameView, input);
-            ASSERT_TRUE(renderer::PrepareViewRenderPlan(resources, device, settings, gameView, {shared, handles}, {true, RayTracingRenderExtensions()}).IsValid());
+            ASSERT_TRUE(renderer::PrepareViewRenderPlan(resources, device, settings, gameView, {shared}, {true, RayTracingRenderExtensions()}).IsValid());
             renderer::BuildViewPipeline(gameView.pipeline, context, gameView, shared, {}, WithRayTracing());
             ASSERT_EQ(gameView.renderPlan.effectiveMode, renderer::RenderMode::PATH_TRACING);
             EXPECT_EQ(renderer::RayTracingView(gameView).path.constantsData.emitterCount, 2u);
@@ -583,16 +580,15 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
         shared.defaultPSO = state;
         shared.postprocPSO = state;
         postProcessRes.compositeShader = shader;
-        renderer::RenderPassHandles planHandles;
         settings.modeRequest.mode = renderer::RenderMode::HYBRID;
         settings.modeRequest.rayReflection = true;
-        const auto planA = renderer::PrepareViewRenderPlan(resources, device, settings, viewA, {shared, planHandles}, {false, RayTracingRenderExtensions()});
+        const auto planA = renderer::PrepareViewRenderPlan(resources, device, settings, viewA, {shared}, {false, RayTracingRenderExtensions()});
         ASSERT_TRUE(planA.IsValid());
         EXPECT_EQ(planA.requestedMode, renderer::RenderMode::HYBRID);
         EXPECT_EQ(planA.effectiveMode, renderer::RenderMode::RASTER);
         EXPECT_FALSE(planA.NeedsRayScene());
         settings.modeRequest.mode = renderer::RenderMode::PATH_TRACING;
-        const auto planB = renderer::PrepareViewRenderPlan(resources, device, settings, viewB, {shared, planHandles}, {false, RayTracingRenderExtensions()});
+        const auto planB = renderer::PrepareViewRenderPlan(resources, device, settings, viewB, {shared}, {false, RayTracingRenderExtensions()});
         ASSERT_TRUE(planB.IsValid());
         EXPECT_EQ(planB.requestedMode, renderer::RenderMode::PATH_TRACING);
         EXPECT_EQ(viewA.renderPlan.requestedMode, renderer::RenderMode::HYBRID);
@@ -626,8 +622,7 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
         EXPECT_FLOAT_EQ(viewA.prevViewProjection.m[0][0], 2.0f);
 
         renderer::Camera camera;
-        renderer::RenderPassHandles handles;
-        renderer::RenderViewInputs context{{}, {device, resources, camera, settings, outputB, ~0u, handles}};
+        renderer::RenderViewInputs context{{}, {device, resources, camera, settings, outputB, ~0u}};
         renderer::RenderPassOutputs outputs;
         context.width = viewA.width;
         context.height = viewA.height;
@@ -767,7 +762,7 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
             ASSERT_TRUE(renderer::RayTracingShared(shared).pathShader.IsValid() && renderer::RayTracingShared(shared).pathResolveShader.IsValid());
             ASSERT_TRUE(shared.copyColorShader.IsValid());
             stages.clear();
-            const auto initialPathPlan = renderer::PrepareViewRenderPlan(resources, device, settings, viewA, {shared, handles}, {true, RayTracingRenderExtensions()});
+            const auto initialPathPlan = renderer::PrepareViewRenderPlan(resources, device, settings, viewA, {shared}, {true, RayTracingRenderExtensions()});
             ASSERT_TRUE(initialPathPlan.IsValid());
             renderer::BuildViewPipeline(viewA.pipeline, context, viewA, shared, {}, extensions);
             ASSERT_EQ(viewA.renderPlan.effectiveMode, renderer::RenderMode::PATH_TRACING);
@@ -818,7 +813,7 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
             ASSERT_TRUE(rendering.PrepareView(viewA, device, outputA, settings));
             EXPECT_FALSE(renderer::RayTracingView(viewA).path.gpu.ready);
             EXPECT_FALSE(renderer::RayTracingView(viewA).pathCovered);
-            EXPECT_EQ(renderer::PrepareViewRenderPlan(resources, device, settings, viewA, {shared, handles}, {true, RayTracingRenderExtensions()}).effectiveMode,
+            EXPECT_EQ(renderer::PrepareViewRenderPlan(resources, device, settings, viewA, {shared}, {true, RayTracingRenderExtensions()}).effectiveMode,
                 renderer::RenderMode::RASTER);
             viewA.pipeline.BeginBuild();
             const auto rasterHdr = viewA.hdr;
@@ -838,7 +833,7 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
             EXPECT_FALSE(renderer::RayTracingShared(shared).pathResolveShader.IsValid());
             EXPECT_EQ(viewA.hdr, rasterHdr);
             EXPECT_NE(resources.Get(rasterHdr), nullptr);
-            const auto disabledPlan = renderer::PrepareViewRenderPlan(resources, device, settings, viewA, {shared, handles}, {false, RayTracingRenderExtensions()});
+            const auto disabledPlan = renderer::PrepareViewRenderPlan(resources, device, settings, viewA, {shared}, {false, RayTracingRenderExtensions()});
             EXPECT_TRUE(disabledPlan.IsValid());
             EXPECT_EQ(disabledPlan.fallbackReason, renderer::RenderPlanReason::DEVELOPER_MODE_REQUIRED);
             EXPECT_EQ(disabledPlan.effectiveMode, renderer::RenderMode::RASTER);

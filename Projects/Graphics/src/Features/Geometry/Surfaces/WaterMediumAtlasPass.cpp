@@ -4,10 +4,10 @@
 /// @date    2026-12-07
 #include "WaterDrawResources.hpp"
 #include "WaterMediumViewState.hpp"
+#include <Graphics/Frame/Passes/ViewVisibility.hpp>
 #include "WaterPatchDraw.hpp"
 #include <Graphics/Features/Geometry/Surfaces/WaterMediumAtlasPass.hpp>
 #include <Graphics/Frame/Passes/Blackboard/WaterBlackboardKeys.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
@@ -86,7 +86,7 @@ void DrawWaterBodyTile(const RenderViewInputs& ctx, RenderPassOutputs& out, cons
     const auto& body = job.body;
     const auto& input = job.input;
     Camera atlasCamera = BuildAtlasCamera(body, input.margin.vertical, worldMinY, worldMaxY);
-    handles.UpdateCamera(ctx, &atlasCamera);
+    handles.UpdateCamera(ViewVisibility{ctx}, ctx.settings.ssr.enabled, &atlasCamera);
     // アトラスの書き込みの設定 (水域の番号と、水深の上限) を定数バッファへ書き、描画範囲 (ビューポート) をその水域のタイルに絞る。
     const math::Vector4 capture{static_cast<float>(job.bodyIndex + 1u),
         (std::max)(input.medium.depthLimit, 0.0f), 0.0f, 0.0f};
@@ -96,7 +96,7 @@ void DrawWaterBodyTile(const RenderViewInputs& ctx, RenderPassOutputs& out, cons
 
     const bool connectedOcean = input.farOceanEnabled && input.constants.horizonWaveSeams.front().w > 0.0f;
     // 水面のパッチ (区画) ごとの描画を受け取り、描画コールを組み立てて提出する。カメラはアトラス用のものを使う。
-    VisitWaterPatchDraws(input, ctx, out,
+    VisitWaterPatchDraws(input, ViewVisibility{ctx}, out,
         {.countStatistics = connectedOcean, .cameraOverride = &atlasCamera, .viewportHeight = ctx.height, .lodCameraOverride = &ctx.camera},
         [&](auto vertexBuffer, const WaterRasterIndices& indices, const WaterCB& cb, auto instanceBuffer, uint32_t instanceCount, const WaterGpuDraw&) {
             ctx.resources.Update(handles.waterCB, &cb, sizeof(cb));
@@ -135,13 +135,13 @@ void WaterMediumAtlasPass::Execute(PassResources&, const RenderViewInputs& ctx, 
     if (medium.bodies.empty() || !view.waterMediumAtlasRT.IsValid() || !medium.table.IsValid()
         || !ctx.resources.Get(medium.table))
     {
-        WaterMediumViewState(ctx).Invalidate();
+        WaterMediumViewState(ViewCore{ctx}, WritePart<RenderViewResources>(ctx)).Invalidate();
         return;
     }
 
     const auto& handles = GetWaterDrawResources(ctx.resources);
     if (!handles.mediumAtlasShader.IsValid() || !handles.mediumAtlasPSO.IsValid()) {
-        WaterMediumViewState(ctx).Invalidate();
+        WaterMediumViewState(ViewCore{ctx}, WritePart<RenderViewResources>(ctx)).Invalidate();
         return;
     }
 
@@ -151,7 +151,7 @@ void WaterMediumAtlasPass::Execute(PassResources&, const RenderViewInputs& ctx, 
     ctx.commands.ClearDepth();
     const uint32_t tileResolution = medium.tileResolution;
     if (tileResolution == 0u) {
-        WaterMediumViewState(ctx).Invalidate();
+        WaterMediumViewState(ViewCore{ctx}, WritePart<RenderViewResources>(ctx)).Invalidate();
         return;
     }
 
@@ -159,21 +159,21 @@ void WaterMediumAtlasPass::Execute(PassResources&, const RenderViewInputs& ctx, 
     for (uint32_t bodyIndex = 0; bodyIndex < medium.bodies.size(); ++bodyIndex) {
         const auto& body = medium.bodies[bodyIndex];
         if (body.waterInputIndex >= sceneOwner->View().water.size()) {
-            WaterMediumViewState(ctx).Invalidate();
+            WaterMediumViewState(ViewCore{ctx}, WritePart<RenderViewResources>(ctx)).Invalidate();
             return;
         }
         const auto& input = sceneOwner->View().water[body.waterInputIndex];
         const float spanX = body.worldBoundsXZ.z - body.worldBoundsXZ.x;
         const float spanZ = body.worldBoundsXZ.w - body.worldBoundsXZ.y;
         if (!(spanX > 1.0e-4f) || !(spanZ > 1.0e-4f)) {
-            WaterMediumViewState(ctx).DisableExclusionOwner(body.waterInputIndex);
+            WaterMediumViewState(ViewCore{ctx}, WritePart<RenderViewResources>(ctx)).DisableExclusionOwner(body.waterInputIndex);
             continue;
         }
 
         float worldMinY = 0.0f;
         float worldMaxY = 0.0f;
         if (!ComputeWorldHeightRange(input, worldMinY, worldMaxY)) {
-            WaterMediumViewState(ctx).DisableExclusionOwner(body.waterInputIndex);
+            WaterMediumViewState(ViewCore{ctx}, WritePart<RenderViewResources>(ctx)).DisableExclusionOwner(body.waterInputIndex);
             continue;
         }
         DrawWaterBodyTile(ctx, out, handles, {body, input, bodyIndex, tileResolution}, worldMinY, worldMaxY);

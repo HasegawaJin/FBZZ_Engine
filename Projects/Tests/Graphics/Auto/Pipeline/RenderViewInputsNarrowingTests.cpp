@@ -8,7 +8,6 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/RHI/IRenderContext.hpp>
 #include <Graphics/RHI/IRenderResourceOperations.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
@@ -51,8 +50,7 @@ TEST(RenderViewInputsNarrowing, NarrowHandlesPointAtTheConstructedDevice) {
     r::ResourceManager resources(device);
     r::Camera camera;
     r::RenderSettings settings;
-    r::RenderPassHandles handles;
-    r::RenderViewInputs context{{}, {device, resources, camera, settings, {}, ~0u, handles}};
+    r::RenderViewInputs context{{}, {device, resources, camera, settings, {}, ~0u}};
     EXPECT_EQ(static_cast<const void*>(&context.commands), static_cast<const void*>(static_cast<r::IRenderContext*>(&device)));
     EXPECT_EQ(static_cast<const void*>(&context.info), static_cast<const void*>(static_cast<const r::IRendererInfo*>(&device)));
     EXPECT_EQ(static_cast<const void*>(&context.resourceOps),

@@ -85,7 +85,8 @@ std::shared_ptr<const RenderInputs> CollectShadowCasters(const RenderViewInputs&
         spatialSnapshot = candidates.snapshot;
     }
     const auto* validCandidates = candidates.snapshot ? &candidates : nullptr;
-    const ShadowCasterCollector collector(ctx, directionalUpdateMask, sortView, validCandidates, bakedCascadeBit, staticCascadeMask);
+    const ShadowViewParts view{ctx};
+    const ShadowCasterCollector collector(view, directionalUpdateMask, sortView, validCandidates, bakedCascadeBit, staticCascadeMask);
     collector.CollectStatic(casters);
     collector.CollectSkinned(casters);
     // 光源に近い順。Hi-Z が後続の遮蔽フラグメントを捨てられるようにする。
@@ -320,7 +321,7 @@ void ExecuteShadowPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
     // カスケード数 (最低 1、上限まで)。
     const int cascadeCount = std::clamp(ctx.Lighting().shadowCascadeCount, 1, kMaxShadowCascades);
     // 今フレーム更新するカスケードのビットマスク。遠いカスケードは毎フレームは更新しない、といった間引きに使う。
-    const uint32_t updateMask = shadow_visibility_detail::DirectionalUpdateMask(ctx);
+    const uint32_t updateMask = shadow_visibility_detail::DirectionalUpdateMask(ctx.Lighting());
     // 方向光の影を入れるアトラス (1 枚のテクスチャにカスケードのタイルを並べたもの)。
     const auto shadowAtlas = ctx.Res().Target(resname::SHADOW_MAP);
     ClearShadowAtlases(ctx, hasPunctualAtlas, shadowAtlas);

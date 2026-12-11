@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-31
 #include <Graphics/Features/Geometry/OutlineMaskResources.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Features/Geometry/Effects/TrailResources.hpp>
 #include <TestKit/TestKit.hpp>
 #include "../../../../Graphics/Fixtures/EmptyOwnerFixture.hpp"
@@ -71,7 +72,6 @@ protected:
     {
         renderer::Camera camera;
         renderer::RenderSettings settings;
-        renderer::RenderPassHandles handles;
         auto& particles = renderer_test::AcquireEmptyOwner<renderer::ParticleResources>(resources);
         particles.particleShader = resources.Shaders().Load("Particle.hlsl");
         particles.particleGpuShader = resources.Shaders().Load("ParticleGpu.hlsl");
@@ -81,7 +81,7 @@ protected:
         particles.particleGpuSortLocalCS = resources.Shaders().Load("ParticleLocal.hlsl");
         const uint32_t indices[]{0, 1, 2};
         particles.particleIB = resources.Buffers().CreateIndex(indices, 3);
-        scene::RenderViewInputs context(m_scene, {device, resources, camera, settings, {}, UINT32_MAX, handles});
+        scene::RenderViewInputs context(m_scene, {device, resources, camera, settings, {}, UINT32_MAX});
         renderer::RenderPassOutputs outputs;
         context.frameCount = m_frame;
         context.deltaTime = m_delta;
@@ -217,7 +217,6 @@ TEST_F(ParticleGpuOwnershipTest, DrawBudgetExhaustionDoesNotReopenBudgetOrSkipGp
     cpu.runtime.particles.resize(3);
 
     renderer::Camera camera;
-    renderer::RenderPassHandles handles;
     auto& particles = renderer_test::AcquireEmptyOwner<renderer::ParticleResources>(resources);
     particles.particleShader = resources.Shaders().Load("Particle.hlsl");
     particles.particleGpuShader = resources.Shaders().Load("ParticleGpu.hlsl");
@@ -244,7 +243,7 @@ TEST_F(ParticleGpuOwnershipTest, DrawBudgetExhaustionDoesNotReopenBudgetOrSkipGp
         settings.particles.budgetEnabled = test.enabled;
         settings.particles.budget = test.configured;
         for (const bool firstView : {true, false}) {
-            scene::RenderViewInputs context(m_scene, {m_device, resources, camera, settings, {}, UINT32_MAX, handles});
+            scene::RenderViewInputs context(m_scene, {m_device, resources, camera, settings, {}, UINT32_MAX});
             renderer::RenderPassOutputs outputs;
             context.frameCount = m_frame;
             context.deltaTime = m_delta;
@@ -343,14 +342,14 @@ TEST_F(ParticleGpuOwnershipTest, CpuBillboardDrawsPreserveQuadPayloadAndTrailBud
     renderer::RenderSettings settings;
     settings.particles.budgetEnabled = false;
     settings.selection.selectedObjects.push_back({object.GetID().index, object.GetID().generation});
-    renderer::RenderPassHandles handles;
+    auto& common = renderer_test::AcquireEmptyOwner<renderer::CommonRenderResources>(resources);
     auto& particles = renderer_test::AcquireEmptyOwner<renderer::ParticleResources>(resources);
     auto& outlineMask = renderer_test::AcquireEmptyOwner<renderer::OutlineMaskResources>(resources);
     particles.particleShader = resources.Shaders().Load("Particle.hlsl");
     outlineMask.selectionMaskParticleShader = resources.Shaders().Load("ParticleSelection.hlsl");
     const auto pso = resources.Pipelines().Create({});
     particles.particlePSO = particles.particleAlphaPSO = particles.particlePremultipliedPSO = outlineMask.selectionMaskPso = pso;
-    handles.objectCB = resources.Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
+    common.objectCB = resources.Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
     std::vector<uint32_t> indices;
     constexpr auto QUAD_LIMIT = static_cast<uint32_t>(renderer::kMaxParticleDraw);
     indices.reserve(QUAD_LIMIT * 6);
@@ -359,7 +358,7 @@ TEST_F(ParticleGpuOwnershipTest, CpuBillboardDrawsPreserveQuadPayloadAndTrailBud
         indices.insert(indices.end(), {first, first + 1, first + 2, first + 2, first + 1, first + 3});
     }
     particles.particleIB = resources.Buffers().CreateIndex(indices.data(), static_cast<uint32_t>(indices.size()));
-    scene::RenderViewInputs context(m_scene, {m_device, resources, camera, settings, {}, UINT32_MAX, handles});
+    scene::RenderViewInputs context(m_scene, {m_device, resources, camera, settings, {}, UINT32_MAX});
     renderer::RenderPassOutputs outputs;
     context.frameCount = m_frame;
     context.deltaTime = m_delta;
@@ -431,7 +430,6 @@ TEST_F(ParticleGpuOwnershipTest, ReplayedParticleSnapshotSortsBillboardsAndRibbo
     auto& resources = *m_resources;
     // 描く順を頂点バッファの中身で確かめるため、インスタンス描画のシェーダーを持たない空の持ち主で始める。
     renderer_test::AcquireEmptyOwner<renderer::ParticleResources>(resources);
-    renderer::RenderPassHandles handles;
     auto& particles = renderer_test::AcquireEmptyOwner<renderer::ParticleResources>(resources);
     auto& trails = renderer_test::AcquireEmptyOwner<renderer::TrailResources>(resources);
     particles.particleShader = resources.Shaders().Load("Particle.hlsl");
@@ -463,7 +461,7 @@ TEST_F(ParticleGpuOwnershipTest, ReplayedParticleSnapshotSortsBillboardsAndRibbo
     const auto checkView = [&](float cameraX, float expectedParticleX) {
         renderer::Camera camera;
         camera.m_position = {cameraX, 0, 5};
-        scene::RenderViewInputs context(m_scene, {m_device, resources, camera, settings, {}, UINT32_MAX, handles});
+        scene::RenderViewInputs context(m_scene, {m_device, resources, camera, settings, {}, UINT32_MAX});
         renderer::RenderPassOutputs outputs;
         context.frameCount = m_frame;
         context.deltaTime = m_delta;

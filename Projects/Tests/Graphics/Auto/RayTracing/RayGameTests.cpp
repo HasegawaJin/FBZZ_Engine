@@ -22,7 +22,6 @@
 #include <Graphics/Features/RayTracing/Passes/RayPathTracePass.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #define WIN32_LEAN_AND_MEAN
@@ -301,9 +300,8 @@ protected:
         renderer::RayTracingShared(shared).gameReconstructionShader = m_shader;
         shared.copyColorShader = m_copy;
         postProcessRes.compositeShader = m_copy;
-        renderer::RenderPassHandles handles;
-        rendering.BindPassHandles(view, handles);
-        renderer::RenderViewInputs context{{}, {device, *m_resources, camera, settings, m_target, ~0u, handles}};
+        rendering.PrepareViewResources(view);
+        renderer::RenderViewInputs context{{}, {device, *m_resources, camera, settings, m_target, ~0u}};
         renderer::RenderPassOutputs outputs;
         context.experimentalFeaturesEnabled = true;
         context.renderInputs = std::move(scene);
@@ -314,7 +312,7 @@ protected:
         context.Lighting().lightData.lightColor = {1, 1, 1};
         context.Lighting().lightData.lightIntensity = 1;
         renderer::PrepareAdvancedConstants(context, view, {});
-        const auto plan = renderer::PrepareViewRenderPlan(*m_resources, device, settings, view, {shared, handles}, {context.experimentalFeaturesEnabled, RayTracingRenderExtensions()});
+        const auto plan = renderer::PrepareViewRenderPlan(*m_resources, device, settings, view, {shared}, {context.experimentalFeaturesEnabled, RayTracingRenderExtensions()});
         if (!plan.IsValid()) {
             return nullptr;
         }

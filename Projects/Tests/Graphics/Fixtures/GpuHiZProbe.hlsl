@@ -9,7 +9,7 @@ cbuffer ProbeConstants : register(b0)
     float g_depth;
     uint g_probeIndex;
     uint g_readPyramid;
-    uint g_padding;
+    float g_centerY; ///< 判定する球の中心の NDC の Y。0 ならビューポートの中央。
 };
 
 cbuffer BindlessIndicesConstants : register(b14)
@@ -37,8 +37,11 @@ ProbeVertex VSMain(uint vertex : SV_VertexID)
             output.value = pyramid[g_probeIndex];
         } else {
             const float4x4 identity = float4x4(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
-            output.value = OccludedByHiZRegion(float3(0, 0, g_depth), 0.05f, identity,
-                uint2(37, 9), uint4(g_probeIndex, 0, 18, 9), g_readPyramid == 3, pyramid) ? 1.0 : 0.0;
+            // 2/3: ビューポートや遠平面と交わる候補を残す (通常 Z / Reversed-Z)。4/5: このビューに描かれる部分だけで判定する。
+            const bool reversedZ = g_readPyramid == 3 || g_readPyramid == 5;
+            const bool clipToView = g_readPyramid >= 4;
+            output.value = OccludedByHiZRegion(float3(0, g_centerY, g_depth), 0.05f, identity,
+                uint2(37, 9), uint4(g_probeIndex, 0, 18, 9), reversedZ, clipToView, pyramid) ? 1.0 : 0.0;
         }
     }
     return output;

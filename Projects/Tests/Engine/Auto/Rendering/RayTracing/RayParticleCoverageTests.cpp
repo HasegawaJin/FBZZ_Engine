@@ -205,7 +205,6 @@ protected:
     scene::Scene m_scene;
     renderer::Camera m_camera;
     renderer::RenderSettings m_settings;
-    renderer::RenderPassHandles m_handles;
     std::string m_materialPath;
     bool m_assetInitialized = false;
 
@@ -282,13 +281,13 @@ protected:
 
     renderer::RenderEnvironmentInput Environment(fbzz::LayerMask mask = fbzz::Layer::Mask(3))
     {
-        scene::RenderViewInputs ctx(m_scene, {m_renderer, m_resources, m_camera, m_settings, {}, mask, m_handles});
+        scene::RenderViewInputs ctx(m_scene, {m_renderer, m_resources, m_camera, m_settings, {}, mask});
         return scene::ExtractRenderEnvironment(ctx);
     }
 
     renderer::EffectRenderInputs Particles(fbzz::LayerMask mask = fbzz::Layer::Mask(3))
     {
-        scene::RenderViewInputs ctx(m_scene, {m_renderer, m_resources, m_camera, m_settings, {}, mask, m_handles});
+        scene::RenderViewInputs ctx(m_scene, {m_renderer, m_resources, m_camera, m_settings, {}, mask});
         renderer::RenderPassOutputs ctxOutputs;
         ctx.frameCount = FRAME;
         renderer::EffectRenderInputs output;

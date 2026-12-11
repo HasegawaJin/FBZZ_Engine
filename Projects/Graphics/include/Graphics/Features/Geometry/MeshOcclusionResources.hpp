@@ -11,7 +11,6 @@
 namespace fbzz::renderer {
 
 class ResourceManager;
-struct RenderPassHandles;
 
 /// @brief 遮蔽用の深度パスと、メッシュの GPU 遮蔽判定が使うシェーダー・定数バッファ・候補バッファ。使う直前に作る。
 /// @note 寿命は ResourceLifetime::AcquireOwnedSystem が管理し、作成・解放は IGpuResourceOwner のフックで行う。

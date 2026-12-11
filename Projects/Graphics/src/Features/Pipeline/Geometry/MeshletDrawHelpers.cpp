@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-10
 #include <Graphics/Frame/Constants/PostProcessConstantsCB.hpp>
+#include <Graphics/Frame/Passes/ViewCore.hpp>
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include "MeshletDrawInternal.hpp"
 #include <Graphics/Features/Pipeline/Geometry/MeshletDrawHelpers.hpp>
@@ -345,17 +346,17 @@ bool TryPrepareMeshletDraw(ResourceManager& resources, const IRendererInfo& info
 
 namespace {
 
-bool QueueCompactedMeshletDraw(const RenderViewInputs& ctx, const DrawCall& draw, MeshletDrawPass pass,
+bool QueueCompactedMeshletDraw(const ViewCore& core, const DrawCall& draw, MeshletDrawPass pass,
     const DrawCall& fallback, const MeshletClusterInstances* instances)
 {
     // GPU 側で「見えるメッシュレットだけ」を選び出し (コンパクション)、その数だけ間接描画 (描く数を GPU が決める描画) する、2 段の処理を積む。
     // 手順: (1) リセット用の Compute で出力をクリア、(2) 選別用の Compute でメッシュレットごとに可視判定して ID と数を書く、(3) その結果で描画。
     // 失敗した (false) 場合、呼び出し側は選別なしで描く。
     FBZZ_PROFILE_SCOPE("Meshlet::Compact");
-    auto& resources = ctx.resources;
+    auto& resources = core.Resources();
     auto& state = StateFor(resources);
     // GPU が間接描画に対応していない、または候補が少なすぎる (32 未満) ときは、選別の費用に見合わないので使わない。
-    if (!ctx.info.SupportsIndirectDraw() || (!instances && draw.meshGroupCountX < 32u)) {
+    if (!core.Info().SupportsIndirectDraw() || (!instances && draw.meshGroupCountX < 32u)) {
         return false;
     }
     // 選別の対象になるメッシュレットの数 (インスタンスがあれば掛け算)。
@@ -403,11 +404,11 @@ bool QueueCompactedMeshletDraw(const RenderViewInputs& ctx, const DrawCall& draw
     DrawCall indirect = draw;
     indirect.meshletSelection = ids;
     indirect.indirectArguments = args;
-    gpu_cull_detail::SubmitCullDraw(ctx.commands, resources, compact, indirect, fallback, &reset);
+    gpu_cull_detail::SubmitCullDraw(core.Commands(), resources, compact, indirect, fallback, &reset);
     return true;
 }
 
-void CountMeshletDraw(const RenderViewInputs& ctx, RenderPassOutputs& out, const DrawCall& draw, MeshletDrawPass pass)
+void CountMeshletDraw(const ViewCore& core, RenderPassOutputs& out, const DrawCall& draw, MeshletDrawPass pass)
 {
     // 描画の統計 (描画命令数・頂点数・三角形数、または影用の数) を加算する。
     if (pass == MeshletDrawPass::GBUFFER) {
@@ -422,57 +423,57 @@ void CountMeshletDraw(const RenderViewInputs& ctx, RenderPassOutputs& out, const
 
 } // namespace
 
-ResourceHandle<ConstantBufferTag> MeshletWindFrame(const RenderViewInputs& ctx)
+ResourceHandle<ConstantBufferTag> MeshletWindFrame(const ViewCore& core)
 {
     // メッシュレット描画で風の揺れに使う時間の定数バッファを返す。フレームごとに 1 回だけ時間を書き込み、同じフレームの描画で共有する。
-    auto& resources = ctx.resources;
+    auto& resources = core.Resources();
     auto& state = StateFor(resources);
     if (!state.windFrame.IsValid()) {
         state.windFrame = resources.Buffers().CreateConstant(sizeof(PostProcCB));
     }
     if (state.windFrame.IsValid() && state.windFrameStamp != resources.Lifetime().FrameStamp()) {
         PostProcCB wind{};
-        wind.time = ctx.time;
+        wind.time = core.PassInputs().time;
         resources.Update(state.windFrame, &wind, sizeof(wind));
         state.windFrameStamp = resources.Lifetime().FrameStamp();
     }
     return state.windFrame;
 }
 
-void SubmitMeshletDraw(const RenderViewInputs& ctx, RenderPassOutputs& out, const DrawCall& draw, MeshletDrawPass pass)
+void SubmitMeshletDraw(const ViewCore& core, RenderPassOutputs& out, const DrawCall& draw, MeshletDrawPass pass)
 {
     // メッシュレットの描画を送る。GPU 側の選別が使えればそれを積み、使えなければ通常の描画として送る (GBuffer か影かで統計の数え方が異なる)。
-    if (QueueCompactedMeshletDraw(ctx, draw, pass, draw, nullptr)) {
-        CountMeshletDraw(ctx, out, draw, pass);
+    if (QueueCompactedMeshletDraw(core, draw, pass, draw, nullptr)) {
+        CountMeshletDraw(core, out, draw, pass);
     }
     else if (pass == MeshletDrawPass::GBUFFER) {
-        SubmitCounted(ViewCore{ctx}, out, draw);
+        SubmitCounted(core, out, draw);
     }
     else {
-        SubmitCountedShadow(ViewCore{ctx}, out, draw);
+        SubmitCountedShadow(core, out, draw);
     }
 }
 
-bool TrySubmitInstancedClusterDraw(const RenderViewInputs& ctx, RenderPassOutputs& out, const MeshletDrawRequest& request, const DrawCall& indexedDraw)
+bool TrySubmitInstancedClusterDraw(const ViewCore& core, RenderPassOutputs& out, const MeshletDrawRequest& request, const DrawCall& indexedDraw)
 {
     const auto& item = request.item;
     const auto& instances = *request.instances;
     // 同じメッシュを多数並べたインスタンス (木々など) を、クラスター単位で GPU が選別して描く。使えない条件では false を返し、呼び出し側が通常の描画を行う。
     // 一時メモリを抑えるため、クラスター数 x インスタンス数の組み合わせが大きすぎるときは、この経路を使わず、既存の常駐メッシュの描画を保つ。
     constexpr uint32_t MAX_PAIR_CANDIDATES = 512u * 1024u;
-    if (!item.Geometry().clusterLod || !instances.capacity || !ctx.info.SupportsIndirectDraw()
+    if (!item.Geometry().clusterLod || !instances.capacity || !core.Info().SupportsIndirectDraw()
         || !instances.rows.IsValid() || !instances.ids.IsValid()
         || item.Geometry().clusterLod->meshletCount > MAX_PAIR_CANDIDATES / instances.capacity) {
         return false;
     }
     auto draw = indexedDraw;
-    if (!TryPrepareMeshletDraw(ctx.resources, ctx.info, ctx.resourceOps, request, draw)) {
+    if (!TryPrepareMeshletDraw(core.Resources(), core.Info(), core.ResourceOps(), request, draw)) {
         return false;
     }
-    if (!QueueCompactedMeshletDraw(ctx, draw, request.pass, indexedDraw, &instances)) {
+    if (!QueueCompactedMeshletDraw(core, draw, request.pass, indexedDraw, &instances)) {
         return false;
     }
-    CountMeshletDraw(ctx, out, indexedDraw, request.pass);
+    CountMeshletDraw(core, out, indexedDraw, request.pass);
     return true;
 }
 

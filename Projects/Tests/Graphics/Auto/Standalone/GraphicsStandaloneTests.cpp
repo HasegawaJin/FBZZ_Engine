@@ -550,8 +550,7 @@ TEST_F(GraphicsStandaloneTest, GpuProfilerKeepsPhysicalSubmissionAndViewPlanProv
         ASSERT_TRUE(output.IsValid());
         renderer::Camera camera;
         renderer::RenderSettings settings;
-        renderer::RenderPassHandles handles;
-        renderer::RenderViewInputs context{{}, {device, resources, camera, settings, output, ~0u, handles}};
+        renderer::RenderViewInputs context{{}, {device, resources, camera, settings, output, ~0u}};
         renderer::RenderPassOutputs outputs;
         renderer::RenderPipeline first, second;
         renderer::RenderPassCapture capture;
@@ -898,12 +897,11 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
         shared.defaultPSO = state;
         shared.postprocPSO = state;
         postProcessRes.compositeShader = shader;
-        renderer::RenderPassHandles planHandles;
-        const auto planA = renderer::PrepareViewRenderPlan(resources, device, settings, viewA, {shared, planHandles});
+        const auto planA = renderer::PrepareViewRenderPlan(resources, device, settings, viewA, {shared});
         ASSERT_TRUE(planA.IsValid());
         EXPECT_EQ(planA.requestedMode, renderer::RenderMode::RASTER);
         EXPECT_EQ(planA.effectiveMode, renderer::RenderMode::RASTER);
-        const auto planB = renderer::PrepareViewRenderPlan(resources, device, settings, viewB, {shared, planHandles});
+        const auto planB = renderer::PrepareViewRenderPlan(resources, device, settings, viewB, {shared});
         ASSERT_TRUE(planB.IsValid());
         EXPECT_EQ(planB.requestedMode, renderer::RenderMode::RASTER);
         EXPECT_EQ(viewA.renderPlan.requestedMode, renderer::RenderMode::RASTER);
@@ -933,8 +931,7 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
 
         // ホスト拡張の挿入順と露出・ポスト処理の順序は移設で変えない。
         renderer::Camera camera;
-        renderer::RenderPassHandles handles;
-        renderer::RenderViewInputs context{{}, {device, resources, camera, settings, outputB, ~0u, handles}};
+        renderer::RenderViewInputs context{{}, {device, resources, camera, settings, outputB, ~0u}};
         renderer::RenderPassOutputs outputs;
         context.width = viewA.width;
         context.height = viewA.height;
@@ -1001,7 +998,7 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
         extensions.overlayDebug = [&](const char*) { stages.push_back("overlay"); };
         extensions.ui = [&]() { stages.push_back("ui"); };
         const auto preparedPlan = renderer::PrepareViewRenderPlan(
-            resources, device, settings, viewA, {shared, planHandles});
+            resources, device, settings, viewA, {shared});
         ASSERT_TRUE(preparedPlan.IsValid());
         renderer::BuildViewPipeline(viewA.pipeline, context, viewA, shared, {}, extensions);
         EXPECT_EQ(stages, (std::vector<std::string>{"begin", "setup", "user", "user", "depth", "user", "overlay", "ui"}));
@@ -1026,19 +1023,19 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
         EXPECT_TRUE(viewA.needsUpscale);
         EXPECT_EQ(viewA.nativeWidth, 1280u);
         EXPECT_EQ(viewA.width, 640u);
-        auto scalePlan = renderer::PrepareViewRenderPlan(resources, device, settings, viewA, {shared, planHandles});
+        auto scalePlan = renderer::PrepareViewRenderPlan(resources, device, settings, viewA, {shared});
         EXPECT_FALSE(scalePlan.IsValid());
         shared.copyColorShader = shader;
-        scalePlan = renderer::PrepareViewRenderPlan(resources, device, settings, viewA, {shared, planHandles});
+        scalePlan = renderer::PrepareViewRenderPlan(resources, device, settings, viewA, {shared});
         EXPECT_TRUE(scalePlan.IsValid());
         resources.Release(viewA.upscaleSrc);
-        scalePlan = renderer::PrepareViewRenderPlan(resources, device, settings, viewA, {shared, planHandles});
+        scalePlan = renderer::PrepareViewRenderPlan(resources, device, settings, viewA, {shared});
         EXPECT_FALSE(scalePlan.IsValid());
         EXPECT_EQ(scalePlan.failureReason, renderer::RenderPlanReason::RASTER_PIPELINE_UNAVAILABLE);
         renderer::BuildViewPipeline(viewA.pipeline, context, viewA, shared, {}, extensions);
         EXPECT_TRUE(viewA.pipeline.RegisteredPassNames().empty());
         ASSERT_TRUE(rendering.PrepareView(viewA, device, outputB, settings));
-        ASSERT_TRUE(renderer::PrepareViewRenderPlan(resources, device, settings, viewA, {shared, planHandles}).IsValid());
+        ASSERT_TRUE(renderer::PrepareViewRenderPlan(resources, device, settings, viewA, {shared}).IsValid());
         resources.Release(scaledOutput);
 
         const auto releasedHdr = viewA.hdr;

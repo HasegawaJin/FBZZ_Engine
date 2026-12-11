@@ -125,15 +125,16 @@ bool WaterDrawResources::IsDefaultAppearance(ResourceManager& resources, Resourc
     return cached->second;
 }
 
-void WaterDrawResources::UpdateCamera(const RenderViewInputs& ctx, const Camera* cameraOverride) const
+void WaterDrawResources::UpdateCamera(const ViewVisibility& view, bool ssrEnabled, const Camera* cameraOverride) const
 {
+    const RenderViewLayout& layout = view.core.Layout();
     // 水面のシェーダーに渡すカメラの定数 (ビュー・射影行列、逆行列、位置、クリップ距離など) を作って書き込む。メインのカメラとは別のカメラ (広域の媒質アトラスなど) を渡すこともできる。
-    const Camera& camera = cameraOverride ? *cameraOverride : ctx.camera;
+    const Camera& camera = cameraOverride ? *cameraOverride : view.core.GetCamera();
     WaterCameraCB data{};
     data.view = camera.GetViewMatrix();
     // 別カメラのときは TAA のジッターを付けない。付けると、別カメラで描いた画像が毎フレームずれてしまうため。
-    data.projection = MakeJitteredProjection(camera, cameraOverride ? 0.0f : ctx.taaJitterNdcX,
-        cameraOverride ? 0.0f : ctx.taaJitterNdcY);
+    data.projection = MakeJitteredProjection(camera, cameraOverride ? 0.0f : layout.taaJitterNdcX,
+        cameraOverride ? 0.0f : layout.taaJitterNdcY);
     data.viewProjection = data.projection * data.view;
     // 平行投影 (遠近感の無い投影) の逆行列は、対角成分を直接逆数にして求める。広い範囲を覆う平行投影は行列式が小さくなり、一般の逆行列の計算が「特異 (逆行列なし)」と誤判定するのを避けるため。
     if (cameraOverride && IsOrthographicProjection(camera.m_projection)) {
@@ -155,13 +156,14 @@ void WaterDrawResources::UpdateCamera(const RenderViewInputs& ctx, const Camera*
     // 別カメラで描くときはメインビューの画面空間反射と診断表示を適用しない。
     // 別カメラのときは、メインの画面の反射 (SSR: 画面に映っている物だけを使う反射) と診断表示を使わない。
     if (!cameraOverride) {
-        data.waterSsrEnabled = ctx.isDeferred && ctx.settings.ssr.enabled ? 1.0f : 0.0f;
-        if (ctx.settings.IsWireframe()) {
-            data.wireframeMode = ctx.settings.IsUnlit() ? 2.0f : 1.0f;
+        data.waterSsrEnabled = layout.isDeferred && ssrEnabled ? 1.0f : 0.0f;
+        const ViewMode viewMode = view.plan.viewMode;
+        if (viewMode == ViewMode::WireframeLit || viewMode == ViewMode::WireframeUnlit) {
+            data.wireframeMode = viewMode == ViewMode::WireframeUnlit ? 2.0f : 1.0f;
         }
     }
 
-    ctx.resources.Update(cameraCB, &data, sizeof(data));
+    view.core.Resources().Update(cameraCB, &data, sizeof(data));
 }
 
 bool WaterMediumPipelineResourcesReady(renderer::ResourceManager& resources)

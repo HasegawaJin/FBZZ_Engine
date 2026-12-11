@@ -15,33 +15,33 @@
 namespace fbzz::renderer {
 namespace {
 
-void ReplayParticleReactiveDraws(const RenderViewInputs& context,
+void ReplayParticleReactiveDraws(const ViewCore& core,
     ResourceHandle<ShaderTag> cpuShader, ResourceHandle<ShaderTag> gpuShader)
 {
     // 粒子の描画記録 (ブラックボード) をもとに、反応マスクを描き直す関数。マスクは、粒子がある画素で TAA (過去の絵との混ぜ合わせ) の影響を弱めるのに使う。
     // 本番描画と同じ板・同じ形を、マスク用のシェーダーへ差し替えて描く。
     // 記録が今のシーン・フレームのものでなければ、描き直さない。
-    if (!particle_draw::HasCurrentParticleDraws(context)) {
+    if (!particle_draw::HasCurrentParticleDraws(core)) {
         return;
     }
-    const auto& particles = ReadPart<ParticleResources>(context);
+    const auto& particles = core.Owner<ParticleResources>();
     const auto instanceShader = particles.particleCpuInstanceReactiveShader;
-    const auto sceneDepth = context.resources.RenderTargets().GetDepthTexture(context.Res().Target(resname::DECAL_DEPTH));
+    const auto sceneDepth = core.Resources().RenderTargets().GetDepthTexture(core.Res().Target(resname::DECAL_DEPTH));
     // マスクの描画命令に、速度のテクスチャと深度を足して提出する小さな関数 (ラムダ)。
     const auto submitMask = [&](DrawCall draw, const ParticleViewDraws::Bindings& bindings) {
         draw.textures[srv::PARTICLE_MOTION] = bindings.motionVectorTexture;
         draw.textures[srv::DEPTH] = sceneDepth;
-        context.commands.Submit(draw, context.resources);
+        core.Commands().Submit(draw, core.Resources());
     };
 
     // 本番描画と同じ形を加算し、重なった粒子ほどマスクを濃くする。
-    const auto& draws = context.Res().Blackboard(bbkey::PARTICLE_VIEW_DRAWS);
+    const auto& draws = core.Res().Blackboard(bbkey::PARTICLE_VIEW_DRAWS);
     for (const auto& record : draws.billboards) {
         const auto shader = record.instances.IsValid() ? instanceShader : cpuShader;
         if (!shader.IsValid()) {
             continue;
         }
-        submitMask(particle_draw::MakeParticleBillboardDraw(record, context, shader, particles.particlePSO), record.bindings);
+        submitMask(particle_draw::MakeParticleBillboardDraw(record, core, shader, particles.particlePSO), record.bindings);
     }
     if (!gpuShader.IsValid() || !particles.particleGpuPSO.IsValid()) {
         return;
@@ -50,7 +50,7 @@ void ReplayParticleReactiveDraws(const RenderViewInputs& context,
         if (!record.particleBuffer.IsValid() || record.drawCount <= 0) {
             continue;
         }
-        submitMask(particle_draw::MakeGpuParticleBillboardDraw(record, context, gpuShader, particles.particleGpuPSO), record.bindings);
+        submitMask(particle_draw::MakeGpuParticleBillboardDraw(record, core, gpuShader, particles.particleGpuPSO), record.bindings);
     }
 }
 
@@ -89,7 +89,7 @@ void ExecuteParticleReactivePass(const RenderViewInputs& ctx)
 
     renderer.SetRenderTarget(reactiveRT, resources);
     renderer.Clear({ 0.0f, 0.0f, 0.0f, 0.0f });
-    ReplayParticleReactiveDraws(ctx, cpuShader, gpuShader);
+    ReplayParticleReactiveDraws(ViewCore{ctx}, cpuShader, gpuShader);
     // DX12 は別の RT へ切り替えたときに初めて、この RT を読み取り状態へ戻す。TAA はその状態を前提に読む。
     renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
     reactiveValid = true;

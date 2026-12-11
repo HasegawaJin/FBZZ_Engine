@@ -48,7 +48,7 @@ protected:
     void CaptureSnapshot()
     {
         renderer::Camera camera;
-        scene::RenderViewInputs context(m_scene, {m_device, m_resources, camera, m_settings, {}, UINT32_MAX, m_handles});
+        scene::RenderViewInputs context(m_scene, {m_device, m_resources, camera, m_settings, {}, UINT32_MAX});
         context.renderInputs = std::make_shared<const renderer::RenderInputs>();
         context.frameCount = m_frame;
         renderer::ShadowBounds bounds;
@@ -66,7 +66,6 @@ protected:
     renderer::ResourceManager m_resources{m_device}; ///< 持ち主を置く ResourceManager。
     scene::Scene m_scene; ///< 方向ライトを持つ Scene。
     renderer::RenderSettings m_settings; ///< 影を有効にした描画設定。
-    renderer::RenderPassHandles m_handles; ///< 文脈へ渡すパスのハンドル。
     scene::EntityID m_light = scene::EntityID::INVALID; ///< 方向ライトの Entity。
     uint64_t m_frame = 10; ///< 現在のフレーム番号。
 };

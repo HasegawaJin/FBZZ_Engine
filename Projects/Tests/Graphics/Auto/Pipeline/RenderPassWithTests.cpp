@@ -11,7 +11,6 @@
 #include <Graphics/Frame/Passes/RenderPassWith.hpp>
 #include <Graphics/Frame/Passes/ViewCore.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <cstddef>
 #include <cstring>
@@ -133,7 +132,7 @@ static_assert(r::pass_part_detail::CountPartMembers<EmptyPlanPass::Plan>() == 0)
 class RenderPassWithTest : public ::testing::Test {
 protected:
     RenderPassWithTest()
-        : resources(device), context{{}, {device, resources, camera, settings, {}, ~0u, handles}}
+        : resources(device), context{{}, {device, resources, camera, settings, {}, ~0u}}
     {
         context.width = 16;
     }
@@ -142,7 +141,6 @@ protected:
     r::ResourceManager resources; ///< 持ち主の登録先。
     r::Camera camera; ///< 入力が借りるカメラ。
     r::RenderSettings settings; ///< 入力が借りる設定。
-    r::RenderPassHandles handles; ///< 入力が借りるハンドル表。
     r::RenderViewInputs context; ///< 検証に使う入力。
     r::RenderPassOutputs outputs; ///< Run の書き込み先。
 };

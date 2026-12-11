@@ -14,7 +14,6 @@
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Frame/Passes/RenderPassWith.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Frame/View/Camera.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <array>
@@ -127,7 +126,7 @@ void AddPasses(r::RenderPipeline& pipeline, std::index_sequence<I...>)
 class RenderPipelinePlanSkipTest : public ::testing::Test {
 protected:
     RenderPipelinePlanSkipTest()
-        : resources(device), context{{}, {device, resources, camera, settings, {}, ~0u, handles}}
+        : resources(device), context{{}, {device, resources, camera, settings, {}, ~0u}}
     {
         g_isEnabledCalls.fill(0);
         g_setupCalls.fill(0);
@@ -157,7 +156,6 @@ protected:
     r::ResourceManager resources; ///< 資源管理。
     r::Camera camera; ///< 入力が借りるカメラ。
     r::RenderSettings settings; ///< 入力が借りる設定。
-    r::RenderPassHandles handles; ///< 入力が借りるハンドル表。
     r::RenderViewInputs context; ///< 検証に使う入力。
     r::RenderPassOutputs outputs; ///< Run の書き込み先。
     r::RenderPipeline pipeline; ///< 検証するパイプライン (フレームをまたいで使う)。

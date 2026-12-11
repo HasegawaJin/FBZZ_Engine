@@ -4,18 +4,18 @@
 /// @date    2026-12-07
 #include "WaterMediumViewState.hpp"
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
-#include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Frame/Passes/Blackboard/WaterBlackboardKeys.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <algorithm>
+#include <cassert>
 #include <array>
 namespace fbzz::renderer {
 /// @brief このビューが、資源の準備後に、指定の水域を無効にしているかを返す。
 bool WaterMediumViewState::IsOwnerDisabled(uint64_t ownerKey) const
 {
     // 無効にした水域の鍵の一覧から、指定の鍵を探す。
-    const auto& disabled = ReadPart<RenderViewResources>(m_ctx).waterMedium.disabledOwnerKeys;
+    const auto& disabled = m_view.waterMedium.disabledOwnerKeys;
     return std::find(disabled.begin(), disabled.end(), ownerKey) != disabled.end();
 }
 
@@ -28,7 +28,7 @@ math::Vector4 WaterMediumViewState::ResolveHorizonRiverMedia(const RenderWaterIn
         return {};
     }
     std::array<float, 4> indices{};
-    const auto& bodies = ReadPart<RenderViewResources>(m_ctx).waterMedium.bodies;
+    const auto& bodies = m_view.waterMedium.bodies;
     for (uint32_t i = 0; i < bodies.size(); ++i) {
         const auto index = bodies[i].waterInputIndex;
         if (index >= scene.View().water.size()) {
@@ -53,7 +53,8 @@ math::Vector4 WaterMediumViewState::ResolveHorizonRiverMedia(const RenderWaterIn
 /// @brief 水域 1 つを、このビューの「安全側で無効にする水域」の一覧へ、重複なく加える。
 void WaterMediumViewState::DisableOwner(uint64_t ownerKey)
 {
-    auto& disabled = WritePart<RenderViewResources>(m_ctx).waterMedium.disabledOwnerKeys;
+    assert(m_writable && "DisableOwner は書き込める窓口 (非 const の RenderViewResources) で作ったときだけ呼べる");
+    auto& disabled = m_writable->waterMedium.disabledOwnerKeys;
     if (!IsOwnerDisabled(ownerKey)) {
         disabled.push_back(ownerKey);
     }
@@ -63,10 +64,10 @@ void WaterMediumViewState::DisableOwner(uint64_t ownerKey)
 void WaterMediumViewState::DisableExclusionOwners()
 {
     // 切り取り領域 (exclusions) を持つ水域を、すべて無効にする。
-    if (!m_ctx.renderInputs) {
+    if (!m_core.PassInputs().renderInputs) {
         return;
     }
-    for (const auto& input : m_ctx.renderInputs->View().water) {
+    for (const auto& input : m_core.PassInputs().renderInputs->View().water) {
         if (!input.medium.exclusions.empty()) {
             DisableOwner(input.medium.stableOwnerKey);
         }
@@ -76,12 +77,12 @@ void WaterMediumViewState::DisableExclusionOwners()
 /// @brief アトラスのタイルが作れなかった水域 1 つを無効にする。水域の番号が範囲外なら、切り取りを持つ水域をすべて無効にする。
 void WaterMediumViewState::DisableExclusionOwner(uint32_t waterInputIndex)
 {
-    if (!m_ctx.renderInputs || waterInputIndex >= m_ctx.renderInputs->View().water.size())
+    if (!m_core.PassInputs().renderInputs || waterInputIndex >= m_core.PassInputs().renderInputs->View().water.size())
     {
         DisableExclusionOwners();
         return;
     }
-    const auto& input = m_ctx.renderInputs->View().water[waterInputIndex];
+    const auto& input = m_core.PassInputs().renderInputs->View().water[waterInputIndex];
     if (!input.medium.exclusions.empty()) {
         DisableOwner(input.medium.stableOwnerKey);
     }
@@ -93,21 +94,24 @@ void WaterMediumViewState::Invalidate()
     // 媒質の描画を、このフレームでは使えない状態にする。無効の印を残し、媒質の表・水域の数・タイルの大きさ・水域の一覧を空にする。
     DisableExclusionOwners();
     // 計画 (waterMediumPlanned) は変えず、このフレームの失敗として記録する。読み手は IsWaterMediumActive() で読む。
-    m_ctx.Res().Blackboard(bbkey::WATER_MEDIUM_INVALIDATED) = true;
-    m_ctx.Res().Blackboard(bbkey::WATER_INTERFACE_INVALIDATED) = true;
-    WritePart<RenderViewResources>(m_ctx).waterMedium.ClearTable();
+    m_core.Res().Blackboard(bbkey::WATER_MEDIUM_INVALIDATED) = true;
+    m_core.Res().Blackboard(bbkey::WATER_INTERFACE_INVALIDATED) = true;
+    assert(m_writable && "Invalidate は書き込める窓口で作ったときだけ呼べる");
+    m_writable->waterMedium.ClearTable();
 }
 
-WaterMediumBindings WaterMediumBindings::Resolve(const RenderViewInputs& ctx)
+WaterMediumBindings WaterMediumBindings::Resolve(const ViewCore& core, const RenderViewResources& view,
+    const RenderWaterState& water, const RenderPassResourceAccess& access)
 {
     // 水の媒質を描画で使うのに必要な資源 (媒質の表とアトラスのテクスチャ) を取り出す。すべてそろっていれば ready を真にする。
     WaterMediumBindings bindings;
-    const auto mediumTable = ReadPart<RenderViewResources>(ctx).waterMedium.table;
-    bindings.ready = IsWaterMediumActive(ctx) && mediumTable.IsValid()
-        && ctx.resourceRegistry.Target(resname::WATER_MEDIUM_ATLAS).IsValid()
-        && ctx.resources.Get(mediumTable);
+    const auto mediumTable = view.waterMedium.table;
+    ResourceManager& resources = core.Resources();
+    bindings.ready = IsWaterMediumActive(water, access) && mediumTable.IsValid()
+        && access.resourceRegistry.Target(resname::WATER_MEDIUM_ATLAS).IsValid()
+        && resources.Get(mediumTable);
     if (bindings.ready) {
-        bindings.atlasTexture = ctx.resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::WATER_MEDIUM_ATLAS), 0);
+        bindings.atlasTexture = resources.RenderTargets().GetColorTexture(core.Res().Target(resname::WATER_MEDIUM_ATLAS), 0);
         bindings.ready = bindings.atlasTexture.IsValid();
     }
     return bindings;

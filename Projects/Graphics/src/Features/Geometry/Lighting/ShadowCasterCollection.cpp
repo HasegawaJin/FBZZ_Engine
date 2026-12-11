@@ -22,9 +22,9 @@
 
 namespace fbzz::renderer::shadow_detail {
 
-ShadowCasterCollector::ShadowCasterCollector(const RenderViewInputs& ctx, uint32_t updateMask, const math::Matrix4& sortView,
+ShadowCasterCollector::ShadowCasterCollector(const ShadowViewParts& view, uint32_t updateMask, const math::Matrix4& sortView,
     const spatial_detail::CandidateBatch* candidates, uint32_t bakedCascadeBit, uint32_t staticCascadeMask)
-    : m_ctx(ctx)
+    : m_view(view)
     , m_updateMask(updateMask)
     , m_sortView(sortView)
     , m_candidates(candidates)
@@ -59,7 +59,7 @@ struct ObjectShadowInfo {
 };
 
 /// @brief 物体のメッシュ項目 1 つから、影の描画 1 件ぶん (ShadowCaster) を組み立てる。
-ShadowCaster MakeShadowCaster(const RenderViewInputs& ctx, const RenderObject& object, const auto& item,
+ShadowCaster MakeShadowCaster(const ShadowViewParts& view, const RenderObject& object, const auto& item,
     bool skinned, const ObjectShadowInfo& info, bool cacheDirectional)
 {
     ShadowCaster caster;
@@ -76,7 +76,7 @@ ShadowCaster MakeShadowCaster(const RenderViewInputs& ctx, const RenderObject& o
     caster.skinned = skinned;
     // 影キャッシュ (静的な影を再利用する仕組み) の対象になるメッシュでも、このフレームに動いたものは、キャッシュではなく毎回描く影にだけ出す。
     // そのため、ワールド行列が前フレームと同じ (動いていない) ことを canCache の条件にしている。
-    const bool cachePunctual = info.punctualMask != 0 && ctx.staticPunctualShadowCache.atlas.IsValid();
+    const bool cachePunctual = info.punctualMask != 0 && view.state.staticPunctualShadowCache.atlas.IsValid();
     const bool canCache = (cacheDirectional || cachePunctual)
         && IsDirectionalShadowBakeMesh(object, item)
         && std::memcmp(&object.world, &object.previousWorld, sizeof(object.world)) == 0;
@@ -98,7 +98,7 @@ ShadowCaster MakeShadowCaster(const RenderViewInputs& ctx, const RenderObject& o
             : item.Geometry().deformedVertexBuffer;
     }
     // 頂点シェーダースキニングなら専用の影シェーダー、それ以外は通常の影シェーダー。
-    const auto& shadow = ReadPart<ShadowResources>(ctx);
+    const auto& shadow = view.visibility.core.Owner<ShadowResources>();
     caster.shader = vertexSkinning ? shadow.skinnedShadowShader : shadow.shadowShader;
     if (vertexSkinning) {
         caster.skinningCB = object.skinningPalette;
@@ -114,34 +114,36 @@ void ShadowCasterCollector::Collect(std::vector<ShadowCaster>& outCasters, bool 
     // 影を落とす物体 (caster) を、影の描画パスの前に集める本体。物体ごとに、どのカスケード・どの点光源の影に映るかをビットマスクで調べ、
     // 映るものだけを outCasters へ追加する。skinned で静的/スキンの別を指定する。
     // 保存しておいた値を、短い名前で取り出す。
-    const RenderViewInputs& ctx = m_ctx;
+    const ShadowViewParts& view = m_view;
+    const ViewCore& core = view.visibility.core;
+    const RenderLightingInput& lighting = core.PassInputs().Lighting();
     const uint32_t updateMask = m_updateMask;
     const math::Matrix4& sortView = m_sortView;
     const spatial_detail::CandidateBatch* candidates = m_candidates;
     // 候補が指定されていればその一覧、無ければシーン全体を調べる。
-    const auto& input = candidates ? *candidates->snapshot : SceneInput(ctx);
+    const auto& input = candidates ? *candidates->snapshot : SceneInput(core.PassInputs());
     // スキンメッシュ用の影シェーダーが無ければ描けないので、何も集めない。
-    if (skinned && !ReadPart<ShadowResources>(ctx).skinnedShadowShader.IsValid()) {
+    if (skinned && !core.Owner<ShadowResources>().skinnedShadowShader.IsValid()) {
         return;
     }
     // 物体 1 つを調べて、影を落とすメッシュ項目を outCasters へ足す関数 (ラムダ)。
     const auto collectObject = [&](const RenderObject& object) {
         // 指定した種類 (静的/スキン) と違う物体、このビューに映らない物体、影を落とさない設定の物体、色を描けない物体は対象外。
-        if (object.skinned != skinned || !MatchesView(ctx.cullingMask, object) || !object.castShadows || !object.colorEligible) {
+        if (object.skinned != skinned || !MatchesView(core.CullingMask(), object) || !object.castShadows || !object.colorEligible) {
             return;
         }
         // 物体を囲む境界球。半径が 0 以下なら境界が分からないとして扱う (hasBounds が false)。
-        const auto bounds = RenderBounds(ctx, object);
+        const auto bounds = RenderBounds(view.visibility.culling, object);
         const bool hasBounds = bounds.radius > 0.0f;
         // 描画距離の外にある物体は、影も落とさない。
-        if (hasBounds && !renderer::IsWithinDrawDistance(CullingView(ViewVisibility{ctx}),
-            { bounds.center, bounds.radius, DrawDistance(ctx, object) })) {
+        if (hasBounds && !renderer::IsWithinDrawDistance(CullingView(view.visibility),
+            { bounds.center, bounds.radius, DrawDistance(view.visibility.culling, object) })) {
             return;
         }
         // どのカスケード (方向光) と、どの点光源・スポットライトの影の範囲に入るかを、ビットマスクで求める。
         // どちらも 0 なら、どの影にも映らないので物体ごと対象外。
-        const uint32_t cascadeMask = shadow_visibility_detail::ComputeCascadeMask(ctx, updateMask, bounds, hasBounds);
-        const uint32_t punctualMask = shadow_visibility_detail::ComputePunctualMask(ctx, bounds, hasBounds);
+        const uint32_t cascadeMask = shadow_visibility_detail::ComputeCascadeMask(lighting, updateMask, bounds, hasBounds);
+        const uint32_t punctualMask = shadow_visibility_detail::ComputePunctualMask(lighting, bounds, hasBounds);
         if (cascadeMask == 0 && punctualMask == 0) {
             return;
         }
@@ -161,7 +163,7 @@ void ShadowCasterCollector::Collect(std::vector<ShadowCaster>& outCasters, bool 
                 continue;
             }
             // 影の描画 1 件ぶんの情報を集める。
-            outCasters.push_back(MakeShadowCaster(ctx, object, item, skinned,
+            outCasters.push_back(MakeShadowCaster(view, object, item, skinned,
                 { itemCascadeMask, punctualMask, depthKey, bounds, hasBounds }, m_staticCascadeMask != 0));
         }
     };

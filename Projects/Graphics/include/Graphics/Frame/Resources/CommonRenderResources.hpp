@@ -11,7 +11,6 @@
 namespace fbzz::renderer {
 
 class ResourceManager;
-struct RenderPassHandles;
 
 /// @brief 複数の機能が共有するフレーム共通の定数バッファ・既定の PSO・全画面コピーのシェーダーと、描画拡張の共有状態。
 /// @note 寿命は ResourceLifetime::AcquireOwnedSystem が管理し、作成・解放は IGpuResourceOwner のフックで行う。
@@ -41,9 +40,6 @@ struct CommonRenderResources final : IGpuResourceOwner {
     /// @return 作成または Reset による作り直しの後、最初に呼ばれたときだけ true。呼び出し側はフレームをまたぐ他のキャッシュを捨てる。
     /// @note GPU 資源が «増え続けていないか» をフレーム単位で見張る。描画は 1 フレームに 1 度だけ通る。
     FBZZ_GRAPHICS_API bool PrepareFrame(ResourceManager& resources);
-    /// @brief 描画パスへ渡す非所有ハンドルを書く。
-    /// @param[in,out] handles このビューの描画パスのハンドル。この持ち主が持つ分だけを書く。
-    FBZZ_GRAPHICS_API void Bind(RenderPassHandles& handles) const;
 
 private:
     bool m_recreated = false; ///< CreateResources の後、PrepareFrame がまだ報告していないか。

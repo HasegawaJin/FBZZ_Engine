@@ -5,6 +5,8 @@
 #include <Graphics/Features/Pipeline/Geometry/GeometryPipeline.hpp>
 #include <Graphics/Frame/Culling/GpuHiZ.hpp>
 #include <Graphics/Features/Pipeline/RenderPipeline.hpp>
+#include <Graphics/Frame/Passes/RenderPassWith.hpp>
+#include <Graphics/Frame/Passes/ViewVisibility.hpp>
 #include <Graphics/Features/Geometry/Surfaces/FiberRenderPass.hpp>
 #include <Graphics/Features/Geometry/Surfaces/TerrainRenderPass.hpp>
 #include <Graphics/Features/Geometry/Surfaces/WaterRenderPass.hpp>
@@ -58,29 +60,40 @@ public:
     }
 };
 
-class OcclusionHiZPass final : public IRenderPass {
+/// @brief 遮蔽深度から Hi-Z (階層的な深度) を作るパス。RenderPassWith で書いた。
+/// @note Plan は持たない (IsEnabled が遮蔽の状態という Plan にできない部品を読むので、毎フレーム評価する)。
+class OcclusionHiZPass final : public RenderPassWith<OcclusionHiZPass> {
 public:
+    /// @brief IsEnabled と記録 (Run) が読む部品。
+    struct Inputs {
+        const ViewCore& core; ///< 描画の記録・資源の管理器・遮蔽の準備が今の条件か。
+        const RenderViewLayout& layout; ///< Hi-Z の大きさと照合するビューの解像度。
+        const RenderOcclusionState& occlusion; ///< GPU 遮蔽が使えるか。
+    };
+
     std::string_view Name() const override { return BUILD_OCCLUSION_HIZ; }
-    bool IsEnabled(const RenderViewInputs& ctx) const override { return ctx.gpuOcclusionEnabled; }
-    void Setup(PassBuilder& builder, const RenderViewInputs&) const override
+    bool IsEnabled(const Inputs& in) const { return in.occlusion.gpuOcclusionEnabled; }
+    void Setup(PassBuilder& builder) const
     {
         builder.Read(OCCLUDER_DEPTH, PassBuilder::Purpose::SHADER_READ).Write(OCCLUSION_HIZ, PassBuilder::Purpose::UAV)
                .ReadBlackboardIfWritten(bbkey::OCCLUDER_DEPTH_READY)
                .WriteBlackboard(bbkey::OCCLUSION_HIZ_BUFFER);
     }
 
-    void Execute(PassResources& resources, const RenderViewInputs& ctx, RenderPassOutputs&) override
+    void Run(PassResources& resources, const Inputs& in, RenderPassOutputs&)
     {
         // 作れなかったフレームに前回のハンドルが残らないよう、先に無効へ戻す。
         resources.Blackboard(bbkey::OCCLUSION_HIZ_BUFFER) = {};
-        if (!resources.Blackboard(bbkey::OCCLUDER_DEPTH_READY) || !IsViewOcclusionCurrent(ViewVisibility{ctx})) {
+        const ViewCore& core = in.core;
+        const ViewVisibility visibility = core.Visibility();
+        if (!resources.Blackboard(bbkey::OCCLUDER_DEPTH_READY) || !IsViewOcclusionCurrent(visibility)) {
             return;
         }
         // Hi-Z (階層的な深度) を作る。深度画像を縮小しながら各階層に「その領域で最も手前の距離」を持たせた表で、物体が隠れているかを素早く判定できる。
         // 画面サイズが一致しているときだけ、結果をブラックボード (OCCLUSION_HIZ_BUFFER) へ公開する。
-        const auto hierarchy = BuildGpuHiZ(ctx.commands, ctx.info, ctx.resources, resources.Target(OCCLUDER_DEPTH));
-        if (hierarchy.reversedZ && hierarchy.width == ctx.width && hierarchy.height == ctx.height
-            && hierarchy.depths.IsValid() && IsViewOcclusionCurrent(ViewVisibility{ctx})) {
+        const auto hierarchy = BuildGpuHiZ(core.Commands(), core.Info(), core.Resources(), resources.Target(OCCLUDER_DEPTH));
+        if (hierarchy.reversedZ && hierarchy.width == in.layout.width && hierarchy.height == in.layout.height
+            && hierarchy.depths.IsValid() && IsViewOcclusionCurrent(visibility)) {
             resources.Blackboard(bbkey::OCCLUSION_HIZ_BUFFER) = hierarchy.depths;
         }
     }

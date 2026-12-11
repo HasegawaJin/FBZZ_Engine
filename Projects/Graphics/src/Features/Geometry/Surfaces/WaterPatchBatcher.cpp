@@ -27,19 +27,19 @@ static_assert(sizeof(WaterPatchInstance) == 192);
 class WaterPatchBatcher {
 public:
     /// @param[in] input 描く水面入力。
-    /// @param[in,out] ctx 描画パスの文脈。
+    /// @param[in] view 描画パスのビューの見え方 (カメラ・カリング・描画方式)。
     /// @param[in] enableInstances true なら連続パッチを束ねる。
     /// @param[in] enableGpuGeometry true なら GPU 間接描画の準備を許す。
     /// @param[in] submit 束ごとの描画コールバック。
-    WaterPatchBatcher(const RenderWaterInput& input, const RenderViewInputs& ctx, bool enableInstances,
+    WaterPatchBatcher(const RenderWaterInput& input, const ViewVisibility& view, bool enableInstances,
         bool enableGpuGeometry, const WaterDrawSink& submit)
-        : m_input(input), m_ctx(ctx), m_enableInstances(enableInstances), m_enableGpuGeometry(enableGpuGeometry)
+        : m_input(input), m_view(view), m_enableInstances(enableInstances), m_enableGpuGeometry(enableGpuGeometry)
         , m_submit(submit)
     {
         // 視錐台の外にあるパッチも、GPU の視錐台カリングを使う経路でだけ候補に残す。ほかの経路やカスタムシェーダーでは、CPU の可視判定を使う。
         m_gpuCulling = enableGpuGeometry && enableInstances && input.adaptivePatchLod
-            && ctx.settings.geometry.drawMode == GeometryDrawMode::GPU_INDIRECT
-            && ctx.frustumCullingEnabled && ctx.info.SupportsIndirectDraw();
+            && view.geometry.drawMode == GeometryDrawMode::GPU_INDIRECT
+            && view.culling.frustumCullingEnabled && view.core.Info().SupportsIndirectDraw();
     }
 
     /// @brief 錐台外の葉も候補に残す GPU 錐台カリング経路か。
@@ -49,8 +49,8 @@ public:
     /// @note カスタム shader と GPU 間接経路は既存の面順序と indexCount / 3 契約を保つ。
     [[nodiscard]] bool UsesStrip(bool allowStrip) const
     {
-        return allowStrip && m_enableInstances && m_ctx.settings.geometry.rasterMode == RasterGeometryMode::TRIANGLE_STRIP
-            && m_ctx.settings.geometry.drawMode != GeometryDrawMode::GPU_INDIRECT;
+        return allowStrip && m_enableInstances && m_view.geometry.rasterMode == RasterGeometryMode::TRIANGLE_STRIP
+            && m_view.geometry.drawMode != GeometryDrawMode::GPU_INDIRECT;
     }
 
     /// @brief WaterPatchVisitor が選んだパッチを 1 つ受け取り、束へ積むか即座に描画コールバックへ渡す。
@@ -89,7 +89,7 @@ private:
     static void ApplyInstance(WaterCB& cb, const WaterPatchInstance& instance);
 
     const RenderWaterInput& m_input; ///< 描く水面入力 (借用)。
-    const RenderViewInputs& m_ctx; ///< 描画パスの文脈 (借用)。
+    ViewVisibility m_view; ///< ビューの見え方 (参照の束なので値で持つ)。
     bool m_enableInstances = false; ///< 連続パッチを束ねるか。
     bool m_enableGpuGeometry = false; ///< GPU 間接描画の準備を許すか。
     bool m_gpuCulling = false; ///< GPU 錐台カリング経路か。
@@ -108,33 +108,35 @@ WaterGpuDraw WaterPatchBatcher::PrepareGpuDraw(const WaterCB& cb, std::span<cons
 {
     // パッチの束を、GPU に視錐台カリングさせるための準備をする。結果は、GPU が書く描画引数 (間接描画) と、それを作るコンピュートの呼び出し。使えない設定のときは、空の結果を返す。
     const RenderWaterInput& input = m_input;
-    const RenderViewInputs& ctx = m_ctx;
+    const ViewVisibility& vis = m_view;
+    const ViewCore& core = vis.core;
+    const RenderViewLayout& layout = core.Layout();
     WaterGpuDraw result;
     // パッチの LOD の自動調整が無効、インデックス数が三角形の数にならない、などのときは、準備しない。
     if (instances.empty() || !input.adaptivePatchLod
         || indexCount == 0 || indexCount % 3u != 0) {
         return result;
     }
-    auto& handles = GetWaterDrawResources(ctx.resources);
-    if (ctx.settings.geometry.drawMode != GeometryDrawMode::GPU_INDIRECT
-        || bounds.size() != instances.size() || !ctx.info.SupportsIndirectDraw()
-        || !ctx.frustumCullingEnabled || !handles.geometrySelection) {
+    auto& handles = GetWaterDrawResources(core.Resources());
+    if (vis.geometry.drawMode != GeometryDrawMode::GPU_INDIRECT
+        || bounds.size() != instances.size() || !core.Info().SupportsIndirectDraw()
+        || !vis.culling.frustumCullingEnabled || !handles.geometrySelection) {
         return result;
     }
     // 視錐台を取り出し、6 平面とカメラの位置、射影の縮尺、1 セルの目標の大きさ (ピクセル) を、GPU の選択処理へ渡す形に詰める。
-    const auto frustum = ctx.cameraFrustum ? *ctx.cameraFrustum
-        : math::Frustum::FromViewProjection(ctx.camera.GetGpuViewProjection());
+    const auto frustum = layout.cameraFrustum ? *layout.cameraFrustum
+        : math::Frustum::FromViewProjection(core.GetCamera().GetGpuViewProjection());
     GpuGeometrySelectionView view;
     for (int planeIndex = 0; planeIndex < math::Frustum::PLANE_COUNT; ++planeIndex) {
         const auto plane = frustum.GetPlane(planeIndex);
         view.frustumPlanes[planeIndex] = {plane.normal.x, plane.normal.y, plane.normal.z, plane.distance};
     }
-    const float projectionScale = std::abs(ctx.camera.GetProjectionMatrix().m[1][1])
-        * static_cast<float>((std::max)(ctx.height, 1u)) * 0.5f;
-    view.cameraAndProjectionScale = {ctx.camera.m_position.x, ctx.camera.m_position.y,
-        ctx.camera.m_position.z, projectionScale};
+    const float projectionScale = std::abs(core.GetCamera().GetProjectionMatrix().m[1][1])
+        * static_cast<float>((std::max)(layout.height, 1u)) * 0.5f;
+    view.cameraAndProjectionScale = {core.GetCamera().m_position.x, core.GetCamera().m_position.y,
+        core.GetCamera().m_position.z, projectionScale};
     view.projectionMetrics = {projectionScale, input.patchLod.targetCellPixels,
-        (std::max)(ctx.camera.m_near, 0.001f), GetProjectionModeTraits(ctx.camera.m_projection).shaderFlag};
+        (std::max)(core.GetCamera().m_near, 0.001f), GetProjectionModeTraits(core.GetCamera().m_projection).shaderFlag};
     const auto& world = cb.worldMatrix;
     const uint32_t cells = input.patchLod.cellsPerPatch;
     // パッチの 1 辺のセル数が範囲外なら使わない。頂点数は、セル数 + 1 の 2 乗。
@@ -172,7 +174,7 @@ WaterGpuDraw WaterPatchBatcher::PrepareGpuDraw(const WaterCB& cb, std::span<cons
         candidates.push_back(candidate);
     }
     // GPU のカリング (視錐台との交差判定と LOD 選択) のコンピュートの呼び出しを組み立てる。実行は、後でまとめて行われる。最初の 1 回だけ、使った経路をログに出す。
-    (void)handles.geometrySelection->PrepareDispatch(ctx.commands, ctx.info, ctx.resources,
+    (void)handles.geometrySelection->PrepareDispatch(core.Commands(), core.Info(), core.Resources(),
         {view, candidates, indexCount, vertexCount}, result.compute, result.indirect);
     if (result.indirect.indirectArguments.IsValid() && !handles.indirectPathReported) {
         handles.indirectPathReported = true;
@@ -212,12 +214,12 @@ void WaterPatchBatcher::Flush()
         return;
     }
     auto buffer = (m_instances.size() > 1 || (m_enableGpuGeometry
-        && m_ctx.settings.geometry.drawMode == GeometryDrawMode::GPU_INDIRECT))
-        ? GetWaterDrawResources(m_ctx.resources).patchInstances.Acquire(m_ctx.resources, m_instances.size(), sizeof(WaterPatchInstance))
+        && m_view.geometry.drawMode == GeometryDrawMode::GPU_INDIRECT))
+        ? GetWaterDrawResources(m_view.core.Resources()).patchInstances.Acquire(m_view.core.Resources(), m_instances.size(), sizeof(WaterPatchInstance))
         : ResourceHandle<StructuredBufferTag>{};
     // インスタンスのバッファが借りられたときは、束全体を 1 回の描画コールバックで提出する。借りられなければ、パッチごとに提出する。
     if (buffer.IsValid()) {
-        m_ctx.resources.Update(buffer, m_instances.data(), m_instances.size() * sizeof(WaterPatchInstance));
+        m_view.core.Resources().Update(buffer, m_instances.data(), m_instances.size() * sizeof(WaterPatchInstance));
         auto cb = m_base;
         cb.patchCellSize.z = 2.0f;
         const auto gpu = m_gpuCulling
@@ -235,11 +237,11 @@ void WaterPatchBatcher::Flush()
 }
 }
 
-void VisitWaterPatchDraws(const RenderWaterInput& input, const RenderViewInputs& ctx, RenderPassOutputs& out,
+void VisitWaterPatchDraws(const RenderWaterInput& input, const ViewVisibility& view, RenderPassOutputs& out,
     const WaterDrawOptions& drawOptions, const WaterDrawSink& submit)
 {
     // 水面のパッチを選んで (WaterPatchVisitor)、同じ形のパッチを束ね (WaterPatchBatcher)、束ごとに描画コールバック (submit) を呼ぶ。色の描画・媒質のアトラス・選択マスクなど、水面を描くすべてのパスが共通で使う入口。
-    WaterPatchBatcher batcher(input, ctx, drawOptions.enableInstances, drawOptions.enableGpuGeometry, submit);
+    WaterPatchBatcher batcher(input, view, drawOptions.enableInstances, drawOptions.enableGpuGeometry, submit);
     WaterPatchVisitOptions options;
     options.countStatistics = drawOptions.countStatistics;
     options.cameraOverride = drawOptions.cameraOverride;
@@ -248,7 +250,7 @@ void VisitWaterPatchDraws(const RenderWaterInput& input, const RenderViewInputs&
     options.lodCameraOverride = drawOptions.lodCameraOverride;
     options.gpuCulling = batcher.UsesGpuCulling();
     options.useStrip = batcher.UsesStrip(drawOptions.allowStrip);
-    WaterPatchVisitor visitor(input, ctx, out, options);
+    WaterPatchVisitor visitor(input, view, out, options);
     visitor.Visit([&](ResourceHandle<BufferTag> vertexBuffer, const WaterRasterIndices& patchIndices, const WaterCB& cb,
         const math::Vector3& low, const math::Vector3& high) {
         batcher.Accept(vertexBuffer, patchIndices, cb, low, high);

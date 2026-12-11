@@ -201,7 +201,7 @@ protected:
     }
     bool Build(const std::shared_ptr<renderer::RenderInputs>& scene,std::vector<uint64_t>& witness)
     {
-        renderer::RenderViewInputs context{{},{m_renderer,m_resources,m_camera,m_settings,{},~0u,m_handles}};
+        renderer::RenderViewInputs context{{},{m_renderer,m_resources,m_camera,m_settings,{},~0u}};
         context.renderInputs = scene;
         context.width = context.height = 8;
         return renderer::taa_depth_detail::BuildDepthWitness(context,witness);
@@ -210,7 +210,6 @@ protected:
     renderer::ResourceManager m_resources{m_renderer};
     renderer::RenderSettings m_settings;
     renderer::Camera m_camera;
-    renderer::RenderPassHandles m_handles;
 };
 
 /// @brief Occluder interior changes invalidate depth while unchanged inputs reuse the witness.
@@ -295,7 +294,7 @@ TEST_F(TaaDepthWitnessTest, GpuFrustumEstimateKeepsTheFirstCullingReasonWhenOccl
     m_camera.m_far = 10;
     const auto frustum=math::Frustum::FromViewProjection(m_camera.GetViewProjection());
     renderer::OcclusionCuller culler;
-    renderer::RenderViewInputs context{{},{m_renderer,m_resources,m_camera,m_settings,{},~0u,m_handles}};
+    renderer::RenderViewInputs context{{},{m_renderer,m_resources,m_camera,m_settings,{},~0u}};
     renderer::RenderPassOutputs outputs;
     context.cameraFrustum = &frustum;
     context.occlusionCuller = &culler;

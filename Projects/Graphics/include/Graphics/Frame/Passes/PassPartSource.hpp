@@ -51,7 +51,7 @@ concept HasViewResource = requires(const Ctx& ctx) {
 };
 
 /// @brief 型 T が、入力 Ctx の基底型 (RenderViewLayout など) として取り出せるか。
-/// @note 入力全体 (RenderViewInputs) と、settings・handles を含む RenderPassBinding は取り出せない型として別に扱う。
+/// @note 入力全体 (RenderViewInputs) と、settings を含む RenderPassBinding は取り出せない型として別に扱う。
 template<class T, class Ctx>
 concept IsInputBase = std::is_base_of_v<T, Ctx> && !std::is_same_v<T, Ctx> && !std::is_same_v<T, RenderViewInputs>
     && !std::is_same_v<T, RenderPassBinding>;
@@ -72,7 +72,7 @@ const T& ResolvePart([[maybe_unused]] const Ctx& ctx, [[maybe_unused]] const Vie
     } else if constexpr (std::is_same_v<T, RenderViewInputs>) {
         static_assert(ALWAYS_FALSE<T>, "RenderViewInputs 全体は部品にできない。必要な基底型 (RenderViewLayout など) か ViewCore を書くこと。");
     } else if constexpr (std::is_same_v<T, RenderPassBinding>) {
-        static_assert(ALWAYS_FALSE<T>, "RenderPassBinding は settings (設定全体) と handles を含むので部品にできない。共通部分は ViewCore を使うこと。");
+        static_assert(ALWAYS_FALSE<T>, "RenderPassBinding は settings (設定全体) を含むので部品にできない。共通部分は ViewCore を使うこと。");
     } else if constexpr (IsInputBase<T, Ctx>) {
         // (a) 入力が継承している基底型は、派生から基底への変換で取り出す。コピーも検索も無い。
         return static_cast<const T&>(ctx);

@@ -1,0 +1,27 @@
+/// @file    ShadowViewParts.hpp
+/// @brief   影の補助関数 (caster の収集・静的キャッシュ・タイル描画) が読む部品への参照の束。
+/// @author  Hasegawa Jin
+/// @date    2026-12-11
+
+/// @note 値は持たず、ビューの入力 (RenderViewInputs) がすでに持つ部品への参照だけを持つ。同じ項目を別に保存しない。
+/// @note 影の補助関数は RenderViewInputs 全体ではなく、この束 (または可視性だけでよいなら ViewVisibility) を受ける。
+/// @note 読む部品: 可視性の束 (共通部分・カリング・遮蔽・設定の節)・影の状態 (静的影キャッシュ・ベイク済み深度)。
+/// @note 照明の入力は `visibility.core.PassInputs().Lighting()`、資源の持ち主は `visibility.core.Owner<T>()` で読む。
+#pragma once
+#include <Graphics/Frame/Passes/Context/RenderShadowState.hpp>
+#include <Graphics/Frame/Passes/ViewVisibility.hpp>
+
+namespace fbzz::renderer {
+
+/// @brief 影の補助関数が読む部品への const 参照の束。
+/// @note 参照先は ctx (RenderViewInputs) が持つ部品そのもの。束より長く生きること。
+/// @see Docs/design/graphics-library.md
+struct ShadowViewParts {
+    /// @param[in] ctx このビューの入力。ShadowViewParts より長く生きること。
+    explicit ShadowViewParts(const RenderViewInputs& ctx) : visibility(ctx), state(ctx) {}
+
+    ViewVisibility visibility; ///< 可視性の束 (共通部分・カリング設定・遮蔽・設定の節)。
+    const RenderShadowState& state; ///< 静的影キャッシュとベイク済みの方向光深度の状態。
+};
+
+} // namespace fbzz::renderer

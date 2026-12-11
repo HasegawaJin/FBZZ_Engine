@@ -66,7 +66,7 @@ ViewCullResult  (ビューごと、EntityID.index で引く)
 
 - 集める: `GameObjects()` を 1 回走査し、`MeshRenderer` か `SkinnedMeshRenderer` を持つものだけ境界を作って詰める
 - 判定: 錐台は `Frustum::IntersectsSpheres` で一括。距離と極小は今の `TestBoundsVisible` と同じ式・同じ優先順 (距離 → 極小 → 錐台) で理由を 1 つに決める
-- 配列は `ViewRenderTargets` に置き、フレームをまたいで容量を使い回す (ビューをまたぐ状態を static に置かない。`RenderPassHandles` は毎フレーム作り直すので不可)
+- 配列は `ViewRenderTargets` に置き、フレームをまたいで容量を使い回す (ビューをまたぐ状態を static に置かない。毎フレーム作り直す束には置けない)
 
 ### 3.3 パスからの引き方
 

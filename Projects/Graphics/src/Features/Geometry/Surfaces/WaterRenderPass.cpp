@@ -4,6 +4,7 @@
 /// @date    2026-12-07
 #include "WaterDrawResources.hpp"
 #include "WaterMediumViewState.hpp"
+#include <Graphics/Frame/Passes/ViewVisibility.hpp>
 #include "WaterPatchDraw.hpp"
 #include "WaterSceneCapture.hpp"
 #include <Graphics/RHI/Geometry/GeometryRoute.hpp>
@@ -12,7 +13,6 @@
 #include <Graphics/Features/Geometry/ForwardShadingBindings.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/Frame/Constants/WaterConstantsCB.hpp>
 #include <Graphics/Frame/Passes/Blackboard/WaterBlackboardKeys.hpp>
@@ -43,7 +43,7 @@ bool IsAnyWaterVisibleInView(const RenderViewInputs& ctx, const RenderInputs& sc
     // このビューで、水面が 1 つでも視錐台に入っているかを返す。1 つも見えないなら、水面のパス全体を省ける。
     const math::Frustum frustum = math::Frustum::FromViewProjection(ctx.camera.GetGpuViewProjection());
     for (const auto& input : scene.View().water) {
-        if (WaterMediumViewState(ctx).IsOwnerDisabled(input.medium.stableOwnerKey)) {
+        if (WaterMediumViewState(ViewCore{ctx}, ReadPart<RenderViewResources>(ctx)).IsOwnerDisabled(input.medium.stableOwnerKey)) {
             continue;
         }
         if (input.layer >= 32 || (ctx.cullingMask & (1u << input.layer)) == 0) {
@@ -207,7 +207,7 @@ std::vector<uint32_t> BuildMediumBodyTable(const RenderViewInputs& ctx, size_t w
 /// @brief 水面を描く対象か (無効にされた水域・現在のビューに属さない水面は対象外)。
 bool IsWaterInputDrawable(const RenderViewInputs& ctx, const RenderWaterInput& input)
 {
-    if (WaterMediumViewState(ctx).IsOwnerDisabled(input.medium.stableOwnerKey)) {
+    if (WaterMediumViewState(ViewCore{ctx}, ReadPart<RenderViewResources>(ctx)).IsOwnerDisabled(input.medium.stableOwnerKey)) {
         return false;
     }
     return input.layer < 32 && (ctx.cullingMask & (1u << input.layer)) != 0;
@@ -384,11 +384,11 @@ bool DrawWaterInput(const RenderViewInputs& ctx, RenderPassOutputs& out, WaterDr
     if (hasExclusions && !bindOwnerMedium) {
         return false;
     }
-    const auto linkedRivers = pass.mediumReady ? WaterMediumViewState(ctx).ResolveHorizonRiverMedia(input, pass.scene) : math::Vector4{};
+    const auto linkedRivers = pass.mediumReady ? WaterMediumViewState(ViewCore{ctx}, ReadPart<RenderViewResources>(ctx)).ResolveHorizonRiverMedia(input, pass.scene) : math::Vector4{};
     const bool crestSprayEligible = IsCrestSprayEligible(resources, handles, pass, input, shader);
     WaterInputDrawer drawer{ctx, out, handles, pass, input, shader, inputIndex, bodyIndex, hasExclusions, bindOwnerMedium, linkedRivers};
     // 水面のパッチごとの描画を受け取り、定数を調整して描画コールを組み立てて提出する。
-    VisitWaterPatchDraws(input, ctx, out,
+    VisitWaterPatchDraws(input, ViewVisibility{ctx}, out,
         {.countStatistics = true, .enableInstances = shader.standard, .enableGpuGeometry = shader.standard,
          .allowStrip = shader.active == handles.waterShader},
         [&](auto vertexBuffer, const WaterRasterIndices& indices, WaterCB cb, auto instanceBuffer, uint32_t instanceCount, const WaterGpuDraw& gpu) {
@@ -439,7 +439,7 @@ void WaterRenderPass::Execute(PassResources&, const RenderViewInputs& ctx, Rende
     ResourceManager& resources = ctx.resources;
     auto& handles = GetWaterDrawResources(resources);
     // カメラの定数を、TAA のジッター付きで書く。付けないと、水面だけアンチエイリアスが効かず、不透明物とサブピクセルでずれた深度になって、TAA の再投影が濁る。
-    handles.UpdateCamera(ctx);
+    handles.UpdateCamera(ViewVisibility{ctx}, ctx.settings.ssr.enabled);
     if (!sceneOwner) {
         return;
     }
@@ -449,10 +449,10 @@ void WaterRenderPass::Execute(PassResources&, const RenderViewInputs& ctx, Rende
     }
     // 水面の背後の景色 (色と深度) を、専用のテクスチャへ複製する。
     WaterSceneCapture sceneCapture;
-    if (!sceneCapture.Capture(ctx, handles)) {
+    if (!sceneCapture.Capture(ViewCore{ctx}, ctx.viewResources, handles)) {
         return;
     }
-    const WaterMediumBindings mediumBindings = WaterMediumBindings::Resolve(ctx);
+    const WaterMediumBindings mediumBindings = WaterMediumBindings::Resolve(ViewCore{ctx}, ReadPart<RenderViewResources>(ctx), ctx, ctx);
     const auto& water = sceneOwner->View().water;
     // 水面ごとに描くための共有値。描画順は、海に接続した川と、川の接続を受ける海を先に合成する。
     const WaterForwardDrawOrder drawOrder(water);

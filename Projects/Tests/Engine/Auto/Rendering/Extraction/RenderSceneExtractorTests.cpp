@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-21
 #include <Graphics/Features/Geometry/OutlineMaskResources.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Features/Geometry/Effects/ParticleResources.hpp>
 #include "../../../../Graphics/Fixtures/EmptyOwnerFixture.hpp"
 #include <TestKit/TestKit.hpp>
@@ -342,8 +343,7 @@ protected:
         float boundsPadding = 0.0f)
     {
         renderer::Camera camera;
-        renderer::RenderPassHandles handles;
-        scene::RenderViewInputs context(m_scene, {m_renderer, *m_resources, camera, settings, {}, layerMask, handles});
+        scene::RenderViewInputs context(m_scene, {m_renderer, *m_resources, camera, settings, {}, layerMask});
         renderer::RenderPassOutputs outputs;
         context.experimentalFeaturesEnabled = experimentalRayTracing;
         context.cullingBoundsPadding = boundsPadding;
@@ -1363,11 +1363,10 @@ TEST_F(RenderSceneExtractorMaterialTest, ReusesImmutableMaterialDefaultsUntilAss
     renderer::ResourceManager resources(device);
     renderer::RenderSettings settings;
     renderer::Camera camera;
-    renderer::RenderPassHandles handles;
     scene::RenderFrameGeometryCache cache;
     const auto profileDefaults = [&](uint64_t frame) {
         m_frame = frame;
-        scene::RenderViewInputs context(m_scene, {device, resources, camera, settings, {}, UINT32_MAX, handles});
+        scene::RenderViewInputs context(m_scene, {device, resources, camera, settings, {}, UINT32_MAX});
         renderer::RenderPassOutputs outputs;
         context.frameCount = m_frame;
         profiler::Profiler::BeginFrame();
@@ -1431,10 +1430,9 @@ TEST_F(RenderSceneExtractorMaterialTest, SharesPublishedShaderDescriptorAndUsesR
     ASSERT_TRUE(resources.Shaders().Load(shaderPath).IsValid());
     renderer::RenderSettings settings;
     renderer::Camera camera;
-    renderer::RenderPassHandles handles;
     scene::RenderFrameGeometryCache cache;
     const auto extract = [&] {
-        scene::RenderViewInputs context(m_scene, {device, resources, camera, settings, {}, UINT32_MAX, handles});
+        scene::RenderViewInputs context(m_scene, {device, resources, camera, settings, {}, UINT32_MAX});
         renderer::RenderPassOutputs outputs;
         context.frameCount = m_frame;
         profiler::Profiler::BeginFrame();
@@ -1732,14 +1730,14 @@ TEST_F(RenderSceneExtractorTest, SelectionMaskKeepsMeshAndParticleDrawOrder)
     scene::Scene sourceScene;
     renderer::Camera camera;
     renderer::RenderSettings settings;
-    renderer::RenderPassHandles handles;
+    auto& common = renderer_test::AcquireEmptyOwner<renderer::CommonRenderResources>(resources);
     auto& outlineMask = renderer_test::AcquireEmptyOwner<renderer::OutlineMaskResources>(resources);
     auto& particles = renderer_test::AcquireEmptyOwner<renderer::ParticleResources>(resources);
     outlineMask.selectionMaskShader = resources.Shaders().Load("MeshMask.hlsl");
     outlineMask.selectionMaskSkinnedShader = resources.Shaders().Load("SkinnedMask.hlsl");
     outlineMask.selectionMaskParticleShader = resources.Shaders().Load("ParticleMask.hlsl");
     outlineMask.selectionMaskPso = resources.Pipelines().Create({});
-    handles.objectCB = resources.Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
+    common.objectCB = resources.Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
     const uint32_t indices[]{0, 1, 2, 2, 1, 3};
     particles.particleIB = resources.Buffers().CreateIndex(indices, 6);
     const uint8_t white[]{255, 255, 255, 255};
@@ -1786,7 +1784,7 @@ TEST_F(RenderSceneExtractorTest, SelectionMaskKeepsMeshAndParticleDrawOrder)
         snapshot->items[index].EditGeometry().indexBuffer = particles.particleIB;
     }
     snapshot->geometry.EditObjects()[1].skinned = true;
-    scene::RenderViewInputs context(sourceScene, {device, resources, camera, settings, {}, 1u, handles});
+    scene::RenderViewInputs context(sourceScene, {device, resources, camera, settings, {}, 1u});
     renderer::RenderPassOutputs outputs;
     context.selectionOutlineEnabled = true;
     context.renderInputs = snapshot;

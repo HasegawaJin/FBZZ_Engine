@@ -96,8 +96,7 @@ TEST(EngineRenderViewInputsNarrowing, ScenePassReadsSceneViewStateAndGraphicsPar
     sc::Scene scene;
     r::Camera camera;
     r::RenderSettings settings;
-    r::RenderPassHandles handles;
-    sc::RenderViewInputs context(scene, {device, resources, camera, settings, {}, ~0u, handles});
+    sc::RenderViewInputs context(scene, {device, resources, camera, settings, {}, ~0u});
     context.frameCount = 42;
     context.debugView.showGrid = true;
     SceneProbePass pass;
@@ -123,8 +122,7 @@ TEST(EngineRenderViewInputsNarrowing, ScenePassPlanSnapshotIsWrittenFromTheScene
     sc::Scene scene;
     r::Camera camera;
     r::RenderSettings settings;
-    r::RenderPassHandles handles;
-    sc::RenderViewInputs context(scene, {device, resources, camera, settings, {}, ~0u, handles});
+    sc::RenderViewInputs context(scene, {device, resources, camera, settings, {}, ~0u});
     ScenePlannedPass pass;
     const sc::IRenderPass& base = pass;
     ASSERT_TRUE(base.HasPlanSnapshot());
@@ -144,8 +142,7 @@ TEST(EngineRenderViewInputsNarrowing, NarrowHandlesPointAtTheConstructedDevice) 
     sc::Scene scene;
     r::Camera camera;
     r::RenderSettings settings;
-    r::RenderPassHandles handles;
-    sc::RenderViewInputs context(scene, {device, resources, camera, settings, {}, ~0u, handles});
+    sc::RenderViewInputs context(scene, {device, resources, camera, settings, {}, ~0u});
     EXPECT_EQ(static_cast<const void*>(&context.commands), static_cast<const void*>(static_cast<r::IRenderContext*>(&device)));
     EXPECT_EQ(static_cast<const void*>(&context.info), static_cast<const void*>(static_cast<const r::IRendererInfo*>(&device)));
 }

@@ -7,7 +7,6 @@
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Frame/Passes/Blackboard/ParticleBlackboardKeys.hpp>
 #include <Graphics/RHI/Materials/Material.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
@@ -71,17 +70,17 @@ ParticleViewDraws::Bindings ReadParticleBindings(const RenderParticleInput& emit
 
 namespace {
 
-void BindParticleInputs(DrawCall& draw, const ParticleViewDraws::Bindings& bindings, const RenderViewInputs& ctx)
+void BindParticleInputs(DrawCall& draw, const ParticleViewDraws::Bindings& bindings, const ViewCore& core)
 {
     // 全粒子の描画に共通する束縛 (カメラ定数・粒子の描画定数・テクスチャ) を割り当てる。
-    draw.constantBuffers[cb::CAMERA] = ReadPart<CommonRenderResources>(ctx).frameCB;
+    draw.constantBuffers[cb::CAMERA] = core.Owner<CommonRenderResources>().frameCB;
     draw.constantBuffers[kParticleConstantSlot] = bindings.renderCB;
     draw.textures[srv::ALBEDO] = bindings.texture;
 }
 
 } // namespace
 
-DrawCall MakeParticleBillboardDraw(const ParticleViewDraws::Billboard& record, const RenderViewInputs& ctx,
+DrawCall MakeParticleBillboardDraw(const ParticleViewDraws::Billboard& record, const ViewCore& core,
     ResourceHandle<ShaderTag> shader, ResourceHandle<PipelineStateTag> pipelineState)
 {
     // CPU 粒子の板の描画命令を作る。インスタンスならインスタンスのバッファー、頂点なら頂点バッファーを使う。
@@ -92,15 +91,15 @@ DrawCall MakeParticleBillboardDraw(const ParticleViewDraws::Billboard& record, c
     } else {
         draw.vertexBuffer = record.vertexBuffer;
     }
-    draw.indexBuffer = ReadPart<ParticleResources>(ctx).particleIB;
+    draw.indexBuffer = core.Owner<ParticleResources>().particleIB;
     draw.indexCount = static_cast<uint32_t>(record.quadCount) * BILLBOARD_TRIANGLE_VERTICES;
     draw.shader = shader;
     draw.pipelineState = pipelineState;
-    BindParticleInputs(draw, record.bindings, ctx);
+    BindParticleInputs(draw, record.bindings, core);
     return draw;
 }
 
-DrawCall MakeGpuParticleBillboardDraw(const ParticleViewDraws::Gpu& record, const RenderViewInputs& ctx,
+DrawCall MakeGpuParticleBillboardDraw(const ParticleViewDraws::Gpu& record, const ViewCore& core,
     ResourceHandle<ShaderTag> shader, ResourceHandle<PipelineStateTag> pipelineState)
 {
     // GPU 粒子の描画命令を作る。頂点バッファーは使わず、粒子のバッファーとソート結果のバッファーをシェーダーが直接読み、頂点番号から板の角を割り出す。
@@ -111,7 +110,7 @@ DrawCall MakeGpuParticleBillboardDraw(const ParticleViewDraws::Gpu& record, cons
     draw.vertexCount = static_cast<uint32_t>(record.drawCount) * BILLBOARD_TRIANGLE_VERTICES;
     draw.vsBuffers[VertexBufferIndex(vsSlot::BUFFER0)] = record.particleBuffer;
     draw.vsBuffers[VertexBufferIndex(vsSlot::BUFFER1)] = record.sortBuffer;
-    BindParticleInputs(draw, record.bindings, ctx);
+    BindParticleInputs(draw, record.bindings, core);
     return draw;
 }
 
@@ -131,13 +130,14 @@ void BindParticleColorInputs(DrawCall& draw, const RenderParticleInput& emitter,
     BindParticleLighting(draw, emitter, context);
 }
 
-bool HasCurrentParticleDraws(const RenderViewInputs& ctx)
+bool HasCurrentParticleDraws(const ViewCore& core)
 {
     // ブラックボードの粒子描画記録が、今のシーン・フレーム・リソースの世代のものかを調べる。古い記録を使わないための確認。
-    const auto& draws = ctx.Res().Blackboard(bbkey::PARTICLE_VIEW_DRAWS);
-    return ctx.renderInputs && draws.snapshot.lock() == ctx.renderInputs
-        && draws.frame == ctx.resources.Lifetime().FrameStamp()
-        && draws.resourceEpoch.IsCurrent(ctx.resources);
+    const auto& draws = core.Res().Blackboard(bbkey::PARTICLE_VIEW_DRAWS);
+    const auto& renderInputs = core.PassInputs().renderInputs;
+    return renderInputs && draws.snapshot.lock() == renderInputs
+        && draws.frame == core.Resources().Lifetime().FrameStamp()
+        && draws.resourceEpoch.IsCurrent(core.Resources());
 }
 
 /// @brief blendMode から PSO を選ぶ。CPU/GPU 双方の描画経路で同じ判定を使う

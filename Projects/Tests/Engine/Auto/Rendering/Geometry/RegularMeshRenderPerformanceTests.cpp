@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-21
 #include <TestKit/TestKit.hpp>
+#include "../../../../Graphics/Fixtures/EmptyOwnerFixture.hpp"
 #include <TestKit/Engine/MaterialAuthoring.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Scene/Components/VFX/FiberComponent.hpp>
@@ -360,29 +361,31 @@ protected:
         const auto velocity = resources.RenderTargets().Create(width, height, r::CameraDepthTargetDesc(1));
         const auto shadow = resources.RenderTargets().Create(width, height, {0, r::Format::RGBA16F, true, false});
         ASSERT_TRUE(color && selection && velocity && shadow);
-        r::RenderPassHandles handles;
-        handles.frameCB = resources.Buffers().CreateConstant(sizeof(r::PerFrameCB));
-        handles.objectCB = resources.Buffers().CreateConstant(sizeof(r::PerObjectCB));
-        handles.lightCB = resources.Buffers().CreateConstant(sizeof(r::LightConstantsCB));
+        auto& common = renderer_test::AcquireEmptyOwner<r::CommonRenderResources>(resources);
+        r::RenderViewResources viewRes;
+        common.frameCB = resources.Buffers().CreateConstant(sizeof(r::PerFrameCB));
+        common.objectCB = resources.Buffers().CreateConstant(sizeof(r::PerObjectCB));
+        common.lightCB = resources.Buffers().CreateConstant(sizeof(r::LightConstantsCB));
         resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
-        handles.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
+        viewRes.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
         r::LightConstantsCB light{};
         light.lightDir = {0.3f, -1, 0.2f};
         light.lightColor = {1, 1, 1};
         light.lightIntensity = 1;
         light.ambientColor = {0.3f, 0.3f, 0.3f};
-        resources.Update(handles.lightCB, &light, sizeof(light));
+        resources.Update(common.lightCB, &light, sizeof(light));
         r::ShadowConstantsCB shadowSettings{};
         resources.Update(resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB, &shadowSettings, sizeof(shadowSettings));
         r::AdvancedGraphicsCB advanced{};
-        resources.Update(handles.advancedGraphicsCB, &advanced, sizeof(advanced));
+        resources.Update(viewRes.advancedGraphicsCB, &advanced, sizeof(advanced));
         const auto extract = [&](const std::string& label, const asset::MaterialAssetAuthoring& values) {
             const auto path = m_temp.File(label + ".mat").generic_string();
             EXPECT_TRUE(asset::SaveMaterialAssetToFile(path, values));
             fiber.m_materialPath = path;
             resources.Lifetime().AdvanceFrame();
             ++m_serial;
-            scene::RenderViewInputs context(m_scene, {device, resources, camera, m_settings, color, Layer::Everything, handles});
+            scene::RenderViewInputs context(m_scene, {device, resources, camera, m_settings, color, Layer::Everything});
+            context.viewResources = &viewRes;
             context.frameCount = m_serial;
             context.time = 2;
             auto result = std::make_shared<r::RenderInputs>();
@@ -397,7 +400,7 @@ protected:
             device.BeginCpuFrame(resources.Lifetime().FrameStamp());
             device.BeginFrame();
             m_frameOpen = true;
-            scene::RenderViewInputs context(m_scene, {device, resources, camera, m_settings, color, Layer::Everything, handles});
+            scene::RenderViewInputs context(m_scene, {device, resources, camera, m_settings, color, Layer::Everything});
             renderer::RenderPassOutputs outputs;
             context.frameCount = m_serial;
             context.renderInputs = inputs;
@@ -613,31 +616,32 @@ protected:
         ASSERT_FALSE(error);
         const auto depthReader = resources.Shaders().Load((depthRoot / "Depth.hlsl").generic_string());
         const auto readState = resources.Pipelines().Create({r::RasterizerMode::SOLID_NOCULL, r::BlendMode::OPAQUE_BLEND, r::DepthMode::DEPTH_OFF});
-        r::RenderPassHandles handles;
-        handles.frameCB = resources.Buffers().CreateConstant(sizeof(r::PerFrameCB));
-        handles.objectCB = resources.Buffers().CreateConstant(sizeof(r::PerObjectCB));
-        handles.lightCB = resources.Buffers().CreateConstant(sizeof(r::LightConstantsCB));
+        auto& common = renderer_test::AcquireEmptyOwner<r::CommonRenderResources>(resources);
+        r::RenderViewResources viewRes;
+        common.frameCB = resources.Buffers().CreateConstant(sizeof(r::PerFrameCB));
+        common.objectCB = resources.Buffers().CreateConstant(sizeof(r::PerObjectCB));
+        common.lightCB = resources.Buffers().CreateConstant(sizeof(r::LightConstantsCB));
         resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
-        handles.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
+        viewRes.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
         resources.Lifetime().AcquireOwnedSystem<r::PostProcessResources>().postprocCB = resources.Buffers().CreateConstant(sizeof(r::PostProcCB));
-        handles.defaultPSO = resources.Pipelines().Create({r::RasterizerMode::SOLID_NOCULL, r::BlendMode::OPAQUE_BLEND, r::DepthMode::DEPTH_ON});
+        common.defaultPSO = resources.Pipelines().Create({r::RasterizerMode::SOLID_NOCULL, r::BlendMode::OPAQUE_BLEND, r::DepthMode::DEPTH_ON});
         resources.Lifetime().AcquireOwnedSystem<r::CommonRenderResources>().postprocPSO = readState;
-        handles.depthCopyShader = resources.Shaders().Load((shaderRoot / "Pipeline/Deferred/DepthCopy.hlsl").generic_string());
+        common.depthCopyShader = resources.Shaders().Load((shaderRoot / "Pipeline/Deferred/DepthCopy.hlsl").generic_string());
         resources.Lifetime().AcquireOwnedSystem<r::DeferredResources>().deferredLightingShader = resources.Shaders().Load((shaderRoot / "Pipeline/Deferred/DeferredLighting.hlsl").generic_string());
-        ASSERT_TRUE(depthReader && readState && handles.frameCB && handles.objectCB && handles.lightCB && resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB
-            && handles.advancedGraphicsCB && resources.Lifetime().AcquireOwnedSystem<r::PostProcessResources>().postprocCB && handles.defaultPSO && handles.depthCopyShader && resources.Lifetime().AcquireOwnedSystem<r::DeferredResources>().deferredLightingShader);
+        ASSERT_TRUE(depthReader && readState && common.frameCB && common.objectCB && common.lightCB && resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB
+            && viewRes.advancedGraphicsCB && resources.Lifetime().AcquireOwnedSystem<r::PostProcessResources>().postprocCB && common.defaultPSO && common.depthCopyShader && resources.Lifetime().AcquireOwnedSystem<r::DeferredResources>().deferredLightingShader);
         r::LightConstantsCB light{};
         light.lightDir = {0.3f, -1, 0.2f};
         light.lightColor = {1, 1, 1};
         light.lightIntensity = 1;
         light.ambientColor = {0.3f, 0.3f, 0.3f};
-        resources.Update(handles.lightCB, &light, sizeof(light));
+        resources.Update(common.lightCB, &light, sizeof(light));
         r::ShadowConstantsCB shadowSettings{};
         resources.Update(resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB, &shadowSettings, sizeof(shadowSettings));
         r::AdvancedGraphicsCB advanced{};
         advanced.prevViewProjection = camera.GetGpuProjectionMatrix() * camera.GetViewMatrix();
         advanced.invPrevViewProjection = math::Matrix4::Inverse(advanced.prevViewProjection);
-        resources.Update(handles.advancedGraphicsCB, &advanced, sizeof(advanced));
+        resources.Update(viewRes.advancedGraphicsCB, &advanced, sizeof(advanced));
         struct Outputs {
             std::vector<float> color, selection, velocity, shadow, depth;
         };
@@ -691,7 +695,8 @@ protected:
             device.BeginCpuFrame(resources.Lifetime().FrameStamp());
             device.BeginFrame();
             m_frameOpen = true;
-            scene::RenderViewInputs context(m_scene, {device, resources, camera, m_settings, color, Layer::Everything, handles});
+            scene::RenderViewInputs context(m_scene, {device, resources, camera, m_settings, color, Layer::Everything});
+            context.viewResources = &viewRes;
             renderer::RenderPassOutputs outputs;
             context.frameCount = m_serial;
             context.time = 2;
@@ -740,7 +745,7 @@ protected:
             device.Clear({0, 0, 0, 0});
             r::ExecuteFiberGBufferPass(context, outputs);
             if (deferred) {
-                r::ExecuteDeferredDepthCopyPass(context);
+                r::ExecuteDeferredDepthCopyPass(r::ViewCore{context}, r::ReadPart<r::CommonRenderResources>(context));
                 r::ExecuteDeferredLightingPass(context, outputs);
             } else {
                 device.SetRenderTarget(color, resources);

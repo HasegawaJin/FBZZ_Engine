@@ -4,9 +4,11 @@
 /// @date    2026-12-07
 #pragma once
 #include "WaterDrawResources.hpp"
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/ViewCore.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
 namespace fbzz::renderer {
+
+struct RenderViewResources;
 
 /// @brief 水面を描く前のシーン色と深度を、ビューが持つ作業 RT へコピーして読めるようにする。
 /// @note HDR を RTV/DSV として束縛したまま同じ色と深度を SRV で読むと、DX11 の read/write 競合で SRV が解除される。
@@ -15,11 +17,12 @@ namespace fbzz::renderer {
 class WaterSceneCapture {
 public:
     /// @brief HDR の色と深度を作業 RT へ写し、その SRV を保持する。
-    /// @param[in,out] ctx 描画パスの文脈。作業 RT・HDR・描画器を使う。
+    /// @param[in] core 描画パスの共通部分。画面の大きさ・HDR・描画器を使う。
+    /// @param[in,out] view 作業 RT を持つビューごとの資源。null (ビューの資源が無い入力) なら写さない。
     /// @param[in] handles コピーに使うシェーダーを持つ水面描画資源。
-    /// @return ビューの資源 (viewResources) が無いなど、写せなければ false。
+    /// @return view が null など、写せなければ false。
     /// @note 呼び出し後は描画先が深度作業 RT のままなので、呼び出し側が HDR へ戻す。
-    [[nodiscard]] bool Capture(const RenderViewInputs& ctx, const WaterDrawResources& handles);
+    [[nodiscard]] bool Capture(const ViewCore& core, RenderViewResources* view, const WaterDrawResources& handles);
 
     /// @brief 写したシーン色。コピーのシェーダーが無いと無効。
     [[nodiscard]] ResourceHandle<TextureTag> Color() const { return m_color; }

@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-10
 #include <TestKit/TestKit.hpp>
+#include "../../Fixtures/EmptyOwnerFixture.hpp"
 #include <TestKit/Support/TempDir.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Logger/ILogSink.hpp>
@@ -24,7 +25,7 @@
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Graphics/RHI/Geometry/MeshletGeometry.hpp>
 #include <Graphics/Frame/View/Camera.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Frame/Constants/AdvancedGraphicsConstantsCB.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #define WIN32_LEAN_AND_MEAN
@@ -97,11 +98,11 @@ protected:
         r::SetShaderPathResolver(ResolveInstanceShader);
         m_resources=std::make_unique<r::ResourceManager>(*m_bundle.renderer);
         auto& resources=*m_resources;
-        m_handles.frameCB=resources.Buffers().CreateConstant(sizeof(r::PerFrameCB));
-        m_handles.objectCB=resources.Buffers().CreateConstant(sizeof(r::PerObjectCB));
-        m_handles.advancedGraphicsCB=resources.Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
+        m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().frameCB=resources.Buffers().CreateConstant(sizeof(r::PerFrameCB));
+        m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().objectCB=resources.Buffers().CreateConstant(sizeof(r::PerObjectCB));
+        m_viewRes.advancedGraphicsCB=resources.Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
         r::AdvancedGraphicsCB advanced{};
-        resources.Update(m_handles.advancedGraphicsCB, &advanced, sizeof(advanced));
+        resources.Update(m_viewRes.advancedGraphicsCB, &advanced, sizeof(advanced));
         resources.Lifetime().AcquireOwnedSystem<r::DeferredResources>().gbufferShader=resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/GBuffer.hlsl");
         resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowShader=resources.Shaders().Load("Assets/Shaders/Pipeline/Shadow/ShadowMap.hlsl");
         m_copy=resources.Shaders().Load("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");
@@ -225,7 +226,8 @@ protected:
         m_settings.geometry.bulkInstanceGpuCulling = mode == 2 || mode == 3 || mode == 5;
         m_settings.geometry.drawMode=mode>=4 ? r::GeometryDrawMode::MESH_SHADER
             : mode==3 ? r::GeometryDrawMode::GPU_INSTANCE_INDIRECT : mode==2 ? r::GeometryDrawMode::GPU_INDIRECT : r::GeometryDrawMode::CPU;
-        r::RenderViewInputs ctx{{},{*m_bundle.renderer,*m_resources,m_camera,m_settings,m_target,UINT32_MAX,m_handles}};
+        r::RenderViewInputs ctx{{},{*m_bundle.renderer,*m_resources,m_camera,m_settings,m_target,UINT32_MAX}};
+        ctx.viewResources = &m_viewRes;
         r::RenderPassOutputs ctxOutputs;
         ctx.renderInputs = scene;
         ctx.width = m_width;
@@ -255,8 +257,8 @@ protected:
             auto frame = r::MakeCameraFrameCB(m_camera, 0, 0);
             frame.projection = m_camera.GetProjectionMatrix();
             frame.viewProjection = frame.projection * frame.view;
-            m_resources->Update(m_handles.frameCB,&frame,sizeof(frame));
-            r::SubmitInstanceShadows(ctx, ctxOutputs,math::Frustum::FromViewProjection(frame.viewProjection),m_handles.frameCB);
+            m_resources->Update(m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().frameCB,&frame,sizeof(frame));
+            r::SubmitInstanceShadows(ctx, ctxOutputs,math::Frustum::FromViewProjection(frame.viewProjection),m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().frameCB);
         } else if (forward) r::ExecuteInstanceForward(ctx, ctxOutputs);
         else if (hierarchy) {
             EXPECT_TRUE(r::HasTerrainHiZInstanceCandidates(ctx));
@@ -324,7 +326,7 @@ protected:
     r::RendererBundle m_bundle;
     std::unique_ptr<r::ResourceManager> m_resources;
     testkit::TempDir m_temp{"ResidentInstances"};
-    r::RenderPassHandles m_handles{};
+    r::RenderViewResources m_viewRes; ///< ビューごとの資源 (advancedGraphicsCB など)。
     r::RenderSettings m_settings{};
     r::Camera m_camera{};
     r::ResourceHandle<r::RenderTargetTag> m_target,m_shadow,m_readback;
@@ -685,7 +687,8 @@ TEST_F(InstancedMeshTest, DirectionalCascadeBatchMatchesFourIndependentMaskedWin
         m_settings.geometry.bulkInstanceGpuCulling = gpu;
         m_settings.geometry.drawMode = gpu ? r::GeometryDrawMode::GPU_INDIRECT : r::GeometryDrawMode::CPU;
         r::RenderViewInputs ctx{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings,
-            m_target, UINT32_MAX, m_handles}};
+            m_target, UINT32_MAX}};
+        ctx.viewResources = &m_viewRes;
         r::RenderPassOutputs ctxOutputs;
         ctx.renderInputs = scene;
         ctx.width = m_width;
@@ -845,7 +848,8 @@ TEST_F(InstancedMeshTest, ConflictingInstanceIdentityKeepsBothShapesInOneShadowB
     m_settings.geometry.gpuInstancing = false;
     const auto render = [&] {
         r::RenderViewInputs ctx{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings,
-            m_target, UINT32_MAX, m_handles}};
+            m_target, UINT32_MAX}};
+        ctx.viewResources = &m_viewRes;
         r::RenderPassOutputs ctxOutputs;
         ctx.renderInputs = scene;
         ctx.Lighting().shadowCascadeCount = 1;
@@ -1300,7 +1304,8 @@ TEST_F(InstancedMeshTest, GpuVisibilityCandidatesStayUnknownAndPrepassRollbackRe
     EXPECT_EQ(m_stats.KnownVisibleObjects(),0);
 
     Begin();
-    r::RenderViewInputs ctx{{},{*m_bundle.renderer,*m_resources,m_camera,m_settings,m_target,UINT32_MAX,m_handles}};
+    r::RenderViewInputs ctx{{},{*m_bundle.renderer,*m_resources,m_camera,m_settings,m_target,UINT32_MAX}};
+    ctx.viewResources = &m_viewRes;
     r::RenderPassOutputs ctxOutputs;
     ctx.renderInputs = scene;
     ctx.width = m_width;

@@ -82,17 +82,19 @@ void GBufferPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPas
     ExecuteFiberGBufferPass(ctx, out);
 }
 
-void DeferredDepthCopyPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
+void DeferredDepthCopyPass::Setup(PassBuilder& builder) const
 {
     // GBuffer を読み、HDR へ書くことを宣言する。
     builder.Read(resname::GBUFFER).Write(resname::HDR);
 }
 
-void DeferredDepthCopyPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs&)
+void DeferredDepthCopyPass::Run(PassResources&, const Inputs& in, RenderPassOutputs&)
 {
     // 深度の複写を実行する。
-    ExecuteDeferredDepthCopyPass(ctx);
+    ExecuteDeferredDepthCopyPass(in.core, in.common);
 }
+
+FBZZ_DEFINE_PASS_WITH(DeferredDepthCopyPass, FBZZ_GRAPHICS_API);
 
 void DeferredForwardOpaquePass::Setup(PassBuilder& builder, const RenderViewInputs& ctx) const
 {

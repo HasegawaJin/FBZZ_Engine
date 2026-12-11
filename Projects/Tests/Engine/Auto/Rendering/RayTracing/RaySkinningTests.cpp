@@ -66,7 +66,7 @@
 #include "../../../../../Graphics/src/RHI/Geometry/OwnedSkinningBatch.hpp"
 #include <Graphics/RHI/Geometry/PreparedSkinning.hpp>
 #include <Graphics/Features/Geometry/Animation/ComputedSkinningOutput.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Core/Util/ExternalCallbackBoundary.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
@@ -327,7 +327,7 @@ protected:
                        bool experimentalFeaturesEnabled = true)
     {
         scene::RenderViewInputs context{m_scene, {*m_bundle.renderer, *m_resources, m_camera, m_settings,
-            m_target, ~0u, m_handles}};
+            m_target, ~0u}};
         renderer::RenderPassOutputs outputs;
         context.frameCount = m_frame;
         context.experimentalFeaturesEnabled = experimentalFeaturesEnabled;
@@ -502,7 +502,6 @@ protected:
     std::unique_ptr<asset::Model> m_model, m_otherModel;
     renderer::RenderSettings m_settings;
     renderer::Camera m_camera;
-    renderer::RenderPassHandles m_handles;
     /// @brief スキニング用シェーダーと定数バッファの持ち主。
     renderer::SkinningComputeResources& Skinning()
     {
@@ -709,7 +708,7 @@ TEST_F(RaySkinningTest, OwnedBatchReacquiresReplacedComponentBeforePublishingNat
     BeginFrame();
     BeforeOwnedSkinningRenderer facade(*m_bundle.renderer);
     OwnedSkinningComparisonScope owned(*m_resources);
-    scene::RenderViewInputs context{m_scene, {facade, *m_resources, m_camera, m_settings, Target(), ~0u, m_handles}};
+    scene::RenderViewInputs context{m_scene, {facade, *m_resources, m_camera, m_settings, Target(), ~0u}};
     renderer::RenderPassOutputs outputs;
     context.frameCount = m_frame;
     context.experimentalFeaturesEnabled = true;
@@ -751,7 +750,7 @@ TEST_F(RaySkinningTest, OwnedBatchRejectsClearedSceneWithoutDereferencingThePrev
     BeginFrame();
     BeforeOwnedSkinningRenderer facade(*m_bundle.renderer);
     OwnedSkinningComparisonScope owned(*m_resources);
-    scene::RenderViewInputs context{m_scene, {facade, *m_resources, m_camera, m_settings, Target(), ~0u, m_handles}};
+    scene::RenderViewInputs context{m_scene, {facade, *m_resources, m_camera, m_settings, Target(), ~0u}};
     renderer::RenderPassOutputs outputs;
     context.frameCount = m_frame;
     context.experimentalFeaturesEnabled = true;
@@ -803,7 +802,7 @@ TEST_F(RaySkinningTest, OwnedBatchNeverPublishesOldOutputWhenResourceFrameReject
     BeginFrame();
     BeforeOwnedSkinningRenderer facade(*m_bundle.renderer);
     OwnedSkinningComparisonScope owned(*m_resources);
-    scene::RenderViewInputs context{m_scene, {facade, *m_resources, m_camera, m_settings, Target(), ~0u, m_handles}};
+    scene::RenderViewInputs context{m_scene, {facade, *m_resources, m_camera, m_settings, Target(), ~0u}};
     renderer::RenderPassOutputs outputs;
     context.frameCount = m_frame;
     context.experimentalFeaturesEnabled = true;
@@ -851,7 +850,7 @@ TEST_F(RaySkinningTest, OwnedBatchRejectsPoseChangedDuringTheOperationAndRecover
     BeginFrame();
     BeforeOwnedSkinningRenderer facade(*m_bundle.renderer);
     OwnedSkinningComparisonScope owned(*m_resources);
-    scene::RenderViewInputs context{m_scene, {facade, *m_resources, m_camera, m_settings, Target(), ~0u, m_handles}};
+    scene::RenderViewInputs context{m_scene, {facade, *m_resources, m_camera, m_settings, Target(), ~0u}};
     renderer::RenderPassOutputs outputs;
     context.frameCount = m_frame;
     context.experimentalFeaturesEnabled = true;
@@ -1228,8 +1227,8 @@ TEST_F(RaySkinningTest, DeformedMaskBatchMatchesIndependentDrawsAndDitherFallsBa
     const auto objectMaskShader = m_resources->Shaders().Load((root / "Pipeline/Mask/ObjectMask.hlsl").generic_string());
     const auto instanced = m_resources->Shaders().Load((root / "Pipeline/Mask/ObjectMaskInstanced.hlsl").generic_string());
     ASSERT_TRUE(objectMaskShader.IsValid() && instanced.IsValid());
-    m_handles.frameCB = m_resources->Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
-    m_handles.objectCB = m_resources->Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
+    m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().frameCB = m_resources->Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
+    m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().objectCB = m_resources->Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
     const auto payloadBuffer = m_resources->Buffers().CreateConstant(32);
     const float payload[8] = {0.25f,0.5f,0.75f,1,0,0,0,0};
     m_resources->Update(payloadBuffer, payload, sizeof(payload));
@@ -1242,10 +1241,10 @@ TEST_F(RaySkinningTest, DeformedMaskBatchMatchesIndependentDrawsAndDitherFallsBa
         m_settings.geometry.gpuInstancing = enable;
         renderer::PerFrameCB frame{};
         frame.viewProjection = math::Matrix4::Identity();
-        m_resources->Update(m_handles.frameCB, &frame, sizeof(frame));
+        m_resources->Update(m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().frameCB, &frame, sizeof(frame));
         m_bundle.renderer->SetRenderTarget(maskTarget, *m_resources);
         m_bundle.renderer->Clear({0,0,0,0});
-        renderer::RenderViewInputs ctx{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, maskTarget, ~0u, m_handles}};
+        renderer::RenderViewInputs ctx{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, maskTarget, ~0u}};
         renderer::RenderPassOutputs ctxOutputs;
         {
             renderer::InstanceBatcher batch(renderer::ViewVisibility{ctx}, ctxOutputs, objectMaskShader, enable ? instanced : renderer::ResourceHandle<renderer::ShaderTag>{}, false);
@@ -1257,7 +1256,7 @@ TEST_F(RaySkinningTest, DeformedMaskBatchMatchesIndependentDrawsAndDitherFallsBa
                 call.vertexCount = 3;
                 call.shader = objectMaskShader;
                 call.pipelineState = state;
-                call.constantBuffers[0] = m_handles.frameCB;
+                call.constantBuffers[0] = m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().frameCB;
                 call.constantBuffers[2] = payloadBuffer;
                 renderer::PerObjectCB object{};
                 object.world = math::Matrix4::Translate({static_cast<float>(i) * 0.6f - 0.6f,0,0}) * math::Matrix4::Scale({0.23f,0.3f,0.5f});
@@ -1301,8 +1300,8 @@ TEST_F(RaySkinningTest, DeformedIndexedShadowAndAllGbufferTargetsMatchAfterFrust
     const auto gbufferInstanced = m_resources->Shaders().Load((root / "Pipeline/Deferred/GBufferInstanced.hlsl").generic_string());
     ASSERT_TRUE(m_resources->Lifetime().AcquireOwnedSystem<renderer::ShadowResources>().shadowShader.IsValid() && m_resources->Lifetime().AcquireOwnedSystem<renderer::DeferredResources>().gbufferShader.IsValid()
         && shadowInstanced.IsValid() && gbufferInstanced.IsValid());
-    m_handles.frameCB = m_resources->Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
-    m_handles.objectCB = m_resources->Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
+    m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().frameCB = m_resources->Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
+    m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().objectCB = m_resources->Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
     const auto materialCB = m_resources->Buffers().CreateConstant(96);
     const float material[24] = {0.25f,0.5f,0.75f,1,0.2f,0.4f,1,1,0.125f,0.25f,0.5f,1,1,1};
     m_resources->Update(materialCB, material, sizeof(material));
@@ -1323,10 +1322,10 @@ TEST_F(RaySkinningTest, DeformedIndexedShadowAndAllGbufferTargetsMatchAfterFrust
             {shadow ? 0u : 3u, renderer::Format::RGBA16F, true, false});
         renderer::PerFrameCB frame{};
         frame.viewProjection = math::Matrix4::Identity();
-        m_resources->Update(m_handles.frameCB, &frame, sizeof(frame));
+        m_resources->Update(m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().frameCB, &frame, sizeof(frame));
         m_bundle.renderer->SetRenderTarget(target, *m_resources);
         m_bundle.renderer->Clear({0,0,0,0});
-        renderer::RenderViewInputs ctx{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, target, ~0u, m_handles}};
+        renderer::RenderViewInputs ctx{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, target, ~0u}};
         renderer::RenderPassOutputs ctxOutputs;
         ctx.frustumCullingEnabled = true;
         const auto shader = shadow ? m_resources->Lifetime().AcquireOwnedSystem<renderer::ShadowResources>().shadowShader : m_resources->Lifetime().AcquireOwnedSystem<renderer::DeferredResources>().gbufferShader;
@@ -1347,7 +1346,7 @@ TEST_F(RaySkinningTest, DeformedIndexedShadowAndAllGbufferTargetsMatchAfterFrust
                 call.vertexCount = 3;
                 call.shader = shader;
                 call.pipelineState = state;
-                call.constantBuffers[0] = m_handles.frameCB;
+                call.constantBuffers[0] = m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().frameCB;
                 call.constantBuffers[2] = materialCB;
                 call.constantBuffers[8] = advancedCB;
                 const float x = i == 3 ? 5.0f : static_cast<float>(i) * 0.6f - 0.6f;
@@ -1580,7 +1579,7 @@ TEST_F(RaySkinningTest, RendererMembershipRefreshPreservesSceneOrderAndAncestorP
 
     BeginFrame();
     scene::RenderViewInputs first{m_scene, {*m_bundle.renderer, *m_resources, m_camera, m_settings,
-        Target(), ~0u, m_handles}};
+        Target(), ~0u}};
     renderer::RenderPassOutputs firstOutputs;
     first.frameCount = m_frame;
     scene::ExecuteSkinningComputePass(first, firstOutputs, *m_bundle.renderer);
@@ -1602,7 +1601,7 @@ TEST_F(RaySkinningTest, RendererMembershipRefreshPreservesSceneOrderAndAncestorP
     boneOnly.AddComponent<scene::SkinnedMeshRenderer>().model = m_model.get();
     BeginFrame();
     scene::RenderViewInputs next{m_scene, {*m_bundle.renderer, *m_resources, m_camera, m_settings,
-        Target(), ~0u, m_handles}};
+        Target(), ~0u}};
     renderer::RenderPassOutputs nextOutputs;
     next.frameCount = m_frame;
     scene::ExecuteSkinningComputePass(next, nextOutputs, *m_bundle.renderer);
@@ -2122,7 +2121,7 @@ TEST_F(RaySkinningTest, RejectedDispatchNeverPublishesAnOldNonzeroContentVersion
 /// @brief 署名の直接照合による再利用ではワードの実体化を省き、すべての利用側の結果を保つ。
 TEST_F(ThreadedRaySkinningTest, DirectSignatureReuseSkipsWordMaterializationAndPreservesAllConsumers)
 {
-    scene::RenderViewInputs context{m_scene, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    scene::RenderViewInputs context{m_scene, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u}};
     context.frameCount = m_frame;
     BeginFrame();
     ASSERT_EQ(ExecuteComparedView(context), 1u);
@@ -2153,7 +2152,7 @@ TEST_F(ThreadedRaySkinningTest, DirectSignatureReuseSkipsWordMaterializationAndP
 /// @brief 署名の直接照合で公開姿勢と借用した入力の更新を検出する。
 TEST_F(ThreadedRaySkinningTest, DirectSignatureReuseDetectsPublicPoseAndBorrowedSourceUpdates)
 {
-    scene::RenderViewInputs context{m_scene, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    scene::RenderViewInputs context{m_scene, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u}};
     context.frameCount = m_frame;
     BeginFrame();
     ASSERT_EQ(ExecuteComparedView(context), 1u);
@@ -2189,7 +2188,7 @@ TEST_F(ThreadedRaySkinningTest, DirectSignatureReuseDetectsPublicPoseAndBorrowed
 /// @brief 署名の直接照合でも未準備出力や未知のファサードでは従来経路へ戻る。
 TEST_F(ThreadedRaySkinningTest, DirectSignatureReuseKeepsUnreadyOutputAndUnknownFacadeFallbacks)
 {
-    scene::RenderViewInputs context{m_scene, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    scene::RenderViewInputs context{m_scene, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u}};
     context.frameCount = m_frame;
     BeginFrame();
     ASSERT_EQ(ExecuteComparedView(context), 1u);
@@ -2200,7 +2199,7 @@ TEST_F(ThreadedRaySkinningTest, DirectSignatureReuseKeepsUnreadyOutputAndUnknown
     EXPECT_EQ(m_fullPreparation, 1u);
     EXPECT_NE(Skinned().ResolveSlotSkinnedVertexBuffer(0), previous);
     BeforeOwnedSkinningRenderer unknown(*m_bundle.renderer);
-    scene::RenderViewInputs unknownContext{m_scene, {unknown, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    scene::RenderViewInputs unknownContext{m_scene, {unknown, *m_resources, m_camera, m_settings, {}, ~0u}};
     unknownContext.frameCount = m_frame;
     EXPECT_EQ(ExecuteComparedView(unknownContext, &unknown), 0u);
     EXPECT_EQ(m_directReuse, 0u);
@@ -2368,7 +2367,7 @@ TEST_F(RaySkinningTest, GpuDemandOffPreservesOriginalDispatchWithoutCapture)
     Animator().skinnedBoundsRadius = 1;
     BeginFrame();
     scene::RenderViewInputs context{m_scene, {*m_bundle.renderer, *m_resources, m_camera, m_settings,
-        Target(), 0u, m_handles}};
+        Target(), 0u}};
     renderer::RenderPassOutputs outputs;
     context.frameCount = m_frame;
     context.frustumCullingEnabled = false;
@@ -2407,7 +2406,7 @@ TEST_F(RaySkinningTest, GpuDemandMaskedOutputRemainsUnsubmittedAndLateConsumerKe
     Animator().boneMatrices[0] = math::Matrix4::Translate({0, 0, 2});
     BeginFrame();
     scene::RenderViewInputs context{m_scene, {*m_bundle.renderer, *m_resources, m_camera, m_settings,
-        Target(), 0u, m_handles}};
+        Target(), 0u}};
     renderer::RenderPassOutputs outputs;
     context.frameCount = m_frame;
     context.frustumCullingEnabled = false;
@@ -2478,7 +2477,7 @@ TEST_F(ThreadedRaySkinningTest, GpuDemandUnusedTicketSurvivesViewThenReappearsWi
     std::shared_ptr<renderer::PreparedSkinningTicket> ticket;
     {
         scene::RenderViewInputs context{m_scene, {*m_bundle.renderer, *m_resources, m_camera, m_settings,
-            Target(), 0u, m_handles}};
+            Target(), 0u}};
         renderer::RenderPassOutputs outputs;
         context.frameCount = m_frame;
         context.frustumCullingEnabled = false;
@@ -2491,7 +2490,7 @@ TEST_F(ThreadedRaySkinningTest, GpuDemandUnusedTicketSurvivesViewThenReappearsWi
     }
     EXPECT_FALSE(ticket->Writes()[0].recorded);
     scene::RenderViewInputs visible{m_scene, {*m_bundle.renderer, *m_resources, m_camera, m_settings,
-        Target(), ~0u, m_handles}};
+        Target(), ~0u}};
     renderer::RenderPassOutputs visibleOutputs;
     visible.frameCount = m_frame;
     visible.frustumCullingEnabled = false;
@@ -2527,7 +2526,7 @@ TEST_F(RaySkinningTest, GpuDemandFrustumAndDistanceExcludedRowsNeverSubmitAtView
         std::shared_ptr<renderer::PreparedSkinningTicket> ticket;
         {
             scene::RenderViewInputs context{m_scene, {*m_bundle.renderer, *m_resources, m_camera, m_settings,
-                Target(), ~0u, m_handles}};
+                Target(), ~0u}};
             renderer::RenderPassOutputs outputs;
             context.frameCount = m_frame;
             context.frustumCullingEnabled = selection == 0;
@@ -2560,7 +2559,7 @@ TEST_F(RaySkinningTest, GpuDemandShadowOnlyCasterAndUnknownNativeKeepFullDispatc
     BeginFrame();
     {
         scene::RenderViewInputs context{m_scene, {*m_bundle.renderer, *m_resources, m_camera, m_settings,
-            Target(), ~0u, m_handles}};
+            Target(), ~0u}};
         renderer::RenderPassOutputs outputs;
         context.frameCount = m_frame;
         context.cameraFrustum = &cameraFrustum;
@@ -2582,7 +2581,7 @@ TEST_F(RaySkinningTest, GpuDemandShadowOnlyCasterAndUnknownNativeKeepFullDispatc
     BeginFrame();
     {
         scene::RenderViewInputs context{m_scene, {*m_bundle.renderer, *m_resources, m_camera, m_settings,
-            Target(), 0u, m_handles}};
+            Target(), 0u}};
         renderer::RenderPassOutputs outputs;
         context.frameCount = m_frame;
         context.frustumCullingEnabled = false;
@@ -2606,7 +2605,7 @@ TEST_F(RaySkinningTest, GpuDemandPreparationCallbackAndNestedScopeRetainOriginal
     Animator().skinnedBoundsRadius = 1;
     BeginFrame();
     scene::RenderViewInputs context{m_scene, {*m_bundle.renderer, *m_resources, m_camera, m_settings,
-        Target(), 0u, m_handles}};
+        Target(), 0u}};
     renderer::RenderPassOutputs outputs;
     context.frameCount = m_frame;
     context.frustumCullingEnabled = false;
@@ -2744,7 +2743,7 @@ TEST_F(RaySkinningTest, SkinningCompletionSharesPublishedViewData)
     pending->EditView().selection.Publish({0});
 
     scene::RenderViewInputs context{m_scene, {*m_bundle.renderer, *m_resources, m_camera, m_settings,
-        Target(), UINT32_MAX, m_handles}};
+        Target(), UINT32_MAX}};
     context.frameCount = m_frame;
     const std::shared_ptr<const renderer::RenderInputs> original = std::move(pending);
     context.renderInputs = original;
@@ -2787,7 +2786,7 @@ TEST_F(ThreadedRaySkinningTest, GpuDemandWaitPumpCancelsPreparationBeforeSceneMu
     EndFrameWithoutRead();
     BeginFrame();
     scene::RenderViewInputs context{m_scene, {*m_bundle.renderer, *m_resources, m_camera, m_settings,
-        Target(), 0u, m_handles}};
+        Target(), 0u}};
     renderer::RenderPassOutputs outputs;
     context.frameCount = m_frame;
     context.frustumCullingEnabled = false;
@@ -2823,7 +2822,7 @@ TEST_F(RaySkinningTest, GpuDemandNextFrameUnevaluatedLodDoesNotPublishOldPending
     std::shared_ptr<const renderer::RenderInputs> old;
     {
         scene::RenderViewInputs context{m_scene, {*m_bundle.renderer, *m_resources, m_camera, m_settings,
-            Target(), 0u, m_handles}};
+            Target(), 0u}};
         renderer::RenderPassOutputs outputs;
         context.frameCount = m_frame;
         context.frustumCullingEnabled = false;
@@ -2840,7 +2839,7 @@ TEST_F(RaySkinningTest, GpuDemandNextFrameUnevaluatedLodDoesNotPublishOldPending
     Skinned().lodVisible = false;
     BeginFrame();
     scene::RenderViewInputs current{m_scene, {*m_bundle.renderer, *m_resources, m_camera, m_settings,
-        Target(), ~0u, m_handles}};
+        Target(), ~0u}};
     renderer::RenderPassOutputs currentOutputs;
     current.frameCount = m_frame;
     current.frustumCullingEnabled = false;
@@ -2869,7 +2868,7 @@ TEST_F(RaySkinningTest, DemandCountOnlyScopePreservesTwoViewRequestsAndNativeWri
     Object().transform.worldPosition={0,0,100};
     Animator().skinnedBoundsCenter = {0, 0, 0};
     Animator().skinnedBoundsRadius = 1;
-    scene::RenderViewInputs context{m_scene, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    scene::RenderViewInputs context{m_scene, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u}};
     context.frameCount = m_frame;
     context.frustumCullingEnabled = false;
     context.cullMaxDistance = 5;
@@ -2932,7 +2931,7 @@ TEST_F(RaySkinningTest, DemandCountOnlyReasonsUnionActualConsumersAndSeparateSta
     Object().transform.worldPosition={0,0,100};
     Animator().skinnedBoundsCenter = {0, 0, 0};
     Animator().skinnedBoundsRadius = 1;
-    scene::RenderViewInputs context{m_scene, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    scene::RenderViewInputs context{m_scene, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u}};
     context.frameCount = m_frame;
     context.frustumCullingEnabled = false;
     context.cullMaxDistance = 5;
@@ -3011,7 +3010,7 @@ TEST_F(RaySkinningTest, DemandCountOnlyReadsSlotMaskDenseAndNestedStateWithoutNa
     const auto removed=m_scene.CreateGameObject("DemandRemoved").GetID();
     m_scene.DestroyGameObject(removed);
     m_scene.CreateGameObject("DemandReusedSlot");
-    scene::RenderViewInputs context{m_scene, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    scene::RenderViewInputs context{m_scene, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u}};
     context.frameCount = m_frame;
     context.frustumCullingEnabled=false;
     EXPECT_FALSE(demand::IsOutputDemandScoped(context));
@@ -3075,7 +3074,7 @@ TEST_F(RaySkinningTest, DemandCountOnlyInvalidBoundsGuardDoesNotInvokeThePublicM
     m_settings.volumetricLight.enabled=false;
     Animator().skinnedBoundsCenter = {0, 0, 0};
     Animator().skinnedBoundsRadius = 1;
-    scene::RenderViewInputs context{m_scene, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    scene::RenderViewInputs context{m_scene, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u}};
     context.frameCount = m_frame;
     context.frustumCullingEnabled=false;
     struct HandlerScope {
@@ -3123,7 +3122,7 @@ TEST_F(RaySkinningTest, DemandInputClassificationSeparatesEmptySlotsAndZeroWeigh
     Object().transform.worldPosition={0,0,100};
     Animator().skinnedBoundsCenter = {0, 0, 0};
     Animator().skinnedBoundsRadius = 1;
-    scene::RenderViewInputs context{m_scene, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    scene::RenderViewInputs context{m_scene, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u}};
     context.frameCount = m_frame;
     context.frustumCullingEnabled = false;
     context.cullMaxDistance = 5;
@@ -3206,7 +3205,7 @@ TEST_F(RaySkinningTest, DemandInputClassificationMapsSelectedTargetsAndBakeFlags
     ASSERT_TRUE(morphSource.IsValid());
     // 診断用バッファをモーフスロットで単独所有し、元メッシュの頂点バッファは保持する。
     Skinned().morphVertexBuffers = testkit::MakeOwnedResources<renderer::BufferTag>({{}, morphSource});
-    scene::RenderViewInputs context{m_scene, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    scene::RenderViewInputs context{m_scene, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u}};
     context.frameCount = m_frame;
     context.frustumCullingEnabled=false;
     {

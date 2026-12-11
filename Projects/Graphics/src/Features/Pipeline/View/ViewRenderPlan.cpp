@@ -4,7 +4,6 @@
 /// @date    2026-09-30
 #include <Graphics/Features/Pipeline/View/ViewPreparation.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Frame/Resources/OwnerHandles.hpp>
 #include <Graphics/Features/Geometry/DeferredResources.hpp>
@@ -135,7 +134,7 @@ const ResolvedRenderPlan& PrepareViewRenderPlan(ResourceManager& resources, cons
 
     // RASTER 以外の方式 (レイトレーシングなど) は、拡張が自分の状態から準備状況と被覆を決めて解決する。
     // 拡張に渡す入力をまとめ、拡張が方式を解決できるようにしてから、最終の描画計画を決める。
-    const RenderPlanInputs planInputs{resources, settings, view, shared.common, shared.handles, info.GetCapabilities(),
+    const RenderPlanInputs planInputs{resources, settings, view, shared.common, info.GetCapabilities(),
         options.experimentalFeaturesEnabled};
     const ExtensionModeResolver resolver(options.extensions, planInputs, available);
     view.renderPlan = ResolveRenderPlan(settings, settings.modeRequest, available, &resolver);

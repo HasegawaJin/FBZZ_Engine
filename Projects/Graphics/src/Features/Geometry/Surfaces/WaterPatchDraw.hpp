@@ -6,6 +6,7 @@
 #include <Core/Util/FunctionRef.hpp>
 #include <Graphics/Frame/RenderData/Effects/RenderWaterInput.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/ViewVisibility.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Frame/Constants/WaterConstantsCB.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
@@ -62,7 +63,7 @@ struct WaterGpuDraw {
 struct WaterPatchVisitOptions {
     bool countStatistics = false; ///< true なら総数・錐台カリング・遮蔽カリングを統計へ加える。
     const Camera* cameraOverride = nullptr; ///< 別カメラで描くときのカメラ。nullptr ならメインカメラ。
-    uint32_t viewportHeight = 0; ///< LOD 計算に使うビューポート高さ。0 なら ctx.height。
+    uint32_t viewportHeight = 0; ///< LOD 計算に使うビューポート高さ。0 ならビューの高さ。
     bool allowFarOcean = true; ///< false なら Horizon の遠景海面を扱わない。
     const Camera* lodCameraOverride = nullptr; ///< LOD 選択だけに使うカメラ。nullptr なら描画カメラ。
     bool gpuCulling = false; ///< true なら錐台外のパッチも候補として残す (GPU 側で落とす)。
@@ -80,9 +81,10 @@ using WaterPatchSink = WaterCallbackRef<void(ResourceHandle<BufferTag>, const Wa
 class WaterPatchVisitor {
 public:
     /// @param[in] input 列挙する水面入力。
-    /// @param[in,out] ctx 描画パスの文脈。カメラ・錐台・統計・パッチ選択キャッシュを使う。
+    /// @param[in] view 描画パスのビューの見え方。カメラ・錐台・遮蔽・パッチ選択キャッシュを使う。
+    /// @param[in,out] out 統計の書き込み先。
     /// @param[in] options 選択の動作。
-    WaterPatchVisitor(const RenderWaterInput& input, const RenderViewInputs& ctx, RenderPassOutputs& out, const WaterPatchVisitOptions& options);
+    WaterPatchVisitor(const RenderWaterInput& input, const ViewVisibility& view, RenderPassOutputs& out, const WaterPatchVisitOptions& options);
     WaterPatchVisitor(const WaterPatchVisitor&) = delete;
     WaterPatchVisitor& operator=(const WaterPatchVisitor&) = delete;
 
@@ -143,14 +145,14 @@ private:
         const WaterStripIndices& strip, bool useStrip);
 
     const RenderWaterInput& m_input; ///< 列挙する水面入力 (借用)。
-    const RenderViewInputs& m_ctx; ///< 描画パスの文脈 (借用)。
+    ViewVisibility m_view; ///< ビューの見え方 (参照の束なので値で持つ)。
     RenderPassOutputs& m_out; ///< 統計の書き込み先 (借用)。
     WaterPatchVisitOptions m_options; ///< 選択の動作。
     const Camera& m_lodCamera; ///< LOD 選択に使うカメラ。
     bool m_frustumEnabled = false; ///< 錐台カリングを行うか。
     uint32_t m_lodViewportHeight = 0; ///< LOD 計算に使うビューポート高さ。
-    std::optional<math::Frustum> m_computedFrustum; ///< ctx に錐台が無いとき、描画カメラから作った錐台。
-    const math::Frustum* m_frustum = nullptr; ///< 使う錐台。ctx のものか m_computedFrustum を指す。
+    std::optional<math::Frustum> m_computedFrustum; ///< ビューに錐台が無いとき、描画カメラから作った錐台。
+    const math::Frustum* m_frustum = nullptr; ///< 使う錐台。ビューのものか m_computedFrustum を指す。
     WaterCB m_cb; ///< パッチごとに書き換えて submit へ渡す定数 (input.constants の複製が元)。
 };
 
@@ -163,7 +165,7 @@ struct WaterDrawOptions {
     bool countStatistics = false; ///< true なら選択の統計を加える。
     bool enableInstances = true; ///< true なら連続パッチをインスタンスバッファへ束ねる。カスタムシェーダーは false。
     const Camera* cameraOverride = nullptr; ///< 別カメラで描くときのカメラ。
-    uint32_t viewportHeight = 0; ///< LOD 計算のビューポート高さ。0 なら ctx.height。
+    uint32_t viewportHeight = 0; ///< LOD 計算のビューポート高さ。0 ならビューの高さ。
     bool allowFarOcean = true; ///< false なら Horizon の遠景海面を扱わない。
     const Camera* lodCameraOverride = nullptr; ///< LOD 選択だけに使うカメラ。
     bool enableGpuGeometry = false; ///< true なら GPU 間接描画の準備を許す。
@@ -172,11 +174,12 @@ struct WaterDrawOptions {
 
 /// @brief 同じ索引を使う連続パッチだけを束ね、半透明の元のプリミティブ順を保って描画コールバックへ渡す。
 /// @param[in] input 描く水面入力。
-/// @param[in,out] ctx 描画パスの文脈。
+/// @param[in] view 描画パスのビューの見え方。
+/// @param[in,out] out 統計の書き込み先。
 /// @param[in] options 統計・インスタンス化・カメラ・LOD・GPU 間接描画・ストリップの設定。
 /// @param[in] submit 束ごとのコールバック。
 /// @note バッファは束・パス・ビューごとに借り直し、GPU が読む前の上書きを防ぐ。カスタムシェーダーは従来の CB を使う。
 /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-drawindexedinstanced DrawIndexedInstanced
-void VisitWaterPatchDraws(const RenderWaterInput& input, const RenderViewInputs& ctx, RenderPassOutputs& out,
+void VisitWaterPatchDraws(const RenderWaterInput& input, const ViewVisibility& view, RenderPassOutputs& out,
     const WaterDrawOptions& options, const WaterDrawSink& submit);
 }

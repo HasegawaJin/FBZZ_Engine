@@ -11,7 +11,7 @@
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/RHI/Materials/Material.hpp>
 #include <limits>
-#include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Frame/Passes/ViewCore.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 
 namespace fbzz::renderer {
@@ -54,9 +54,11 @@ bool PrepareVolumeResources(ResourceManager& resources, ShadowResources& shadow)
         && resources.Get(shadow.stencilShadePso);
 }
 
-bool DrawCaster(const RenderViewInputs& context, const RenderObject& object, const RenderMeshItem& item,
+bool DrawCaster(const ViewCore& core, const RenderObject& object, const RenderMeshItem& item,
     const ShadowResources& shadow)
 {
+    const RenderLightingInput& lighting = core.PassInputs().Lighting();
+    const auto& common = core.Owner<CommonRenderResources>();
     // 遮蔽物 (影を落とす物体) 1 つぶんの影ボリュームを描く関数。三角形ごとに柱を作る頂点を、GPU のシェーダーで生成して描く。描いたら true。
     // 不透明でない物体や、部分的に覆う材質は、影ボリュームを作れないので対象外。
     if (!item.visible || !item.slotVisible || !IsOpaqueBlend(item.material.capabilities.blend)
@@ -69,62 +71,63 @@ bool DrawCaster(const RenderViewInputs& context, const RenderObject& object, con
         return false;
     }
     // 頂点とインデックスのバッファーが、シェーダーから直接読める状態 (バインドレス SRV) でなければ描けない。
-    const auto* vertices = context.resources.Get(item.Geometry().vertexBuffer);
-    const auto* indices = context.resources.Get(item.Geometry().indexBuffer);
+    const auto* vertices = core.Resources().Get(item.Geometry().vertexBuffer);
+    const auto* indices = core.Resources().Get(item.Geometry().indexBuffer);
     if (!vertices || !indices || vertices->GetBindlessSrvIndex() == INVALID_BINDLESS_INDEX
         || indices->GetBindlessSrvIndex() == INVALID_BINDLESS_INDEX) {
         return false;
     }
 
     // GPU へ元の三角形と現在姿勢を渡す。カメラの外にある物体も画面内へ影を落とす。
-    const math::Vector4 light{context.Lighting().stencilLight.x, context.Lighting().stencilLight.y, context.Lighting().stencilLight.z, context.Lighting().stencilLightRange};
+    const math::Vector4 light{lighting.stencilLight.x, lighting.stencilLight.y, lighting.stencilLight.z, lighting.stencilLightRange};
     const VolumeConstants constants{object.world, light, vertices->GetStride(),
         item.Geometry().vertexPositionOffset, item.Geometry().vertexCount};
-    context.resources.Update(ReadPart<CommonRenderResources>(context).objectCB, &constants, sizeof(constants));
+    core.Resources().Update(common.objectCB, &constants, sizeof(constants));
     // 描画命令を組み立てる。頂点バッファーは使わず、頂点・インデックスのバッファーを生のバッファー (vsRawBuffers) としてシェーダーへ渡す。
     // 頂点数は 三角形数 x 24 で、シェーダーが番号から三角形と柱の頂点を割り出す。
     DrawCall draw;
     draw.shader = shadow.stencilVolumeShader;
     draw.pipelineState = shadow.stencilCountPso;
-    draw.constantBuffers[cb::CAMERA] = ReadPart<CommonRenderResources>(context).frameCB;
-    draw.constantBuffers[cb::OBJECT] = ReadPart<CommonRenderResources>(context).objectCB;
+    draw.constantBuffers[cb::CAMERA] = common.frameCB;
+    draw.constantBuffers[cb::OBJECT] = common.objectCB;
     draw.vsRawBuffers = {item.Geometry().vertexBuffer, item.Geometry().indexBuffer};
     draw.vertexCount = triangles * PRISM_VERTICES;
-    context.commands.Submit(draw, context.resources);
+    core.Commands().Submit(draw, core.Resources());
     return true;
 }
 }
 
-bool DrawStencilShadowVolumes(const RenderViewInputs& context)
+bool DrawStencilShadowVolumes(const ViewCore& core)
 {
+    const RenderLightingInput& lighting = core.PassInputs().Lighting();
     // 点光源のステンシル影ボリュームを描く関数。HDR バッファーのステンシルへ、影の内側の画素を数える。1 つでも描いたら true。
-    const auto* target = context.resources.Get(context.Res().Target(resname::HDR));
-    if (!context.renderInputs || !target || !target->HasStencil()) {
+    const auto* target = core.Resources().Get(core.Res().Target(resname::HDR));
+    if (!core.PassInputs().renderInputs || !target || !target->HasStencil()) {
         return false;
     }
-    auto& shadow = context.resources.Lifetime().AcquireOwnedSystem<ShadowResources>();
-    if (!PrepareVolumeResources(context.resources, shadow)) {
+    auto& shadow = core.Resources().Lifetime().AcquireOwnedSystem<ShadowResources>();
+    if (!PrepareVolumeResources(core.Resources(), shadow)) {
         return false;
     }
 
     // 照射球と描画レイヤーで絞る。スキニングやインスタンス専用の頂点形式は対象外。
-    const math::Vector3 light{context.Lighting().stencilLight.x, context.Lighting().stencilLight.y, context.Lighting().stencilLight.z};
+    const math::Vector3 light{lighting.stencilLight.x, lighting.stencilLight.y, lighting.stencilLight.z};
     bool submitted = false;
-    const auto objects = context.renderInputs->Objects();
+    const auto objects = core.PassInputs().renderInputs->Objects();
     // 全メッシュ項目を見て、影を落とす条件を満たし、光の届く範囲 (照射半径 + 境界球の半径) にあるものだけを描く。
-    for (const auto& item : context.renderInputs->items) {
+    for (const auto& item : core.PassInputs().renderInputs->items) {
         if (item.Geometry().objectIndex >= objects.size()) {
             continue;
         }
         const auto& object = objects[item.Geometry().objectIndex];
-        if (!object.castShadows || !object.colorEligible || object.skinned || !MatchesView(context.cullingMask, object)) {
+        if (!object.castShadows || !object.colorEligible || object.skinned || !MatchesView(core.CullingMask(), object)) {
             continue;
         }
-        const float reach = context.Lighting().stencilLightRange + item.Geometry().boundsRadius;
+        const float reach = lighting.stencilLightRange + item.Geometry().boundsRadius;
         if (item.Geometry().boundsRadius > 0.0f && (item.Geometry().boundsCenter - light).LengthSq() > reach * reach) {
             continue;
         }
-        if (DrawCaster(context, object, item, shadow)) {
+        if (DrawCaster(core, object, item, shadow)) {
             submitted = true;
         }
     }

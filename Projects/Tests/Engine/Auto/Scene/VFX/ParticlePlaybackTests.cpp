@@ -242,12 +242,11 @@ TEST_F(ParticlePlaybackTest, RenderExtractionConsumesCpuSnapshotWithoutAdvancing
     const float playTime = emitter.runtime.playTime;
     renderer::Camera camera;
     renderer::RenderSettings settings;
-    renderer::RenderPassHandles handles;
     auto& particles = renderer_test::AcquireEmptyOwner<renderer::ParticleResources>(resources);
     particles.particleShader = resources.Shaders().Load("Particle.hlsl");
     const uint32_t indices[]{0, 1, 2};
     particles.particleIB = resources.Buffers().CreateIndex(indices, 3);
-    scene::RenderViewInputs render(m_scene, {device, resources, camera, settings, {}, UINT32_MAX, handles});
+    scene::RenderViewInputs render(m_scene, {device, resources, camera, settings, {}, UINT32_MAX});
     renderer::RenderPassOutputs renderOutputs;
     render.frameCount = m_frame;
     renderer::EffectRenderInputs output;

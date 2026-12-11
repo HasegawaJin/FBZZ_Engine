@@ -8,6 +8,8 @@
 #include <Core/Logger/ILogSink.hpp>
 #include <Core/Profiler/Profiler.hpp>
 #include <Graphics/Features/Geometry/Lighting/ShadowPass.hpp>
+#include <Graphics/Frame/Passes/ViewCore.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/RHI/Materials/Material.hpp>
 #include <Graphics/Features/Geometry/Surfaces/TerrainRenderPass.hpp>
 #include <Graphics/Features/Pipeline/Capture/DirectionalShadowBake.hpp>
@@ -25,7 +27,8 @@
 #include <Math/LinearAlgebra/Vector2.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
+#include "../../Fixtures/EmptyOwnerFixture.hpp"
 #include <Graphics/Features/Pipeline/Geometry/MeshletDrawHelpers.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
 #include <Graphics/RHI/Diagnostics/GpuProfiler.hpp>
@@ -406,10 +409,9 @@ protected:
         device.ClearDepth();
         if (compact) {
             r::RenderSettings settings;
-            r::RenderPassHandles handles;
-            r::RenderViewInputs ctx{{}, {device, resources, camera, settings, target, UINT32_MAX, handles}};
+            r::RenderViewInputs ctx{{}, {device, resources, camera, settings, target, UINT32_MAX}};
             r::RenderPassOutputs ctxOutputs;
-            r::SubmitMeshletDraw(ctx, ctxOutputs, draw, shadow ? r::MeshletDrawPass::SHADOW : r::MeshletDrawPass::GBUFFER);
+            r::SubmitMeshletDraw(r::ViewCore{ctx}, ctxOutputs, draw, shadow ? r::MeshletDrawPass::SHADOW : r::MeshletDrawPass::GBUFFER);
         } else device.Submit(draw, resources);
         if (profile) {
             device.SetRenderTarget({}, resources);
@@ -525,40 +527,42 @@ protected:
         return scene;
     }
 
-    r::RenderPassHandles MakeTerrainPassHandles()
+    /// @brief 地形の描画に要る共通資源の持ち主 (定数バッファ・PSO) と、ビューの拡張グラフィックス定数を、このテストの偽のハンドルで用意する。
+    /// @param[out] view 拡張グラフィックス定数バッファを受け取るビューの資源。
+    void PrepareTerrainResources(r::RenderViewResources& view)
     {
         auto& resources = *m_resources;
-        r::RenderPassHandles handles;
-        handles.frameCB = m_frameCB;
-        handles.objectCB = m_objectCB;
+        auto& common = renderer_test::AcquireEmptyOwner<r::CommonRenderResources>(resources);
+        common.frameCB = m_frameCB;
+        common.objectCB = m_objectCB;
         resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowShader = m_shadowShader;
-        handles.defaultPSO = resources.Pipelines().Create({r::RasterizerMode::SOLID,
+        common.defaultPSO = resources.Pipelines().Create({r::RasterizerMode::SOLID,
             r::BlendMode::OPAQUE_BLEND, r::DepthMode::DEPTH_ON});
-        handles.advancedGraphicsCB = m_advancedCB;
+        view.advancedGraphicsCB = m_advancedCB;
         resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
-        handles.lightCB = resources.Buffers().CreateConstant(sizeof(r::LightConstantsCB));
-        return handles;
+        common.lightCB = resources.Buffers().CreateConstant(sizeof(r::LightConstantsCB));
     }
 
     void DrawTerrain(const std::shared_ptr<const r::RenderInputs>& scene,
         const r::Camera& camera, const r::Camera* shadowView, const r::RenderSettings& settings,
-        r::RenderPassHandles& handles, r::ResourceHandle<r::RenderTargetTag> target)
+        r::RenderViewResources& view, r::ResourceHandle<r::RenderTargetTag> target)
     {
         auto& resources = *m_resources;
         auto& device = *m_bundle.renderer;
         const r::AdvancedGraphicsCB advanced{};
         const r::ShadowConstantsCB shadowConstants{};
         const r::LightConstantsCB light{};
-        r::RenderViewInputs ctx{{}, {device, resources, camera, settings, target, UINT32_MAX, handles}};
+        r::RenderViewInputs ctx{{}, {device, resources, camera, settings, target, UINT32_MAX}};
+        ctx.viewResources = &view;
         r::RenderPassOutputs ctxOutputs;
         ctx.renderInputs = scene;
         ctx.width = ctx.height = EXTENT;
         ctx.isDeferred = true;
         ctx.occlusionCullingEnabled = false;
 
-        resources.Update(handles.advancedGraphicsCB, &advanced, sizeof(advanced));
+        resources.Update(view.advancedGraphicsCB, &advanced, sizeof(advanced));
         resources.Update(resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB, &shadowConstants, sizeof(shadowConstants));
-        resources.Update(handles.lightCB, &light, sizeof(light));
+        resources.Update(resources.Lifetime().AcquireOwnedSystem<r::CommonRenderResources>().lightCB, &light, sizeof(light));
         if (!shadowView) {
             ctx.resourceRegistry.BindTarget("GBuffer", target);
             r::TerrainRenderPass pass(r::TerrainDrawMode::GBuffer);
@@ -608,10 +612,11 @@ protected:
         settings.geometry.rasterMode = rasterMode;
         settings.shadow.enabled = shadow;
         settings.shadow.mapResolution = EXTENT;
-        auto handles = MakeTerrainPassHandles();
+        r::RenderViewResources view;
+        PrepareTerrainResources(view);
         Begin();
         profiler::Profiler::BeginFrame();
-        DrawTerrain(scene, camera, shadowView, settings, handles, target);
+        DrawTerrain(scene, camera, shadowView, settings, view, target);
         profiler::Profiler::EndFrame();
         End();
         auto& resources = *m_resources;
@@ -765,7 +770,8 @@ protected:
     bool BenchmarkTerrain(const std::shared_ptr<const r::RenderInputs>& scene, bool shadow,
         r::RasterGeometryMode mode, uint64_t runId, MeshletBenchmarkResult& result)
     {
-        auto handles = MakeTerrainPassHandles();
+        r::RenderViewResources view;
+        PrepareTerrainResources(view);
         auto& device = *m_bundle.renderer;
         const auto camera = Camera(5.0f);
         const auto target = shadow ? m_shadow : m_gbuffer;
@@ -775,7 +781,7 @@ protected:
         settings.shadow.mapResolution = EXTENT;
         return MeasureGeometry(target, EXTENT, "TerrainRaster", runId, result, [&] {
             device.GpuProfBeginPass("TerrainRaster");
-            DrawTerrain(scene, camera, shadow ? &camera : nullptr, settings, handles, target);
+            DrawTerrain(scene, camera, shadow ? &camera : nullptr, settings, view, target);
             device.GpuProfEndPass("TerrainRaster");
             return true;
         });
@@ -1415,10 +1421,12 @@ TEST_F(MeshletGeometryShaderTest, PunctualStaticCachePreservesDepthWithMovingCas
     auto& resources = *m_resources;
     auto& device = *m_bundle.renderer;
     ASSERT_TRUE(device.GetCapabilities().depthRegionClear);
-    auto handles = MakeTerrainPassHandles();
-    handles.depthCopyShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/DepthCopy.hlsl");
+    r::RenderViewResources terrainView;
+    PrepareTerrainResources(terrainView);
+    auto& common = resources.Lifetime().AcquireOwnedSystem<r::CommonRenderResources>();
+    common.depthCopyShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/DepthCopy.hlsl");
     const auto cacheAtlas = resources.RenderTargets().Create(EXTENT, EXTENT, {0, r::Format::RGBA16F, true, false});
-    ASSERT_TRUE(handles.depthCopyShader);
+    ASSERT_TRUE(common.depthCopyShader);
     ASSERT_TRUE(cacheAtlas);
     const auto mesh = Grid(6, 2.0f);
     auto scene = std::make_shared<r::RenderInputs>();
@@ -1447,7 +1455,7 @@ TEST_F(MeshletGeometryShaderTest, PunctualStaticCachePreservesDepthWithMovingCas
     settings.shadow.enabled = true;
     r::StaticPunctualShadowCacheView cache;
     const auto render = [&](bool useCache, bool expectUpdate, int* triangles = nullptr) {
-        r::RenderViewInputs ctx{{}, {device, resources, camera, settings, m_shadow, UINT32_MAX, handles}};
+        r::RenderViewInputs ctx{{}, {device, resources, camera, settings, m_shadow, UINT32_MAX}};
         r::RenderPassOutputs ctxOutputs;
         ctx.renderInputs = scene;
         ctx.Lighting().shadowStrength = 0.0f;
@@ -1512,9 +1520,11 @@ TEST_F(MeshletGeometryShaderTest, StaticCascadeCacheRestoresDepthAndDrawsMovedCa
     const auto staticAtlas = resources.RenderTargets().Create(EXTENT * 2u, EXTENT * 2u, {0, r::Format::RGBA16F, true, false});
     ASSERT_TRUE(target);
     ASSERT_TRUE(staticAtlas);
-    auto handles = MakeTerrainPassHandles();
-    handles.depthCopyShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/DepthCopy.hlsl");
-    ASSERT_TRUE(handles.depthCopyShader);
+    r::RenderViewResources terrainView;
+    PrepareTerrainResources(terrainView);
+    auto& common = resources.Lifetime().AcquireOwnedSystem<r::CommonRenderResources>();
+    common.depthCopyShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/DepthCopy.hlsl");
+    ASSERT_TRUE(common.depthCopyShader);
     r::RenderSettings settings;
     settings.geometry.drawMode = r::GeometryDrawMode::CPU;
     settings.shadow.enabled = true;
@@ -1525,7 +1535,7 @@ TEST_F(MeshletGeometryShaderTest, StaticCascadeCacheRestoresDepthAndDrawsMovedCa
     const auto prepared = r::PrepareShadows(camera, settings, coverage, math::Vector3{0, 0, 1}, {12.0f, 1.0f, true});
     r::StaticShadowCacheView cache;
     const auto render = [&](const r::PreparedShadows& shadows, bool useCache, uint32_t expectedUpdates) {
-        r::RenderViewInputs ctx{{}, {device, resources, camera, settings, target, UINT32_MAX, handles}};
+        r::RenderViewInputs ctx{{}, {device, resources, camera, settings, target, UINT32_MAX}};
         r::RenderPassOutputs ctxOutputs;
         ctx.renderInputs = scene;
         ctx.Lighting().shadowStrength = 1.0f;
@@ -1651,17 +1661,17 @@ TEST_F(MeshletGeometryShaderTest, DirectionalShadowBakeRestoresStaticTerrainAndK
     settings.shadow.enabled = true;
     settings.shadow.mapResolution = EXTENT * 2u;
     settings.shadow.cascadeCount = 2;
-    r::RenderPassHandles handles;
-    handles.frameCB = m_frameCB;
-    handles.objectCB = m_objectCB;
+    auto& common = renderer_test::AcquireEmptyOwner<r::CommonRenderResources>(resources);
+    common.frameCB = m_frameCB;
+    common.objectCB = m_objectCB;
     resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowShader = m_shadowShader;
-    handles.defaultPSO = resources.Pipelines().Create({r::RasterizerMode::SOLID,
+    common.defaultPSO = resources.Pipelines().Create({r::RasterizerMode::SOLID,
         r::BlendMode::OPAQUE_BLEND, r::DepthMode::DEPTH_ON});
-    ASSERT_TRUE(handles.defaultPSO);
+    ASSERT_TRUE(common.defaultPSO);
 
     const auto render = [&](const std::shared_ptr<const r::RenderInputs>& scene, const r::PreparedShadows& prepared,
         const r::DirectionalShadowBakeView& baked, bool expectRestore) {
-        r::RenderViewInputs ctx{{}, {device, resources, camera, settings, target, UINT32_MAX, handles}};
+        r::RenderViewInputs ctx{{}, {device, resources, camera, settings, target, UINT32_MAX}};
         r::RenderPassOutputs ctxOutputs;
         ctx.renderInputs = scene;
         ctx.Lighting().shadowStrength = 1.0f;

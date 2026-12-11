@@ -36,7 +36,7 @@ void UpdateStaticShadowCascade(const RenderViewInputs& ctx, RenderPassOutputs& o
     frame.cameraPassFlag = 1.0f;
     const auto& common = ReadPart<CommonRenderResources>(ctx);
     ctx.resources.Update(common.frameCB, &frame, sizeof(frame));
-    EmitShadowCasters(ctx, out, casters, {cascadeIndex, false, cascade.viewProjection,
+    EmitShadowCasters(ViewVisibility{ctx}, out, casters, {cascadeIndex, false, cascade.viewProjection,
         cascade.viewportSize, ShadowCasterFilter::STATIC_ONLY});
     // 準備済みの GPU 選択は無い (空の batch は現在のシーンと一致しないので CPU の選択へ戻る)。
     const PreparedTerrainShadowBatch noBatch{};
@@ -196,7 +196,7 @@ void RedrawStaticPunctualTile(const RenderViewInputs& ctx, RenderPassOutputs& ou
     lightFrame.view = view.view;
     lightFrame.cameraPos = view.eyePos;
     resources.Update(ReadPart<CommonRenderResources>(ctx).frameCB, &lightFrame, sizeof(lightFrame));
-    EmitShadowCasters(ctx, out, casters, {static_cast<int>(viewIndex), true, view.viewProjection, view.viewportSize,
+    EmitShadowCasters(ViewVisibility{ctx}, out, casters, {static_cast<int>(viewIndex), true, view.viewProjection, view.viewportSize,
         ShadowCasterFilter::STATIC_ONLY});
 }
 

@@ -14,7 +14,6 @@
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Graphics/RHI/Geometry/PrimitiveMesh.hpp>
 #include <Graphics/RHI/RendererFactory.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #define WIN32_LEAN_AND_MEAN
@@ -243,8 +242,7 @@ protected:
         auto& resources = *m_resources;
         auto& device = *m_bundle.renderer;
         renderer::RenderSettings settings;
-        renderer::RenderPassHandles handles;
-        renderer::RenderViewInputs context{{}, {device, resources, m_camera, settings, m_target, ~0u, handles}};
+        renderer::RenderViewInputs context{{}, {device, resources, m_camera, settings, m_target, ~0u}};
         renderer::RenderPassOutputs outputs;
         context.experimentalFeaturesEnabled = true;
         context.width = context.height = 1;

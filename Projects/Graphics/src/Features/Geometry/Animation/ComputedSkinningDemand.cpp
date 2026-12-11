@@ -55,13 +55,13 @@ bool RequiresComputedSkinning(const RenderViewInputs& context,
     }
     // 太陽などの平行光源 (カスケードシャドウマップ: 視点からの距離で分けた複数枚の影) に映り込むかを調べる。
     const bool directional = context.Lighting().shadowStrength > 0.0f || context.settings.volumetricLight.enabled;
-    if (directional && shadow_visibility_detail::ComputeCascadeMask(context,
-            shadow_visibility_detail::DirectionalUpdateMask(context), bounds, true) != 0) {
+    if (directional && shadow_visibility_detail::ComputeCascadeMask(context.Lighting(),
+            shadow_visibility_detail::DirectionalUpdateMask(context.Lighting()), bounds, true) != 0) {
         return true;
     }
     // 点光源・スポット光源の影 (アトラスと呼ぶ 1 枚の大きなテクスチャへまとめて描く) に映り込むかを最後に調べる。
     // atlas や shader の実体未確認時も候補を残し、通常 shadow 準備を先取りしない。
-    return shadow_visibility_detail::ComputePunctualMask(context, bounds, true) != 0;
+    return shadow_visibility_detail::ComputePunctualMask(context.Lighting(), bounds, true) != 0;
 }
 
 }

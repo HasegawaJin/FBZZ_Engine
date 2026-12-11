@@ -77,7 +77,7 @@ protected:
         m_reconstruction = m_resources->Shaders().Load((root / "RayTracing/RayReflectionReconstruction.cs.hlsl").generic_string());
         m_constants = m_resources->Buffers().CreateConstant(sizeof(renderer::RayReflectionConstants));
         m_point = m_resources->Buffers().CreateConstant(2 * sizeof(math::Vector4));
-        m_handles.advancedGraphicsCB = m_resources->Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
+        m_viewRes.advancedGraphicsCB = m_resources->Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
         m_cube = m_resources->RenderTargets().CreateCubemap(1);
         m_prefilterCube = m_resources->RenderTargets().CreateCubemap(1);
         m_environment.iblIrradiance = m_resources->RenderTargets().GetCubemapTexture(m_cube);
@@ -89,7 +89,7 @@ protected:
         m_pipeline = m_resources->Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
         ASSERT_TRUE(m_shader && m_copy && m_reconstruction && m_constants && m_point
-            && m_handles.advancedGraphicsCB && m_cube && m_prefilterCube && m_environment.iblIrradiance
+            && m_viewRes.advancedGraphicsCB && m_cube && m_prefilterCube && m_environment.iblIrradiance
             && m_environment.iblPrefilter && m_resources->Lifetime().AcquireOwnedSystem<renderer::SkyResources>().iblBrdfLut && m_output && m_target && m_pipeline);
         m_data.iblIntensity = 1;
         m_data.iblDiffuseScale = 1;
@@ -173,12 +173,12 @@ protected:
         Begin();
         m_resources->Update(m_constants, &constants, sizeof(constants));
         m_resources->Update(m_point, point.data(), sizeof(point));
-        m_resources->Update(m_handles.advancedGraphicsCB, &m_data, sizeof(m_data));
+        m_resources->Update(m_viewRes.advancedGraphicsCB, &m_data, sizeof(m_data));
         renderer::ComputeCall call;
         call.shader = m_shader;
         call.constantBuffers[0] = m_constants;
         call.constantBuffers[1] = m_point;
-        call.constantBuffers[8] = m_handles.advancedGraphicsCB;
+        call.constantBuffers[8] = m_viewRes.advancedGraphicsCB;
         call.srvInputs[16] = m_environment.iblIrradiance;
         call.srvInputs[17] = m_environment.iblPrefilter;
         call.srvInputs[18] = m_resources->Lifetime().AcquireOwnedSystem<renderer::SkyResources>().iblBrdfLut;
@@ -224,7 +224,7 @@ protected:
     }
     renderer::RendererBundle m_bundle;
     std::unique_ptr<renderer::ResourceManager> m_resources;
-    renderer::RenderPassHandles m_handles;
+    renderer::RenderViewResources m_viewRes; ///< ビューごとの資源 (advancedGraphicsCB など)。
     renderer::RenderEnvironmentState m_environment;  ///< ビューの環境の状態。IBL とライトプローブのテクスチャを置き、文脈へ引き継ぐ。
     renderer::AdvancedGraphicsCB m_data{};
     renderer::Camera m_camera;
@@ -338,7 +338,8 @@ TEST_F(RayHybridDiffuseGITest, ReadinessRejectsMissingStaleWrongSizeAndNonfinite
 {
     renderer::RenderViewResources view;
     View(view);
-    renderer::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    renderer::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u}};
+    context.viewResources = &m_viewRes;
     context.InheritLightingTextures(m_environment);
     context.experimentalFeaturesEnabled = true;
     EXPECT_TRUE(renderer::IsRayDiffuseIndirectReady(context, view));
@@ -375,7 +376,8 @@ TEST_F(RayHybridDiffuseGITest, PublishedIrradianceHistoryRequiresExactOwnerEpoch
     renderer::CommonRenderResources shared;
     View(view);
     renderer::RayTracingShared(shared).reflectionReconstructionShader = m_reconstruction;
-    renderer::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    renderer::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u}};
+    context.viewResources = &m_viewRes;
     context.InheritLightingTextures(m_environment);
     context.experimentalFeaturesEnabled = true;
     context.width = context.height = 2;
@@ -422,7 +424,8 @@ TEST_F(RayHybridDiffuseGITest, ShBindingsAndParametersInvalidateHistoryAndUnvers
     ActiveVolume(0, ShVolume());
     View(view);
     renderer::RayTracingShared(shared).reflectionReconstructionShader = m_reconstruction;
-    renderer::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
+    renderer::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u}};
+    context.viewResources = &m_viewRes;
     context.InheritLightingTextures(m_environment);
     context.experimentalFeaturesEnabled = true;
     context.width = context.height = 2;

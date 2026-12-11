@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
+#include <Graphics/Frame/Passes/ViewCore.hpp>
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 #include <Graphics/Features/Geometry/DeferredResources.hpp>
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
@@ -194,7 +195,7 @@ void BindGBufferObjectInputs(const RenderViewInputs& ctx, const MeshEntry& entry
         BindGpuBonePalette(dc, *entry.object);
     }
     if (entry.object->leafWindBoundsPadding > 0.0f) {
-        dc.constantBuffers[cb::POSTPROC] = MeshletWindFrame(ctx);
+        dc.constantBuffers[cb::POSTPROC] = MeshletWindFrame(ViewCore{ctx});
     }
     dc.constantBuffers[cb::ADVANCED_GRAPHICS] = ReadPart<RenderViewResources>(ctx).advancedGraphicsCB;
     // 材質のテクスチャ (色・法線など) をスロットへ結び付ける。
@@ -250,7 +251,7 @@ bool TrySubmitGBufferMeshlet(GBufferPassState& s, InstanceBatcher& batcher, cons
     const renderer::PerObjectCB objectCB = ObjectConstants(*entry.object);
     ctx.resources.Update(ReadPart<CommonRenderResources>(ctx).objectCB, &objectCB, sizeof(objectCB));
     meshCall.constantBuffers[cb::OBJECT] = ReadPart<CommonRenderResources>(ctx).objectCB;
-    SubmitMeshletDraw(ctx, out, meshCall, MeshletDrawPass::GBUFFER);
+    SubmitMeshletDraw(ViewCore{ctx}, out, meshCall, MeshletDrawPass::GBUFFER);
     batcher.InvalidateObjectConstants();
     return true;
 }
@@ -353,20 +354,19 @@ void ExecuteGBufferPass(const RenderViewInputs& ctx, RenderPassOutputs& out)
     }
 }
 
-void ExecuteDeferredDepthCopyPass(const RenderViewInputs& ctx)
+void ExecuteDeferredDepthCopyPass(const ViewCore& core, const CommonRenderResources& common)
 {
     // GBuffer が持つ深度を、HDR バッファの深度へ複写する。Deferred の途中で、Forward 描画の物が GBuffer の物と正しく前後関係を判定できるようにするため。
-    auto& renderer  = ctx.commands;
-    auto& resources = ctx.resources;
-    const auto& common = ReadPart<CommonRenderResources>(ctx);
+    auto& renderer  = core.Commands();
+    auto& resources = core.Resources();
 
     // hdrRT をクリア (カラー・深度を最遠 = Reversed-Z の 0 にリセット) してから GBuffer 深度を転写する。
     // この深度は Sky (DEPTH_SKY) と DeferredForwardOpaque (DEPTH_ON) が参照する。
     // HDR バッファの色と深度を初期化してから、全画面の三角形 (頂点 3 つで画面全体を覆う描き方) で深度を書き写す。
-    renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
-    ClearForCamera(renderer, ctx.camera);
+    renderer.SetRenderTarget(core.Res().Target(resname::HDR), resources);
+    ClearForCamera(renderer, core.GetCamera());
 
-    if (!common.depthCopyShader.IsValid() || !ctx.Res().Target(resname::GBUFFER).IsValid()) {
+    if (!common.depthCopyShader.IsValid() || !core.Res().Target(resname::GBUFFER).IsValid()) {
         return;
     }
 
@@ -374,8 +374,7 @@ void ExecuteDeferredDepthCopyPass(const RenderViewInputs& ctx)
     dc.shader        = common.depthCopyShader;
     dc.pipelineState = common.defaultPSO;
     dc.vertexCount   = 3;
-    dc.textures[srv::DEPTH]   = resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::GBUFFER));
-    // ライティングの描画を提出する。続いて、ステンシルシャドウ (形から作る影) があれば、その影を重ね、最後に直接ライトマップを加算する。
+    dc.textures[srv::DEPTH]   = resources.RenderTargets().GetDepthTexture(core.Res().Target(resname::GBUFFER));
     renderer.Submit(dc, resources);
 }
 

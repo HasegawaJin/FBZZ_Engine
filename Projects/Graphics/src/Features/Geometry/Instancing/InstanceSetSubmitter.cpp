@@ -4,6 +4,7 @@
 /// @date    2026-12-07
 #include "InstanceSetSubmitter.hpp"
 #include <Graphics/RHI/Geometry/GeometryRoute.hpp>
+#include <Graphics/Frame/Passes/ViewCore.hpp>
 #include "../RenderScenePassHelpers.hpp"
 #include "InstanceLodRules.hpp"
 #include "InstanceMaterialRules.hpp"
@@ -293,7 +294,7 @@ bool InstanceSetSubmitter::TrySubmitClusterPart(const SetDraw& set,const RenderI
         const math::Matrix4 identity = math::Matrix4::Identity();
         const MeshletDrawRequest request{jittered, identity, meshPass, part.mesh, false, ctx.frustumCullingEnabled,
             false, &clusterView, nullptr, &instances};
-        return TrySubmitInstancedClusterDraw(ctx, out, request, draw);
+        return TrySubmitInstancedClusterDraw(ViewCore{ctx}, out, request, draw);
     }
     // インスタンス描画が使えない場合は、配置ごとに、物体の定数を書いて、クラスターのメッシュを 1 つずつ描く。クラスターで描けなかったら、通常の描画を送る。
     auto prototype = draw;
@@ -311,7 +312,7 @@ bool InstanceSetSubmitter::TrySubmitClusterPart(const SetDraw& set,const RenderI
         const MeshletDrawRequest meshRequest{jittered, object.world, meshPass, part.mesh, false,
             ctx.frustumCullingEnabled, false, &clusterView};
         if (TryPrepareMeshletDraw(ctx.resources, ctx.info, ctx.resourceOps, meshRequest, meshDraw)) {
-            SubmitMeshletDraw(ctx, out, meshDraw, meshPass);
+            SubmitMeshletDraw(ViewCore{ctx}, out, meshDraw, meshPass);
         } else if (pass == InstancePass::SHADOW) {
             SubmitCountedShadow(ViewCore{ctx}, out, prototype);
         }

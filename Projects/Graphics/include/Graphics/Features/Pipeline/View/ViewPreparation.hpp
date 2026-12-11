@@ -6,7 +6,6 @@
 #include <Graphics/Api.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Features/Pipeline/View/IRenderExtension.hpp>
 #include <Graphics/Frame/Constants/AdvancedGraphicsConstantsCB.hpp>
 #include <Graphics/RHI/IRendererInfo.hpp>
@@ -16,10 +15,9 @@ namespace fbzz::renderer {
 
 struct RenderPassOutputs;
 
-/// @brief 描画計画の準備で読む、ビュー間で共有する資源とパスのハンドル。
+/// @brief 描画計画の準備で読む、ビュー間で共有する資源。
 struct ViewPlanShared {
     const CommonRenderResources& common; ///< 全ビューで共有する描画資源。
-    const RenderPassHandles& handles; ///< BindPassHandles が埋めたパス資源のハンドル。
 };
 
 /// @brief 描画計画の準備の任意設定。
@@ -28,10 +26,10 @@ struct ViewPlanOptions {
     RenderExtensionList extensions{}; ///< 登録された描画拡張の一覧。省略時は拡張なし。
 };
 
-/// @note BindPassHandles 後に呼ぶ。資源の世代・寸法と必須の Raster 経路を確認し、view に保存する。
+/// @note PrepareViewResources 後に呼ぶ。資源の世代・寸法と必須の Raster 経路を確認し、view に保存する。
 /// @note RASTER 以外の描画方式 (レイトレーシングなど) の準備状況と被覆は、extensions の ResolveRenderMode が自分の状態から決める。
 /// @note       拡張が無い、または引き受けなければ RASTER へ戻し、fallbackReason に RENDER_MODE_EXTENSION_UNAVAILABLE を返す。
-/// @param[in] shared ビュー間で共有する描画資源と、パス資源のハンドル。
+/// @param[in] shared ビュー間で共有する描画資源。
 /// @param[in] options 実験機能の許可と、登録された描画拡張の一覧。省略時は実験機能なし・拡張なし。
 /// @return view.renderPlan への参照。対象ビューの次回の計画更新で内容が変わる。
 [[nodiscard]] FBZZ_GRAPHICS_API const ResolvedRenderPlan& PrepareViewRenderPlan(ResourceManager& resources,

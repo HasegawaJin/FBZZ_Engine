@@ -67,7 +67,7 @@
 #include <Engine/Scene/Components/Geometry/InstancedMeshComponent.hpp>
 #include <Graphics/Frame/View/Camera.hpp>
 #include <Graphics/Frame/View/RenderSettings.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <cstring>
 #include <array>
@@ -1066,8 +1066,7 @@ TEST_F(MaterialScriptIntegrationTest, MissingComponentIsVisibleWithoutAddingItTo
     go.AddComponent<scene::MeshRenderer>(meshRenderer);
     r::Camera camera;
     r::RenderSettings settings;
-    r::RenderPassHandles handles;
-    scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles});
+    scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX});
     PrepareViewInputsInRenderOrder(context);
     ASSERT_EQ(context.renderInputs->Objects().size(), 1u);
     ASSERT_EQ(context.renderInputs->items.size(), 1u);
@@ -1146,8 +1145,7 @@ TEST_F(MaterialScriptIntegrationTest, BrokenPrimarySlotDoesNotHideOtherSubmeshes
     EditMaterialAuthoring(slots, [&](auto& values) { values.renderQueueOverride = 5000; });
     r::Camera camera;
     r::RenderSettings settings;
-    r::RenderPassHandles handles;
-    scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles});
+    scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX});
     PrepareViewInputsInRenderOrder(context);
     ASSERT_EQ(context.renderInputs->Objects().size(), 1u);
     EXPECT_TRUE(context.renderInputs->Objects()[0].colorEligible);
@@ -1223,11 +1221,10 @@ TEST_F(MaterialScriptIntegrationTest, MissingParticleMaterialClearsPreviousShade
     emitter.runtime.loadedSixWayEmissionColorTexturePath = "old-emission.png";
     r::Camera camera;
     r::RenderSettings settings;
-    r::RenderPassHandles handles;
     auto& particles = renderer_test::AcquireEmptyOwner<r::ParticleResources>(*m_resources);
     particles.particleShader = m_resources->Shaders().Load("Particle.hlsl");
     particles.particleIB = {1, 1};
-    scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles});
+    scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX});
     renderer::RenderPassOutputs outputs;
     r::EffectRenderInputs output;
     // 本番と同じく、描画前の同期段で .mat を取り込んでから抽出する。
@@ -1257,11 +1254,10 @@ TEST_F(MaterialScriptIntegrationTest, ParticleShaderRetriesFailedLoadWithAnUncha
     emitter.settings.culling.cullingEnabled = false;
     r::Camera camera;
     r::RenderSettings settings;
-    r::RenderPassHandles handles;
     auto& particles = renderer_test::AcquireEmptyOwner<r::ParticleResources>(*m_resources);
     particles.particleShader = m_resources->Shaders().Load("Particle.hlsl");
     particles.particleIB = {1, 1};
-    scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles});
+    scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX});
     renderer::RenderPassOutputs outputs;
     r::EffectRenderInputs output;
     m_backend.failedShaderPath = authored.shaderPath;
@@ -1398,8 +1394,7 @@ TEST_F(MaterialScriptIntegrationTest, ExplicitCapabilityNormalizesDifferent96Byt
     object.AddComponent<scene::MaterialComponent>().SetMaterialPath(path);
     r::Camera camera;
     r::RenderSettings settings;
-    r::RenderPassHandles handles;
-    scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles});
+    scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX});
 
     PrepareViewInputsInRenderOrder(context);
 
@@ -1452,8 +1447,7 @@ TEST_F(MaterialScriptIntegrationTest, ExtractsRoughSolidAndSmoothThinRuntimeValu
     slot.SetMaterialPath(path);
     renderer::Camera camera;
     renderer::RenderSettings settings;
-    renderer::RenderPassHandles handles;
-    scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles});
+    scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX});
     settings.modeRequest.mode = renderer::RenderMode::PATH_TRACING;
     PrepareViewInputsInRenderOrder(context);
     ASSERT_NE(context.renderInputs, nullptr);
@@ -1557,8 +1551,7 @@ protected:
         if (ray) {
             settings.modeRequest.mode = r::RenderMode::PATH_TRACING;
         }
-        r::RenderPassHandles handles;
-        scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles});
+        scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX});
         context.isDeferred = true;
         context.cullProjScaleY = 1;
         context.height = 600;
@@ -1578,8 +1571,7 @@ protected:
         const std::function<void(scene::RenderViewInputs&)>& configure = {}, bool scoped = true, bool nested = false)
     {
         r::Camera camera;
-        r::RenderPassHandles handles;
-        scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles});
+        scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX});
         context.isDeferred = true;
         context.cullProjScaleY = 1;
         context.height = 600;
@@ -1790,9 +1782,9 @@ TEST_F(ShadowPreparationRenderTest, UsesCurrentPoseBoundsForSkinnedDirectionalAn
     settings.geometry.gpuInstancing = false;
     settings.geometry.drawMode = r::GeometryDrawMode::CPU;
     r::Camera camera;
-    r::RenderPassHandles handles;
-    handles.frameCB = m_resources->Buffers().CreateConstant(sizeof(r::PerFrameCB));
-    handles.objectCB = m_resources->Buffers().CreateConstant(sizeof(r::PerObjectCB));
+    auto& common = renderer_test::AcquireEmptyOwner<r::CommonRenderResources>(*m_resources);
+    common.frameCB = m_resources->Buffers().CreateConstant(sizeof(r::PerFrameCB));
+    common.objectCB = m_resources->Buffers().CreateConstant(sizeof(r::PerObjectCB));
     m_resources->Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowShader = m_resources->Shaders().Load(ShaderPath("Shared.hlsl"));
     m_resources->Lifetime().AcquireOwnedSystem<r::ShadowResources>().skinnedShadowShader = m_resources->Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowShader;
     const auto palette = m_resources->Buffers().CreateConstant(sizeof(math::Matrix4) * 128);
@@ -1803,7 +1795,7 @@ TEST_F(ShadowPreparationRenderTest, UsesCurrentPoseBoundsForSkinnedDirectionalAn
     const auto source = m_resources->Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(r::SkinnedVertex));
     const auto deformed = m_resources->Buffers().CreateVertex(deformedVertices.data(), sizeof(deformedVertices), sizeof(r::Vertex));
     const auto indexBuffer = m_resources->Buffers().CreateIndex(indices, 3);
-    ASSERT_TRUE(handles.frameCB && handles.objectCB && m_resources->Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowShader && palette && atlas && source && deformed && indexBuffer);
+    ASSERT_TRUE(common.frameCB && common.objectCB && m_resources->Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowShader && palette && atlas && source && deformed && indexBuffer);
     const auto lightFrustum = math::Frustum::FromViewProjection(math::Matrix4::Identity());
 
     for (bool punctual : {false, true}) {
@@ -1829,7 +1821,7 @@ TEST_F(ShadowPreparationRenderTest, UsesCurrentPoseBoundsForSkinnedDirectionalAn
                 item.EditGeometry().boundsCenter = {boundsCase == 1 ? 0.0f : 100.0f, 0, 0.5f};
                 item.EditGeometry().boundsRadius = 0.25f;
                 snapshot->items.push_back(item);
-                scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles});
+                scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX});
                 renderer::RenderPassOutputs outputs;
                 context.renderInputs = snapshot;
                 context.resourceRegistry.BindTarget("ShadowMap", atlas);
@@ -1858,15 +1850,16 @@ TEST_F(ShadowPreparationRenderTest, UsesCurrentPoseBoundsForSkinnedDirectionalAn
 TEST_F(MaterialExtractionSharingTest, FiltersOpaqueCoverageInForwardAndGBufferOcclusionPasses)
 {
     m_backend.allowRenderTargets = true;
-    r::RenderPassHandles handles;
+    auto& common = renderer_test::AcquireEmptyOwner<r::CommonRenderResources>(*m_resources);
+    r::RenderViewResources viewRes;
     // GBuffer パスは材質用の定数バッファをビューごとの資源 (RenderViewResources) へ作る。ViewPipeline を通らないので、ここで用意して渡す。
     r::RenderViewResources viewResources;
-    handles.frameCB = m_resources->Buffers().CreateConstant(sizeof(r::PerFrameCB));
-    handles.objectCB = m_resources->Buffers().CreateConstant(sizeof(r::PerObjectCB));
-    handles.lightCB = m_resources->Buffers().CreateConstant(sizeof(r::LightConstantsCB));
+    common.frameCB = m_resources->Buffers().CreateConstant(sizeof(r::PerFrameCB));
+    common.objectCB = m_resources->Buffers().CreateConstant(sizeof(r::PerObjectCB));
+    common.lightCB = m_resources->Buffers().CreateConstant(sizeof(r::LightConstantsCB));
     m_resources->Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB = m_resources->Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
     m_resources->Lifetime().AcquireOwnedSystem<r::ShadowResources>().punctualShadowCB = m_resources->Buffers().CreateConstant(sizeof(r::PunctualShadowConstantsCB));
-    handles.advancedGraphicsCB = m_resources->Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
+    viewRes.advancedGraphicsCB = m_resources->Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
     m_resources->Lifetime().AcquireOwnedSystem<r::DeferredResources>().gbufferShader = m_resources->Shaders().Load(ShaderPath("Shared.hlsl"));
     m_resources->Lifetime().AcquireOwnedSystem<r::DeferredResources>().gbufferSkinnedShader = m_resources->Lifetime().AcquireOwnedSystem<r::DeferredResources>().gbufferShader;
     const auto palette = m_resources->Buffers().CreateConstant(sizeof(math::Matrix4) * 128);
@@ -1883,8 +1876,8 @@ TEST_F(MaterialExtractionSharingTest, FiltersOpaqueCoverageInForwardAndGBufferOc
         0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5, 0, 1, 5, 0, 5, 4, 3, 7, 6, 3, 6, 2};
     const auto vertexBuffer = m_resources->Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(r::Vertex));
     const auto indexBuffer = m_resources->Buffers().CreateIndex(indices, 36);
-    ASSERT_TRUE(handles.frameCB && handles.objectCB && handles.lightCB && m_resources->Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB && m_resources->Lifetime().AcquireOwnedSystem<r::ShadowResources>().punctualShadowCB
-        && handles.advancedGraphicsCB && m_resources->Lifetime().AcquireOwnedSystem<r::DeferredResources>().gbufferShader && palette && target && albedoTexture && vertexBuffer && indexBuffer);
+    ASSERT_TRUE(common.frameCB && common.objectCB && common.lightCB && m_resources->Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB && m_resources->Lifetime().AcquireOwnedSystem<r::ShadowResources>().punctualShadowCB
+        && viewRes.advancedGraphicsCB && m_resources->Lifetime().AcquireOwnedSystem<r::DeferredResources>().gbufferShader && palette && target && albedoTexture && vertexBuffer && indexBuffer);
     r::Camera camera;
     camera.m_position = {};
     camera.LookAt({0, 0, 1});
@@ -2026,7 +2019,8 @@ TEST_F(MaterialExtractionSharingTest, FiltersOpaqueCoverageInForwardAndGBufferOc
                 snapshot->items.push_back(item);
             }
             renderer::OcclusionCuller culler;
-            scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, target, UINT32_MAX, handles});
+            scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, target, UINT32_MAX});
+            context.viewResources = &viewRes;
             renderer::RenderPassOutputs outputs;
             context.viewResources = &viewResources;
             context.renderInputs = snapshot;
@@ -2060,11 +2054,11 @@ TEST_F(MaterialExtractionSharingTest, CpuOcclusionUsesTheDrawnSurfaceOfOpenOpaqu
 {
     m_backend.allowRenderTargets = true;
     const auto target = m_resources->RenderTargets().Create(256, 144);
-    r::RenderPassHandles handles;
-    handles.objectCB = m_resources->Buffers().CreateConstant(sizeof(r::PerObjectCB));
+    auto& common = renderer_test::AcquireEmptyOwner<r::CommonRenderResources>(*m_resources);
+    common.objectCB = m_resources->Buffers().CreateConstant(sizeof(r::PerObjectCB));
     const auto shader = m_resources->Shaders().Load(ShaderPath("Shared.hlsl"));
     const auto params = m_resources->Buffers().CreateConstant(96);
-    ASSERT_TRUE(target && handles.objectCB && shader && params);
+    ASSERT_TRUE(target && common.objectCB && shader && params);
 
     // 両面 Unlit の丘を模した、内接球を持たない四角形。連続する 2 面の境界上も覆う。
     const r::Vertex vertices[]{ {{-2, 2, 0}}, {{2, 2, 0}}, {{2, -2, 0}}, {{-2, -2, 0}} };
@@ -2126,7 +2120,7 @@ TEST_F(MaterialExtractionSharingTest, CpuOcclusionUsesTheDrawnSurfaceOfOpenOpaqu
     for (const auto& testCase : CASES) {
         snapshot->items.front().material.doubleSided = testCase.doubleSided;
         r::OcclusionCuller culler;
-        scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, target, UINT32_MAX, handles});
+        scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, target, UINT32_MAX});
         renderer::RenderPassOutputs outputs;
         context.renderInputs = snapshot;
         context.occlusionCuller = &culler;
@@ -2145,7 +2139,6 @@ TEST_F(MaterialExtractionSharingTest, CpuOcclusionUsesTheDrawnSurfaceOfOpenOpaqu
 /// @brief Invalidates CPU and GPU occlusion witness after view or snapshot changes.
 TEST_F(MaterialExtractionSharingTest, InvalidatesCpuAndGpuOcclusionWitnessAfterViewOrSnapshotChanges)
 {
-    r::RenderPassHandles handles;
     const auto shader = m_resources->Shaders().Load(ShaderPath("Shared.hlsl"));
     std::array<r::Vertex, 8> vertices{};
     const std::array<math::Vector3, 8> positions{{
@@ -2201,7 +2194,7 @@ TEST_F(MaterialExtractionSharingTest, InvalidatesCpuAndGpuOcclusionWitnessAfterV
         std::memcpy(item.material.gbufferParams.data() + 12, &alpha, sizeof(alpha));
         snapshot->items.push_back(item);
         r::OcclusionCuller culler, otherCuller;
-        scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles});
+        scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX});
         context.renderInputs = snapshot;
         context.occlusionCuller = &culler;
         context.occlusionCullingEnabled = true;
@@ -2376,9 +2369,8 @@ TEST_F(MaterialExtractionSharingTest, OccludersFollowExecutedPassesAcrossPlanCac
     camera.m_near = 0.1f;
     camera.m_far = 100;
     r::RenderSettings settings;
-    r::RenderPassHandles handles;
     r::OcclusionCuller culler;
-    scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles});
+    scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX});
     renderer::RenderPassOutputs outputs;
     context.renderInputs = snapshot;
     context.occlusionCuller = &culler;
@@ -2509,12 +2501,11 @@ protected:
     std::shared_ptr<const r::RenderInputs> ExtractView(const r::RenderSettings& settings, scene::RenderFrameGeometryCache* cache)
     {
         r::Camera camera;
-        r::RenderPassHandles handles;
         auto& skinning = renderer_test::AcquireEmptyOwner<r::SkinningComputeResources>(*m_resources);
         if (cache) {
             skinning.bindPoseSkinningCB = cache->identityPalette;
         }
-        scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles});
+        scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX});
         context.isDeferred = true;
         context.height = 600;
         context.cullProjScaleY = 1;
@@ -3337,8 +3328,7 @@ TEST_F(MaterialExtractionSharingTest, PaintPreviewIsViewLocalAndLeavesSceneAndSh
     ui.instancePreviews = previews;
     r::Camera camera;
     r::RenderSettings settings;
-    r::RenderPassHandles handles;
-    scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles});
+    scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX});
     scene::RenderFrameGeometryCache cache;
     context.uiOptions = &ui;
     PrepareViewInputsInRenderOrder(context, &cache);
@@ -3709,8 +3699,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandLateCompletionCopiesThePubli
     r::RenderSettings settings;
     settings.shadow.enabled = false;
     r::Camera camera;
-    r::RenderPassHandles handles;
-    scene::RenderViewInputs context(m_scene, {m_backend,*m_resources,camera,settings,{},UINT32_MAX,handles});
+    scene::RenderViewInputs context(m_scene, {m_backend,*m_resources,camera,settings,{},UINT32_MAX});
     renderer::RenderPassOutputs outputs;
     context.isDeferred = true;
     context.height = 600;
@@ -3770,8 +3759,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandCompletionSharesPublishedVie
     r::RenderSettings settings;
     settings.shadow.enabled = false;
     r::Camera camera;
-    r::RenderPassHandles handles;
-    scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, 0, handles});
+    scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, 0});
     scene::material_demand_detail::BindingDemandScope demand(context);
     PrepareViewInputsInRenderOrder(context);
     auto original = context.renderInputs;
@@ -3801,8 +3789,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandLateNativeScriptCompletesAPr
     r::RenderSettings settings;
     settings.shadow.enabled = false;
     r::Camera camera;
-    r::RenderPassHandles handles;
-    scene::RenderViewInputs context(m_scene, {m_backend,*m_resources,camera,settings,{},UINT32_MAX,handles});
+    scene::RenderViewInputs context(m_scene, {m_backend,*m_resources,camera,settings,{},UINT32_MAX});
     context.cullingMask = 0;
     scene::material_demand_detail::BindingDemandScope demand(context);
     PrepareViewInputsInRenderOrder(context);
@@ -3826,9 +3813,8 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandRechecksInPlaceFrustumEditsA
     r::RenderSettings settings;
     settings.shadow.enabled = false;
     r::Camera camera;
-    r::RenderPassHandles handles;
     auto frustum = math::Frustum::FromViewProjection(math::Matrix4::Identity());
-    scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles});
+    scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX});
     context.frustumCullingEnabled = true;
     context.cameraFrustum = &frustum;
     context.cullProjScaleY = 1;
@@ -3861,8 +3847,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandRechecksLayerDistanceAfterNo
     r::RenderSettings settings;
     settings.shadow.enabled = false;
     r::Camera camera;
-    r::RenderPassHandles handles;
-    scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles});
+    scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX});
     context.frustumCullingEnabled = false;
     context.hasLayerCullDistances = true;
     context.cullLayerDistances[0] = 5;
@@ -3890,8 +3875,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandRechecksResourceFrameAfterNo
     r::RenderSettings settings;
     settings.shadow.enabled = false;
     r::Camera camera;
-    r::RenderPassHandles handles;
-    scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles});
+    scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX});
     context.cullingMask = 0;
     scene::material_demand_detail::BindingDemandScope demand(context);
     PrepareViewInputsInRenderOrder(context);
@@ -3915,8 +3899,7 @@ TEST_F(MaterialExtractionSharingTest, ComputedSkinningDemandKeepsOffCameraShadow
     r::RenderSettings settings;
     settings.shadow.enabled = true;
     r::Camera camera;
-    r::RenderPassHandles handles;
-    scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles});
+    scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX});
     const auto cameraFrustum = math::Frustum::FromViewProjection(math::Matrix4::Identity());
     context.cameraFrustum = &cameraFrustum;
     auto wide = math::Matrix4::Identity();
@@ -3941,8 +3924,7 @@ TEST_F(MaterialExtractionSharingTest, ComputedSkinningDemandKeepsPunctualShadows
     r::RenderSettings settings;
     settings.shadow.enabled = true;
     r::Camera camera;
-    r::RenderPassHandles handles;
-    scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles});
+    scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX});
     const auto cameraFrustum = math::Frustum::FromViewProjection(math::Matrix4::Identity());
     context.cameraFrustum = &cameraFrustum;
     context.Lighting().shadowStrength = 0;
@@ -3966,8 +3948,7 @@ TEST_F(MaterialExtractionSharingTest, ComputedSkinningDemandPreservesUnknownCons
     r::RenderSettings settings;
     settings.shadow.enabled = false;
     r::Camera camera;
-    r::RenderPassHandles handles;
-    scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, 0, handles});
+    scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, 0});
     r::RenderObject object;
     object.boundsCenter = {3, 0, 0.5f};
     object.boundsRadius = 0.25f;

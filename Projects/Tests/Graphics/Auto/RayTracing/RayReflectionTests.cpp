@@ -16,7 +16,6 @@
 #include <Graphics/Features/RayTracing/Scene/RayEnvironment.hpp>
 #include <Graphics/Features/RayTracing/Passes/RayReflectionPass.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Frame/Constants/AdvancedGraphicsConstantsCB.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Core/Logger/ILogSink.hpp>
@@ -432,14 +431,14 @@ protected:
         renderer::RenderSettings settings;
         settings.hybridQuality = testCase.quality;
         settings.postProcess.exposure = testCase.exposure;
-        renderer::RenderPassHandles handles;
+        renderer::RenderViewResources viewRes;
         const auto environment = testCase.bindIbl || (testCase.rawEnvironment && !testCase.rawEnvironmentTexture)
             ? resources.RenderTargets().CreateCubemap(1)
             : renderer::ResourceHandle<renderer::RenderTargetTag>{};
         renderer::AdvancedGraphicsCB advanced{};
         advanced.ssrIntensity = testCase.ssrIntensity;
         if (testCase.bindIbl || testCase.reflectionResolveEnabled)
-            handles.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(advanced));
+            viewRes.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(advanced));
         renderer::ResourceHandle<renderer::TextureTag> iblIrradiance;
         if (testCase.bindIbl) {
             const uint8_t brdfScale[] = {255, 0, 0, 255};
@@ -450,13 +449,14 @@ protected:
             advanced.iblSpecularScale = testCase.iblSpecularScale;
             advanced.iblMaxMipLevel = 0;
             EXPECT_TRUE(environment.IsValid() && iblIrradiance.IsValid()
-                && resources.Lifetime().AcquireOwnedSystem<renderer::SkyResources>().iblBrdfLut.IsValid() && handles.advancedGraphicsCB.IsValid());
+                && resources.Lifetime().AcquireOwnedSystem<renderer::SkyResources>().iblBrdfLut.IsValid() && viewRes.advancedGraphicsCB.IsValid());
         }
-        renderer::RenderViewInputs context{{}, {device, resources, camera, settings, target, ~0u, handles}};
+        renderer::RenderViewInputs context{{}, {device, resources, camera, settings, target, ~0u}};
+        context.viewResources = &viewRes;
         renderer::RenderPassOutputs outputs;
         context.iblIrradiance = context.iblPrefilter = iblIrradiance;
         // 反射パスは拡張グラフィックスの定数バッファ (b8) を、ビューの資源から読む。
-        view.advancedGraphicsCB = handles.advancedGraphicsCB;
+        view.advancedGraphicsCB = viewRes.advancedGraphicsCB;
         context.viewResources = &view;
         context.experimentalFeaturesEnabled = true;
         context.width = context.height = renderSize;
@@ -514,8 +514,8 @@ protected:
         m_frameOpen = true;
         for (const auto bottom : bottomLevels) EXPECT_TRUE(device.BuildAccelerationStructure(bottom, resources));
         EXPECT_TRUE(device.BuildAccelerationStructure(gpu.topLevel, resources));
-        if (handles.advancedGraphicsCB) {
-            resources.Update(handles.advancedGraphicsCB, &advanced, sizeof(advanced));
+        if (viewRes.advancedGraphicsCB) {
+            resources.Update(viewRes.advancedGraphicsCB, &advanced, sizeof(advanced));
         }
         if (screenReflection) {
             device.SetRenderTarget(screenReflection, resources);

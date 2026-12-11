@@ -5,6 +5,7 @@
 /// @note 切り抜き・風のある材質の影が使う GPU 資源 (MaskedShadowResources) もここで作る。
 #include "ShadowCaster.hpp"
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
+#include <Graphics/Frame/Passes/ViewCore.hpp>
 #include "../RenderScenePassHelpers.hpp"
 #include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 #include <Graphics/Features/Geometry/Animation/ComputedSkinningOutput.hpp>
@@ -58,7 +59,7 @@ MaskedShadowResources& MaskedShadows(ResourceManager& resources)
 namespace {
 /// 1 つの影ビューを描く間の共有状態。通常と切り抜きの 2 つの束ね役を、同じ順で提出・無効化するための窓口も持つ。
 struct ShadowEmitState {
-    const RenderViewInputs& ctx;            ///< パスの文脈。
+    const ViewVisibility& vis;              ///< 可視性の束 (共通部分・設定の節)。
     RenderPassOutputs& out;            ///< 統計と提出数の書き込み先。
     const ShadowEmitView& view;        ///< 描く影ビューの指定。
     MaskedShadowResources& masked;     ///< 切り抜き・風の材質の影に使う資源。
@@ -135,7 +136,7 @@ bool BindCasterGeometry(const CommonRenderResources& common, const ShadowCaster&
 }
 
 /// 材質に合わせた影の PSO を選ぶ。色を出さず深度だけを描ける条件 (切り抜きではない・スキンではない・LOD ディザ中ではない・CPU 描画モード) なら、深度専用の PSO を使う。
-void SelectCasterPipeline(const RenderViewInputs& ctx, const ShadowCaster& caster, bool maskedSurface, DrawCall& dc)
+void SelectCasterPipeline(const ViewVisibility& vis, const ShadowCaster& caster, bool maskedSurface, DrawCall& dc)
 {
     if (!caster.item) {
         return;
@@ -143,31 +144,31 @@ void SelectCasterPipeline(const RenderViewInputs& ctx, const ShadowCaster& caste
     const auto& material = caster.item->material;
     // 通常の影 PS は LOD 遷移時の画素破棄だけを行う。
     const bool depthOnly = !maskedSurface && !caster.skinned && caster.lodDither == 0.0f
-        && ctx.settings.geometry.drawMode == GeometryDrawMode::CPU;
+        && vis.geometry.drawMode == GeometryDrawMode::CPU;
     if (depthOnly) {
-        dc.pipelineState = GetOrCreateOpaqueShadowPSO(ctx.resources, material.doubleSided,
+        dc.pipelineState = GetOrCreateOpaqueShadowPSO(vis.core.Resources(), material.doubleSided,
             material.depthBias, material.depthBiasSlope);
         return;
     }
-    dc.pipelineState = GetOrCreateMaterialPSO(ctx.resources, BlendMode::OPAQUE_BLEND,
+    dc.pipelineState = GetOrCreateMaterialPSO(vis.core.Resources(), BlendMode::OPAQUE_BLEND,
         material.doubleSided, material.depthBias, material.depthBiasSlope, renderer::MaterialFillMode::SOLID);
 }
 
 /// 切り抜き・風の材質の描画準備。通常の束ねを先に提出 (Flush) してから、切り抜き用シェーダーに切り替える。使えなければ false。
 bool BindMaskedSurface(ShadowEmitState& state, const ShadowCaster& caster, DrawCall& dc)
 {
-    auto& ctx = state.ctx;
+    auto& resources = state.vis.core.Resources();
     auto& masked = state.masked;
     state.batcher.Flush();
     const auto& material = caster.item->material;
     dc.shader = caster.skinningCB.IsValid() ? masked.shaders[2] : masked.shaders[0];
-    if (!ctx.resources.Get(dc.shader) || !ctx.resources.Get(masked.material)) {
+    if (!resources.Get(dc.shader) || !resources.Get(masked.material)) {
         return false;
     }
     // 材質の値が直前と違うときだけ、定数バッファーを更新する。更新前に、古い値の描画を提出して順序を守る。
     if (!masked.hasMaterial || masked.lastMaterial != material.gbufferParams) {
         state.maskedBatch.Flush();
-        ctx.resources.Update(masked.material, material.gbufferParams.data(), material.gbufferParams.size());
+        resources.Update(masked.material, material.gbufferParams.data(), material.gbufferParams.size());
         masked.lastMaterial = material.gbufferParams;
         masked.hasMaterial = true;
     }
@@ -183,9 +184,9 @@ bool BindMaskedSurface(ShadowEmitState& state, const ShadowCaster& caster, DrawC
 bool TrySubmitCasterMeshlet(ShadowEmitState& state, const ShadowCaster& caster, bool maskedSurface, const PerObjectCB& objData,
     const DrawCall& dc)
 {
-    auto& ctx = state.ctx;
+    const auto& core = state.vis.core;
     auto& out = state.out;
-    if (ctx.settings.geometry.drawMode != GeometryDrawMode::MESH_SHADER || !caster.item) {
+    if (state.vis.geometry.drawMode != GeometryDrawMode::MESH_SHADER || !caster.item) {
         return false;
     }
     renderer::DrawCall meshCall = dc;
@@ -196,13 +197,14 @@ bool TrySubmitCasterMeshlet(ShadowEmitState& state, const ShadowCaster& caster, 
     const auto meshPass = maskedSurface ? MeshletDrawPass::SHADOW_MASKED : MeshletDrawPass::SHADOW;
     const MeshletDrawRequest meshRequest{state.view.viewProjection, caster.world, meshPass, *caster.item, caster.skinned,
         true, false, !caster.staticCache && caster.lodDither == 0.0f ? &objectClusterView : nullptr};
-    if (!TryPrepareMeshletDraw(ctx.resources, ctx.info, ctx.resourceOps, meshRequest, meshCall)) {
+    if (!TryPrepareMeshletDraw(core.Resources(), core.Info(), core.ResourceOps(), meshRequest, meshCall)) {
         return false;
     }
     state.FlushAll();
-    ctx.resources.Update(ReadPart<CommonRenderResources>(ctx).objectCB, &objData, sizeof(objData));
-    meshCall.constantBuffers[cb::OBJECT] = ReadPart<CommonRenderResources>(ctx).objectCB;
-    SubmitMeshletDraw(ctx, out, meshCall, meshPass);
+    const auto& common = core.Owner<CommonRenderResources>();
+    core.Resources().Update(common.objectCB, &objData, sizeof(objData));
+    meshCall.constantBuffers[cb::OBJECT] = common.objectCB;
+    SubmitMeshletDraw(core, out, meshCall, meshPass);
     state.InvalidateAll();
     return true;
 }
@@ -210,7 +212,7 @@ bool TrySubmitCasterMeshlet(ShadowEmitState& state, const ShadowCaster& caster, 
 /// caster 1 件を描画命令にして、束ね役へ追加する (メッシュレットで描けるならその場で提出する)。
 void EmitOneCaster(ShadowEmitState& state, const ShadowCaster& caster)
 {
-    auto& ctx = state.ctx;
+    const auto& core = state.vis.core;
     // 物体ごとの定数 (ワールド行列・LOD ディザ・GPU 骨の有無とオフセット) を作る。
     PerObjectCB objData{};
     objData.world          = caster.world;
@@ -220,7 +222,7 @@ void EmitOneCaster(ShadowEmitState& state, const ShadowCaster& caster)
 
     // ここから 1 件ぶんの描画命令 (DrawCall) を組み立てる。
     renderer::DrawCall dc;
-    if (!BindCasterGeometry(ReadPart<CommonRenderResources>(ctx), caster, dc)) {
+    if (!BindCasterGeometry(core.Owner<CommonRenderResources>(), caster, dc)) {
         return;
     }
     // アルファ切り抜き、または風で揺れる材質かを調べる。この 2 つは通常の深度のみの描画ができず、材質専用の処理が要る (maskedSurface)。
@@ -229,9 +231,9 @@ void EmitOneCaster(ShadowEmitState& state, const ShadowCaster& caster)
     const bool maskedSurface = alpha || windStrength > 0.0f;
     // 風の材質には、風の動きを表す定数を渡す。
     if (windStrength > 0.0f) {
-        dc.constantBuffers[cb::POSTPROC] = MeshletWindFrame(ctx);
+        dc.constantBuffers[cb::POSTPROC] = MeshletWindFrame(core);
     }
-    SelectCasterPipeline(ctx, caster, maskedSurface, dc);
+    SelectCasterPipeline(state.vis, caster, maskedSurface, dc);
     if (maskedSurface) {
         if (!BindMaskedSurface(state, caster, dc)) {
             return;
@@ -255,24 +257,24 @@ void EmitOneCaster(ShadowEmitState& state, const ShadowCaster& caster)
 /// @note b1 は 1 本を使い回すため更新と Submit は交互に行う。同一オブジェクトの連続 submesh は
 /// @note world が同じなので InstanceBatcher が載せ直しを省く。
 /// @note 方向光の動的な不透明メッシュ以外は、収集時の深度順を使う。
-void EmitShadowCasters(const RenderViewInputs& ctx, RenderPassOutputs& out, const std::vector<ShadowCaster>& casters, const ShadowEmitView& view)
+void EmitShadowCasters(const ViewVisibility& vis, RenderPassOutputs& out, const std::vector<ShadowCaster>& casters, const ShadowEmitView& view)
 {
     // 集めた影 caster を、1 つの影のビュー (カスケード 1 枚、またはライトの 1 面) へ描く命令にして提出する関数。影の描画パスの中で、ビューごとに呼ばれる。
     // 定数バッファー b1 (物体ごとの値) は 1 本を使い回すので、更新と提出を交互に行う。
     // この影ビューの視錐台。インスタンス描画で、見えない物体を除くのに使う。
     const auto gpuFrustum = math::Frustum::FromViewProjection(view.viewProjection);
-    auto& masked=MaskedShadows(ctx.resources);
+    auto& masked=MaskedShadows(vis.core.Resources());
     // インスタンス描画のまとめ役 (InstanceBatcher) を 2 つ作る。1 つは切り抜き材質用、もう 1 つは通常の材質用。
     // 同じメッシュと材質の描画を束ね、1 回の命令で複数個を描けるようにする。GPU インスタンシングの設定が無効なら、インスタンス用シェーダーは渡さない。
-    InstanceBatcher maskedBatch(ViewVisibility{ctx}, out, masked.shaders[0],ctx.settings.geometry.gpuInstancing ? masked.shaders[1] : ResourceHandle<ShaderTag>{},true,&gpuFrustum);
-    const auto& shadow = ReadPart<ShadowResources>(ctx);
-    InstanceBatcher batcher(ViewVisibility{ctx}, out, shadow.shadowShader,
-                            ctx.settings.geometry.gpuInstancing
+    InstanceBatcher maskedBatch(vis, out, masked.shaders[0],vis.geometry.gpuInstancing ? masked.shaders[1] : ResourceHandle<ShaderTag>{},true,&gpuFrustum);
+    const auto& shadow = vis.core.Owner<ShadowResources>();
+    InstanceBatcher batcher(vis, out, shadow.shadowShader,
+                            vis.geometry.gpuInstancing
                                 ? shadow.shadowInstancedShader
                                 : renderer::ResourceHandle<renderer::ShaderTag>{},
                             true, &gpuFrustum);
     // メッシュシェーダー描画 (メッシュレット) で、クラスターを間引くための視点情報も渡す。
-    ShadowEmitState state{ctx, out, view, masked, batcher, maskedBatch, {view.viewProjection, view.viewportSize, view.viewportSize}};
+    ShadowEmitState state{vis, out, view, masked, batcher, maskedBatch, {view.viewProjection, view.viewportSize, view.viewportSize}};
 
     auto nextBatch = view.directionalBatchOrder.begin();
     // caster を 1 つずつ見て、このビューに映るものだけ描く。

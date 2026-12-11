@@ -8,7 +8,6 @@
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Frame/Resources/OwnerHandles.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Graphics/Frame/Constants/ObjectConstantsCB.hpp>
 #include <Graphics/Frame/View/Lighting/LightSystem.hpp>
@@ -68,18 +67,6 @@ bool CommonRenderResources::PrepareFrame(ResourceManager& resources)
     const bool recreated = m_recreated;
     m_recreated = false;
     return recreated;
-}
-
-void CommonRenderResources::Bind(RenderPassHandles& handles) const
-{
-    // 各描画パスが使うハンドル表 (RenderPassHandles) に、共有リソースのハンドルを渡す。パスは共有リソースをこの表から取り出して使う。
-    handles.frameCB = frameCB;
-    handles.objectCB = objectCB;
-    handles.lightCB = lightCB;
-    handles.defaultPSO = defaultPSO;
-    handles.wireframePSO = wireframePSO;
-    handles.copyColorShader = copyColorShader;
-    handles.depthCopyShader = depthCopyShader;
 }
 
 } // namespace fbzz::renderer

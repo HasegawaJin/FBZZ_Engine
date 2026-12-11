@@ -242,17 +242,16 @@ struct ViewEnv {
     uint32_t viewKey;                                       ///< ビューを区別するキー。
 };
 
-/// @brief ビューの準備段が決めた、ライト・影・パス資源のハンドル・パイプライン設定。
+/// @brief ビューの準備段が決めた、ライト・影・パイプライン設定。
 struct ViewPrepared {
     RenderLightExtraction lighting;                                  ///< Scene から解決したライト。
     shadow_preparation_detail::ViewShadowPreparation shadowPreparation; ///< 方向ライトの影の準備結果。
     math::Vector3 lightDir;                                          ///< 正規化済みの方向ライトの向き。
     uint32_t punctualShadowRes = 0;                                  ///< 点・スポットライトの影の解像度。
-    renderer::RenderPassHandles passHandles{};                       ///< パス資源のハンドル。
     renderer::ViewPipelineOptions pipelineOptions;                   ///< パイプラインの構築設定。
 };
 
-/// @brief ライトと影を解決し、パス資源のハンドルと描画計画を用意する。
+/// @brief ライトと影を解決し、ビューごとの資源と描画計画を用意する。
 /// @return 資源か計画が成立せずこのビューを描画できないとき false。理由はログへ出す。
 bool PrepareViewStage(const ViewEnv& env, ViewPrepared& prepared)
 {
@@ -268,7 +267,7 @@ bool PrepareViewStage(const ViewEnv& env, ViewPrepared& prepared)
     profiler::Profiler::EndScope(viewResourcesProfile);
     if (!viewResourcesReady) {
         const auto failedPlan = renderer::PrepareViewRenderPlan(call.resources, call.renderer, env.rs, env.viewTargets,
-            {env.shared, {}}, {env.experimentalFeaturesEnabled, env.extensionSnapshot.graphics});
+            {env.shared}, {env.experimentalFeaturesEnabled, env.extensionSnapshot.graphics});
         FBZZ_LOG_ERROR("RenderSystem: %s", renderer::DescribeRenderPlanReason(failedPlan.failureReason));
         return false;
     }
@@ -276,14 +275,14 @@ bool PrepareViewStage(const ViewEnv& env, ViewPrepared& prepared)
     prepared.shadowPreparation = shadow_preparation_detail::PrepareViewShadows(
         { call.scene, call.renderer, call.resources, env.camera, env.rs, env.shared, env.viewTargets, prepared.lighting,
           prepared.lightDir, call.target.cullingMask, call.frameCount });
-    // ビューの準備 (2/3): 影を用意したあと、パス資源のハンドルと描画計画を解決する。
+    // ビューの準備 (2/3): 影を用意したあと、ビューごとの資源と描画計画を解決する。
     // 計画が成立しないビューは、理由をログへ出して描画しない。
     {
         FBZZ_PROFILE_SCOPE("RenderSystem::BindViewResources");
-        env.renderResources.BindPassHandles(env.viewTargets, prepared.passHandles);
+        env.renderResources.PrepareViewResources(env.viewTargets);
     }
     const auto& renderPlan = renderer::PrepareViewRenderPlan(call.resources, call.renderer, env.rs, env.viewTargets,
-        {env.shared, prepared.passHandles}, {env.experimentalFeaturesEnabled, env.extensionSnapshot.graphics});
+        {env.shared}, {env.experimentalFeaturesEnabled, env.extensionSnapshot.graphics});
     if (!renderPlan.IsValid()) {
         FBZZ_LOG_ERROR("RenderSystem: %s", renderer::DescribeRenderPlanReason(renderPlan.failureReason));
         return false;
@@ -422,7 +421,7 @@ void RenderViewPasses(const ViewEnv& env, ViewPrepared& prepared, ViewScopes& sc
     // 以降の抽出とパスは、この文脈の値だけを読む。
     RenderViewInputs passCtx{
         call.scene, {call.renderer, call.resources, env.camera, env.rs,
-        outputRT, call.target.cullingMask, prepared.passHandles
+        outputRT, call.target.cullingMask
     }};
     // Textures().Load が IBL テクスチャをキャッシュするため、ビューごとの参照解決で再読込しない。
     // IBL のテクスチャはビューごとの環境の状態 (passCtx) が持つので、文脈を組んだ直後に解決する。

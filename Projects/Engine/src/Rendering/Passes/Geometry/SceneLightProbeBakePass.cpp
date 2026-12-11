@@ -10,6 +10,7 @@
 #include <Graphics/Features/Geometry/Lighting/ProbeCaptureResources.hpp>
 #include <Graphics/Frame/Constants/AdvancedGraphicsConstantsCB.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
@@ -168,7 +169,6 @@ void BakeVolumeProbes(const RenderViewInputs& context, const GameObject& owner, 
     const ProbeBounds& bounds, const renderer::AdvancedGraphicsCB& mainData)
 {
     auto& resources = context.resources;
-    const auto& handles = context.handles;
 
     // IBL と天候は主ビューから引き継ぎ、主カメラの画素に依存する AO と接触影を切る。
     renderer::AdvancedGraphicsCB capture = mainData;
@@ -187,7 +187,7 @@ void BakeVolumeProbes(const RenderViewInputs& context, const GameObject& owner, 
         previousVolume = volume.runtimeVolume.Get();
     }
     resources.Update(renderer::ReadPart<renderer::ProbeCaptureResources>(context).lightProbeCaptureAdvancedCB, &capture, sizeof(capture));
-    resources.Update(handles.lightCB, &context.Lighting().lightData, sizeof(context.Lighting().lightData));
+    resources.Update(renderer::ReadPart<renderer::CommonRenderResources>(context).lightCB, &context.Lighting().lightData, sizeof(context.Lighting().lightData));
 
     // 今フレームの予算まで焼き、無効なプローブを近傍から補う。
     const auto input = MakeProbeInput(owner.GetID(), volume, bounds);

@@ -4,11 +4,11 @@
 /// @date    2026-12-07
 #include "WaterDrawResources.hpp"
 #include "WaterMediumViewState.hpp"
+#include <Graphics/Frame/Passes/ViewVisibility.hpp>
 #include "WaterPatchDraw.hpp"
 #include <Graphics/Features/Geometry/OutlineMaskResources.hpp>
 #include <Graphics/Features/Geometry/Surfaces/WaterRenderPass.hpp>
 #include <Graphics/Frame/Passes/Blackboard/WaterBlackboardKeys.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
@@ -37,14 +37,14 @@ void WaterSelectionMaskSystem(const RenderViewInputs& ctx, RenderPassOutputs& ou
     }
     // 水の媒質の資源を取り出す。切り取り領域を持つ水面を描くときに、媒質のアトラスを読んで切り取るため。
     const auto& medium = ReadPart<RenderViewResources>(ctx).waterMedium;
-    const WaterMediumBindings mediumBindings = WaterMediumBindings::Resolve(ctx);
+    const WaterMediumBindings mediumBindings = WaterMediumBindings::Resolve(ViewCore{ctx}, ReadPart<RenderViewResources>(ctx), ctx, ctx);
     const bool mediumBindingsReady = mediumBindings.ready;
     const auto mediumAtlasTexture = mediumBindings.atlasTexture;
-    handles.UpdateCamera(ctx);
+    handles.UpdateCamera(ViewVisibility{ctx}, ctx.settings.ssr.enabled);
     // 水面ごとに、選択されていて、現在のレイヤーに入っているものだけを描く。無効にされた水域は飛ばす。
     for (uint32_t inputIndex = 0u; inputIndex < sceneOwner->View().water.size(); ++inputIndex) {
         const auto& input = sceneOwner->View().water[inputIndex];
-        if (WaterMediumViewState(ctx).IsOwnerDisabled(input.medium.stableOwnerKey)) {
+        if (WaterMediumViewState(ViewCore{ctx}, ReadPart<RenderViewResources>(ctx)).IsOwnerDisabled(input.medium.stableOwnerKey)) {
             continue;
         }
         if (!input.selected || input.layer >= 32 || (ctx.cullingMask & (1u << input.layer)) == 0) {
@@ -61,7 +61,7 @@ void WaterSelectionMaskSystem(const RenderViewInputs& ctx, RenderPassOutputs& ou
         const uint32_t bodyIndex = clipExclusions
             ? static_cast<uint32_t>(body - medium.bodies.begin()) : 0u;
         // 水面のパッチごとの描画を受け取り、選択マスク用の定数に直して提出する。泡の設定は 0 にして、マスクに泡を出さない。
-        VisitWaterPatchDraws(input, ctx, out, {}, [&](auto vertexBuffer, const WaterRasterIndices& indices, const WaterCB& cb, auto instanceBuffer, uint32_t instanceCount, const WaterGpuDraw&) {
+        VisitWaterPatchDraws(input, ViewVisibility{ctx}, out, {}, [&](auto vertexBuffer, const WaterRasterIndices& indices, const WaterCB& cb, auto instanceBuffer, uint32_t instanceCount, const WaterGpuDraw&) {
             auto selectionCB = cb;
             selectionCB.crestFoamParams.z = 0.0f;
             selectionCB.farOceanParams.w = clipExclusions ? static_cast<float>(bodyIndex + 1u) : 0.0f;

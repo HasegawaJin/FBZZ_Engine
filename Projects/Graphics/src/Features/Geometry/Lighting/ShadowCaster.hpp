@@ -9,6 +9,7 @@
 #include "../../../Frame/Visibility/RenderSceneSpatialQueries.hpp"
 #include "ShadowCasterKeys.hpp"
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include "ShadowViewParts.hpp"
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/RHI/Materials/Material.hpp>
 #include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
@@ -119,13 +120,13 @@ void PrepareDirectionalShadowBatchOrder(std::vector<ShadowCaster>& casters,
 /// @note シーン走査・bounds 計算はカスケードと Spot / Point で共有し、描画側は各 caster の mask を見て投げるだけにする。
 class ShadowCasterCollector {
 public:
-    /// @param[in,out] ctx パスの文脈。
+    /// @param[in] view 収集が読む部品 (可視性の束と影の状態)。コレクターより長く生きること。
     /// @param[in] updateMask 描き直すカスケードのビットマスク。
     /// @param[in] sortView 光源に近い順の深度キーを取るライトビュー。
     /// @param[in] candidates 空間索引で絞った候補。nullptr なら全オブジェクトを走査する。
     /// @param[in] bakedCascadeBit ベイク済み深度で代替するカスケードのビット。静的メッシュだけが除外される。
     /// @param[in] staticCascadeMask 静的キャッシュを使うカスケードのビット。0 でなければ方向光の静的キャッシュ対象を判定する。
-    ShadowCasterCollector(const RenderViewInputs& ctx, uint32_t updateMask, const math::Matrix4& sortView,
+    ShadowCasterCollector(const ShadowViewParts& view, uint32_t updateMask, const math::Matrix4& sortView,
         const spatial_detail::CandidateBatch* candidates, uint32_t bakedCascadeBit, uint32_t staticCascadeMask);
 
     /// @brief 静的メッシュの caster を末尾へ追加する。
@@ -137,7 +138,7 @@ public:
 private:
     void Collect(std::vector<ShadowCaster>& outCasters, bool skinned, uint32_t bakedCascadeBit) const;
 
-    const RenderViewInputs& m_ctx; ///< パスの文脈。
+    const ShadowViewParts& m_view; ///< 収集が読む部品への参照。
     uint32_t m_updateMask; ///< 描き直すカスケードのビットマスク。
     const math::Matrix4& m_sortView; ///< 深度キーを取るライトビュー。
     const spatial_detail::CandidateBatch* m_candidates; ///< 空間索引の候補。nullptr なら全走査。
@@ -156,10 +157,11 @@ struct ShadowEmitView {
 };
 
 /// @brief 収集済み caster のうち、指定ビューに属するものを描画する。
-/// @param[in,out] ctx パスの文脈。
+/// @param[in] vis 可視性の束 (共通部分・設定の節)。
+/// @param[out] out 統計の書き込み先。
 /// @param[in] casters 光源に近い順に並んだ caster。
 /// @param[in] view 描く影ビューの指定。
 /// @pre 配列は呼び出し前にソート済みであること (`ComputeLightDepthKey` 参照。ソートは 1 回でよい)。
-void EmitShadowCasters(const RenderViewInputs& ctx, RenderPassOutputs& out, const std::vector<ShadowCaster>& casters, const ShadowEmitView& view);
+void EmitShadowCasters(const ViewVisibility& vis, RenderPassOutputs& out, const std::vector<ShadowCaster>& casters, const ShadowEmitView& view);
 
 } // namespace fbzz::renderer::shadow_detail

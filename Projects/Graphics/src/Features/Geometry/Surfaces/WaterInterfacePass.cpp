@@ -4,10 +4,10 @@
 /// @date    2026-12-07
 #include "WaterDrawResources.hpp"
 #include "WaterMediumViewState.hpp"
+#include <Graphics/Frame/Passes/ViewVisibility.hpp>
 #include "WaterPatchDraw.hpp"
 #include <Graphics/Features/Geometry/Surfaces/WaterInterfacePass.hpp>
 #include <Graphics/Frame/Passes/Blackboard/WaterBlackboardKeys.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
@@ -56,7 +56,7 @@ void WaterInterfacePass::Execute(PassResources&, const RenderViewInputs& ctx, Re
     ctx.commands.SetViewport(0, 0, ctx.width, ctx.height);
     ctx.commands.Clear({0.0f, 0.0f, 0.0f, 0.0f});
     ctx.commands.ClearDepth();
-    handles.UpdateCamera(ctx);
+    handles.UpdateCamera(ViewVisibility{ctx}, ctx.settings.ssr.enabled);
     // 水の領域 (body) ごとに描く。現在のビューのレイヤーに入っていない水は飛ばす。
     for (uint32_t bodyIndex = 0; bodyIndex < medium.bodies.size(); ++bodyIndex) {
         const auto& body = medium.bodies[bodyIndex];
@@ -69,10 +69,10 @@ void WaterInterfacePass::Execute(PassResources&, const RenderViewInputs& ctx, Re
         }
 
         // この水域に水平線でつながる川の媒質の情報を求める。
-        const auto linkedRivers = WaterMediumViewState(ctx).ResolveHorizonRiverMedia(input, *sceneOwner);
+        const auto linkedRivers = WaterMediumViewState(ViewCore{ctx}, ReadPart<RenderViewResources>(ctx)).ResolveHorizonRiverMedia(input, *sceneOwner);
         const bool connectedOcean = input.farOceanEnabled && input.constants.horizonWaveSeams.front().w > 0.0f;
         // 水面のパッチ (区画) ごとの描画を、コールバックで受け取る。定数に領域の番号 (1 から始まる) を入れて、シェーダーが、どの領域の境界かを区別できるようにする。
-        VisitWaterPatchDraws(input, ctx, out, {.countStatistics = connectedOcean, .viewportHeight = ctx.height},
+        VisitWaterPatchDraws(input, ViewVisibility{ctx}, out, {.countStatistics = connectedOcean, .viewportHeight = ctx.height},
             [&](auto vertexBuffer, const WaterRasterIndices& indices, WaterCB cb, auto instanceBuffer, uint32_t instanceCount, const WaterGpuDraw&) {
                 cb.farOceanParams.w = static_cast<float>(bodyIndex + 1u);
                 cb.horizonLinkedRiverMedia = linkedRivers;

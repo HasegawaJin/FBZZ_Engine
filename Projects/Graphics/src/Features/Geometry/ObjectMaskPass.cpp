@@ -16,8 +16,7 @@
 #include <Graphics/Frame/Constants/SelectionConstantsCB.hpp>
 #include <Graphics/Features/Geometry/ObjectMaskPass.hpp>
 #include <Graphics/Features/Geometry/OutlineMaskResources.hpp>
-#include <Graphics/Frame/Passes/PassPartSource.hpp>
-#include <Graphics/Frame/Passes/IRenderPass.hpp>
+#include <Graphics/Frame/Passes/ViewVisibility.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <algorithm>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
@@ -26,23 +25,31 @@ namespace fbzz::renderer {
 
 namespace {
 
+/// @brief DrawObjectMask が読む、このビューの部品の束。
+struct ObjectMaskScope {
+    const ViewCore& core; ///< 描画の記録・資源の更新・描画を許すレイヤー・シーン入力。
+    const CommonRenderResources& common; ///< フレームの定数バッファ。
+    const OutlineMaskResources& outline; ///< マスクのシェーダー・PSO・定数バッファ。
+};
+
 /// @note 遮蔽判定はこのパスで完結させる。別 RT へ描くのでシーン深度 (HDR の深度) を自由に
 /// @note 読める。visibleOnly が偽の申告はこの深度テストを素通しにし、壁越しシルエットを許す。
 /// @param[in,out] draws このフレームでマスクへ描くと決まったメッシュの数。申告・描画・後段のどこで切れても
 /// @param[in,out] draws 症状が同じ「何も見えない」になるため、RenderDoc を開かずに切り分けられるよう数える。
 /// @note 実際に GPU へ出た回数とは一致しない (束ねると 1 回に畳まれる)。発行回数が要るときは
 /// @note Analysis パネルの Draw calls / Draws saved を見ること。
-void DrawObjectMask(const renderer::RenderObject& object, const RenderViewInputs& ctx, InstanceBatcher& batcher, int& draws)
+void DrawObjectMask(const renderer::RenderObject& object, const ObjectMaskScope& scope, InstanceBatcher& batcher, int& draws)
 {
+    const ViewCore& core = scope.core;
     // 物体 1 つぶんを、オブジェクトマスク (物体ごとに決めた色や強さ (payload) で、物体の形を塗った画像) へ描く。
     // 輪郭や特殊効果などが、後のパスでこのマスクを読む。スキンド物体は、変形済みの頂点か、頂点シェーダーでのスキニングで描く。
     // 現在の描画ビューに属さない物体は描かない。
-    if (!MatchesView(ctx.cullingMask, object)) {
+    if (!MatchesView(core.CullingMask(), object)) {
         return;
     }
-    const auto& common = ReadPart<CommonRenderResources>(ctx);
-    const auto& outline = ReadPart<OutlineMaskResources>(ctx);
-    const auto& input = SceneInput(ctx);
+    const auto& common = scope.common;
+    const auto& outline = scope.outline;
+    const auto& input = SceneInput(core.PassInputs());
     // スキンドか通常かでシェーダーを選ぶ。シェーダーが無ければ描けない。
     const auto shader = object.skinned ? outline.objectMaskSkinnedShader : outline.objectMaskShader;
     if (!shader.IsValid()) {
@@ -75,16 +82,16 @@ void DrawObjectMask(const renderer::RenderObject& object, const RenderViewInputs
         dc.pipelineState = outline.selectionMaskPso;
         dc.constantBuffers[cb::CAMERA] = common.frameCB;
         dc.constantBuffers[cb::MATERIAL] = outline.objectMaskCB;
-        dc.textures[srv::DEPTH] = ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
+        dc.textures[srv::DEPTH] = core.Resources().RenderTargets().GetDepthTexture(core.Res().Target(resname::HDR));
         // 頂点シェーダーでスキニングするときは、骨のパレットが物体ごとに違うので、バッチにまとめず、溜まった分を出してから 1 つずつ描く。それ以外はバッチ処理器へ追加する。
         if (object.skinned && !item.Geometry().preparedSkinning && !item.Geometry().deformedVertexBuffer.IsValid()) {
             batcher.Flush();
-            ctx.resources.Update(common.objectCB, &constants, sizeof(constants));
+            core.Resources().Update(common.objectCB, &constants, sizeof(constants));
             batcher.InvalidateObjectConstants();
             dc.constantBuffers[cb::OBJECT] = common.objectCB;
             dc.constantBuffers[cb::SKINNING] = object.skinningPalette;
             BindGpuBonePalette(dc, object);
-            ctx.commands.Submit(dc, ctx.resources);
+            core.Commands().Submit(dc, core.Resources());
         } else {
             batcher.Add(dc, constants);
         }
@@ -95,23 +102,26 @@ void DrawObjectMask(const renderer::RenderObject& object, const RenderViewInputs
 
 } // namespace
 
-void ObjectMaskPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
+void ObjectMaskPass::Run(PassResources&, const Inputs& in, RenderPassOutputs& out)
 {
     // オブジェクトマスクのパス。マスクのテクスチャを 0 で消去し、申告 (グループ) ごとに、その物体を決められた色で描く。
-    if (!ctx.objectMaskEnabled || !ctx.Res().Target(resname::OBJECT_MASK).IsValid()) {
+    const ViewCore& core = in.core;
+    if (!in.layout.objectMaskEnabled || !core.Res().Target(resname::OBJECT_MASK).IsValid()) {
         return;
     }
 
-    auto& r = ctx.commands;
-    auto& resources = ctx.resources;
-    const auto& outline = ReadPart<OutlineMaskResources>(ctx);
+    auto& r = core.Commands();
+    auto& resources = core.Resources();
+    const auto& outline = in.outline;
+    const ViewVisibility visibility = core.Visibility();
+    const ObjectMaskScope scope{core, in.common, outline};
 
     // 描き込み先をマスクのテクスチャにして、全体を 0 で消去する。
-    r.SetRenderTarget(ctx.Res().Target(resname::OBJECT_MASK), resources);
+    r.SetRenderTarget(core.Res().Target(resname::OBJECT_MASK), resources);
     r.Clear({ 0.0f, 0.0f, 0.0f, 0.0f });
 
     int draws = 0;
-    const auto& input = SceneInput(ctx);
+    const auto& input = SceneInput(core.PassInputs());
     const int live = static_cast<int>(input.View().liveMaskRequests);
     const int resolved = static_cast<int>(input.View().maskGroups.size());
     // 申告のグループごとに、色 (payload) と visibleOnly のフラグを定数バッファへ書く。
@@ -125,13 +135,13 @@ void ObjectMaskPass::Execute(PassResources&, const RenderViewInputs& ctx, Render
         // 共有の CB なので、跨いで束ねると先に積んだシルエットまで後の色で描かれる。
         // スコープを抜けるときにデストラクタが吐き出す。
         /// @see Docs/design/gpu-instancing.md
-        InstanceBatcher batcher(ViewVisibility{ctx}, out, outline.objectMaskShader,
-                                ctx.settings.geometry.gpuInstancing
+        InstanceBatcher batcher(visibility, out, outline.objectMaskShader,
+                                visibility.geometry.gpuInstancing
                                     ? outline.objectMaskInstancedShader
                                     : renderer::ResourceHandle<renderer::ShaderTag>{},
                                 false);
         for (uint32_t index : group.objectIndices) {
-            DrawObjectMask(input.Objects()[index], ctx, batcher, draws);
+            DrawObjectMask(input.Objects()[index], scope, batcher, draws);
         }
     }
 
@@ -148,20 +158,21 @@ void ObjectMaskPass::Execute(PassResources&, const RenderViewInputs& ctx, Render
     }
 
     // 描き込み先を HDR へ戻し、後続のパスへ影響が出ないようにする。
-    r.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
+    r.SetRenderTarget(core.Res().Target(resname::HDR), resources);
 }
 
-
-void ObjectMaskPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
+void ObjectMaskPass::Setup(PassBuilder& builder, const Plan&) const
 {
     // HDR を読み、マスクのテクスチャへ書くことを宣言する。
     builder.Read(resname::HDR).Write(resname::OBJECT_MASK);
 }
 
-bool ObjectMaskPass::IsEnabled(const RenderViewInputs& ctx) const
+bool ObjectMaskPass::IsEnabled(const Plan& plan) const
 {
     // マスクが有効なときだけ、このパスを実行する。
-    return ctx.objectMaskEnabled;
+    return plan.layout.objectMaskEnabled;
 }
+
+FBZZ_DEFINE_PASS_WITH(ObjectMaskPass, FBZZ_GRAPHICS_API);
 
 } // namespace fbzz::renderer

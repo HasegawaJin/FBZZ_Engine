@@ -26,7 +26,6 @@
 #include <Graphics/RHI/Resources/Textures/IRenderTarget.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Graphics/RHI/Shaders/ShaderPathResolver.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #define WIN32_LEAN_AND_MEAN
@@ -113,7 +112,7 @@ protected:
         skyRes.atmCB = m_resources->Buffers().CreateConstant(sizeof(r::AtmosphereCB));
         skyRes.skyCaptureFrameCB = m_resources->Buffers().CreateConstant(sizeof(r::PerFrameCB));
         clusterLightRes.clusterLinearCB = m_resources->Buffers().CreateConstant(sizeof(r::ClusterConstantsCB));
-        m_resources->Lifetime().AcquireOwnedSystem<r::RenderResources>().BindPassHandles(m_resources->Lifetime().AcquireOwnedSystem<r::RenderResources>().View(0), m_handles);
+        m_resources->Lifetime().AcquireOwnedSystem<r::RenderResources>().PrepareViewResources(m_resources->Lifetime().AcquireOwnedSystem<r::RenderResources>().View(0));
         const r::Vertex vertices[] = {
             {{-1, -1, 2}, {0, 0, -1}, {1, 0, 0}, {0, 1}},
             {{-1, 1, 2}, {0, 0, -1}, {1, 0, 0}, {0, 0}},
@@ -197,7 +196,7 @@ protected:
     r::RenderViewInputs Context()
     {
         r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera,
-            m_settings, m_output, ~0u, m_handles}};
+            m_settings, m_output, ~0u}};
         context.InheritLightingTextures(m_environment);
         context.viewResources = &m_resources->Lifetime().AcquireOwnedSystem<r::RenderResources>().View(0);
         context.renderInputs = m_scene;
@@ -342,7 +341,6 @@ protected:
     testkit::TempDir m_assets{"reflection-probe-assets"};
     r::Camera m_camera;
     r::RenderSettings m_settings;
-    r::RenderPassHandles m_handles;
     r::RenderEnvironmentState m_environment;  ///< ビューの環境の状態。IBL とライトプローブのテクスチャを置き、文脈へ引き継ぐ。
     std::shared_ptr<r::RenderInputs> m_scene;
     r::ResourceHandle<r::ShaderTag> m_inspector, m_reader, m_pbr;
@@ -387,7 +385,7 @@ TEST_F(ReflectionProbeCaptureTest, FailedResizePreservesPublishedProbe)
     // 描画継続を検証するカメラはプローブの影響範囲内に置く。
     m_camera.m_position = {};
     scene::RenderViewInputs context(world, {*m_bundle.renderer, *m_resources, m_camera,
-        m_settings, m_output, ~0u, m_handles});
+        m_settings, m_output, ~0u});
     context.InheritLightingTextures(m_environment);
     context.viewResources = &m_resources->Lifetime().AcquireOwnedSystem<r::RenderResources>().View(0);
     EXPECT_EQ(scene::ExecuteReflectionProbeCapturePass(context), &probe);
@@ -774,7 +772,7 @@ TEST_F(ReflectionProbeCaptureTest, BatchedSurfaceCamerasFollowProjectedSizeAndSk
 
     r::Camera camera;
     camera.m_position = {};
-    scene::RenderViewInputs context(world, {*m_bundle.renderer, *m_resources, camera, m_settings, m_output, ~0u, m_handles});
+    scene::RenderViewInputs context(world, {*m_bundle.renderer, *m_resources, camera, m_settings, m_output, ~0u});
     context.viewResources = &m_resources->Lifetime().AcquireOwnedSystem<r::RenderResources>().View(0);
     context.InheritLightingTextures(m_environment);
     context.renderInputs = m_scene;
@@ -842,7 +840,7 @@ TEST_F(ReflectionProbeCaptureTest, SurfaceCamerasSampleIndependentMovingViewsAnd
         ASSERT_TRUE(glass.SyncMaterialAsset());
     }
     world.GetGameObject(eyes[1])->transform.worldRotation = math::Quaternion::LookRotation({0,0,-1}, {0,1,0});
-    scene::RenderViewInputs context(world, {*m_bundle.renderer, *m_resources, m_camera, m_settings, m_output, ~0u, m_handles});
+    scene::RenderViewInputs context(world, {*m_bundle.renderer, *m_resources, m_camera, m_settings, m_output, ~0u});
     context.viewResources = &m_resources->Lifetime().AcquireOwnedSystem<r::RenderResources>().View(0);
     context.InheritLightingTextures(m_environment);
     context.renderInputs = m_scene;
@@ -861,9 +859,9 @@ TEST_F(ReflectionProbeCaptureTest, SurfaceCamerasSampleIndependentMovingViewsAnd
         r::Camera presentation;
         presentation.m_position = {};
         view.viewProjection = presentation.GetViewProjection();
-        m_resources->Update(m_handles.frameCB, &view, sizeof(view));
+        m_resources->Update(m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().frameCB, &view, sizeof(view));
         const r::PerObjectCB pose{math::Matrix4::Identity(), math::Matrix4::Identity(), {}};
-        m_resources->Update(m_handles.objectCB, &pose, sizeof(pose));
+        m_resources->Update(m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().objectCB, &pose, sizeof(pose));
         for (size_t side = 0; side < eyes.size(); ++side) {
             auto& glass = *world.GetComponent<scene::MaterialComponent>(eyes[side]);
             auto* bound = scene::SyncMaterialSlotPrepared(glass, 0, *m_resources, false, 0.0f, nullptr);
@@ -875,8 +873,8 @@ TEST_F(ReflectionProbeCaptureTest, SurfaceCamerasSampleIndependentMovingViewsAnd
             draw.vertexBuffer = m_vertex;
             draw.indexBuffer = m_index;
             draw.indexCount = 6;
-            draw.constantBuffers[0] = m_handles.frameCB;
-            draw.constantBuffers[1] = m_handles.objectCB;
+            draw.constantBuffers[0] = m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().frameCB;
+            draw.constantBuffers[1] = m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().objectCB;
             draw.constantBuffers[2] = bound->paramsBuffer;
             draw.textures[0] = bound->textures[0];
             m_bundle.renderer->SetRenderTarget(outputs[side], *m_resources);
@@ -1030,7 +1028,7 @@ TEST_F(ReflectionProbeCaptureTest, LightProbeCaptureIncludesLaterOpaqueSlotsAndR
         m_resources->Update(laterParams, &material, sizeof(material));
         const r::AdvancedGraphicsCB advanced{};
         m_resources->Update(m_resources->Lifetime().AcquireOwnedSystem<r::ProbeCaptureResources>().lightProbeCaptureAdvancedCB, &advanced, sizeof(advanced));
-        m_resources->Update(m_handles.lightCB, &context.Lighting().lightData, sizeof(context.Lighting().lightData));
+        m_resources->Update(m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().lightCB, &context.Lighting().lightData, sizeof(context.Lighting().lightData));
         r::BakeLightProbe(context, volume, 0, {});
         End();
         std::vector<float> pixels;

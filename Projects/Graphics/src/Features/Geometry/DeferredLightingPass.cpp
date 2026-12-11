@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include <Graphics/Frame/Constants/PostProcessConstantsCB.hpp>
+#include <Graphics/Frame/Passes/ViewCore.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 #include <Graphics/Features/Geometry/DeferredResources.hpp>
@@ -297,7 +298,7 @@ void ExecuteDeferredLightingPass(const RenderViewInputs& ctx, RenderPassOutputs&
     BindLightingTextures(ctx, ao, reflection, dc);
     renderer.Submit(dc, resources);
     // ステンシルシャドウ (形から作る影) があれば、その影を重ね、最後に直接ライトマップを加算する。
-    if (ctx.Lighting().stencilLight.w > 0.0f && DrawStencilShadowVolumes(ctx)) {
+    if (ctx.Lighting().stencilLight.w > 0.0f && DrawStencilShadowVolumes(ViewCore{ctx})) {
         lightingPostData.stencilShadowStrength = ctx.Lighting().stencilLight.w;
         resources.Update(post.postprocCB, &lightingPostData, sizeof(lightingPostData));
         dc.pipelineState = ctx.resources.Lifetime().AcquireOwnedSystem<ShadowResources>().stencilShadePso;

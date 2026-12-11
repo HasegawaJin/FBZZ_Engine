@@ -4,7 +4,7 @@
 /// @date    2026-12-07
 
 /// @note RenderPassWith の Plan / Inputs に `const ViewCore&` と書くと、パスはこの窓口を受け取る。
-/// @note RenderViewInputs の settings (設定全体) と handles (資源ハンドルの表) は、ここから見えない。
+/// @note RenderViewInputs の settings (設定全体) は、ここから見えない。
 /// @note パスが設定を読むときは設定の節を、資源を読むときは資源の持ち主を、Plan / Inputs に型で書く。
 #pragma once
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
@@ -15,7 +15,7 @@ struct ViewVisibility;
 
 /// @brief RenderViewInputs のうち、全パスが共通で使う部分だけを読む窓口。値は持たず、元の入力を指すだけ。
 /// @note 持ち主は RenderPassWith の呼び出しの間だけ生きる呼び出し側。パスは ViewCore を保存しない。
-/// @note 今は RenderPassBinding の settings と handles が残っているため、そこだけ見せない形にしてある。
+/// @note 今は RenderPassBinding の settings が残っているため、そこだけ見せない形にしてある。
 /// @note RenderPassBinding からその 2 つを外したら、この型は RenderPassBinding・RenderViewLayout・RenderPassInputs を
 /// @note 直接継承する構造体へ置き換えられる (パス側は ViewCore の関数名を変えるだけで済む)。
 /// @see Docs/design/graphics-library.md
@@ -48,6 +48,11 @@ public:
     [[nodiscard]] const RenderPassInputs& PassInputs() const { return m_ctx; }
     /// @return 申告した名前から資源を引く窓口。パス実行中は申告済みの名前しか引けない。
     [[nodiscard]] PassResources Res() const { return m_ctx.Res(); }
+    /// @brief 資源の持ち主 T (IGpuResourceOwner の派生) を読む。RenderPassWith を通らない補助関数が、Plan / Inputs に型を書く代わりに使う。
+    /// @tparam T 読みたい持ち主の型。ResourceLifetime::AcquireOwnedSystem で取り出せる型。
+    /// @return 持ち主への参照。ReadPart<T>(ctx) と同じ登録簿を引く (取り出しの経路は 1 つ)。
+    template<class T>
+    [[nodiscard]] const T& Owner() const { return m_ctx.resources.Lifetime().template AcquireOwnedSystem<T>(); }
     /// @return 可視性の判定 (遮蔽・視錐台・距離) と描画の束ねが読む部品への参照の束。定義は ViewVisibility.hpp (使うときはそれを include する)。
     [[nodiscard]] ViewVisibility Visibility() const;
 

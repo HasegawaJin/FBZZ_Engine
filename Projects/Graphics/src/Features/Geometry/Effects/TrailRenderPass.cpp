@@ -6,7 +6,7 @@
 #include <Graphics/Features/Geometry/Effects/TrailRenderPass.hpp>
 #include <Graphics/Features/Geometry/Effects/RibbonGeometry.hpp>
 #include <Graphics/Features/Geometry/Effects/TrailResources.hpp>
-#include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Frame/Passes/ViewVisibility.hpp>
 #include <Graphics/Features/Geometry/ViewOcclusion.hpp>
 #include <Graphics/Frame/RenderData/Effects/RenderTrailInput.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
@@ -253,41 +253,44 @@ std::string_view TrailRenderPass::Name() const
     return "Trail";
 }
 
-void TrailRenderPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
+void TrailRenderPass::Setup(PassBuilder& builder) const
 {
     // 軌跡のパスが、HDR バッファーを読み書き (重ねて描く) することを宣言する。
     builder.ReadWrite(resname::HDR).SetAutoTarget(resname::HDR);
 }
 
-void TrailRenderPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
+void TrailRenderPass::Run(PassResources&, const Inputs& in, RenderPassOutputs& out)
 {
     // 軌跡 (トレイル) を HDR バッファーへ描くパス。軌跡ごとに頂点を作ってバッファーへ転送し、遠い順に並べ替えてから、まとめて提出する。透明物は奥から描かないと色が正しく混ざらないため。
-    auto& renderer = ctx.commands;
-    auto& resources = ctx.resources;
-    const auto& common = ReadPart<CommonRenderResources>(ctx);
-    const auto& trailResources = ReadPart<TrailResources>(ctx);
+    const ViewCore& core = in.core;
+    auto& renderer = core.Commands();
+    auto& resources = core.Resources();
+    const auto& common = in.common;
+    const auto& trailResources = in.trail;
+    const math::Vector3& cameraPosition = core.GetCamera().m_position;
 
     if (!trailResources.trailShader.IsValid() || !trailResources.trailPSO.IsValid()) {
         return;
     }
 
-    renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
+    renderer.SetRenderTarget(core.Res().Target(resname::HDR), resources);
 
-    const float currentTime = ctx.time;
+    const float currentTime = in.passInputs.time;
     std::vector<TrailVertex> vertices;
     std::vector<TrailDrawItem> drawItems;
 
-    if (!ctx.renderInputs) {
+    if (!core.PassInputs().renderInputs) {
         return;
     }
+    const ViewVisibility visibility = core.Visibility();
     // 軌跡を 1 つずつ処理する。カリングマスクに無いレイヤーのものは飛ばす。
-    for (const auto& input : ctx.renderInputs->View().trails) {
-        if (input.layer >= 32 || (ctx.cullingMask & (1u << input.layer)) == 0) {
+    for (const auto& input : core.PassInputs().renderInputs->View().trails) {
+        if (input.layer >= 32 || (core.CullingMask() & (1u << input.layer)) == 0) {
             continue;
         }
         const auto* trail = &input;
         const std::vector<TrailPoint> renderPoints = BuildRenderPoints(*trail);
-        BuildTrailVertices(*trail, renderPoints, ctx.camera.m_position, currentTime, vertices);
+        BuildTrailVertices(*trail, renderPoints, cameraPosition, currentTime, vertices);
         if (vertices.empty()) {
             continue;
         }
@@ -299,7 +302,7 @@ void TrailRenderPass::Execute(PassResources&, const RenderViewInputs& ctx, Rende
             high = {std::max(high.x, vertex.position.x), std::max(high.y, vertex.position.y), std::max(high.z, vertex.position.z)};
         }
         ++out.statsTotalObjects;
-        if (IsViewAabbOccluded(ViewVisibility{ctx}, math::Matrix4::Identity(), low, high)) {
+        if (IsViewAabbOccluded(visibility, math::Matrix4::Identity(), low, high)) {
             ++out.statsOcclusionCulled;
             continue;
         }
@@ -339,7 +342,7 @@ void TrailRenderPass::Execute(PassResources&, const RenderViewInputs& ctx, Rende
         dc.vertexCount = static_cast<uint32_t>(uploadVertices);
         dc.layer = renderer::RenderLayer::TRANSPARENT_LAYER;
         dc.topology = renderer::PrimitiveTopology::TRIANGLE_LIST;
-        drawItems.push_back({ dc, NearestTrailDistanceSq(*trail, ctx.camera.m_position) });
+        drawItems.push_back({ dc, NearestTrailDistanceSq(*trail, cameraPosition) });
     }
 
     // カメラからの距離の 2 乗が大きい (遠い) 順に並べる。
@@ -348,8 +351,10 @@ void TrailRenderPass::Execute(PassResources&, const RenderViewInputs& ctx, Rende
     });
 
     for (const auto& item : drawItems) {
-        SubmitCounted(ViewCore{ctx}, out, item.drawCall);
+        SubmitCounted(core, out, item.drawCall);
     }
 }
+
+FBZZ_DEFINE_PASS_WITH(TrailRenderPass, FBZZ_GRAPHICS_API);
 
 }

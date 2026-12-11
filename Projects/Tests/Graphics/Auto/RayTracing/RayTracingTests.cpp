@@ -17,7 +17,6 @@
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #include <Core/Memory/Diagnostics/AllocationInfo.hpp>
 #define WIN32_LEAN_AND_MEAN
@@ -411,8 +410,7 @@ TEST_F(RayTracingTest, ReusesGeometryAcrossSnapshotsViewsAndSceneGenerations)
     scene.instances[0].doubleSided = true;
     renderer::Camera camera;
     renderer::RenderSettings settings;
-    renderer::RenderPassHandles handles;
-    renderer::RenderViewInputs context{{}, {device, resources, camera, settings, {}, ~0u, handles}};
+    renderer::RenderViewInputs context{{}, {device, resources, camera, settings, {}, ~0u}};
     renderer::RayGeometryCache cache;
     BeginFrame();
     const auto disabled = cache.Prepare(scene, context);
@@ -485,8 +483,7 @@ TEST_F(RayTracingTest, ReusesImmutableTablesIndependentlyAcrossRigidMotionAndOwn
     auto scene = MakeCacheScene(buffer);
     renderer::Camera camera;
     renderer::RenderSettings settings;
-    renderer::RenderPassHandles handles;
-    renderer::RenderViewInputs context{{}, {device, resources, camera, settings, {}, ~0u, handles}};
+    renderer::RenderViewInputs context{{}, {device, resources, camera, settings, {}, ~0u}};
     context.experimentalFeaturesEnabled = true;
     renderer::RayGeometryCache cache;
     BeginFrame();
@@ -542,8 +539,7 @@ TEST_F(RayTracingTest, ReleasedTablesAndManagerResetCannotReuseStaleHandlesAcros
     auto scene = MakeCacheScene(buffer);
     renderer::Camera camera;
     renderer::RenderSettings settings;
-    renderer::RenderPassHandles handles;
-    renderer::RenderViewInputs context{{}, {device, resources, camera, settings, {}, ~0u, handles}};
+    renderer::RenderViewInputs context{{}, {device, resources, camera, settings, {}, ~0u}};
     context.experimentalFeaturesEnabled = true;
     renderer::RayGeometryCache cache;
     BeginFrame();
@@ -612,8 +608,7 @@ TEST_F(RayTracingTest, FailedTlasRebuildDoesNotRetireReusedImmutableTablesOrPubl
     auto scene = MakeCacheScene(buffer);
     renderer::Camera camera;
     renderer::RenderSettings settings;
-    renderer::RenderPassHandles handles;
-    renderer::RenderViewInputs context{{}, {device, resources, camera, settings, {}, ~0u, handles}};
+    renderer::RenderViewInputs context{{}, {device, resources, camera, settings, {}, ~0u}};
     context.experimentalFeaturesEnabled = true;
     renderer::RayGeometryCache cache;
     BeginFrame();
@@ -686,8 +681,7 @@ TEST_F(RayTracingTest, SameHandleTextureReplacementRejectsStaleContentAndUpdates
     material.textures[0] = {texture, resources.Get(texture)->GetContentVersion()};
     renderer::Camera camera;
     renderer::RenderSettings settings;
-    renderer::RenderPassHandles handles;
-    renderer::RenderViewInputs context{{}, {device, resources, camera, settings, {}, ~0u, handles}};
+    renderer::RenderViewInputs context{{}, {device, resources, camera, settings, {}, ~0u}};
     context.experimentalFeaturesEnabled = true;
     renderer::RayGeometryCache cache;
     const auto root = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
@@ -813,9 +807,8 @@ TEST_F(RayTracingTest, DisplaysCameraIntersectionsAndReadsActualTransformedTrian
     camera.m_far = 20;
     renderer::RenderSettings settings;
     settings.plan.viewMode = renderer::ViewMode::RayGeometricNormal;
-    renderer::RenderPassHandles handles;
     renderer::RenderViewResources view;
-    renderer::RenderViewInputs context{{}, {device, resources, camera, settings, target, ~0u, handles}};
+    renderer::RenderViewInputs context{{}, {device, resources, camera, settings, target, ~0u}};
     renderer::RenderPassOutputs outputs;
     context.experimentalFeaturesEnabled = true;
     context.renderInputs = source;
@@ -914,8 +907,7 @@ TEST_F(RayTracingTest, BuildsCurrentGpuDeformationAndRejectsStaleContentAcrossFr
     renderer::EditRayMaterial(item.material).surface.standardSurfaceSupported = true;
     renderer::Camera camera;
     renderer::RenderSettings settings;
-    renderer::RenderPassHandles handles;
-    renderer::RenderViewInputs context{{}, {device, resources, camera, settings, {}, ~0u, handles}};
+    renderer::RenderViewInputs context{{}, {device, resources, camera, settings, {}, ~0u}};
     context.experimentalFeaturesEnabled = true;
     renderer::RayGeometryCache cache;
     const auto deform = [&](const math::Matrix4& matrix) {
@@ -991,8 +983,7 @@ TEST_F(RayTracingTest, ReflectionPreparationRejectsIncompleteSurfaceLightingAndR
     renderer::RenderSettings settings;
     settings.modeRequest.mode = renderer::RenderMode::HYBRID;
     settings.modeRequest.rayReflection = true;
-    renderer::RenderPassHandles handles;
-    renderer::RenderViewInputs context{{}, {device, resources, camera, settings, {}, ~0u, handles}};
+    renderer::RenderViewInputs context{{}, {device, resources, camera, settings, {}, ~0u}};
     context.experimentalFeaturesEnabled = true;
     context.renderInputs = source;
     context.width = context.height = 1;
@@ -1061,8 +1052,7 @@ TEST_F(RayTracingTest, DisabledAndEmptyDebugViewsDoNotBuildAccelerationStructure
     renderer::RenderViewResources view;
     renderer::Camera camera;
     renderer::RenderSettings settings;
-    renderer::RenderPassHandles handles;
-    renderer::RenderViewInputs context{{}, {*m_bundle.renderer, resources, camera, settings, {}, ~0u, handles}};
+    renderer::RenderViewInputs context{{}, {*m_bundle.renderer, resources, camera, settings, {}, ~0u}};
     context.experimentalFeaturesEnabled = true;
     auto source = std::make_shared<renderer::RenderInputs>();
     source->sceneGeneration = 42;
@@ -1088,8 +1078,7 @@ TEST_F(RayTracingTest, ProjectQueryDistinguishesNotRequestedDisabledAndEmpty)
     renderer::CommonRenderResources shared;
     renderer::Camera camera;
     renderer::RenderSettings settings;
-    renderer::RenderPassHandles handles;
-    renderer::RenderViewInputs context{{}, {*m_bundle.renderer, resources, camera, settings, {}, ~0u, handles}};
+    renderer::RenderViewInputs context{{}, {*m_bundle.renderer, resources, camera, settings, {}, ~0u}};
     auto source = std::make_shared<renderer::RenderInputs>();
     source->sceneGeneration = 42;
     context.renderInputs = source;
@@ -1171,8 +1160,7 @@ TEST_F(RayTracingTest, ProjectQueryReadsOffscreenSurfaceAndRejectsCutoutCandidat
     camera.m_position = {};
     camera.LookAt({0, 0, -1});
     renderer::RenderSettings settings;
-    renderer::RenderPassHandles handles;
-    renderer::RenderViewInputs context{{}, {device, resources, camera, settings, target, ~0u, handles}};
+    renderer::RenderViewInputs context{{}, {device, resources, camera, settings, target, ~0u}};
     renderer::RenderPassOutputs outputs;
     context.experimentalFeaturesEnabled = true;
     context.renderInputs = source;

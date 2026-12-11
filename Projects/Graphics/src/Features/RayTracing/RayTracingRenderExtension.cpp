@@ -7,7 +7,6 @@
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Features/Pipeline/View/ResolvedRenderPlan.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Features/Pipeline/View/ViewPipeline.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/Features/RayTracing/RayRenderPlanResolver.hpp>

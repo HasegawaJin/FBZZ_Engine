@@ -148,7 +148,6 @@ void PrepareAdvancedConstants(RenderViewInputs& passCtx, RenderViewResources& vi
     passCtx.weatherAltersSurfaces = input.weatherWetness != 0.0f || input.weatherPuddle != 0.0f;
     const auto& rs = passCtx.settings;
     const auto& camera = passCtx.camera;
-    auto& passHandles = passCtx.handles;
     // AdvancedGraphicsCB (b8) を毎フレーム更新。照明定数をここで揃え、TAA feedback だけは実際の provider が確定した実行直前に更新する。
     if (!viewTargets.advancedGraphicsCB.IsValid()) {
         return;

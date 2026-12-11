@@ -10,7 +10,6 @@
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -588,8 +587,7 @@ protected:
         const std::function<void(renderer::RenderViewInputs&)>& configure = {})
     {
         const auto camera = Camera();
-        renderer::RenderPassHandles handles;
-        renderer::RenderViewInputs context{{}, {m_device, m_resources, camera, m_settings, {}, UINT32_MAX, handles}};
+        renderer::RenderViewInputs context{{}, {m_device, m_resources, camera, m_settings, {}, UINT32_MAX}};
         renderer::OcclusionCuller culler;
         culler.Reset(camera);
         context.renderInputs = snapshot;

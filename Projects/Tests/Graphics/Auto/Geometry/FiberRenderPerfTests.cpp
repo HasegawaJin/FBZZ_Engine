@@ -3,9 +3,11 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-21
 #include <TestKit/TestKit.hpp>
+#include "../../Fixtures/EmptyOwnerFixture.hpp"
 #include <Core/Logger/ILogSink.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Graphics/Features/Geometry/Surfaces/FiberRenderPass.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Culling/OcclusionCuller.hpp>
 #include <Graphics/Features/Geometry/ViewOcclusion.hpp>
 #include <Graphics/RHI/Materials/Material.hpp>
@@ -17,7 +19,7 @@
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Graphics/RHI/Shaders/ShaderPathResolver.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Frame/Constants/AdvancedGraphicsConstantsCB.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #define WIN32_LEAN_AND_MEAN
@@ -124,26 +126,26 @@ protected:
         auto& resources = *m_resources;
         m_color = resources.RenderTargets().Create(WIDTH, HEIGHT, r::CameraDepthTargetDesc(1));
         m_shadow = resources.RenderTargets().Create(2048, 2048, {0, r::Format::RGBA16F, true, false});
-        m_handles.frameCB = resources.Buffers().CreateConstant(sizeof(r::PerFrameCB));
-        m_handles.objectCB = resources.Buffers().CreateConstant(sizeof(r::PerObjectCB));
-        m_handles.lightCB = resources.Buffers().CreateConstant(sizeof(r::LightConstantsCB));
+        m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().frameCB = resources.Buffers().CreateConstant(sizeof(r::PerFrameCB));
+        m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().objectCB = resources.Buffers().CreateConstant(sizeof(r::PerObjectCB));
+        m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().lightCB = resources.Buffers().CreateConstant(sizeof(r::LightConstantsCB));
         resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
-        m_handles.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
+        m_viewRes.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
         r::LightConstantsCB light{};
         light.lightDir = {0.3f, -1.0f, 0.2f};
         light.lightColor = {1, 1, 1};
         light.lightIntensity = 1;
         light.ambientColor = {0.2f, 0.2f, 0.2f};
-        resources.Update(m_handles.lightCB, &light, sizeof(light));
+        resources.Update(m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().lightCB, &light, sizeof(light));
         r::AdvancedGraphicsCB advanced{};
-        resources.Update(m_handles.advancedGraphicsCB, &advanced, sizeof(advanced));
+        resources.Update(m_viewRes.advancedGraphicsCB, &advanced, sizeof(advanced));
         m_light.m_projection = r::ProjectionMode::Orthographic;
         m_light.m_aspect = 1;
         m_light.m_orthoHeight = 80;
         m_light.m_position = {25, 65, -15};
         m_light.LookAt({25, 0, 25});
-        ASSERT_TRUE(m_color && m_shadow && m_handles.frameCB && m_handles.objectCB && m_handles.lightCB
-            && resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB && m_handles.advancedGraphicsCB);
+        ASSERT_TRUE(m_color && m_shadow && m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().frameCB && m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().objectCB && m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().lightCB
+            && resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB && m_viewRes.advancedGraphicsCB);
     }
     void TearDown() override
     {
@@ -349,7 +351,8 @@ protected:
         shadow.shadowStrength = shadows ? 0.7f : 0.0f;
         resources.Update(resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB, &shadow, sizeof(shadow));
         Begin();
-        r::RenderViewInputs context{{}, {device, resources, camera, m_settings, m_color, UINT32_MAX, m_handles}};
+        r::RenderViewInputs context{{}, {device, resources, camera, m_settings, m_color, UINT32_MAX}};
+        context.viewResources = &m_viewRes;
         context.InheritLightingTextures(m_environment);
         r::RenderPassOutputs outputs;
         context.renderInputs = scene;
@@ -650,7 +653,8 @@ protected:
             metadata.outputId = m_color.id;
             metadata.outputGeneration = m_color.gen;
             EXPECT_TRUE(m_bundle.renderer->GpuProfBeginView(metadata));
-            r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, camera, m_settings, m_color, UINT32_MAX, m_handles}};
+            r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, camera, m_settings, m_color, UINT32_MAX}};
+            context.viewResources = &m_viewRes;
             context.InheritLightingTextures(m_environment);
             r::RenderPassOutputs outputs;
             context.renderInputs = prepared.scene;
@@ -740,7 +744,7 @@ protected:
     std::unique_ptr<r::ResourceManager> m_resources;
     r::ResourceHandle<r::RenderTargetTag> m_color, m_shadow;
     r::ResourceHandle<r::TextureTag> m_cardAlbedo;
-    r::RenderPassHandles m_handles{};
+    r::RenderViewResources m_viewRes; ///< ビューごとの資源 (advancedGraphicsCB など)。
     r::RenderEnvironmentState m_environment;  ///< ビューの環境の状態。IBL とライトプローブのテクスチャを置き、文脈へ引き継ぐ。
     r::RenderSettings m_settings{};
     r::Camera m_light;
@@ -788,10 +792,10 @@ TEST_F(FiberRenderPerfTest, ShadedBladesReceiveEnvironmentLightWithoutDirectLigh
     r::LightConstantsCB light{};
     light.lightIntensity = 0;
     light.ambientColor = {};
-    m_resources->Update(m_handles.lightCB, &light, sizeof(light));
+    m_resources->Update(m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().lightCB, &light, sizeof(light));
     r::AdvancedGraphicsCB advanced{};
     advanced.iblIntensity = advanced.iblDiffuseScale = 1;
-    m_resources->Update(m_handles.advancedGraphicsCB, &advanced, sizeof(advanced));
+    m_resources->Update(m_viewRes.advancedGraphicsCB, &advanced, sizeof(advanced));
     const auto camera = CorrectnessCamera();
     const auto unbound = RenderOnce(prepared.scene, camera);
     EXPECT_EQ(ExpectFiniteImage(unbound, false), 0u);
@@ -817,7 +821,7 @@ TEST_F(FiberRenderPerfTest, ShadedBladesReceiveEnvironmentLightWithoutDirectLigh
     EXPECT_GT(green, red * 2.5);
     EXPECT_GT(blue, green * 2.0);
     advanced.iblIntensity = 0;
-    m_resources->Update(m_handles.advancedGraphicsCB, &advanced, sizeof(advanced));
+    m_resources->Update(m_viewRes.advancedGraphicsCB, &advanced, sizeof(advanced));
     EXPECT_EQ(ExpectFiniteImage(RenderOnce(prepared.scene, camera), false), 0u);
     m_resources->Release(environment);
 }

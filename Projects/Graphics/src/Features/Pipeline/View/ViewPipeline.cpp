@@ -25,7 +25,6 @@
 #include <Graphics/RHI/Resources/Textures/IRenderTarget.hpp>
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
@@ -125,7 +124,6 @@ bool DeclareTaaPhaseHistory(RenderPipeline& pipeline, const RenderViewInputs& co
     // TAA の位相履歴 (数フレームぶんの履歴テクスチャ) を、外部の資源として申告する。履歴は前フレームから引き継ぐので、グラフが一時的に確保する資源とは共有しない。
     // 位相履歴が使えない (TAA が無効、または資源が足りない) ときは false を返す。
     auto& resources = context.resources;
-    const auto& handles = context.handles;
     const auto& taa = ReadPart<RenderViewResources>(context).taa;
     if (!context.settings.IsTaaActive() || !resources.Get(taa.CycleCB())) {
         return false;
@@ -270,7 +268,7 @@ void PrepareViewPlan(RenderViewInputs& context, RenderViewResources& view, Commo
         extension->PrepareView(context, view, shared);
     }
     const auto& settings = context.settings;
-    const auto& plan = PrepareViewRenderPlan(context.resources, context.info, settings, view, {shared, context.handles}, {context.experimentalFeaturesEnabled, renderExtensions});
+    const auto& plan = PrepareViewRenderPlan(context.resources, context.info, settings, view, {shared}, {context.experimentalFeaturesEnabled, renderExtensions});
     profiler::Profiler::EndScope(scope);
     for (const auto& extension : renderExtensions) {
         extension->PlanView(context, view, plan);

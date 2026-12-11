@@ -16,7 +16,6 @@
 #include <Graphics/Frame/View/RenderSettings.hpp>
 #include <cstdint>
 #include <Graphics/Frame/RenderData/Effects/RenderSkinningInput.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <array>
 #include <functional>
 #include <memory>
@@ -24,7 +23,7 @@
 
 namespace fbzz::renderer {
 
-/// @brief パスが使うデバイスの狭い入口 (記録・問い合わせ・資源操作・加速構造)、資源管理器、RenderView (カメラ・設定・出力)、ビューが持つ資源ハンドルへの参照。
+/// @brief パスが使うデバイスの狭い入口 (記録・問い合わせ・資源操作・加速構造)、資源管理器、RenderView (カメラ・設定・出力) への参照。
 /// @note RenderViewInputs が束ねる基底型の 1 つ。パスには IRenderer 全体を渡さず、IRenderer を分けたもののうちパスが使う 4 つだけを持つ。
 /// @note 4 つの参照は、構築に渡した 1 つのデバイス (描画スレッドが有効なら ThreadedRenderer) の別々の窓口で、同じ実体を指す。
 /// @note   commands: 描画・コンピュートの記録、描画先の束縛、PSO の要求 (IRenderContext)。
@@ -35,7 +34,7 @@ namespace fbzz::renderer {
 /// @note パスの GPU 計測の区間だけは gpuScopes (開始・終了のフック) で渡す。入れ子のパイプラインを持つ処理がそのまま引き継ぐ。
 /// @note PSO はパスが描画を積むたびに描画器 (ThreadedRenderer) が先回りで作る。パスは PSO の作成を意識しない。
 /// @note 構築は 2 通り。組み立て側は IRenderer& から作り、パスの文脈を複製する側 (別ビューの撮影など) は元の文脈のデバイスを引き継ぐ。
-/// @note 先頭の {} は RenderPassInputs、2 つ目の { device, resources, camera, settings, outputRT, cullingMask, handles } がこの型。
+/// @note 先頭の {} は RenderPassInputs、2 つ目の { device, resources, camera, settings, outputRT, cullingMask } がこの型。
 /// @see Docs/design/graphics-library.md
 /// @see Docs/design/graphics-architecture.md
 struct RenderPassBinding {
@@ -46,13 +45,11 @@ struct RenderPassBinding {
     /// @param[in] viewSettings 当該ビューの有効パスと表示品質。
     /// @param[in] output 最終出力先。
     /// @param[in] layerMask 当該ビューで描画を許すレイヤーのビット集合。
-    /// @param[in] passHandles 当該ビューへ割り当てたパス資源。
     RenderPassBinding(renderer::IRenderer& device, renderer::ResourceManager& resourceManager,
                       const renderer::Camera& viewCamera, const renderer::RenderSettings& viewSettings,
-                      renderer::ResourceHandle<renderer::RenderTargetTag> output, uint32_t layerMask,
-                      RenderPassHandles& passHandles)
+                      renderer::ResourceHandle<renderer::RenderTargetTag> output, uint32_t layerMask)
         : commands(device), info(device), resourceOps(device), rayTracing(device), resources(resourceManager),
-          camera(viewCamera), settings(viewSettings), outputRT(output), cullingMask(layerMask), handles(passHandles) {}
+          camera(viewCamera), settings(viewSettings), outputRT(output), cullingMask(layerMask) {}
 
     /// @brief 元の文脈と同じデバイス・資源管理器を引き継ぎ、ビューの設定だけ差し替える。別ビューの撮影が元の文脈と同じデバイスを使い続けるための入口。
     /// @param[in] source デバイスの窓口と資源管理器を引き継ぐ元の文脈。
@@ -60,14 +57,12 @@ struct RenderPassBinding {
     /// @param[in] viewSettings 撮影ビューの設定。
     /// @param[in] output 撮影ビューの出力先。
     /// @param[in] layerMask 撮影ビューで描画を許すレイヤーのビット集合。
-    /// @param[in] passHandles 撮影ビューへ割り当てたパス資源。
     RenderPassBinding(const RenderPassBinding& source, const renderer::Camera& viewCamera,
                       const renderer::RenderSettings& viewSettings,
-                      renderer::ResourceHandle<renderer::RenderTargetTag> output, uint32_t layerMask,
-                      RenderPassHandles& passHandles)
+                      renderer::ResourceHandle<renderer::RenderTargetTag> output, uint32_t layerMask)
         : commands(source.commands), info(source.info), resourceOps(source.resourceOps), rayTracing(source.rayTracing),
           resources(source.resources), camera(viewCamera), settings(viewSettings), outputRT(output),
-          cullingMask(layerMask), handles(passHandles), gpuScopes(source.gpuScopes) {}
+          cullingMask(layerMask), gpuScopes(source.gpuScopes) {}
 
     renderer::IRenderContext& commands; ///< 描画・コンピュートの記録、描画先の束縛、PSO の要求の窓口。呼び出し元所有のデバイスを指す。
     const renderer::IRendererInfo& info; ///< 寸法と能力を読む窓口。commands と同じデバイスを指す。
@@ -78,7 +73,6 @@ struct RenderPassBinding {
     const renderer::RenderSettings& settings; ///< 当該ビューの有効パスと表示品質を決める借用設定。
     renderer::ResourceHandle<renderer::RenderTargetTag> outputRT; ///< 最終出力先となる非所有レンダーターゲット。
     uint32_t cullingMask; ///< 当該ビューで描画を許すレイヤーのビット集合。
-    RenderPassHandles& handles; ///< 当該ビューへ割り当てたパス資源の非所有参照。
     RenderGpuScopes gpuScopes; ///< パスの GPU 計測の区間を開始・終了するフック。組み立て側が GPU 計測の対象ビューで設定し、未設定なら何もしない。
 };
 

@@ -308,7 +308,8 @@ protected:
         const auto currentSurface = reconstruction.surfaces[reconstruction.surfaceReadIndex ^ 1u];
         m_resources->Update(currentSurface, surfaces.data(), sizeof(surfaces));
         renderer::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources,
-            m_camera, m_settings, {}, ~0u, m_handles}};
+            m_camera, m_settings, {}, ~0u}};
+        context.viewResources = &m_viewRes;
         context.InheritLightingTextures(m_environment);
         renderer::RenderPassOutputs outputs;
         context.experimentalFeaturesEnabled = true;
@@ -357,7 +358,7 @@ protected:
     std::unique_ptr<renderer::ResourceManager> m_resources;
     renderer::Camera m_camera;
     renderer::RenderSettings m_settings;
-    renderer::RenderPassHandles m_handles;
+    renderer::RenderViewResources m_viewRes; ///< ビューごとの資源 (advancedGraphicsCB など)。
     renderer::RenderEnvironmentState m_environment;  ///< ビューの環境の状態。IBL とライトプローブのテクスチャを置き、文脈へ引き継ぐ。
     renderer::ResourceHandle<renderer::ShaderTag> m_copyShader;
     renderer::ResourceHandle<renderer::ShaderTag> m_reconstructionShader;
@@ -662,7 +663,8 @@ TEST_F(RayReflectionReconstructionTest, HybridGlassSubsetPreparesTypedGraphAndRe
     m_settings.modeRequest.mode = renderer::RenderMode::HYBRID;
     m_settings.modeRequest.rayReflection = true;
     renderer::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources,
-        m_camera, m_settings, {}, ~0u, m_handles}};
+        m_camera, m_settings, {}, ~0u}};
+    context.viewResources = &m_viewRes;
     context.InheritLightingTextures(m_environment);
     renderer::RenderPassOutputs outputs;
     context.experimentalFeaturesEnabled = true;
@@ -733,11 +735,10 @@ TEST_F(RayReflectionReconstructionTest, NormalizedGBufferSnapshotsBelongToTheirV
     renderer::ResourceManager secondManager(*m_bundle.renderer);
     auto& first = firstManager.Lifetime().AcquireOwnedSystem<renderer::RenderResources>();
     auto& second = secondManager.Lifetime().AcquireOwnedSystem<renderer::RenderResources>();
-    renderer::RenderPassHandles firstHandles, secondHandles, otherViewHandles;
     auto& firstView = first.View(11);
     auto& secondView = second.View(11);
-    first.BindPassHandles(firstView, firstHandles);
-    second.BindPassHandles(secondView, secondHandles);
+    first.PrepareViewResources(firstView);
+    second.PrepareViewResources(secondView);
     const auto firstBuffer = firstView.gbufferMaterialCB;
     const auto secondBuffer = secondView.gbufferMaterialCB;
     ASSERT_TRUE(firstBuffer && secondBuffer);
@@ -750,20 +751,20 @@ TEST_F(RayReflectionReconstructionTest, NormalizedGBufferSnapshotsBelongToTheirV
     EXPECT_NE(firstBuffer.owner, secondBuffer.owner);
     EXPECT_NE(firstBuffer, secondBuffer);
     EXPECT_NE(firstManager.Get(firstBuffer), secondManager.Get(secondBuffer));
-    first.BindPassHandles(firstView, firstHandles);
+    first.PrepareViewResources(firstView);
     EXPECT_EQ(firstView.gbufferMaterialCB, firstBuffer);
     auto& otherView = second.View(12);
-    second.BindPassHandles(otherView, otherViewHandles);
+    second.PrepareViewResources(otherView);
     EXPECT_NE(otherView.gbufferMaterialCB, secondBuffer);
     first.ReleaseView(11);
     EXPECT_EQ(firstManager.Get(firstBuffer), nullptr);
     EXPECT_NE(secondManager.Get(secondBuffer), nullptr);
     EXPECT_NE(secondManager.Get(otherView.gbufferMaterialCB), nullptr);
     auto& rebuiltView = first.View(11);
-    first.BindPassHandles(rebuiltView, firstHandles);
+    first.PrepareViewResources(rebuiltView);
     EXPECT_NE(rebuiltView.gbufferMaterialCB, firstBuffer);
     EXPECT_NE(firstManager.Get(rebuiltView.gbufferMaterialCB), nullptr);
-    second.BindPassHandles(secondView, secondHandles);
+    second.PrepareViewResources(secondView);
     EXPECT_EQ(secondView.gbufferMaterialCB, secondBuffer);
     first.ReleaseView(11);
     second.ReleaseView(11);
@@ -1077,7 +1078,8 @@ TEST_F(RayReflectionReconstructionTest, PreparationReusesExactSizedSplitResource
     renderer::RayTracingView(view).reflection.scene.sceneGeneration = 42;
     renderer::RayTracingView(view).reflection.pathScene.contentRevision = 1;
     renderer::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources,
-        m_camera, m_settings, {}, ~0u, m_handles}};
+        m_camera, m_settings, {}, ~0u}};
+    context.viewResources = &m_viewRes;
     context.InheritLightingTextures(m_environment);
     context.experimentalFeaturesEnabled = true;
     context.width = context.height = kExtent;
@@ -1207,7 +1209,8 @@ TEST_F(RayReflectionReconstructionTest, PreparationRejectsChangedContentFrameGap
     renderer::RayTracingView(view).reflection.scene.sceneGeneration = 42;
     renderer::RayTracingView(view).reflection.pathScene.contentRevision = 1;
     renderer::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources,
-        m_camera, m_settings, {}, ~0u, m_handles}};
+        m_camera, m_settings, {}, ~0u}};
+    context.viewResources = &m_viewRes;
     context.InheritLightingTextures(m_environment);
     context.experimentalFeaturesEnabled = true;
     context.width = context.height = kExtent;
@@ -1281,7 +1284,7 @@ TEST_F(RayReflectionReconstructionTest, PreparationRejectsChangedContentFrameGap
     m_environment.iblIrradiance = m_environment.iblPrefilter;
     context.InheritLightingTextures(m_environment);
     m_resources->Lifetime().AcquireOwnedSystem<renderer::SkyResources>().iblBrdfLut = m_resources->RenderTargets().GetColorTexture(m_raw, 0);
-    m_handles.advancedGraphicsCB = m_resources->Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
+    m_viewRes.advancedGraphicsCB = m_resources->Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
     view.advancedGraphicsSnapshotValid = true;
     view.advancedGraphicsSnapshot.iblIntensity = 1;
     renderer::RayTracingView(view).reflection.constantEnvironmentKnown = false;
@@ -1465,7 +1468,8 @@ TEST_F(RayReflectionReconstructionTest, HistoryBudgetRetiresAnAllocatedGroupAndQ
     renderer::RayTracingView(view).reflection.scene.sceneGeneration = 42;
     renderer::RayTracingView(view).reflection.pathScene.contentRevision = 1;
     renderer::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources,
-        m_camera, m_settings, {}, ~0u, m_handles}};
+        m_camera, m_settings, {}, ~0u}};
+    context.viewResources = &m_viewRes;
     context.InheritLightingTextures(m_environment);
     context.experimentalFeaturesEnabled = true;
     context.width = context.height = kExtent;
@@ -1512,14 +1516,15 @@ TEST_F(RayReflectionReconstructionTest, ConsumedGiRequiresLiveImmutablePublicati
     view.advancedGraphicsSnapshotValid = true;
     view.advancedGraphicsSnapshot.iblIntensity = 1;
     view.advancedGraphicsSnapshot.iblDiffuseScale = 1;
-    m_handles.advancedGraphicsCB = m_resources->Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
+    m_viewRes.advancedGraphicsCB = m_resources->Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
     const auto cube = m_resources->RenderTargets().CreateCubemap(2);
-    ASSERT_TRUE(cube && m_handles.advancedGraphicsCB);
+    ASSERT_TRUE(cube && m_viewRes.advancedGraphicsCB);
     m_environment.iblIrradiance = m_resources->RenderTargets().GetCubemapTexture(cube);
     ASSERT_NE(m_resources->Get(m_environment.iblIrradiance), nullptr);
     EXPECT_EQ(m_resources->Get(m_environment.iblIrradiance)->GetContentVersion(), 0u);
     renderer::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources,
-        m_camera, m_settings, {}, ~0u, m_handles}};
+        m_camera, m_settings, {}, ~0u}};
+    context.viewResources = &m_viewRes;
     context.InheritLightingTextures(m_environment);
     context.experimentalFeaturesEnabled = true;
     context.width = context.height = kExtent;

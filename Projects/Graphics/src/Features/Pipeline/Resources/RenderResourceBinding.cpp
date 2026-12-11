@@ -1,5 +1,5 @@
 /// @file    RenderResourceBinding.cpp
-/// @brief   機能ごとの持ち主の資源と、ビュー別の資源を、パスが読むハンドル表 (RenderPassHandles) へ束縛する。
+/// @brief   ビューの描画の準備として、共有の持ち主を作り、ビューごとの資源 (G バッファの材質 CB・局所光源バッファ・フロクセルの向き) を整える。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
@@ -21,7 +21,6 @@
 #include <Graphics/RHI/Materials/Material.hpp>
 #include <Graphics/Frame/RenderData/RenderProbeInput.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Frame/Constants/AdvancedGraphicsConstantsCB.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Graphics/Frame/Constants/DecalConstantsCB.hpp>
@@ -49,13 +48,14 @@ void EnsureLightingOwners(ResourceLifetime& lifetime)
     static_cast<void>(lifetime.AcquireOwnedSystem<ProbeCaptureResources>());
 }
 
-// 機能ごとの持ち主 (影・ポストプロセスなど) を引き、ハンドル表へ書かせる。持ち主は引いた時点で資源を作る。
-// Reset の後は持ち主が作り直しているので、世代は見ない。
-void BindOwnedSystemHandles(ResourceManager& resources, RenderPassHandles& handles)
+/// @brief 共有の持ち主 (影・共通資源・空など) を引いて作っておく。持ち主は引いた時点で資源を作る。
+/// @param[in,out] resources 持ち主を引く資源管理器。
+/// @note Reset の後は持ち主が作り直しているので、世代は見ない。
+void EnsureOwnedSystems(ResourceManager& resources)
 {
     ResourceLifetime& lifetime = resources.Lifetime();
     EnsureLightingOwners(lifetime);
-    lifetime.AcquireOwnedSystem<CommonRenderResources>().Bind(handles);
+    static_cast<void>(lifetime.AcquireOwnedSystem<CommonRenderResources>());
     static_cast<void>(lifetime.AcquireOwnedSystem<SkyResources>());
 }
 
@@ -69,19 +69,11 @@ void AdvanceFroxelPingPong(RenderViewResources& view)
     view.froxelState.ping = !view.froxelState.ping;
 }
 
-/// @brief ビュー単位の拡張グラフィックス定数バッファを渡す。SSR・体積光・モーションブラー・GTAO・TAA・ブルーム・雲・露出の描画先は、パスが RenderViewResources を直接読む。
-void BindAdvancedGraphicsHandles(RenderViewResources& view, RenderPassHandles& handles)
-{
-    // Advanced Graphics ハンドルを passHandles に束縛
-    handles.advancedGraphicsCB   = view.advancedGraphicsCB;
-}
-
 } // namespace
 
-void RenderResources::BindPassHandles(RenderViewResources& view, RenderPassHandles& handles)
+void RenderResources::PrepareViewResources(RenderViewResources& view)
 {
-    // ビューの資源と、機能ごとの持ち主 (影・ポストプロセスなど) の資源を、描画パスが使う共有ハンドル表 (RenderPassHandles) へ書き込む。
-    // パスは所有者を知らなくても、この表からテクスチャやバッファのハンドルを取り出せる。
+    // 共有の持ち主を作り、ビューごとの資源を整える。パスは持ち主とビューの資源を直接読む。
     // 呼ばれる時期: ビューの描画の準備で、毎フレーム。
     auto& resources = Manager();
     if (!resources.Get(view.gbufferMaterialCB)) {
@@ -90,10 +82,8 @@ void RenderResources::BindPassHandles(RenderViewResources& view, RenderPassHandl
     // ライト配列のバッファは、ビューごとにプールから借りる。ビューの資源へ置き、パスが直接読む。
     view.punctualLightBuffer = resources.Lifetime().AcquireOwnedSystem<ClusterLightResources>().AcquirePunctualLightBuffer(resources);
 
-    // 機能ごとの持ち主が持つ非所有ハンドルを、このビューの RenderPassHandles へ書く。
-    BindOwnedSystemHandles(resources, handles);
+    EnsureOwnedSystems(resources);
     AdvanceFroxelPingPong(view);
-    BindAdvancedGraphicsHandles(view, handles);
 }
 
 }

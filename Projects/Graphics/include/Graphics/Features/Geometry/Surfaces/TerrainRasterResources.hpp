@@ -10,7 +10,6 @@
 namespace fbzz::renderer {
 
 class ResourceManager;
-struct RenderPassHandles;
 
 /// @brief 地形パッチのラスタ描画 (色・G-buffer・深度) が使うシェーダー・PSO・定数バッファ。使う直前に作る。
 /// @note 寿命は ResourceLifetime::AcquireOwnedSystem が管理し、作成・解放は IGpuResourceOwner のフックで行う。

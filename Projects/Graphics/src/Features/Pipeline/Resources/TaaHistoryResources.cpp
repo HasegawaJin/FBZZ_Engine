@@ -27,7 +27,6 @@
 #include <Graphics/RHI/Materials/Material.hpp>
 #include <Graphics/Frame/RenderData/RenderProbeInput.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Frame/Constants/AdvancedGraphicsConstantsCB.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Graphics/Frame/Constants/DecalConstantsCB.hpp>

@@ -411,8 +411,7 @@ protected:
     {
         renderer::Camera camera;
         renderer::RenderSettings settings;
-        renderer::RenderPassHandles handles;
-        scene::RenderViewInputs context(source, {device, resources, camera, settings, {}, UINT32_MAX, handles});
+        scene::RenderViewInputs context(source, {device, resources, camera, settings, {}, UINT32_MAX});
         context.time = m_time;
         renderer::EffectRenderInputs output;
         scene::CollectWaterInputs(context, output);
@@ -463,8 +462,7 @@ protected:
         }
         renderer::RenderSettings settings;
         settings.geometry.drawMode = mode;
-        renderer::RenderPassHandles handles;
-        scene::RenderViewInputs context(scene, {m_renderer, *m_resources, camera, settings, {}, UINT32_MAX, handles});
+        scene::RenderViewInputs context(scene, {m_renderer, *m_resources, camera, settings, {}, UINT32_MAX});
         context.frameStamp = frameStamp;
         context.time = m_time;
         renderer::EffectRenderInputs output;
@@ -476,8 +474,7 @@ protected:
         uint32_t cullingMask = UINT32_MAX)
     {
         renderer::RenderSettings settings;
-        renderer::RenderPassHandles handles;
-        scene::RenderViewInputs context(scene, {m_renderer, *m_resources, camera, settings, {}, cullingMask, handles});
+        scene::RenderViewInputs context(scene, {m_renderer, *m_resources, camera, settings, {}, cullingMask});
         return scene::ExtractRenderEnvironment(context);
     }
     std::string SaveMaterial(const std::string& name, const asset::MaterialAssetAuthoring& material)
@@ -852,8 +849,7 @@ TEST_F(WaterRenderResourceTest, NestedWaterExtractionKeepsOuterTypedCandidatesAn
     };
     renderer::Camera camera;
     renderer::RenderSettings settings;
-    renderer::RenderPassHandles handles;
-    scene::RenderViewInputs context(source, {m_renderer, *m_resources, camera, settings, {}, UINT32_MAX, handles});
+    scene::RenderViewInputs context(source, {m_renderer, *m_resources, camera, settings, {}, UINT32_MAX});
     renderer::EffectRenderInputs output;
     scene::CollectWaterInputs(context, output);
     EXPECT_TRUE(nestedCalled);
@@ -949,8 +945,7 @@ TEST_F(WaterRenderResourceTest, AdaptiveBodiesShareListAndStripUploadsAndKeepThe
         renderer::Camera camera;
         renderer::RenderSettings settings;
         settings.geometry.rasterMode = mode;
-        renderer::RenderPassHandles handles;
-        scene::RenderViewInputs context(source, {m_renderer, *m_resources, camera, settings, {}, UINT32_MAX, handles});
+        scene::RenderViewInputs context(source, {m_renderer, *m_resources, camera, settings, {}, UINT32_MAX});
         renderer::EffectRenderInputs output;
         scene::CollectWaterInputs(context, output);
         return std::move(output.water);
@@ -1244,8 +1239,7 @@ TEST_F(WaterRenderResourceTest, NonFiniteActiveRipplesRemainUnsupportedAndInacti
         water->ripples.push_back(ripple);
         renderer::Camera camera;
         renderer::RenderSettings settings;
-        renderer::RenderPassHandles handles;
-        scene::RenderViewInputs context(scene, {m_renderer, *m_resources, camera, settings, {}, UINT32_MAX, handles});
+        scene::RenderViewInputs context(scene, {m_renderer, *m_resources, camera, settings, {}, UINT32_MAX});
         renderer::EffectRenderInputs output;
         scene::CollectWaterInputs(context, output);
         EXPECT_TRUE(output.water.empty());
@@ -1909,9 +1903,8 @@ TEST_F(WaterRenderResourceTest, WaterZoneRendersOneSharedUnionAndReleasesSuppres
         renderer::RenderSettings settings;
         if (selectMember)
             settings.selection.selectedObjects.push_back({memberObject.GetID().index, memberObject.GetID().generation});
-        renderer::RenderPassHandles handles;
         scene::RenderViewInputs context(scene, {m_renderer, *m_resources,
-            camera, settings, {}, UINT32_MAX, handles});
+            camera, settings, {}, UINT32_MAX});
         renderer::EffectRenderInputs output;
         scene::CollectWaterInputs(context, output);
         return std::move(output.water);
@@ -2090,8 +2083,7 @@ TEST_F(WaterRenderResourceTest, SplineUnderwaterEffectsPrepareTheSharedShapeBefo
     renderer::Camera camera;
     camera.m_position = {0.0f, -1.0f, 0.0f};
     renderer::RenderSettings settings;
-    renderer::RenderPassHandles handles;
-    scene::RenderViewInputs context(scene, {m_renderer, *m_resources, camera, settings, {}, UINT32_MAX, handles});
+    scene::RenderViewInputs context(scene, {m_renderer, *m_resources, camera, settings, {}, UINT32_MAX});
     const auto inside = scene::ExtractRenderEnvironment(context);
     EXPECT_TRUE(inside.underwater.enabled);
     EXPECT_NEAR(inside.underwater.depth, 1.0f, testkit::kTolerance);

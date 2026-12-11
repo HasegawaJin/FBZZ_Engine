@@ -125,7 +125,7 @@ protected:
     renderer::RayEnvironmentInput Extract(bool experimentalFeaturesEnabled = true)
     {
         scene::RenderViewInputs context{m_scene, {*m_bundle.renderer, *m_resources, m_camera,
-            m_settings, {}, ~0u, m_handles}};
+            m_settings, {}, ~0u}};
         context.experimentalFeaturesEnabled = experimentalFeaturesEnabled;
         const auto environment = scene::ExtractRenderEnvironment(context);
         return renderer::RayEnvironmentOf(environment);
@@ -158,7 +158,6 @@ protected:
     renderer::RendererBundle m_bundle;
     renderer::Camera m_camera;
     renderer::RenderSettings m_settings;
-    renderer::RenderPassHandles m_handles;
 private:
     void OnLog(const core::LogEntry& entry) override
     {

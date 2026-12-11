@@ -26,7 +26,7 @@ protected:
     renderer::EffectRenderInputs Extract(void (*extractor)(const scene::RenderViewInputs&, renderer::EffectRenderInputs&))
     {
         renderer::Camera camera;
-        scene::RenderViewInputs context(m_scene, {m_device, m_resources, camera, m_settings, {}, UINT32_MAX, m_handles});
+        scene::RenderViewInputs context(m_scene, {m_device, m_resources, camera, m_settings, {}, UINT32_MAX});
         renderer::EffectRenderInputs output;
         context.viewResources = &m_view;
         context.time = m_time;
@@ -39,7 +39,6 @@ protected:
     renderer::ResourceManager m_resources{m_device};
     scene::Scene m_scene;
     renderer::RenderSettings m_settings;
-    renderer::RenderPassHandles m_handles;
     renderer::RenderViewResources m_view; ///< 抽出文脈へ渡すビューごとの資源。カスタムポストのシェーダー表を持つ。
     float m_time = 1.0f; ///< 抽出文脈へ渡すシミュレーション経過時間 [s]。
     float m_deltaTime = 0.25f; ///< 抽出文脈へ渡すゲーム時間のフレーム秒 [s]。

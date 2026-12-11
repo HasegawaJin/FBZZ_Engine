@@ -23,7 +23,7 @@ namespace fbzz::renderer {
 /// @brief RenderGraph 注入パスと各描画パスが 1 ビュー分だけ共有する入力 (実行の前提)。
 /// @note パスが実行中に書く結果 (描画統計・スキニングの受領票・静的影キャッシュの結果) は含めない。RenderPassOutputs が持ち、Execute の引数で別に渡す。
 /// @note 機能別の基底型を 1 ビュー分に束ねる。基底型は集成体の初期化順どおりに並ぶ。
-/// @note 作り方: RenderViewInputs{ {}, { device, resources, camera, settings, outputRT, cullingMask, handles } }。
+/// @note 作り方: RenderViewInputs{ {}, { device, resources, camera, settings, outputRT, cullingMask } }。
 /// @note 先頭の {} は RenderPassInputs、2 つ目が RenderPassBinding で、残りは既定値で始まる。
 /// @note デバイスは IRenderer 全体ではなく、commands (記録)・info (問い合わせ)・resourceOps (資源操作) の 3 つの窓口として持つ。
 /// @note IRenderer 全体 (フレーム制御・GPU 計測) が要る組み立て側は、文脈とは別に IRenderer を受け取る。
@@ -52,7 +52,7 @@ struct CaptureInputsOptions
 };
 
 /// @brief 主ビューの入力から、別カメラで撮影するための入力を 1 つ作る。
-/// @param[in] src 主ビューの入力。ライティング・設定・カリング・ハンドル・シーン入力・時刻は写す。
+/// @param[in] src 主ビューの入力。ライティング・設定・カリング・シーン入力・時刻は写す。
 /// @param[in] camera 撮影のカメラ。
 /// @param[in] options 出力 RT や b8 を引き継ぐかどうか。
 /// @return 撮影用の入力。画面の大きさは src のままなので、解像度が違う撮影は呼び出し側で width / height を直す。
@@ -61,10 +61,10 @@ struct CaptureInputsOptions
                                                           const CaptureInputsOptions& options = {})
 {
     RenderViewInputs capture{{src.lighting},
-        {src, camera, src.settings, options.inheritTargets ? src.outputRT : ResourceHandle<RenderTargetTag>{}, src.cullingMask, src.handles}};
+        {src, camera, src.settings, options.inheritTargets ? src.outputRT : ResourceHandle<RenderTargetTag>{}, src.cullingMask}};
     capture.renderInputs = src.renderInputs;
     capture.viewResources = src.viewResources;
-    // 撮影は主ビューと同じ環境の照明 (IBL・ライトプローブ) を引き継ぐ。以前は同じハンドル表を共有していたので同じ値が見えていた。
+    // 撮影は主ビューと同じ環境の照明 (IBL・ライトプローブ) を引き継ぐ。
     capture.InheritLightingTextures(src);
     capture.time = src.time;
     capture.frameStamp = src.frameStamp;

@@ -435,9 +435,8 @@ TEST_F(WaterMediumShaderTest, ProductionSceneExtractionFeedsTheWaterAtlasAndMedi
     camera.m_near = 0.1f;
     camera.m_far = 100.0f;
     renderer::RenderSettings settings;
-    renderer::RenderPassHandles extractionHandles{};
     scene::RenderViewInputs extractionContext(source, {*m_bundle.renderer, *m_resources,
-        camera, settings, {}, UINT32_MAX, extractionHandles});
+        camera, settings, {}, UINT32_MAX});
     const auto extracted = std::make_shared<renderer::RenderInputs>();
     scene::CollectWaterInputs(extractionContext, extracted->EditView());
     ASSERT_EQ(extracted->View().water.size(), 1u);
@@ -450,10 +449,9 @@ TEST_F(WaterMediumShaderTest, ProductionSceneExtractionFeedsTheWaterAtlasAndMedi
     EXPECT_NEAR(extractedMedium.absorptionPhaseG.z, 0.055f, 1.0e-6f);
     EXPECT_NEAR(extractedMedium.scatteringLight.w, 2.0f, 1.0e-6f);
 
-    renderer::RenderPassHandles mediumHandles{};
     renderer::RenderViewResources viewTargets;
     renderer::RenderViewInputs mediumContext{{}, {*m_bundle.renderer, *m_resources,
-        camera, settings, {}, UINT32_MAX, mediumHandles}};
+        camera, settings, {}, UINT32_MAX}};
     mediumContext.viewResources = &viewTargets;
     renderer::RenderPassOutputs mediumContextOutputs;
     mediumContext.renderInputs = extracted;

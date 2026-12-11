@@ -61,7 +61,7 @@ public:
         : m_name(name), m_accesses(std::move(accesses)),
           m_fn(std::move(fn)), m_allowCulling(allowCulling) {}
 
-    /// @note 旧来の «引数なし» 本体。ctx.handles を直接触るパスがまだ多いので受け皿を残す。
+    /// @note 旧来の «引数なし» 本体。ctx を直接読むパスがまだ多いので受け皿を残す。
     LambdaPass(std::string_view name,
                std::vector<renderer::RenderResourceAccess> accesses,
                renderer::RenderGraphExecuteFn fn,

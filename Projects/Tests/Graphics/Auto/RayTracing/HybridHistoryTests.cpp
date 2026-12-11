@@ -3,15 +3,17 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-01
 #include "Graphics/Frame/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp"
+#include "../../Fixtures/EmptyOwnerFixture.hpp"
 #include "Graphics/Frame/Passes/Blackboard/RayTracingBlackboardKeys.hpp"
 #include <TestKit/TestKit.hpp>
 #include "../../Fixtures/RayTracingViewExtensions.hpp"
 #include <Graphics/Features/Pipeline/View/ViewPipeline.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Features/Pipeline/View/ViewPreparation.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
 #include <Graphics/RHI/RendererFactory.hpp>
-#include <Graphics/Frame/Resources/RenderPassHandles.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Frame/Constants/AdvancedGraphicsConstantsCB.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Core/Logger/ILogSink.hpp>
@@ -124,16 +126,18 @@ protected:
         const auto cameraFrame = renderer::MakeCameraFrameCB(camera, 0, 0);
         view.prevViewProjection = cameraFrame.viewProjection;
         view.invPrevViewProjection = cameraFrame.invViewProjection;
-        renderer::RenderPassHandles handles;
-        handles.frameCB = m_frameCB;
-        handles.advancedGraphicsCB = view.advancedGraphicsCB;
+        auto& common = renderer_test::AcquireEmptyOwner<renderer::CommonRenderResources>(resources);
+        renderer::RenderViewResources viewRes;
+        common.frameCB = m_frameCB;
+        viewRes.advancedGraphicsCB = view.advancedGraphicsCB;
         // TAA が読む資源は、持ち主 (共通・ポスト) とビューの履歴 (view.taa) に分かれている。
         m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().frameCB = m_frameCB;
         auto& postProcessRes = m_resources->Lifetime().AcquireOwnedSystem<renderer::PostProcessResources>();
         postProcessRes.postprocCB = m_postCB;
         postProcessRes.taaShader = m_taaShader;
         postProcessRes.taaPSO = m_state;
-        renderer::RenderViewInputs context{{}, {device, resources, camera, settings, {}, ~0u, handles}};
+        renderer::RenderViewInputs context{{}, {device, resources, camera, settings, {}, ~0u}};
+        context.viewResources = &viewRes;
         context.experimentalFeaturesEnabled = true;
         context.viewResources = &view;
         context.frameStamp = frameStamp;
@@ -196,8 +200,7 @@ protected:
             settings.graph.passOverrides.push_back({"TAA", false});
         }
         renderer::Camera camera;
-        renderer::RenderPassHandles handles;
-        renderer::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, camera, settings, {}, ~0u, handles}};
+        renderer::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, camera, settings, {}, ~0u}};
         context.experimentalFeaturesEnabled = true;
         renderer::CommonRenderResources shared;
         view.renderPlan = {};
@@ -232,8 +235,7 @@ protected:
         view.advancedGraphicsCB = m_resources->Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
         ASSERT_TRUE(view.advancedGraphicsCB);
         renderer::Camera camera;
-        renderer::RenderPassHandles handles;
-        renderer::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, camera, settings, {}, ~0u, handles}};
+        renderer::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, camera, settings, {}, ~0u}};
         context.iblIrradiance = context.iblPrefilter = m_current;
         renderer::AdvancedViewInput input;
         input.dynamicIblReady = dynamic;

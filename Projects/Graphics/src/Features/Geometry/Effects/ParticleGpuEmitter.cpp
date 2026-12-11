@@ -204,7 +204,7 @@ void TickGpuEmitter(const RenderParticleInput& emitter, ResourceHandle<TextureTa
     const ParticleViewDraws::Gpu record{
         ReadParticleBindings(emitter), emitter.runtime.gpuParticleBuffer, emitter.runtime.gpuSortBuffer, drawCount,
     };
-    auto draw = MakeGpuParticleBillboardDraw(record, ctx, gpuShader, gpuPSO);
+    auto draw = MakeGpuParticleBillboardDraw(record, ViewCore{ctx}, gpuShader, gpuPSO);
     BindParticleColorInputs(draw, emitter, sceneColor, ctx);
     SubmitCounted(ViewCore{ctx}, out, draw);
     ctx.Res().Blackboard(bbkey::PARTICLE_VIEW_DRAWS).gpu.push_back(record);

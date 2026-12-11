@@ -5,7 +5,7 @@
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/Geometry/Effects/MeshTrailRenderPass.hpp>
 #include <Graphics/Features/Geometry/Effects/TrailResources.hpp>
-#include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Frame/Passes/ViewVisibility.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Graphics/Features/Geometry/ViewOcclusion.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
@@ -21,19 +21,20 @@ std::string_view MeshTrailRenderPass::Name() const
     return "MeshTrail";
 }
 
-void MeshTrailRenderPass::Setup(PassBuilder& builder, const RenderViewInputs&) const
+void MeshTrailRenderPass::Setup(PassBuilder& builder) const
 {
     // メッシュの残像 (動く物体の軌跡のコピー) は HDR バッファーへ重ねて描く。
     builder.ReadWrite(resname::HDR).SetAutoTarget(resname::HDR);
 }
 
-void MeshTrailRenderPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
+void MeshTrailRenderPass::Run(PassResources&, const Inputs& in, RenderPassOutputs& out)
 {
     // メッシュの残像を 1 つずつ HDR バッファーへ描くパス。
-    auto& resources = ctx.resources;
-    const auto& common = ReadPart<CommonRenderResources>(ctx);
-    const auto& trailResources = ReadPart<TrailResources>(ctx);
-    if (!ctx.renderInputs) {
+    const ViewCore& core = in.core;
+    auto& resources = core.Resources();
+    const auto& common = in.common;
+    const auto& trailResources = in.trail;
+    if (!core.PassInputs().renderInputs) {
         return;
     }
 
@@ -47,18 +48,19 @@ void MeshTrailRenderPass::Execute(PassResources&, const RenderViewInputs& ctx, R
         return;
     }
 
-    ctx.commands.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
-    for (const auto& input : ctx.renderInputs->View().meshTrails) {
-        if (input.layer >= 32 || (ctx.cullingMask & (1u << input.layer)) == 0) {
+    core.Commands().SetRenderTarget(core.Res().Target(resname::HDR), resources);
+    const ViewVisibility visibility = core.Visibility();
+    for (const auto& input : core.PassInputs().renderInputs->View().meshTrails) {
+        if (input.layer >= 32 || (core.CullingMask() & (1u << input.layer)) == 0) {
             continue;
         }
         ++out.statsTotalObjects;
 
         // 正の境界球がある残像だけにワールド空間のカリング余白を足す。
         const float paddedBoundsRadius = input.boundsRadius > 0.0f
-            ? input.boundsRadius + std::max(ctx.cullingBoundsPadding, 0.0f)
+            ? input.boundsRadius + std::max(in.culling.cullingBoundsPadding, 0.0f)
             : 0.0f;
-        if (IsViewOccluded(ViewVisibility{ctx}, input.boundsCenter, paddedBoundsRadius)) {
+        if (IsViewOccluded(visibility, input.boundsCenter, paddedBoundsRadius)) {
             ++out.statsOcclusionCulled;
             continue;
         }
@@ -85,8 +87,10 @@ void MeshTrailRenderPass::Execute(PassResources&, const RenderViewInputs& ctx, R
         call.constantBuffers[cb::MESHTRAIL] = input.colorBuffer;
         call.constantBuffers[cb::SKINNING] = input.skin;
         call.textures[srv::ALBEDO] = input.texture;
-        SubmitCounted(ViewCore{ctx}, out, call);
+        SubmitCounted(core, out, call);
     }
 }
+
+FBZZ_DEFINE_PASS_WITH(MeshTrailRenderPass, FBZZ_GRAPHICS_API);
 
 } // namespace fbzz::renderer
