@@ -41,10 +41,11 @@ public:
     /// @brief 計画の置き場所を受け取る。配置 (名前・形・位置・ヒープの大きさ) が前回と同じなら何もしない。計画が変わったときに呼ぶ。
     /// @param[in] resources 実体を作る資源管理。
     /// @param[in] report Plan の結果。lifetimes の置き場所 (heapIndex / heapOffset) と heaps を使う。
-    /// @return 配置が変わって作り直す印を付けたら true。実体は次の Realize が作る。
-    /// @note 共有するヒープの必要量は TransientHeapPool へ申告する。
+    /// @note 配置が変わったときは実体を返して置き直す印を付ける。実体は次の Realize が作る。
+    /// @note 共有するヒープの必要量は TransientHeapPool へ申告し直す (申告者の番号は持ち続ける)。
+    /// @note 番号を持ち続けるのは、1 ビューだけのときに申告者が一瞬 0 人になって、共有ヒープが大きさの変わらない再計画のたびに作り直されるのを防ぐため。
     /// @note 活性化の一覧 (どのパスの前にどの資源を使える状態にするか) は、配置が同じでも毎回作り直す (実行順が変わりうるため)。
-    FBZZ_GRAPHICS_API bool Reconcile(ResourceManager& resources, const RenderGraphExecutionReport& report);
+    FBZZ_GRAPHICS_API void Reconcile(ResourceManager& resources, const RenderGraphExecutionReport& report);
 
     /// @brief 実体を揃える。まだ無い実体を作り、共有ヒープが (他のビューの申告で) 作り直されていたら、その上の実体を作り直す。毎フレーム呼ぶ。
     /// @param[in] resources 実体を作る資源管理。
@@ -64,7 +65,7 @@ public:
     /// @brief このフレームの記録が済んだことを伝える。以後、共有しない資源の活性化は省く。
     void OnFrameRecorded() { m_firstUse = false; }
 
-    /// @brief 実体とヒープをすべて返す。以後の Reconcile は作り直しから始まる。
+    /// @brief 実体とヒープをすべて返し、共有ヒープの申告も取り下げる。以後の Reconcile は作り直しから始まる。
     FBZZ_GRAPHICS_API void Release(ResourceManager& resources);
 
     /// @brief 論理名の描画先を返す。無ければ無効なハンドル。
@@ -76,8 +77,6 @@ public:
     [[nodiscard]] FBZZ_GRAPHICS_API ResourceHandle<TextureTag> FindTexture(std::string_view name) const;
     /// @brief 持っている実体の数。
     [[nodiscard]] size_t Count() const { return m_items.size(); }
-    /// @brief このビュー専用のヒープの大きさの合計 [byte]。共有ヒープは TransientHeapPool が数える。
-    [[nodiscard]] FBZZ_GRAPHICS_API uint64_t HeapBytes() const;
 
 private:
     /// @brief 一時資源 1 つ。配置の鍵 (どの形をどこへ置くか) と実体のハンドル。
@@ -130,6 +129,13 @@ private:
     };
 
     void PlanItems(ResourceManager& resources, const RenderGraphExecutionReport& report);
+    /// @brief 共有ヒープの必要量を申告し直す。要らなくなったら申告を取り下げる。
+    /// @param[in,out] resources 申告先 (TransientHeapPool) の持ち主。
+    /// @param[in] needs 種類ごとの必要量。空なら共有ヒープを使わない。
+    void RequestSharedHeaps(ResourceManager& resources, std::vector<TransientHeapPool::Need> needs);
+    /// @brief 実体・専用ヒープ・配置の鍵を返す。共有ヒープの申告は残す (Reconcile の置き直しで使う)。
+    /// @param[in,out] resources 実体とヒープの返却先。
+    void ReleasePlacement(ResourceManager& resources);
     void ReleaseItemsOn(ResourceManager& resources, size_t heapIndex);
     void CreateItem(ResourceManager& resources, Item& item);
     void BuildActivations(const RenderGraphExecutionReport& report);

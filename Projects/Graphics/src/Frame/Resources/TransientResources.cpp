@@ -66,14 +66,21 @@ std::vector<TransientResources::HeapKey> TransientResources::MakeHeapKeys(const 
     return keys;
 }
 
-bool TransientResources::Reconcile(ResourceManager& resources, const RenderGraphExecutionReport& report)
+void TransientResources::Reconcile(ResourceManager& resources, const RenderGraphExecutionReport& report)
 {
-    // 配置 (名前・形・位置・ヒープの大きさ) が前回と同じなら、実体はそのまま使う。変わったときだけ、全部を返して計画し直す。
+    // 配置 (名前・形・位置・ヒープの大きさ) が前回と同じなら、実体はそのまま使う。変わったときだけ、実体を返して計画し直す。
     std::vector<LayoutKey> keys = MakeKeys(report);
     std::vector<HeapKey> heapKeys = MakeHeapKeys(report);
-    const bool same = m_owner == resources.GetInstanceId() && keys == m_keys && heapKeys == m_heapKeys;
-    if (!same) {
-        Release(resources);
+    const bool sameOwner = m_owner == resources.GetInstanceId();
+    if (!sameOwner || keys != m_keys || heapKeys != m_heapKeys) {
+        // 別の資源管理へ移ったときは、すべて返して申告者の番号も捨てる (番号はその管理の中でだけ意味を持つ)。
+        // 同じ管理のままなら申告は取り下げない。1 ビューだけのとき、取り下げると申告者が 0 人になって共有ヒープが返され、
+        // 大きさが変わらない再計画でも作り直しになるため。新しい必要量は PlanItems が置き換えて申告する。
+        if (sameOwner) {
+            ReleasePlacement(resources);
+        } else {
+            Release(resources);
+        }
         m_keys = std::move(keys);
         m_heapKeys = std::move(heapKeys);
         m_owner = resources.GetInstanceId();
@@ -81,7 +88,6 @@ bool TransientResources::Reconcile(ResourceManager& resources, const RenderGraph
         m_firstUse = true;
     }
     BuildActivations(report);
-    return !same;
 }
 
 void TransientResources::PlanItems(ResourceManager& resources, const RenderGraphExecutionReport& report)
@@ -106,11 +112,7 @@ void TransientResources::PlanItems(ResourceManager& resources, const RenderGraph
         }
         m_heaps.push_back(std::move(slot));
     }
-    if (!needs.empty()) {
-        auto& pool = resources.Lifetime().AcquireOwnedSystem<TransientHeapPool>();
-        m_member = pool.Join();
-        pool.Request(m_member, std::move(needs));
-    }
+    RequestSharedHeaps(resources, std::move(needs));
     for (const auto& lifetime : report.lifetimes) {
         if (!IsRealized(lifetime)) {
             continue;
@@ -129,6 +131,26 @@ void TransientResources::PlanItems(ResourceManager& resources, const RenderGraph
         }
         m_items.push_back(std::move(item));
     }
+}
+
+void TransientResources::RequestSharedHeaps(ResourceManager& resources, std::vector<TransientHeapPool::Need> needs)
+{
+    // 共有ヒープを使わない計画になったら、申告を取り下げる (最後の申告者なら共有ヒープも返される)。
+    if (needs.empty()) {
+        if (m_member != 0) {
+            if (auto* pool = resources.Lifetime().TryGetOwnedSystem<TransientHeapPool>()) {
+                pool->Leave(resources, m_member);
+            }
+            m_member = 0;
+        }
+        return;
+    }
+    // まだ番号が無ければ受け取り、必要量を置き換えて申告する。大きさの最大が変わらなければ、共有ヒープは作り直されない。
+    auto& pool = resources.Lifetime().AcquireOwnedSystem<TransientHeapPool>();
+    if (m_member == 0) {
+        m_member = pool.Join();
+    }
+    pool.Request(m_member, std::move(needs));
 }
 
 void TransientResources::Realize(ResourceManager& resources)
@@ -245,7 +267,15 @@ void TransientResources::ActivateBeforePass(size_t passIndex, IRenderContext& co
 
 void TransientResources::Release(ResourceManager& resources)
 {
-    // 置いた資源を先に返し、そのあとでヒープを手放す。共有ヒープは持ち主 (TransientHeapPool) が持つので、申告を取り下げるだけ。
+    // 実体と専用ヒープを返し、共有ヒープの申告も取り下げる。共有ヒープは持ち主 (TransientHeapPool) が持ち、最後の申告者が去ったときに返す。
+    ReleasePlacement(resources);
+    RequestSharedHeaps(resources, {});
+    m_owner = 0;
+}
+
+void TransientResources::ReleasePlacement(ResourceManager& resources)
+{
+    // 置いた資源を先に返し、そのあとで専用ヒープを手放す。共有ヒープの申告はここでは取り下げない。
     for (auto& item : m_items) {
         if (item.target.IsValid()) {
             resources.Release(item.target);
@@ -259,16 +289,9 @@ void TransientResources::Release(ResourceManager& resources)
         resources.RenderTargets().ReleaseHeap(slot.owned);
     }
     m_heaps.clear();
-    if (m_member != 0) {
-        if (auto* pool = resources.Lifetime().TryGetOwnedSystem<TransientHeapPool>()) {
-            pool->Leave(resources, m_member);
-        }
-        m_member = 0;
-    }
     m_keys.clear();
     m_heapKeys.clear();
     m_activations.clear();
-    m_owner = 0;
     m_firstUse = true;
 }
 
@@ -288,15 +311,6 @@ ResourceHandle<TextureTag> TransientResources::FindTexture(std::string_view name
 {
     const auto found = std::find_if(m_items.begin(), m_items.end(), [name](const Item& item) { return item.name == name; });
     return found == m_items.end() ? ResourceHandle<TextureTag>{} : found->texture;
-}
-
-uint64_t TransientResources::HeapBytes() const
-{
-    uint64_t total = 0;
-    for (const auto& slot : m_heaps) {
-        total += slot.owned ? slot.owned->GetSizeBytes() : 0;
-    }
-    return total;
 }
 
 } // namespace fbzz::renderer

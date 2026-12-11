@@ -6,6 +6,7 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
 #include <Graphics/Frame/Resources/TransientHeapPool.hpp>
+#include <Graphics/Frame/Resources/TransientResources.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 
 #include <cstddef>
@@ -17,6 +18,34 @@ namespace r = fbzz::renderer;
 namespace tk = fbzz::testkit;
 
 constexpr uint64_t UNIT = 64ull * 1024ull; ///< 配置の単位 (64 KiB)。
+
+/// @brief 共有ヒープ 1 つに描画先 "Color" を 1 つ置く計画を作る (RenderGraph の計画の結果の代わり)。
+/// @param[in] width 描画先の幅 [px]。変えると配置の鍵が変わり、一時資源は置き直す。
+/// @param[in] heapBytes 共有ヒープの必要量 [byte]。
+/// @return 1 パスだけの計画。
+r::RenderGraphExecutionReport MakeSharedHeapReport(uint32_t width, uint64_t heapBytes)
+{
+    r::RenderGraphExecutionReport report;
+    report.executionOrder = {0};
+    r::RenderGraphHeapLayout heap;
+    heap.heapClass = static_cast<uint32_t>(r::ResourceHeapKind::ALL);
+    heap.shared = true;
+    heap.sizeBytes = heapBytes;
+    heap.resourceCount = 1;
+    report.heaps.push_back(heap);
+    r::RenderGraphResourceLifetime lifetime;
+    lifetime.name = "Color";
+    lifetime.firstPass = 0;
+    lifetime.lastPass = 0;
+    lifetime.heapIndex = 0;
+    lifetime.placedBytes = heapBytes;
+    lifetime.desc.kind = r::RenderGraphResourceKind::RenderTarget;
+    lifetime.desc.width = width;
+    lifetime.desc.height = 64;
+    lifetime.desc.format = r::Format::RGBA8;
+    report.lifetimes.push_back(lifetime);
+    return report;
+}
 
 class TransientHeapPoolTest : public ::testing::Test {
 protected:
@@ -101,6 +130,34 @@ TEST_F(TransientHeapPoolTest, ReleaseResourcesReturnsHeapsAndNextAcquireRebuilds
     ASSERT_NE(rebuilt.heap, nullptr);
     EXPECT_NE(rebuilt.epoch, lease.epoch);
     EXPECT_EQ(AliveHeaps(), 1u);
+}
+
+TEST_F(TransientHeapPoolTest, SingleViewReplanRebuildsSharedHeapOnlyWhenItsSizeChanges)
+{
+    // ビューが 1 つだけのとき、再計画で申告者が一瞬 0 人になって共有ヒープが返されると、大きさが同じでも毎回作り直しになる。
+    // 一時資源 (TransientResources) は再計画でも申告者の番号を持ち続け、作り直しは必要量の最大が変わったときだけにする。
+    r::TransientResources transients;
+    transients.Reconcile(resources, MakeSharedHeapReport(64, 4 * UNIT));
+    transients.Realize(resources);
+    ASSERT_EQ(device.m_heaps.size(), 1u) << "最初の計画で共有ヒープを 1 つ作る";
+    ASSERT_TRUE(transients.FindTarget("Color").IsValid());
+
+    // 形が変わって置き直しても、必要量が同じなら共有ヒープは作り直さない。資源だけを置き直す。
+    transients.Reconcile(resources, MakeSharedHeapReport(65, 4 * UNIT));
+    transients.Realize(resources);
+    EXPECT_EQ(device.m_heaps.size(), 1u) << "大きさの変わらない再計画で、共有ヒープを作り直した";
+    EXPECT_EQ(AliveHeaps(), 1u);
+    EXPECT_TRUE(transients.FindTarget("Color").IsValid()) << "置き直した資源が束縛できる";
+
+    // 必要量が変わったときだけ、1 回作り直す。前のヒープは返す。
+    transients.Reconcile(resources, MakeSharedHeapReport(65, 6 * UNIT));
+    transients.Realize(resources);
+    EXPECT_EQ(device.m_heaps.size(), 2u) << "必要量が変わった再計画では、共有ヒープを 1 回だけ作り直す";
+    EXPECT_EQ(AliveHeaps(), 1u);
+
+    // 申告を取り下げると、最後の申告者なので共有ヒープも返す。
+    transients.Release(resources);
+    EXPECT_EQ(AliveHeaps(), 0u);
 }
 
 TEST_F(TransientHeapPoolTest, HeapsAreKeptPerClass)

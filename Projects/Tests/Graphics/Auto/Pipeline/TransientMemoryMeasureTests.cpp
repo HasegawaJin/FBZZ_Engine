@@ -30,6 +30,7 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <tuple>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -582,6 +583,78 @@ protected:
     r::ResourceManager resources; ///< 資源管理。
     r::Camera camera; ///< 入力が借りるカメラ。
 };
+
+/// @return 2 つの計画で、ヒープへ置いた資源の名前と位置の並びが違うか (一時資源を置き直す再計画か)。
+bool PlacementDiffers(const ViewMeasure& before, const ViewMeasure& after)
+{
+    const auto placement = [](const ViewMeasure& measure) {
+        std::vector<std::tuple<std::string, int, uint64_t>> rows;
+        for (const auto& lifetime : measure.lifetimes) {
+            if (lifetime.heapIndex >= 0) {
+                rows.emplace_back(lifetime.name, lifetime.heapIndex, lifetime.heapOffset);
+            }
+        }
+        return rows;
+    };
+    return placement(before) != placement(after);
+}
+
+TEST_F(TransientMemoryMeasureTest, SingleViewReplanRebuildsSharedHeapOnlyWhenItsNeedChanges)
+{
+    // ビューが 1 つだけのとき、設定を変えて一時資源を置き直しても、共有ヒープの必要量が同じなら共有ヒープは作り直さない。
+    // 以前は置き直しのたびに申告を取り下げて申告者が 0 人になり、共有ヒープを返して同じ大きさで作り直していた (作り直しの回数 = 再計画の回数)。
+    const auto base = MakeSettings(Quality::HIGH);
+    const auto gameView = MeasureView(1, SCREEN_WIDTH, SCREEN_HEIGHT, base);
+    ASSERT_TRUE(gameView.ok);
+    auto& pool = resources.Lifetime().AcquireOwnedSystem<r::TransientHeapPool>();
+    ASSERT_EQ(pool.MemberCount(), 1u) << "ビューは Game View の 1 つだけ";
+    auto& rendering = resources.Lifetime().AcquireOwnedSystem<r::RenderResources>();
+    auto& view = rendering.View(gameView.key);
+    // Acquire は必要量が変わっていなければ作り直さず、今のヒープと epoch を返すだけ (作り直すと epoch が進む)。
+    const auto heapClass = static_cast<uint32_t>(r::ResourceHeapKind::ALL);
+    uint64_t epoch = pool.Acquire(resources, heapClass).epoch;
+    ViewMeasure previous = gameView;
+    size_t needChanges = 0;
+    size_t rebuilds = 0;
+    size_t sameNeedReplans = 0;
+    // 1 フレーム進め、置き直しと共有ヒープの必要量の変化、作り直しを数える。
+    const auto step = [&](const r::RenderSettings& settings) {
+        rendering.PrepareFrame(settings);
+        if (!RunFrame(rendering, view, gameView.output, settings)) {
+            return false;
+        }
+        ViewMeasure current;
+        SummarizePlan(view.pipeline.LastReport(), current);
+        const bool needChanged = current.plannedSharedBytes != previous.plannedSharedBytes;
+        needChanges += needChanged ? 1 : 0;
+        sameNeedReplans += !needChanged && PlacementDiffers(previous, current) ? 1 : 0;
+        const uint64_t now = pool.Acquire(resources, heapClass).epoch;
+        rebuilds += now != epoch ? 1 : 0;
+        epoch = now;
+        previous = std::move(current);
+        return true;
+    };
+    // 設定を 1 つずつ変えて再計画し、そのたびに元へ戻す。後段の効果ほど、共有ヒープの必要量 (同時に生きる量の最大) を変えにくい。
+    const std::vector<std::function<void(r::RenderSettings&)>> changes = {
+        [](r::RenderSettings& settings) { settings.postProcess.fxaaEnabled = true; },
+        [](r::RenderSettings& settings) { settings.autoExposure.enabled = false; },
+        [](r::RenderSettings& settings) { settings.postProcess.bloom.enabled = false; },
+        [](r::RenderSettings& settings) { settings.motionBlur.enabled = false; },
+        [](r::RenderSettings& settings) { settings.contactShadow.enabled = false; },
+        [](r::RenderSettings& settings) { settings.ssr.enabled = false; },
+    };
+    for (const auto& change : changes) {
+        auto changed = base;
+        change(changed);
+        ASSERT_TRUE(step(changed));
+        ASSERT_TRUE(step(base));
+    }
+    ASSERT_GT(sameNeedReplans, 0u) << "前提: 共有ヒープの必要量が変わらない置き直しを、少なくとも 1 回含む";
+    EXPECT_EQ(rebuilds, needChanges) << "共有ヒープを作り直す回数は、必要量が変わった回数と同じ (置き直しの回数ではない)";
+    EXPECT_EQ(pool.MemberCount(), 1u) << "置き直しても申告者の数は変わらない";
+    std::printf("[Transient:high] ## 1 ビューの再計画: 必要量の変化 %zu 回 / 必要量の変わらない置き直し %zu 回 / 共有ヒープの作り直し %zu 回\n",
+        needChanges, sameNeedReplans, rebuilds);
+}
 
 TEST_F(TransientMemoryMeasureTest, MeasureDefaultQuality)
 {
