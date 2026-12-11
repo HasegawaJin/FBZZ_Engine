@@ -45,6 +45,12 @@ protected:
         SystemContext context{m_scene, m_world, nullptr, nullptr, 0.25f, 0.02f, true, true};
         System{}.Update(context);
     }
+    /// @brief 実行時と同じく、描画用 world を確定する TransformLateUpdate の後に LODSystem を回す (LODSystem は GetOrder でその後に並ぶ)。
+    void TickLod()
+    {
+        Tick<scene::TransformLateUpdate>();
+        Tick<scene::LODSystem>();
+    }
     scene::GameObject& Point(const char* name = "Target")
     {
         auto& point = m_scene.CreateGameObject(name);
@@ -272,7 +278,7 @@ TEST_F(AdditionalTargetPointUsageTest, LodCenterOnlyChangesDistanceAndMissingCen
     auto& group = owner.AddComponent<scene::LODGroupComponent>();
     group.fadeDuration = 0.0f;
     group.levels = {{0.5f, {{high.instanceId, high.GetID()}}}, {0.05f, {{low.instanceId, low.GetID()}}}};
-    Tick<scene::LODSystem>();
+    TickLod();
     EXPECT_EQ(group.activeLevel, 1);
     EXPECT_FALSE(highRenderer.lodVisible);
     EXPECT_TRUE(lowRenderer.lodVisible);
@@ -281,20 +287,20 @@ TEST_F(AdditionalTargetPointUsageTest, LodCenterOnlyChangesDistanceAndMissingCen
     center.transform.scale = {100.0f, 100.0f, 100.0f};
     group.centerSourceMode = scene::ControlPointSourceMode::POINT_OBJECTS;
     group.centerTarget.guid = center.instanceId;
-    Tick<scene::LODSystem>();
+    TickLod();
     EXPECT_EQ(group.activeLevel, 0);
     EXPECT_TRUE(highRenderer.lodVisible);
     EXPECT_FALSE(lowRenderer.lodVisible);
     center.transform.scale = {0.01f, 0.01f, 0.01f};
-    Tick<scene::LODSystem>();
+    TickLod();
     EXPECT_EQ(group.activeLevel, 0);
     center.transform.position.z = 100.0f;
-    Tick<scene::LODSystem>();
+    TickLod();
     EXPECT_EQ(group.activeLevel, 1);
     const auto guid = center.instanceId;
     const auto id = center.GetID();
     ASSERT_TRUE(m_scene.DestroyGameObject(id));
-    Tick<scene::LODSystem>();
+    TickLod();
     EXPECT_EQ(group.centerTarget.guid, guid);
     EXPECT_EQ(group.activeLevel, -1);
     EXPECT_EQ(group.fadingLevel, -1);

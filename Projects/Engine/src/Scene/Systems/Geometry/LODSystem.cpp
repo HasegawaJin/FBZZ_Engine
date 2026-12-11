@@ -226,9 +226,8 @@ void UpdateLodGroup(SystemContext& ctx, const MainCameraView& view, EntityID id)
 
 void LODSystem::Update(SystemContext& ctx)
 {
-    if (!ctx.scene.GetEntities<LODGroupComponent>().empty()) {
-        FlushWorldTransforms(ctx.scene);
-    }
+    // world は直前の TransformLateUpdate (GetOrder で必ずこの前) が確定させている。ここで全体をもう一度計算し直さない。
+    // 計算し直すと 22 台 (約 9,500 個) で 0.4 ms かかるうえ、シミュレーション中は剛体の描画補間を物理の確定姿勢で上書きしてしまう。
     ResetRendererLodStates(ctx.scene);
     const MainCameraView view = FindMainCameraView(ctx.scene);
     for (EntityID id : ctx.scene.GetEntities<LODGroupComponent>()) {

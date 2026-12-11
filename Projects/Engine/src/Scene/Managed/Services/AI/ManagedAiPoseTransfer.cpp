@@ -209,6 +209,7 @@ bool ManagedAiPoseTransfer::Update(GameObject& object)
 
 bool ManagedAiPoseTransfer::ValidateHierarchy(const Scene& scene)
 {
+    FBZZ_PROFILE_SCOPE("NativePoseTransfer::ValidateHierarchy");
     const size_t slots = scene.EntitySlotCount();
     // 階層の検証結果は、解決関数の呼び出しと全対象への印付けが終わってから保持する。
     // 検証済みの祖先経路に対象が含まれないため、後続の経路は検証済みの点で打ち切れる。
@@ -400,6 +401,7 @@ bool ManagedAiPoseTransfer::StageAll(const Scene& scene)
             return false;
         }
     }
+    FBZZ_PROFILE_SCOPE("NativePoseTransfer::StageSubtrees");
     for (Entry& entry : m_entries) {
         if (entry.object && !Stage(entry)) {
             return false;
@@ -410,6 +412,7 @@ bool ManagedAiPoseTransfer::StageAll(const Scene& scene)
 
 void ManagedAiPoseTransfer::PublishEntries(const ManagedBridgeRequest& request, uint32_t count)
 {
+    FBZZ_PROFILE_SCOPE("NativePoseTransfer::Publish");
     // 検証後にコールバックや解決関数の呼び出しはなく、準備段階の階層計算はすべて成功している。
     // 確定した作業領域には、検証済みの祖先と子孫のワールド姿勢がすべて入っている。
     // その値を一度だけ公開する。階層を三度目に計算しても同じ演算を繰り返すことになる。
@@ -442,7 +445,10 @@ ManagedBridgeStatus ManagedAiPoseTransfer::Run(Scene& scene, const ManagedBridge
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     // 全行の対象と姿勢を解決し、階層を検証してから作業領域へ反映する。
-    BeginEpoch(scene);
+    {
+        FBZZ_PROFILE_SCOPE("NativePoseTransfer::BeginEpoch");
+        BeginEpoch(scene);
+    }
     m_entries.resize(count);
     const uint64_t lifetime = scene.GetRenderSceneGeneration();
     uint32_t applied = 0;
