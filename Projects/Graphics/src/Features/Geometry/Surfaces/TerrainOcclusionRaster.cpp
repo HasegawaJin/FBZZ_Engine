@@ -283,8 +283,8 @@ std::array<std::vector<TerrainCandidate>, TERRAIN_LOD_STEPS.size()> CollectTerra
         }
         for (const auto& patch : input.patches) {
             if (!patch.occlusion || !HasTerrainBuffer(visibility.core.Resources(), patch.vertexBuffer)
-                || (visibility.culling.frustumCullingEnabled && visibility.core.Layout().cameraFrustum && !IsTerrainChunkVisible(*visibility.core.Layout().cameraFrustum,
-                    world, patch.aabbMin, patch.aabbMax))) {
+                || (visibility.culling.frustumCullingEnabled && visibility.culling.cullingView.frustum
+                    && !IsTerrainChunkVisible(*visibility.culling.cullingView.frustum, world, patch.aabbMin, patch.aabbMax))) {
                 continue;
             }
             const int lod = terrain_lod_detail::SelectTerrainLOD(input, patch, visibility.core.GetCamera().m_position);

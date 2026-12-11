@@ -1084,7 +1084,7 @@ Result LandscapeCase(LandscapePass pass, const std::string& scenario, uint32_t c
         ctx.height = 1024;
         ctx.isDeferred = true;
         ctx.frustumCullingEnabled = true;
-        ctx.cameraFrustum = &frustum;
+        ctx.cullingView.frustum = frustum;
         if (shadow) {
             ctx.resourceRegistry.BindTarget("ShadowMap", target);
             ConfigureLandscapeShadows(ctx, offset);

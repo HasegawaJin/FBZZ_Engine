@@ -138,14 +138,15 @@ bool IsFiberCulled(const FiberPassScope& scope, const RenderFiberInput& surface)
     // 通常モードの判定を順に行う。遠すぎる物 (距離カリング) → カメラの視錐台の外 (視錐台カリング) → 他の物に隠れている物 (オクルージョンカリング)。
     // 統計は色パスのときだけ加算する。
     const bool countStats = scope.mode == FiberPassMode::COLOR;
-    if (!IsWithinDrawDistance(CullingView(visibility), {bounds.center, bounds.radius, visibility.culling.hasLayerCullDistances && visibility.culling.cullLayerDistances[surface.layer] > 0 ? visibility.culling.cullLayerDistances[surface.layer] : visibility.culling.cullMaxDistance})) {
+    if (!IsWithinDrawDistance(MakeVisibilityQuery(visibility), {bounds.center, bounds.radius, visibility.culling.hasLayerCullDistances && visibility.culling.cullLayerDistances[surface.layer] > 0 ? visibility.culling.cullLayerDistances[surface.layer] : visibility.culling.cullMaxDistance})) {
         if (countStats) {
             ++out.statsDistanceCulled;
         }
         return true;
     }
-    if (visibility.culling.frustumCullingEnabled && visibility.core.Layout().cameraFrustum
-        && !visibility.core.Layout().cameraFrustum->IntersectsSphere(bounds.center, bounds.radius)) {
+    const auto& cullingFrustum = visibility.culling.cullingView.frustum;
+    if (visibility.culling.frustumCullingEnabled && cullingFrustum
+        && !cullingFrustum->IntersectsSphere(bounds.center, bounds.radius)) {
         if (countStats) {
             ++out.statsFrustumCulled;
         }

@@ -481,6 +481,10 @@ Plan に置いてよいもの・いけないもの:
 
 テストでパスを 1 つだけ動かすときは、`IRenderPass&` から `Setup` と `Execute` を呼ぶ (具体型の `Setup` は基底の `Setup(builder, ctx)` を隠す)。グラフを通さず `Run` だけを呼ぶなら `renderer_test::ExecutePassOutsideGraph` を使う。手で組んだ入力は、計画値 (`ssrQueueComposite`・`taaActive`・`gbufferDepthReady` など) を自分で書く。
 
+### 6.2.6 判定ビュー (RenderCullingView、決定 2026-12-11)
+
+規則は「**見えるか (視錐台・CPU/GPU の遮蔽) は判定ビュー、見え方 (LOD・距離・極小物・描画の行列) は描くカメラ**」。判定ビュー `RenderCullingView` (`Graphics/Frame/Culling/RenderCullingView.hpp`) は、判定のカメラ・判定のジッター・`viewProjection` (遮蔽深度・Hi-Z・GPU の判定で共通、ジッター込み)・`frustum` (ジッターなし)・判定のカメラの位置と向き・近クリップ・射影の Y 係数・平行投影か・`terrainOccluders` を持ち、`RenderCullingState::cullingView` に置く (毎フレーム変わるので Plan の部品にはしない)。組み立ては `MakeRenderCullingView` だけが行い、ビューごとに 1 回 (RenderSystem の `SubmitViewLighting`、撮影の入力は `MakeCaptureInputs`) 呼ぶ。Scene View の Game Camera Culling の別カメラ (`RenderSystemOptions::cullingCamera`) を読むのはこの関数だけで、パス・Features・Engine の抽出は判定ビューの値を読むだけで「別カメラなら」と分岐しない (AgentLint `occlusion-camera-outside-assembly`、`Projects/DevTools/AgentLint/cullingViewAssembly.mjs`)。距離・極小物の判定 (`RenderVisibilityQuery`、旧名 `RenderCullingView`) は描くカメラの位置と `cullCameraForward` に、判定ビューの錐台を組み合わせる。メッシュレットとクラスターの定数は、見えるかの行列 `MeshletDrawRequest::cullViewProjection` (定数の 256 バイト目、計 320 バイト) を、細かさの選択に使う `clusterView` と分けて受け取る。手でビューの入力を作るテストは、遮蔽を使う前に `MakeRenderCullingView` を呼ぶ (組み立てていないビューは遮蔽を準備しない)。詳細は [view-culling.md §9](view-culling.md)。
+
 ### 6.3 Script・UI・Editor
 
 Script の呼び出し、UI のレイアウト / ヒットテスト、Physics / NavMesh のデバッグ形状収集は Engine / Editor で済ませる。Graphics は値へ変換済みの入力を描く。
@@ -544,7 +548,7 @@ Engine の新しい `src/Scene/Rendering` を作る段で CMake のモジュー�
 
 ### 段 C の着手: 可視性判定の入力境界
 
-`Frame/Visibility/RenderVisibility` は `RenderCullingView` と `RenderCullingItem` のみを読み、Scene / GameObject / Component を参照しない。入力はビュー姿勢・射影情報・非所有の視錐台参照と、ワールド境界球・解決済みの描画距離。距離 → 極小 → 視錐台の順に最初の除外理由を返す。
+`Frame/Visibility/RenderVisibility` は `RenderVisibilityQuery` と `RenderCullingItem` のみを読み、Scene / GameObject / Component を参照しない。入力はビュー姿勢・射影情報・非所有の視錐台参照と、ワールド境界球・解決済みの描画距離。距離 → 極小 → 視錐台の順に最初の除外理由を返す。
 
 Engine 側の `GeometryPassHelpers` は従来どおり Transform・Animator から境界球を作り、レイヤー別の描画距離を解決する。各判定時点の RenderViewInputs からビューを抽出するため、派生ビューでメインカメラの情報を保持し続けない。返された理由から従来の統計を加算し、Forward / Deferred / 共有ヘルパーの呼び出し元へ結果を返す。
 
@@ -710,7 +714,7 @@ Engine をリンクしない `FBZZTestsGraphicsStandalone` を追加した。Eng
 - 残りのパスの移行: `SSRPass`・`SSRResolvePass` (Plan あり)、`VolumetricLightPass`・`CompositePass`・`TaaPass` (Plan なし。申告が登録簿・シーン・コンストラクター引数を読むため) を `RenderPassWith` へ移した。`ExecuteSSRPass`・`ExecuteVolumetricLightPass`・`ExecuteCompositePass`・`ExecuteTAAPass` は消した。SSR の「計算と合成を 1 つの記録にまとめるか」の判定は `ResolveSsrQueueComposite` (`BuildViewPipeline`) に 1 つだけ置き、`RenderScreenSpaceState::ssrQueueComposite` へ書く。`TaaPass` が借りていた `m_view` は、Inputs の `RenderViewResources&` に置き換えた。
 - 二重の判定の一本化: 「パスが有効か」(`RenderGraphSettings::IsPassEnabled`)、「体積ライトが有効か」(`IsVolumetricLightActive`)、「GBuffer を使うか」(`RenderPlanSettings::UsesGBuffer`) は節の側に 1 つだけ置き、`RenderSettings` のメンバー関数は転送だけにした。
 - 抜け道の閉鎖: `RenderPassBinding::settings` (設定の全体) は `ViewCore` が見せない。パスと補助関数は設定の節を型で受け取る (`ReadPart<T>(ctx)` か Plan / Inputs)。`ViewVisibility` の構築も同じ取り出し口を通る。設定の全体を読むのは、ビューを組む側 (`ViewPipeline`・`ViewPreparation`・`RenderSystem`・拡張のフック・RayTracing のパイプライン) だけ。
-- `RenderViewLayout` の整理: 機能に属するメンバーを機能別の状態へ移した。`gbufferDepthReady`・`screenAoTexture`・`screenContactShadowTexture` は `RenderScreenSpaceState`、`selectionOutlineEnabled`・`objectMaskEnabled` は新しい `RenderSelectionState` (`RenderViewInputs` の基底型)。前方描画の束縛 (`BindForwardShadingResources`) が AO を読めるよう、`GeometryDrawParts` と `GeometryPassInputs` に `screenSpace` を足した。`RenderViewLayout` には、解像度・チェーンの出力先・ジッター・`isDeferred`・`dedicatedViewActive`・`cameraFrustum` が残る (複数の機能が読む、ビュー全体の配置)。
+- `RenderViewLayout` の整理: 機能に属するメンバーを機能別の状態へ移した。`gbufferDepthReady`・`screenAoTexture`・`screenContactShadowTexture` は `RenderScreenSpaceState`、`selectionOutlineEnabled`・`objectMaskEnabled` は新しい `RenderSelectionState` (`RenderViewInputs` の基底型)。前方描画の束縛 (`BindForwardShadingResources`) が AO を読めるよう、`GeometryDrawParts` と `GeometryPassInputs` に `screenSpace` を足した。`RenderViewLayout` には、解像度・チェーンの出力先・ジッター・`isDeferred`・`dedicatedViewActive` が残る (複数の機能が読む、ビュー全体の配置)。視錐台 (旧 `cameraFrustum`) は判定ビュー `RenderCullingState::cullingView` へ移した (6.2.6)。
 - 残した `IRenderPass` の直接継承: `AuxiliaryViewPass` (反射プローブ・面撮影の補助ビュー。撮影ごとに別の入力を作り、`RenderSceneFace` や `DrawCaptureSky` など入力全体を受け取る関数へ渡すため、部品へ分けられない)、`LambdaPass`、`HostPass`。
 - AgentLint: `Projects/DevTools/AgentLint/graphicsPassInputs.mjs` に 4 つの規則を足した (6.2.5)。テストは `Projects/Tests/DevTools/AgentLintGraphicsPassInputsTests.mjs`。
 

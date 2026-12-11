@@ -360,7 +360,8 @@ protected:
         context.height = HEIGHT;
         context.frameStamp = resources.Lifetime().FrameStamp();
         context.isDeferred = false;
-        context.cameraFrustum = &frustum;
+        context.cullingView = r::MakeRenderCullingView(context.camera, nullptr, context.taaJitterNdcX, context.taaJitterNdcY);
+        context.cullingView.frustum = frustum;
         context.frustumCullingEnabled = true;
         context.occlusionCuller = m_occlusion;
         context.occlusionCullingEnabled = m_occlusion != nullptr;
@@ -661,7 +662,7 @@ protected:
             context.width = WIDTH;
             context.height = HEIGHT;
             context.isDeferred = false;
-            context.cameraFrustum = &frustum;
+            context.cullingView.frustum = frustum;
             context.frustumCullingEnabled = true;
             context.resourceRegistry.BindTarget("HDR", m_color);
             context.resourceRegistry.BindTarget("ShadowMap", m_shadow);

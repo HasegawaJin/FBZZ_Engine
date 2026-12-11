@@ -113,13 +113,14 @@ Scene View と新規ゲームカメラの遠クリップの既定値は 24,000 m
 
 ## 9. ゲームカメラのカリングを上から確かめる（2026-12-11）
 
-Scene View の Overlays にある「Game Camera Culling」（オペレーター `render.scene_view_game_camera_culling`）を有効にすると、Scene View は自分の視点で描いたまま、カリングだけをゲームカメラから見て行う。`RenderSystemOptions::cullingCamera` にゲームカメラを渡し、RenderSystem は錐台をそのカメラから作り、`RenderViewInputs::occlusionCamera` にも同じカメラを入れる。
+Scene View の Overlays にある「Game Camera Culling」（オペレーター `render.scene_view_game_camera_culling`）を有効にすると、Scene View は自分の視点で描いたまま、カリングだけをゲームカメラから見て行う。`RenderSystemOptions::cullingCamera` にゲームカメラを渡し、RenderSystem はビューの組み立てで判定ビューをそのカメラから作る。
 
-- 視錐台: `cameraFrustum` をゲームカメラの VP から作る。
-- 遮蔽: CPU の遮蔽深度（`OcclusionCuller::Reset` と遮蔽物の登録）と、GPU の遮蔽深度・Hi-Z の判定に使うカメラ定数を、ゲームカメラに切り替える。ジッターは掛けない。遮蔽深度の解像度は Scene View のまま。
-- 地形の遮蔽は描くカメラの視点で組んであるので、この切り替えの間は遮蔽物に載せない。
-- Hi-Z を読む判定は、Hi-Z を作ったカメラの行列 (`OcclusionViewProjection`) で候補を投影する。InstancedMesh の GPU 判定もこの行列を使い、視錐台は `ViewCullingFrustum` (ゲームカメラの錐台) で判定する。描くカメラの行列で別カメラの Hi-Z を読むと画素が合わない。
-- Mesh Shader のクラスター経路は描くカメラの行列で Hi-Z を読むので、この切り替えの間は使わず、通常メッシュの遮蔽深度・遮蔽判定と間接描画に回す。
+**規則と判定ビュー（2026-12-11）**: 見えるか（視錐台・CPU/GPU の遮蔽）は判定ビュー、見え方（LOD・距離・極小物・描画の行列）は描くカメラで決める。判定ビュー `RenderCullingView`（`RenderCullingState::cullingView`）は `MakeRenderCullingView` がビューごとに 1 回だけ組み立て、別カメラを読むのはこの関数だけにする。判定ビューは判定のカメラ・`viewProjection`（遮蔽深度と Hi-Z を作る行列。Hi-Z を読む判定もすべてこれで投影する）・`frustum`・判定のカメラの位置と向き・近クリップ・`terrainOccluders` を持つ。通常のビューでは描くカメラ（TAA ジッター込み）から、Game Camera Culling ではゲームカメラ（ジッターなし）から作る。パス・Features・Engine の抽出は判定ビューの値を読むだけで、別カメラかどうかで分岐しない（AgentLint `occlusion-camera-outside-assembly`）。
+
+- 視錐台: 判定ビューの `frustum`（ゲームカメラの VP から作る）。通常メッシュ・スキン・Fiber・地形・水・粒子・Engine の抽出（スキニング・材質の要求）・InstancedMesh・メッシュレットの平面・GPU の視錐台判定がすべてこれを使う。
+- 遮蔽: CPU の遮蔽深度（`OcclusionCuller::Reset` と遮蔽物の登録）と、GPU の遮蔽深度・Hi-Z を、判定ビューのカメラとジッターで作る。別カメラにはジッターを掛けない（画面に描かないので、掛けると判定だけがフレームごとに揺れる）。遮蔽深度の解像度は Scene View のまま。
+- 地形の遮蔽は描くカメラの視点で組んであるので、別カメラの判定ビューは `terrainOccluders = false` になり、地形を遮蔽物に載せない。
+- Hi-Z を読む判定（通常メッシュの `MeshOcclusionCull`・InstancedMesh の GPU 判定・Mesh Shader のクラスター）は、判定ビューの `viewProjection` で候補を投影する。クラスターの定数は、見えるかの行列（`cullViewProjection`、256 バイト目から 64 バイト）と、細かさの選択に使う描くカメラの行列（`clusterClipRows`）を分けて持つ。このため別カメラのときもクラスター経路を本番と同じに使う。影のパスでは見えるかの行列は光源の行列。
 - 遮蔽の判定そのものは、同じ Overlays の「Occlusion Culling」(`sceneViewOcclusionCulling`、既定 OFF) が有効なときだけ行う。無効なら Game Camera Culling でも視錐台だけが切り替わり、Stats の Occlusion 行は Off になる。
 - 距離カリングと極小物カリングは Scene View のカメラのまま。
 - Scene View のカメラアイコンの錐台は、この切り替えの間だけ遠平面を 10 m で打ち切らずに描く。

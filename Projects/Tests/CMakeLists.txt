@@ -46,6 +46,17 @@ add_test(NAME GraphicsPassInputs
 set_tests_properties(GraphicsPassInputs PROPERTIES
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 120 LABELS "Build")
 
+add_test(NAME AgentLintCullingViewAssemblyRule
+    COMMAND node --test "${CMAKE_CURRENT_SOURCE_DIR}/DevTools/AgentLintCullingViewAssemblyTests.mjs")
+set_tests_properties(AgentLintCullingViewAssemblyRule PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 120 LABELS "Build")
+
+# @note 検証用の別カメラ (occlusionCamera) を、判定ビューの組み立て (RenderCullingView) 以外が読んでいないかを、全ファイルで検査する。
+add_test(NAME CullingViewAssembly
+    COMMAND node "${CMAKE_SOURCE_DIR}/Projects/DevTools/AgentLint/cullingViewAssembly.mjs")
+set_tests_properties(CullingViewAssembly PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 120 LABELS "Build")
+
 add_test(NAME AgentLintEditorHooks
     COMMAND node --test "${CMAKE_CURRENT_SOURCE_DIR}/DevTools/AgentLintHookTests.mjs")
 set_tests_properties(AgentLintEditorHooks PROPERTIES

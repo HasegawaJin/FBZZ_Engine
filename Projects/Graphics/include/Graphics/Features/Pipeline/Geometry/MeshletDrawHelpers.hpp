@@ -55,8 +55,10 @@ struct MeshletClusterInstances {
 [[nodiscard]] bool CanUseGBufferClusterLod(const RenderObject& object, const RenderMeshItem& item);
 
 /// @brief TryPrepareMeshletDraw へ渡す、描画先のビューと対象メッシュの指定。
+/// @note 見えるか (メッシュレットの視錐台判定・Hi-Z の投影) は cullViewProjection、見え方 (クラスターの細かさの選択) は clusterView で決める。
+/// @see Docs/design/view-culling.md
 struct MeshletDrawRequest {
-    const math::Matrix4& viewProjection; ///< 描画先のカメラまたは影ビューに対応するビュー射影行列。
+    const math::Matrix4& cullViewProjection; ///< 判定の行列 (ワールド → クリップ)。カメラのパスは判定ビューの行列 (RenderCullingView::viewProjection)、影は光源の行列。視錐台の平面と Hi-Z の投影に使う。
     const math::Matrix4& world; ///< 全メッシュレットのローカル境界をワールド空間へ移す行列。
     MeshletDrawPass pass; ///< 描画パスの種類。
     const RenderMeshItem& item; ///< 描画するメッシュと材質のスナップショット。

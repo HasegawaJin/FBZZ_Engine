@@ -8,7 +8,7 @@
 namespace fbzz::renderer {
 namespace {
 
-float ViewDistance(const RenderCullingView& view, const RenderCullingItem& item)
+float ViewDistance(const RenderVisibilityQuery& view, const RenderCullingItem& item)
 {
     // カメラから物体の中心までの距離を返す補助関数。
     // 球面距離 (カメラからの直線距離) と、前方距離 (カメラの向きに沿った奥行き) を、ビューの設定で切り替える。
@@ -21,7 +21,7 @@ float ViewDistance(const RenderCullingView& view, const RenderCullingItem& item)
 
 } // namespace
 
-VisibilityResult EvaluateVisibility(const RenderCullingView& view, const RenderCullingItem& item)
+VisibilityResult EvaluateVisibility(const RenderVisibilityQuery& view, const RenderCullingItem& item)
 {
     // 1 フレームの流れでは「描画する物体を決めるカリング (見えない物を省く処理)」の CPU 側の最初の判定。
     // 物体を包む球 (item) が、カメラ (view) から見て描く価値があるかを、安い判定から順に調べる:
@@ -58,7 +58,7 @@ VisibilityResult EvaluateVisibility(const RenderCullingView& view, const RenderC
     return VisibilityResult::VISIBLE;
 }
 
-bool IsWithinDrawDistance(const RenderCullingView& view, const RenderCullingItem& item)
+bool IsWithinDrawDistance(const RenderVisibilityQuery& view, const RenderCullingItem& item)
 {
     // 距離カリングだけを単独で判定する版。視錐台などは見ず、最大描画距離の内側かどうかだけを返す。
     // (影の対象の距離判定、スキニング計算の要否、ファイバー描画などが、視錐台に関係なく距離だけ知りたいときに使う。)

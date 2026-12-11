@@ -212,9 +212,9 @@ bool FiniteCullingView(const RenderViewInputs& context)
     }
     if(context.hasLayerCullDistances)
         for(float distance:context.cullLayerDistances)if(!std::isfinite(distance))return false;
-    if(context.frustumCullingEnabled && context.cameraFrustum)
+    if(context.frustumCullingEnabled && context.cullingView.frustum)
         for(int index=0;index<math::Frustum::PLANE_COUNT;++index) {
-            const auto plane=context.cameraFrustum->GetPlane(index);
+            const auto plane=context.cullingView.frustum->GetPlane(index);
             if(!IsFinite(plane.normal) || !std::isfinite(plane.distance)) {
                 return false;
             }
@@ -409,8 +409,8 @@ bool EvaluateColorVisibility(const RenderViewInputs& context,GameObject& object,
     }
     const float layerDistance=context.cullLayerDistances[layer];
     const float distance=context.hasLayerCullDistances && layerDistance>0 ? layerDistance:context.cullMaxDistance;
-    const renderer::RenderCullingView view{context.camera.m_position,context.cullCameraForward,
-        context.frustumCullingEnabled?context.cameraFrustum:nullptr,context.cullProjScaleY,
+    const renderer::RenderVisibilityQuery view{context.camera.m_position,context.cullCameraForward,
+        context.frustumCullingEnabled?renderer::CullingFrustum(context.cullingView):nullptr,context.cullProjScaleY,
         context.smallObjectScreenHeight,context.cullDistanceSpherical,context.cullOrthographic};
     return renderer::EvaluateVisibility(view,{bounds.center,bounds.radius,distance})==renderer::VisibilityResult::VISIBLE;
 }

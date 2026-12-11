@@ -59,6 +59,9 @@ cbuffer MeshletGeometryConstants : register(FBZZ_REGISTER(b, CB_MESHLET_GEOMETRY
     uint g_clusterInstanceCapacity;
     uint g_clusterArgumentIndex;
     uint2 g_clusterInstancePadding;
+    /// @note Hi-Z でクラスターを判定する行列 (カメラは判定ビュー、影は光源)。細かさの選択に使う g_clusterClipRows (描くカメラ) とは分ける。
+    /// @note 256 バイト目から 64 バイト。C++ の MeshletGeometryConstants::cullViewProjection と同じ並び (b0 の viewProjection と同じ書き方)。
+    float4x4 g_clusterCullViewProjection;
 #endif
 };
 

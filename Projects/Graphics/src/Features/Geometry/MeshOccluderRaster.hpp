@@ -11,8 +11,6 @@
 
 namespace fbzz::renderer::occluder_detail {
 
-/// @brief 遮蔽判定に使うカメラ。検証用の別カメラ (occlusionCamera) があればそれ、なければ描くカメラ。
-const Camera& OcclusionCamera(const ViewVisibility& view);
 
 /// @brief 1 つのビューで、通常メッシュから遮蔽物として検査する三角形数の上限。超えた分は読み取らず、処理時間が際限なく増えないようにする。
 constexpr size_t MESH_OCCLUDER_TRIANGLE_BUDGET = 100000;
@@ -22,15 +20,14 @@ struct OccluderMeshScratch {
     std::vector<Vertex> vertices; ///< 通常描画用の頂点バッファからコピーしたローカル頂点。
     std::vector<uint32_t> indices; ///< 通常描画用のインデックスバッファからコピーした三角形の添字。
     std::vector<math::Vector3> worldPositions; ///< この遮蔽物のワールド空間へ変換した頂点 [m]。
-    float projectionScaleY = 0.0f; ///< 現在の射影行列がビュー空間の Y に掛ける係数の絶対値。
+    float projectionScaleY = 0.0f; ///< 判定ビューの射影行列がビュー空間の Y に掛ける係数の絶対値。
     size_t remainingTriangles = MESH_OCCLUDER_TRIANGLE_BUDGET; ///< このビューで通常メッシュから検査できる残り三角形数。
 };
 
-std::array<uint32_t, 96> CaptureOcclusionView(const ViewVisibility& view)
-;
-
-/// @brief 遮蔽判定に使うカメラ定数。検証用の別カメラは描画しないので、描画の TAA ジッターを掛けない。
-PerFrameCB MakeOcclusionFrameCB(const ViewVisibility& visibility);
+/// @brief 遮蔽の準備をした時点の判定ビュー・カリング設定・描画設定を、照合用の語列へ写す。
+/// @param[in] view このビューの可視性の部品の束。
+/// @return 96 語の照合用の値。IsViewOcclusionCurrent が準備時の値と比べる。
+std::array<uint32_t, 96> CaptureOcclusionView(const ViewVisibility& view);
 
 /// @brief このメッシュ項目の材質が、遮蔽の深度を作る対象として使えるか。
 /// @param[in] visibility このビューの可視性の部品の束。
@@ -40,6 +37,8 @@ const RenderMaterial* MeshOcclusionMaterial(const ViewVisibility& visibility, co
 
 /// @brief このメッシュ項目が、クラスター LOD の GBuffer 経路 (深度は別の処理が作る) で描かれるか。
 /// @param[in] visibility このビューの可視性の部品の束。
+/// @param[in] object 項目を持つ物。
+/// @param[in] item 調べるメッシュ項目。
 bool UsesClusteredDepth(const ViewVisibility& visibility, const RenderObject& object, const RenderMeshItem& item);
 
 /// @brief 内接球のない静的メッシュから、CPU の色パスが描く面の深度を登録する。

@@ -325,9 +325,11 @@ bool HasInstanceErasePreview(const RenderSystemUIOptions* uiOptions)
         [](const auto& preview) { return preview.erase && preview.data && !preview.data->placements.empty(); });
 }
 
-/// @brief Scene から解決済みのライト・影・Cookie をまとめて描画入力へ渡し、錐台・遮蔽カリング・物理世界を文脈へ載せる。
+/// @brief Scene から解決済みのライト・影・Cookie をまとめて描画入力へ渡し、判定ビュー・遮蔽カリング・物理世界を文脈へ載せる。
+/// @note 判定ビュー (見えるかを決めるカメラの値) はここで 1 回だけ組み立てる。TAA のジッターは FinishPassContext で決まっている。
+/// @see Docs/design/view-culling.md
 void SubmitViewLighting(RenderViewInputs& passCtx, const ViewEnv& env, ViewPrepared& prepared,
-    const math::Frustum& cameraFrustum, renderer::OcclusionCuller& occlusionCuller)
+    renderer::OcclusionCuller& occlusionCuller)
 {
     auto& lighting = prepared.lighting;
     lighting.shadowStrength = env.rs.shadow.enabled && lighting.dirCastShadows ? lighting.shadowStrength : 0.0f;
@@ -336,7 +338,10 @@ void SubmitViewLighting(RenderViewInputs& passCtx, const ViewEnv& env, ViewPrepa
     auto& lightingInput = static_cast<renderer::RenderLightingInput&>(lighting);
     renderer::PrepareViewLighting(passCtx, env.viewTargets, std::move(lightingInput),
         prepared.shadowPreparation.shadows, env.call.frameCount);
-    passCtx.cameraFrustum = &cameraFrustum;
+    // 検証用にカリングのカメラが渡されたときは、見えるかの判定 (視錐台・遮蔽) をそのカメラで行う (Scene View からゲームカメラのカリングを見る)。
+    // 見え方 (距離・極小物・LOD・描画の行列) は描くカメラ (env.camera) のまま。
+    passCtx.cullingView = renderer::MakeRenderCullingView(env.camera, env.call.options.cullingCamera,
+        passCtx.taaJitterNdcX, passCtx.taaJitterNdcY);
     passCtx.occlusionCuller = &occlusionCuller;
     passCtx.physicsWorld = env.call.options.physicsWorld;
 }
@@ -410,11 +415,6 @@ void RenderViewPasses(const ViewEnv& env, ViewPrepared& prepared, ViewScopes& sc
     PrepareViewPassResources(env, prepared);
     const auto passContextProfile = profiler::Profiler::BeginScope(
         profiler::ProfilerMarker("RenderSystem::PassContextSetup", "Rendering"));
-    // Reversed-Z の遠平面は z 行から直接抽出できる。通常 Z では w 行との差で遠距離の精度が落ちる。
-    // 検証用にカリングのカメラが渡されたときは、錐台をそちらから作る (Scene View からゲームカメラのカリングを見る)。
-    /// @see Docs/design/view-culling.md
-    const renderer::Camera& cullingCamera = call.options.cullingCamera ? *call.options.cullingCamera : env.camera;
-    const math::Frustum cameraFrustum = math::Frustum::FromViewProjection(cullingCamera.GetGpuViewProjection());
     renderer::OcclusionCuller occlusionCuller;
 
     // パス文脈の組み立て: 視錐台・カリング設定・診断表示・UI 設定を 1 つの文脈へ集める。
@@ -445,9 +445,7 @@ void RenderViewPasses(const ViewEnv& env, ViewPrepared& prepared, ViewScopes& sc
     LogObjectMaskState(passCtx.objectMaskEnabled ? "(enabled)" : screenEffects.objectMaskDisabledReason,
         env.rs, call.target.settings, env.viewKey);
 
-    SubmitViewLighting(passCtx, env, prepared, cameraFrustum, occlusionCuller);
-    // 遮蔽の判定も同じカメラから見た隠れ方で行う。null のままなら描くカメラ。
-    passCtx.occlusionCamera = call.options.cullingCamera;
+    SubmitViewLighting(passCtx, env, prepared, occlusionCuller);
     profiler::Profiler::EndScope(passContextProfile);
 
     // 抽出段 (3/3): スキニング、水の要求、Scene からの描画入力の抽出を順に行う。
@@ -455,7 +453,7 @@ void RenderViewPasses(const ViewEnv& env, ViewPrepared& prepared, ViewScopes& sc
     scopes.cpuTrace.SetPhase(cpu_trace::Phase::SKIN);
     skinning_demand_detail::GpuOutputDemandScope gpuOutputDemand(passCtx, out, call.renderer);
     RunSkinningCompute(passCtx, out, call.renderer);
-    RequestWaterfallFluidForView(call.scene, env.camera, cameraFrustum, passCtx.height);
+    RequestWaterfallFluidForView(call.scene, env.camera, *passCtx.cullingView.frustum, passCtx.height);
     scopes.cpuTrace.SetPhase(cpu_trace::Phase::EXTRACT);
     auto* reusableGeometry = render_extraction_detail::ResolveSharedFrameGeometry(call.scene, call.options.frameGeometry);
     material_demand_detail::BindingDemandScope materialDemand(passCtx);

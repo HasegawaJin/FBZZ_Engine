@@ -262,10 +262,11 @@ bool InstanceSetSubmitter::TrySubmitClusterPart(const SetDraw& set,const RenderI
     if (!clustered || !(instanced || source.activeCount <= 32u)) {
         return false;
     }
-    // クラスターの選択に使うビューの行列と大きさ。影ならライトの行列と影の大きさ、そうでなければカメラのものを使う。
-    const auto jittered = pass == InstancePass::SHADOW ? shadowView->viewProjection
-        : MakeCameraFrameCB(core.GetCamera(), core.Layout().taaJitterNdcX, core.Layout().taaJitterNdcY).viewProjection;
-    const auto clusterVp = pass == InstancePass::SHADOW ? jittered : core.GetCamera().GetGpuViewProjection();
+    // 見えるかの判定 (メッシュレットの視錐台・Hi-Z) に使う行列。影なら光源の行列、そうでなければ判定ビューの行列。
+    const auto cullViewProjection = pass == InstancePass::SHADOW ? shadowView->viewProjection
+        : visibility.culling.cullingView.viewProjection;
+    // クラスターの細かさの選択 (見え方) に使うビューの行列と大きさ。影ならライトの行列と影の大きさ、そうでなければ描くカメラのものを使う。
+    const auto clusterVp = pass == InstancePass::SHADOW ? cullViewProjection : core.GetCamera().GetGpuViewProjection();
     const MeshletClusterView clusterView{clusterVp,
         pass == InstancePass::SHADOW ? shadowView->viewportSize : core.Layout().width,
         pass == InstancePass::SHADOW ? shadowView->viewportSize : core.Layout().height};
@@ -277,7 +278,7 @@ bool InstanceSetSubmitter::TrySubmitClusterPart(const SetDraw& set,const RenderI
         const MeshletClusterInstances instances{source.gpu, draw.vsBuffers[VertexBufferIndex(vsSlot::BUFFER0)], draw.indirectArguments,
             argumentIndex, draw.instanceCount};
         const math::Matrix4 identity = math::Matrix4::Identity();
-        const MeshletDrawRequest request{jittered, identity, meshPass, part.mesh, false, visibility.culling.frustumCullingEnabled,
+        const MeshletDrawRequest request{cullViewProjection, identity, meshPass, part.mesh, false, visibility.culling.frustumCullingEnabled,
             false, &clusterView, nullptr, &instances};
         return TrySubmitInstancedClusterDraw(core, out, request, draw);
     }
@@ -294,7 +295,7 @@ bool InstanceSetSubmitter::TrySubmitClusterPart(const SetDraw& set,const RenderI
         object.worldInvTranspose = source.rows[slot].normal;
         m_resources.Update(core.Owner<CommonRenderResources>().objectCB, &object, sizeof(object));
         auto meshDraw = prototype;
-        const MeshletDrawRequest meshRequest{jittered, object.world, meshPass, part.mesh, false,
+        const MeshletDrawRequest meshRequest{cullViewProjection, object.world, meshPass, part.mesh, false,
             visibility.culling.frustumCullingEnabled, false, &clusterView};
         if (TryPrepareMeshletDraw(m_resources, core.Info(), core.ResourceOps(), meshRequest, meshDraw)) {
             SubmitMeshletDraw(core, out, meshDraw, meshPass);

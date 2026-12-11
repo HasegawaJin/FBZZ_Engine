@@ -2032,6 +2032,8 @@ TEST_F(MaterialExtractionSharingTest, FiltersOpaqueCoverageInForwardAndGBufferOc
             context.isDeferred = gbuffer;
             context.resourceRegistry.BindTarget("HDR", target);
             context.resourceRegistry.BindTarget("GBuffer", target);
+            context.cullingView = r::MakeRenderCullingView(context.camera, nullptr, context.taaJitterNdcX, context.taaJitterNdcY);
+            context.cullingView.frustum.reset(); // このテストは視錐台で落とさない。判定ビューは遮蔽を準備するカメラだけに使う。
             r::PrepareViewOcclusion(context);
             const auto before = m_backend.drawSubmits;
 
@@ -2131,6 +2133,8 @@ TEST_F(MaterialExtractionSharingTest, CpuOcclusionUsesTheDrawnSurfaceOfOpenOpaqu
         context.occlusionCullingEnabled = testCase.enabled;
         context.isDeferred = true;
         context.resourceRegistry.BindTarget("HDR", target);
+        context.cullingView = r::MakeRenderCullingView(context.camera, nullptr, context.taaJitterNdcX, context.taaJitterNdcY);
+        context.cullingView.frustum.reset(); // このテストは視錐台で落とさない。判定ビューは遮蔽を準備するカメラだけに使う。
         r::PrepareViewOcclusion(context);
         r::DeferredForwardOpaquePass opaquePass;
         renderer_test::ExecutePassOutsideGraph(opaquePass, context, outputs);
@@ -2170,7 +2174,7 @@ TEST_F(MaterialExtractionSharingTest, InvalidatesCpuAndGpuOcclusionWitnessAfterV
         camera.m_aspect = 128.0f / 72.0f;
         camera.m_near = 0.1f;
         camera.m_far = 100;
-        auto frustum = math::Frustum::FromViewProjection(camera.GetViewProjection());
+        const auto frustum = math::Frustum::FromViewProjection(camera.GetViewProjection());
         r::RenderSettings settings;
         auto snapshot = std::make_shared<r::RenderInputs>();
         snapshot->snapshotSerial = 1;
@@ -2204,7 +2208,8 @@ TEST_F(MaterialExtractionSharingTest, InvalidatesCpuAndGpuOcclusionWitnessAfterV
         context.occlusionCuller = &culler;
         context.occlusionCullingEnabled = true;
         context.frustumCullingEnabled = false;
-        context.cameraFrustum = &frustum;
+        context.cullingView = r::MakeRenderCullingView(context.camera, nullptr, context.taaJitterNdcX, context.taaJitterNdcY);
+        context.cullingView.frustum = frustum;
         r::PrepareViewOcclusion(context);
         ASSERT_TRUE(r::IsViewOcclusionCurrent(r::ViewVisibility{context}));
         ASSERT_TRUE(r::IsViewOccluded(r::ViewVisibility{context}, {0, 0, 20}, 0.01f));
@@ -2256,7 +2261,8 @@ TEST_F(MaterialExtractionSharingTest, InvalidatesCpuAndGpuOcclusionWitnessAfterV
             context.smallObjectScreenHeight = 0.5f;
             break;
         case 12:
-            frustum = math::Frustum::FromViewProjection(math::Matrix4::Identity());
+            // 判定ビューの錐台は値で持つので、ビューの錐台そのものを書き換える。
+            context.cullingView.frustum = math::Frustum::FromViewProjection(math::Matrix4::Identity());
             break;
         case 13: {
             r::RenderPassOverride over;
@@ -2381,6 +2387,7 @@ TEST_F(MaterialExtractionSharingTest, OccludersFollowExecutedPassesAcrossPlanCac
     context.occlusionCuller = &culler;
     context.occlusionCullingEnabled = true;
     context.frustumCullingEnabled = false;
+    context.cullingView = r::MakeRenderCullingView(context.camera, nullptr, context.taaJitterNdcX, context.taaJitterNdcY);
     r::RenderPipeline pipeline;
     r::ResolvedRenderPlan resolved;
     r::GpuProfilerViewMetadata view;
@@ -3514,7 +3521,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandPreservesOffCameraShadowBind
     m_mesh.indexBuffer = {20, 1};
     math::Frustum frustum;
     const auto configure = [&](auto& context) {
-        context.cameraFrustum = &frustum;
+        context.cullingView.frustum = frustum;
         context.frustumCullingEnabled = true;
     };
     r::RenderSettings settings;
@@ -3540,7 +3547,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandPreservesStaticReflectionAnd
     m_mesh.indexBuffer = {20, 1};
     math::Frustum frustum;
     const auto configure = [&](auto& context) {
-        context.cameraFrustum = &frustum;
+        context.cullingView.frustum = frustum;
         context.frustumCullingEnabled = true;
     };
     r::RenderSettings settings;
@@ -3641,7 +3648,7 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandRestoresEarlierOffCameraBind
     settings.shadow.enabled = false;
     bool changed = false;
     const auto output = ExtractDemand(settings, [&](auto& context) {
-        context.cameraFrustum = &frustum;
+        context.cullingView.frustum = frustum;
         context.frustumCullingEnabled = true;
         m_backend.beforeConstantBufferCreate=[&]{
             m_scene.CreateGameObject("Late probe").AddComponent<scene::ReflectionProbeComponent>().captureMode=scene::ReflectionProbeCaptureMode::DynamicScene;
@@ -3822,10 +3829,10 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandRechecksInPlaceFrustumEditsA
     r::RenderSettings settings;
     settings.shadow.enabled = false;
     r::Camera camera;
-    auto frustum = math::Frustum::FromViewProjection(math::Matrix4::Identity());
+    const auto frustum = math::Frustum::FromViewProjection(math::Matrix4::Identity());
     scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX});
     context.frustumCullingEnabled = true;
-    context.cameraFrustum = &frustum;
+    context.cullingView.frustum = frustum;
     context.cullProjScaleY = 1;
     context.height = 600;
     scene::material_demand_detail::BindingDemandScope demand(context);
@@ -3839,7 +3846,8 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandRechecksInPlaceFrustumEditsA
     EXPECT_EQ(context.renderInputs, original);
     auto wider = math::Matrix4::Identity();
     wider.m[2][2] = 0.01f;
-    frustum = math::Frustum::FromViewProjection(wider);
+    // 判定ビューの錐台は値で持つので、ビューの錐台そのものをその場で書き換える。
+    context.cullingView.frustum = math::Frustum::FromViewProjection(wider);
     scene::material_demand_detail::CompleteBindings(context);
 
     ASSERT_NE(context.renderInputs, original);
@@ -3910,7 +3918,7 @@ TEST_F(MaterialExtractionSharingTest, ComputedSkinningDemandKeepsOffCameraShadow
     r::Camera camera;
     scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX});
     const auto cameraFrustum = math::Frustum::FromViewProjection(math::Matrix4::Identity());
-    context.cameraFrustum = &cameraFrustum;
+    context.cullingView.frustum = cameraFrustum;
     auto wide = math::Matrix4::Identity();
     wide.m[0][0] = wide.m[1][1] = 0.1f;
     context.Lighting().shadowCascades[0].frustum = math::Frustum::FromViewProjection(wide);
@@ -3935,7 +3943,7 @@ TEST_F(MaterialExtractionSharingTest, ComputedSkinningDemandKeepsPunctualShadows
     r::Camera camera;
     scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX});
     const auto cameraFrustum = math::Frustum::FromViewProjection(math::Matrix4::Identity());
-    context.cameraFrustum = &cameraFrustum;
+    context.cullingView.frustum = cameraFrustum;
     context.Lighting().shadowStrength = 0;
     context.Lighting().punctualShadowViewCount = 1;
     auto wide = math::Matrix4::Identity();

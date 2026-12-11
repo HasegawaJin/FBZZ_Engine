@@ -95,7 +95,7 @@ struct HiZViewport {
 /// @brief GPU で、各メッシュが Hi-Z に隠れているか (gpuFrustumCulling なら視錐台の外か) を一括で判定する。
 /// @param[in] visibility このビューの可視性の部品の束。
 /// @param[in] hierarchy 判定に読む Hi-Z。無効なら何もしない。
-void CullOccludedMeshes(const ViewVisibility& visibility, const GpuHiZ& hierarchy);
+FBZZ_GRAPHICS_API void CullOccludedMeshes(const ViewVisibility& visibility, const GpuHiZ& hierarchy);
 
 /// @brief GPU の遮蔽判定が読む Hi-Z を、ブラックボードから読む。
 /// @param[in] visibility このビューの可視性の部品の束。

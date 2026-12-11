@@ -36,11 +36,9 @@
 
 namespace fbzz::renderer {
 
-using occluder_detail::MakeOcclusionFrameCB;
 using occluder_detail::MeshOcclusionMaterial;
 using occluder_detail::RasterMeshOccluder;
 using occluder_detail::UsesClusteredDepth;
-using occluder_detail::OcclusionCamera;
 using occluder_detail::CaptureOcclusionView;
 using occluder_detail::OccluderMeshScratch;
 
@@ -171,7 +169,7 @@ bool IsLargeVisibleOccluder(const ViewVisibility& visibility, const RenderObject
     constexpr float MIN_OCCLUDER_PIXELS = 64.0f;
     const float diameter = bounds.radius * std::abs(frame.projection.m[1][1]) * static_cast<float>(visibility.core.Layout().height) / clip.w;
     return !(clip.w <= 0.0f || !std::isfinite(diameter) || diameter < MIN_OCCLUDER_PIXELS
-        || EvaluateVisibility(CullingView(visibility), {bounds.center, bounds.radius, DrawDistance(visibility.culling, object)})
+        || EvaluateVisibility(MakeVisibilityQuery(visibility), {bounds.center, bounds.radius, DrawDistance(visibility.culling, object)})
             != VisibilityResult::VISIBLE
         || IsViewOccluded(visibility, bounds.center, bounds.radius));
 }
@@ -246,8 +244,8 @@ bool DrawOpaqueOccluderDepth(const ViewVisibility& visibility, RenderPassOutputs
         return false;
     }
 
-    // カメラの定数 (ビュー行列や射影行列) を作って GPU へ書き込む。遮蔽の深度なので、遮蔽判定に使うカメラから見て描く。
-    const auto frame = MakeOcclusionFrameCB(visibility);
+    // カメラの定数 (ビュー行列や射影行列) を作って GPU へ書き込む。遮蔽の深度なので、判定ビューのカメラから見て描く。
+    const auto frame = MakeCullingFrameCB(visibility.culling.cullingView);
     resources.Update(common.frameCB, &frame, sizeof(frame));
     // 描いた項目に印を付ける表を作る。後続の処理が、どの項目をすでに深度へ描いたかを知るために使う。
     auto& occluderItems = core.Res().Blackboard(bbkey::OCCLUDER_ITEMS);
@@ -300,7 +298,7 @@ namespace {
 /// @note 候補集め (CPU で視錐台を見ない) とシェーダーの flags (MESH_CULL_FRUSTUM) は、必ずこの 1 つの式で揃える。
 bool TestsFrustumOnGpu(const ViewVisibility& visibility)
 {
-    return visibility.culling.gpuFrustumCulling && visibility.culling.frustumCullingEnabled && visibility.core.Layout().cameraFrustum;
+    return visibility.culling.gpuFrustumCulling && visibility.culling.frustumCullingEnabled && visibility.culling.cullingView.frustum.has_value();
 }
 
 /// @brief 判定対象のメッシュ項目を、境界球とインデックス数の組として集める。
@@ -315,9 +313,9 @@ void CollectMeshOcclusionCandidates(const ViewVisibility& visibility, const Rend
     auto& occlusionArguments = core.Res().Blackboard(bbkey::OCCLUSION_MESH_ARGUMENTS);
     occlusionArguments.assign(scene.items.size(), UINT32_MAX);
     core.Res().Blackboard(bbkey::OCCLUSION_COUNTED).assign(scene.Objects().size(), false);
-    auto view = CullingView(visibility);
+    auto query = MakeVisibilityQuery(visibility);
     if (TestsFrustumOnGpu(visibility)) {
-        view.frustum = nullptr;
+        query.frustum = nullptr;
     }
     for (const auto& object : scene.Objects()) {
         if (!object.colorEligible || object.skinned || object.waterfallFarIndexStart
@@ -329,7 +327,7 @@ void CollectMeshOcclusionCandidates(const ViewVisibility& visibility, const Rend
         }
         const auto bounds = RenderBounds(visibility.culling, object);
         if (bounds.radius <= 0.0f
-            || EvaluateVisibility(view, {bounds.center, bounds.radius, DrawDistance(visibility.culling, object)}) != VisibilityResult::VISIBLE) {
+            || EvaluateVisibility(query, {bounds.center, bounds.radius, DrawDistance(visibility.culling, object)}) != VisibilityResult::VISIBLE) {
             continue;
         }
         for (uint32_t index = object.firstItem; index < object.firstItem + object.itemCount; ++index) {
@@ -418,13 +416,14 @@ void CullOccludedMeshes(const ViewVisibility& visibility, const GpuHiZ& hierarch
     if (candidates.empty()) {
         return;
     }
-    const auto frame = MakeOcclusionFrameCB(visibility);
-    MeshOcclusionView view{frame.viewProjection};
+    // 候補は、Hi-Z を作った判定ビューの行列で投影し、判定ビューの錐台で判定する。
+    const RenderCullingView& cullingView = visibility.culling.cullingView;
+    MeshOcclusionView view{cullingView.viewProjection};
     view.width = core.Layout().width;
     view.height = core.Layout().height;
     view.flags = MESH_CULL_OCCLUSION;
     if (TestsFrustumOnGpu(visibility)) {
-        WriteFrustumPlanes(*core.Layout().cameraFrustum, view);
+        WriteFrustumPlanes(*cullingView.frustum, view);
         view.flags |= MESH_CULL_FRUSTUM;
     }
     // 借りた後と Dispatch の後に、遮蔽用の深度がまだ有効か確かめる。成功したときだけ描画引数のバッファをブラックボードへ公開する。
@@ -451,27 +450,6 @@ bool CullsFrustumOnGpu(const ViewVisibility& visibility, const RenderObject& obj
         [](uint32_t row) { return row != UINT32_MAX; });
 }
 
-math::Matrix4 OcclusionViewProjection(const ViewVisibility& visibility)
-{
-    // 遮蔽深度 (DrawOpaqueOccluderDepth) と、そこから作る Hi-Z は、MakeOcclusionFrameCB のカメラ定数で描く。
-    // Hi-Z を読む判定 (メッシュ・インスタンス) が同じ行列で候補を投影しないと、深度の画素と候補の画素がずれる。
-    return MakeOcclusionFrameCB(visibility).viewProjection;
-}
-
-math::Frustum ViewCullingFrustum(const ViewVisibility& visibility)
-{
-    // 視錐台の判定は、通常はこのビューを描くカメラの錐台で行う。
-    // 検証用の別カメラ (Scene View の Game Camera Culling) では、RenderSystem がそのカメラから作った錐台をビューに置くので、それを使う。
-    const ViewCore& core = visibility.core;
-    const Camera* occlusionCamera = visibility.occlusion.occlusionCamera;
-    if (!occlusionCamera) {
-        return math::Frustum::FromViewProjection(core.GetCamera().GetGpuViewProjection());
-    }
-    if (core.Layout().cameraFrustum) {
-        return *core.Layout().cameraFrustum;
-    }
-    return math::Frustum::FromViewProjection(occlusionCamera->GetGpuViewProjection());
-}
 
 bool BindMeshOcclusionArguments(const ViewVisibility& visibility, RenderPassOutputs& out, const RenderInputs& scene, size_t index,
     ResourceHandle<StructuredBufferTag> arguments, DrawCall& draw)
@@ -545,7 +523,7 @@ bool RegisterMeshOccluder(const OcclusionCullerGuard& guard, const OcclusionPass
         return true;
     }
     const auto bounds = RenderBounds(ctx, object);
-    if (EvaluateVisibility(CullingView(ViewVisibility{ctx}), {bounds.center, bounds.radius, DrawDistance(ctx, object)})
+    if (EvaluateVisibility(MakeVisibilityQuery(ViewVisibility{ctx}), {bounds.center, bounds.radius, DrawDistance(ctx, object)})
         != VisibilityResult::VISIBLE) {
         return true;
     }
@@ -580,7 +558,7 @@ bool RegisterMeshOccluders(const OcclusionCullerGuard& guard, const OcclusionPas
 {
     // 作業用配列と、射影の縮尺 (画面上の大きさの概算に使う) を用意する。
     OccluderMeshScratch meshScratch;
-    meshScratch.projectionScaleY = std::abs(OcclusionCamera(ViewVisibility{guard.ctx}).GetProjectionMatrix().m[1][1]);
+    meshScratch.projectionScaleY = guard.ctx.cullingView.projectionScaleY;
     for (const auto& object : input.Objects()) {
         if (!object.colorEligible || !MatchesView(guard.ctx.cullingMask, object)) {
             continue;
@@ -606,17 +584,15 @@ void PrepareViewOcclusion(RenderViewInputs& ctx, OcclusionPasses passes)
     // 前回の準備結果を捨て、遮蔽器があって有効なときだけ続ける。
     ctx.occlusionPrepared.scene.reset();
     ctx.occlusionPrepared.culler = nullptr;
+    // 判定ビューを組み立てていない (判定のカメラが無い) ビューでは、どのカメラで深度を作るか決まらないので準備しない。物は隠れていない扱いで描かれる。
     auto* const culler = ctx.occlusionCuller;
-    if (!culler || !ctx.occlusionCullingEnabled) {
+    const RenderCullingView& cullingView = ctx.cullingView;
+    if (!culler || !ctx.occlusionCullingEnabled || !cullingView.camera) {
         return;
     }
     FBZZ_PROFILE_SCOPE("ViewOcclusion::Prepare");
-    // 遮蔽器の深度画像を、遮蔽判定に使うカメラで初期化する。検証用の別カメラには描画の TAA ジッターを掛けない。
-    if (ctx.occlusionCamera) {
-        culler->Reset(*ctx.occlusionCamera);
-    } else {
-        culler->Reset(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
-    }
+    // 遮蔽器の深度画像を、判定ビューのカメラとジッターで初期化する。
+    culler->Reset(*cullingView.camera, cullingView.jitterNdcX, cullingView.jitterNdcY);
     const uint64_t cullerVersion = culler->GetDepthResetCount();
     // 資源の取得などで待ちが入ると、その間に別のビューが同じ遮蔽器を初期化する場合がある。そのたびに、遮蔽器が準備を始めた時のままかを確かめる。
     const OcclusionCullerGuard guard{ctx, culler, cullerVersion};
@@ -639,9 +615,8 @@ void PrepareViewOcclusion(RenderViewInputs& ctx, OcclusionPasses passes)
     if (!sameCuller()) {
         return;
     }
-    // 地形が深度を描くパスを使うなら、地形の遮蔽物を先に書き込む。
-    // 地形の遮蔽は描くカメラの視点で組んであるので、検証用の別カメラで判定するときは載せない。
-    const bool terrainEnabled = !ctx.occlusionCamera
+    // 地形が深度を描くパスを使うなら、地形の遮蔽物を先に書き込む。判定ビューが地形を遮蔽物に載せないときは書かない。
+    const bool terrainEnabled = cullingView.terrainOccluders
         && (ctx.isDeferred ? passes.terrainGBuffer : passes.terrainForward);
     const auto terrainShader = ctx.isDeferred ? terrainRaster.terrainGBufferShader : terrainRaster.terrainShader;
     const bool terrainReady = terrainEnabled && ctx.resources.Get(terrainShader);

@@ -246,12 +246,19 @@ bool ApplyClusterConstants(const MeshletDrawRequest& request, const DrawCall& dr
 bool BuildMeshConstants(ResourceManager& resources, const MeshletDrawRequest& request, const DrawCall& draw, MeshletDrawBuild& build)
 {
     const auto& geometry = build.geometry;
-    const math::Frustum frustum = math::Frustum::FromViewProjection(request.viewProjection);
+    const math::Frustum frustum = math::Frustum::FromViewProjection(request.cullViewProjection);
     const bool validFrustum = BuildConstants(frustum, geometry.meshletCount,
         request.skinned && draw.vertexBuffer != request.item.Geometry().vertexBuffer ? sizeof(Vertex) : geometry.vertexStride,
         request.frustumCullingEnabled, build.constants);
     if (!request.forceMesh && (!validFrustum || (!build.clustered && !HasMeaningfulFrustumClipping(geometry, request.world, frustum)))) {
         return false;
+    }
+    // Hi-Z でクラスターを判定する行列は、細かさの選択に使う clusterView (描くカメラ) と分けて渡す。
+    // Hi-Z を作った行列 (カメラは判定ビュー、影は光源) で投影しないと、深度の画素と候補の画素が食い違う。視錐台の平面も同じ行列から作っている。
+    for (size_t row = 0; row < 4; ++row) {
+        for (size_t column = 0; column < 4; ++column) {
+            build.constants.cullViewProjection[row][column] = request.cullViewProjection.m[row][column];
+        }
     }
     if (build.clustered && !ApplyClusterConstants(request, draw, build)) {
         return false;

@@ -359,9 +359,10 @@ bool PrepareWaterMediumResources(RenderViewInputs& ctx, RenderViewResources& vie
     if (bodies.empty()) {
         return prep.Finish(false);
     }
-    // 視錐台とカメラの水平の範囲を用意する。作れなければ、水域をすべて無効にして終わる。
+    // 判定ビューの視錐台とカメラの水平の範囲を用意する。作れなければ、水域をすべて無効にして終わる。
+    // 判定ビューを組み立てていない入力 (テストなど) では、描くカメラから錐台を作る。
     math::Frustum generatedFrustum;
-    const math::Frustum* frustum = ctx.cameraFrustum;
+    const math::Frustum* frustum = ctx.cullingView.frustum ? &*ctx.cullingView.frustum : nullptr;
     if (!frustum) {
         generatedFrustum = math::Frustum::FromViewProjection(ctx.camera.GetGpuViewProjection());
         frustum = &generatedFrustum;

@@ -94,13 +94,14 @@ inline bool HasOpaqueOccluderCoverage(const RenderPlanSettings& plan, const Rend
     return true;
 }
 
-/// @brief カメラ・視錐台・カリング設定を、カリング判定が読む形 (RenderCullingView) にまとめる。
+/// @brief 描くカメラ・判定ビューの錐台・カリング設定を、カリング判定が読む形 (RenderVisibilityQuery) にまとめる。
 /// @param[in] visibility このビューの可視性の部品の束。
-inline renderer::RenderCullingView CullingView(const ViewVisibility& visibility)
+/// @note 距離と極小物は見え方なので描くカメラ、視錐台は見えるかなので判定ビュー (culling.cullingView) の錐台を使う。
+inline renderer::RenderVisibilityQuery MakeVisibilityQuery(const ViewVisibility& visibility)
 {
     const auto& culling = visibility.culling;
     return { visibility.core.GetCamera().m_position, culling.cullCameraForward,
-        culling.frustumCullingEnabled ? visibility.core.Layout().cameraFrustum : nullptr,
+        culling.frustumCullingEnabled ? CullingFrustum(culling.cullingView) : nullptr,
         culling.cullProjScaleY, culling.smallObjectScreenHeight, culling.cullDistanceSpherical, culling.cullOrthographic };
 }
 
@@ -121,7 +122,7 @@ inline float DrawDistance(const RenderCullingState& culling, const renderer::Ren
 inline bool IsRenderObjectVisible(const ViewVisibility& visibility, RenderPassOutputs& out, const renderer::RenderObject& object, bool gpuFrustum = false)
 {
     const auto bounds = RenderBounds(visibility.culling, object);
-    auto view = CullingView(visibility);
+    auto view = MakeVisibilityQuery(visibility);
     bool gpuEstimateOutside = false;
     // インスタンスバッチが GPU 上で視錐台を判定し、CPU カウンターは推定値だけを記録する。
     if (gpuFrustum && view.frustum) {

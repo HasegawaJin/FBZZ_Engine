@@ -167,7 +167,8 @@ WaterPatchVisitor::WaterPatchVisitor(const RenderWaterInput& input, const ViewVi
     const Camera& camera = cameraOverride ? *cameraOverride : view.core.GetCamera();
     m_frustumEnabled = cameraOverride != nullptr || view.culling.frustumCullingEnabled;
     m_lodViewportHeight = options.viewportHeight == 0 ? layout.height : options.viewportHeight;
-    m_frustum = !cameraOverride ? layout.cameraFrustum : nullptr;
+    const auto& cullingFrustum = view.culling.cullingView.frustum;
+    m_frustum = !cameraOverride && cullingFrustum ? &*cullingFrustum : nullptr;
     if (!m_frustum) {
         m_computedFrustum.emplace(math::Frustum::FromViewProjection(camera.GetGpuViewProjection()));
         m_frustum = &*m_computedFrustum;

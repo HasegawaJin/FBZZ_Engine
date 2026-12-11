@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LintGraphicsLayers } from './graphicsLayers.mjs';
 import { LintGraphicsPassInputs } from './graphicsPassInputs.mjs';
+import { LintCullingViewAssembly } from './cullingViewAssembly.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
@@ -390,6 +391,8 @@ function LintCpp(repoPath, source) {
     findings.push(...LintGraphicsLayers(repoPath, source));
     // パスが入力全体 (RenderViewInputs)・旧ハンドル表・IRenderPass の直接継承へ戻っていないか。
     findings.push(...LintGraphicsPassInputs(repoPath, source));
+    // 検証用の別カメラ (occlusionCamera) を、判定ビューの組み立て以外が読んでいないか。
+    findings.push(...LintCullingViewAssembly(repoPath, source));
     return findings;
 }
 

@@ -6,6 +6,7 @@
 #include <Graphics/Features/Pipeline/Geometry/MeshletDrawHelpers.hpp>
 #include <Graphics/Features/Pipeline/Geometry/MeshletDrawResources.hpp>
 
+#include <cstddef>
 #include <cstdint>
 
 namespace fbzz::renderer::meshlet_draw_detail {
@@ -38,8 +39,12 @@ struct MeshletGeometryConstants {
     uint32_t instanceCapacity = 0;  ///< インスタンスの容量。
     uint32_t argumentIndex = 0;  ///< 間接引数の番号。
     std::array<uint32_t, 2> instancePadding{};  ///< 16 バイト境界へ合わせる詰め物。
+    /// @note 見えるかの行列。クラスターの細かさの選択 (見え方) に使う clusterClipRows とは分ける。通常のビューでは描画の b0 の viewProjection と同じ値。
+    std::array<std::array<float, 4>, 4> cullViewProjection{};  ///< Hi-Z でクラスターを判定するときの投影行列 (ワールド → クリップ、Matrix4 の並びのまま)。カメラは判定ビュー、影は光源の行列。
 };
-static_assert(sizeof(MeshletGeometryConstants) == 256);
+/// @note シェーダー (MeshletGeometry.hlsli の MeshletGeometryConstants) と同じ並び。cullViewProjection は 256 バイト目から始まり、16 バイト境界にそろう。
+static_assert(sizeof(MeshletGeometryConstants) == 320);
+static_assert(offsetof(MeshletGeometryConstants, cullViewProjection) == 256);
 
 /// @brief PrepareMeshletDraw の途中で決まる、クラスター LOD を使うかどうかの計画。
 struct ClusterPlan {

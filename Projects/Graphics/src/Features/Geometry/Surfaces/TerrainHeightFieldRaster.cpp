@@ -390,8 +390,9 @@ struct TerrainBoxRasterizer {
         if (box.low.y > box.high.y) {
             return;
         }
-        if (visibility.culling.frustumCullingEnabled && visibility.core.Layout().cameraFrustum
-            && !visibility.core.Layout().cameraFrustum->IntersectsAABB((box.low + box.high) * 0.5f, (box.high - box.low) * 0.5f)) {
+        const auto& cullingFrustum = visibility.culling.cullingView.frustum;
+        if (visibility.culling.frustumCullingEnabled && cullingFrustum
+            && !cullingFrustum->IntersectsAABB((box.low + box.high) * 0.5f, (box.high - box.low) * 0.5f)) {
             return;
         }
         if (!visibility.occlusion.occlusionCuller->TestAabb(box.low, box.high)) {

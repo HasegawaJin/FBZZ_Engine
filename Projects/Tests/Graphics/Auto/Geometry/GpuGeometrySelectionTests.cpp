@@ -547,6 +547,8 @@ TEST_F(GpuGeometrySelectionTest, DepthPrepassFeedsRegularMeshIndirectDrawsThroug
     ctx.height = kExtent;
     ctx.occlusionCullingEnabled = true;
     ctx.occlusionCuller = &culler;
+    ctx.cullingView = r::MakeRenderCullingView(ctx.camera, nullptr, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
+    ctx.cullingView.frustum.reset(); // このテストは視錐台で落とさない。判定ビューは遮蔽を準備するカメラだけに使う。
 
     r::RenderPipeline pipeline;
     const auto targetDesc = r::RenderGraphResourceDesc{r::RenderGraphResourceKind::RenderTarget,

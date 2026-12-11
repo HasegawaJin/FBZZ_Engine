@@ -96,9 +96,9 @@ struct MeshletTestConstants {
     uint32_t vertexStride = sizeof(r::Vertex);
     uint32_t positionOffset = 0;
     uint32_t cullingEnabled = 0;
-    std::array<math::Vector4, 9> clusterConstants{};
+    std::array<math::Vector4, 13> clusterConstants{}; ///< クラスターの定数 (末尾 4 行は Hi-Z の投影の行列 cullViewProjection)。平らなメッシュレットでは 0 のまま。
 };
-static_assert(sizeof(MeshletTestConstants) == 256);
+static_assert(sizeof(MeshletTestConstants) == 320);
 
 struct MeshletTestGrid {
     std::vector<r::Vertex> vertices;

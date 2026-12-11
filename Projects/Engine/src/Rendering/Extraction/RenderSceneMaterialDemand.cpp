@@ -234,7 +234,7 @@ material_demand_detail::View CurrentMaterialDemandView(const RenderViewInputs& c
 {
     material_demand_detail::View view;
     view.culling = {context.camera.m_position, context.cullCameraForward,
-        context.frustumCullingEnabled ? context.cameraFrustum : nullptr,
+        context.frustumCullingEnabled ? renderer::CullingFrustum(context.cullingView) : nullptr,
         context.cullProjScaleY, context.smallObjectScreenHeight, context.cullDistanceSpherical, context.cullOrthographic};
     std::copy(std::begin(context.cullLayerDistances), std::end(context.cullLayerDistances), view.layerDistances.begin());
     view.maxDistance = context.cullMaxDistance;

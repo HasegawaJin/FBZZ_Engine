@@ -123,8 +123,10 @@ WaterGpuDraw WaterPatchBatcher::PrepareGpuDraw(const WaterCB& cb, std::span<cons
         || !vis.culling.frustumCullingEnabled || !handles.geometrySelection) {
         return result;
     }
-    // 視錐台を取り出し、6 平面とカメラの位置、射影の縮尺、1 セルの目標の大きさ (ピクセル) を、GPU の選択処理へ渡す形に詰める。
-    const auto frustum = layout.cameraFrustum ? *layout.cameraFrustum
+    // 判定ビューの視錐台を取り出し、6 平面とカメラの位置、射影の縮尺、1 セルの目標の大きさ (ピクセル) を、GPU の選択処理へ渡す形に詰める。
+    // 判定ビューを組み立てていない入力 (テストなど) では、描くカメラから錐台を作る。
+    const auto& cullingFrustum = vis.culling.cullingView.frustum;
+    const auto frustum = cullingFrustum ? *cullingFrustum
         : math::Frustum::FromViewProjection(core.GetCamera().GetGpuViewProjection());
     GpuGeometrySelectionView view;
     for (int planeIndex = 0; planeIndex < math::Frustum::PLANE_COUNT; ++planeIndex) {

@@ -6,6 +6,7 @@
 #include <Graphics/Frame/View/Lighting/RenderLightingInput.hpp>
 #include <Graphics/RHI/Geometry/SurfacePatchLod.hpp>
 #include <Graphics/Frame/Culling/OcclusionCuller.hpp>
+#include <Graphics/Frame/Culling/RenderCullingView.hpp>
 #include <Graphics/RHI/Resources/ResourceEpoch.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Graphics/Frame/View/RenderSettings.hpp>
@@ -20,7 +21,7 @@
 
 namespace fbzz::renderer {
 
-/// @brief ビューの内部解像度・LDR チェーンの出力先・TAA ジッター・不透明パイプラインの状態・錐台。
+/// @brief ビューの内部解像度・LDR チェーンの出力先・TAA ジッター・不透明パイプラインの状態。
 /// @note RenderViewInputs が束ねる基底型の 1 つ。メンバー名は束ねる前と同じ。
 /// @see Docs/design/graphics-library.md
 struct RenderViewLayout {
@@ -50,11 +51,11 @@ struct RenderViewLayout {
     /// @note 拡張が足す専用の表示経路 (現状はレイトレーシングの参照パス) が結果を直接出すビューで true。dispatch 失敗でも true のまま。
     /// @note true の間、合成などの通常経路はラスターの履歴・画面空間効果・水の光学・ボリューメトリックを束縛しない。
     bool dedicatedViewActive = false; ///< ラスター履歴と画面空間効果を束縛しない専用の表示経路かどうか。
-    const math::Frustum* cameraFrustum = nullptr; ///< カメラのワールド空間の視錐台を指す借用ポインター。
 };
 
-/// @brief ビューのカリング設定 (視錐台・距離・極小物) と形状パッチ選択キャッシュ。
+/// @brief ビューのカリング設定 (視錐台・距離・極小物)・判定ビュー・形状パッチ選択キャッシュ。
 /// @note RenderViewInputs が束ねる基底型の 1 つ。メンバー名は束ねる前と同じ。
+/// @note 見えるか (視錐台・遮蔽) は cullingView、見え方 (距離・極小物) は描くカメラとここの cull* の値で決める。
 /// @see Docs/design/graphics-library.md
 struct RenderCullingState {
     /// @note 呼び出し専用の形状データ。RenderSystem は上限付きのビュー領域を借用でき、直接の呼び出し元はローカル領域を保持する。
@@ -85,7 +86,9 @@ struct RenderCullingState {
     /// @note 平行投影か。画面高さ比は距離で割らないので、判定式が分岐する。
     bool  cullOrthographic        = false; ///< カリングの画面高さ計算で平行投影の式を使うかどうか。
     /// @note 距離計算用のカメラ前方ベクトル (深度距離モードでのみ使う)。同じ理由で事前計算する。
-    math::Vector3 cullCameraForward = { 0.0f, 0.0f, 1.0f }; ///< 深度距離によるカリング用のワールド空間のカメラ前方。
+    math::Vector3 cullCameraForward = { 0.0f, 0.0f, 1.0f }; ///< 深度距離によるカリング用の、描くカメラのワールド空間の前方。見え方の値なので、別カメラで判定するビューでも描くカメラの向き。
+    /// @note 組み立て (MakeRenderCullingView) で 1 回だけ作る。視錐台の判定・遮蔽深度・Hi-Z を読む判定は、すべてここの値を読む。
+    RenderCullingView cullingView; ///< 見えるかを決める判定ビュー (行列・錐台・判定のカメラの位置と向き)。
 };
 
 /// @brief 遮蔽の準備 (PrepareViewOcclusion) をしたときの条件の記録。IsViewOcclusionCurrent が今の条件と照合する。
@@ -117,9 +120,6 @@ struct RenderGpuOcclusionPlan {
 /// @see Docs/design/graphics-library.md
 struct RenderOcclusionState : RenderGpuOcclusionPlan {
     OcclusionCuller*      occlusionCuller = nullptr; ///< 当該ビューの遮蔽を準備する借用カリング器。
-    /// @note 検証用。遮蔽の判定 (CPU の深度と GPU の Hi-Z) を、描くカメラではなくこのカメラから見た隠れ方で行う。
-    /// @note Scene View を上から見ながら、ゲームカメラから隠れる物が描画から外れる様子を確かめるために使う。null なら camera。
-    const Camera* occlusionCamera = nullptr; ///< 遮蔽判定に使うカメラを指す借用ポインター。null なら描くカメラ (camera) を使う。
     bool gpuOcclusionTerrain = false; ///< このビューの CPU 地形深度を遮蔽の準備で参照できるかどうか。
     /// @note 遮蔽深度の準備完了と、メッシュ項目ごとの作業領域 (間接引数への対応・遮蔽物の候補・統計の計上済み) は Execute の結果なので、ブラックボード (OcclusionBlackboardKeys.hpp) が持つ。
     OcclusionPreparationStamp occlusionPrepared; ///< 遮蔽を準備したときの条件の記録。PrepareViewOcclusion だけが書く。

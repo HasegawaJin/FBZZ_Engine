@@ -65,7 +65,7 @@ enum Reason : uint32_t {
 };
 
 struct View {
-    renderer::RenderCullingView culling;
+    renderer::RenderVisibilityQuery culling;
     std::array<float, 32> layerDistances{};
     float maxDistance = 0.0f;
     float boundsPadding = 0.0f;
@@ -102,7 +102,7 @@ inline bool SafeVector(const math::Vector3& value)
 }
 
 /// @note 入力がすべて有限でも、正の深度が極小なら小物判定の投影除算はオーバーフローし得る。
-inline bool SafeProjectionDepth(const renderer::RenderCullingView& culling, const renderer::RenderObject& object)
+inline bool SafeProjectionDepth(const renderer::RenderVisibilityQuery& culling, const renderer::RenderObject& object)
 {
     const double x = static_cast<double>(object.boundsCenter.x) - culling.position.x;
     const double y = static_cast<double>(object.boundsCenter.y) - culling.position.y;

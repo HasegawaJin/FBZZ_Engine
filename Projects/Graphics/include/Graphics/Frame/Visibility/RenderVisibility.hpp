@@ -17,9 +17,12 @@ struct WorldBounds {
     float radius; ///< 球の半径 [ワールド単位]。0 以下なら境界は未確定。
 };
 
-struct RenderCullingView {
-    math::Vector3 position{};  ///< カメラのワールド位置。
-    math::Vector3 forward{ 0.0f, 0.0f, 1.0f };  ///< カメラの前方向 (ワールド空間)。
+/// @brief 距離・極小物・視錐台の判定 (EvaluateVisibility) が読む、ビューの値の組。
+/// @note 位置・向き・射影の値は見え方なので描くカメラ、frustum は見えるかなので判定ビュー (RenderCullingView) の錐台を入れる。
+/// @see Docs/design/view-culling.md
+struct RenderVisibilityQuery {
+    math::Vector3 position{};  ///< 描くカメラのワールド位置。
+    math::Vector3 forward{ 0.0f, 0.0f, 1.0f };  ///< 描くカメラの前方向 (ワールド空間)。
     /// @note 非所有。判定中は有効であること。nullptr は視錐台判定なし。
     const math::Frustum* frustum = nullptr;
     float projectionScaleY = 0.0f;  ///< 射影行列がビュー空間の Y に掛ける係数の絶対値。0 なら小物カリングは行わない。
@@ -46,10 +49,10 @@ enum class VisibilityResult {
 
 /// @note 距離、極小、視錐台の順で最初の除外理由を返す。統計は呼び出し側が加算する。
 [[nodiscard]] FBZZ_GRAPHICS_API VisibilityResult EvaluateVisibility(
-    const RenderCullingView& view, const RenderCullingItem& item);
+    const RenderVisibilityQuery& view, const RenderCullingItem& item);
 
 /// @note 距離制限だけを評価する。半径未確定でも距離判定する既存の補助パス用。
 [[nodiscard]] FBZZ_GRAPHICS_API bool IsWithinDrawDistance(
-    const RenderCullingView& view, const RenderCullingItem& item);
+    const RenderVisibilityQuery& view, const RenderCullingItem& item);
 
 } // namespace fbzz::renderer

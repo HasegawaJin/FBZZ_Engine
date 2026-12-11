@@ -70,6 +70,8 @@ struct CaptureInputsOptions
     capture.InheritLightingTextures(src);
     capture.time = src.time;
     capture.frameStamp = src.frameStamp;
+    // 撮影の見えるかの判定は撮影のカメラで行う。撮影は TAA のジッターを掛けず、検証用の別カメラも引き継がない。
+    capture.cullingView = MakeRenderCullingView(camera, nullptr, 0.0f, 0.0f);
     if (options.inheritTargets) {
         capture.resourceRegistry = src.resourceRegistry;
     }

@@ -2530,7 +2530,7 @@ TEST_F(RaySkinningTest, GpuDemandFrustumAndDistanceExcludedRowsNeverSubmitAtView
             renderer::RenderPassOutputs outputs;
             context.frameCount = m_frame;
             context.frustumCullingEnabled = selection == 0;
-            context.cameraFrustum = &frustum;
+            context.cullingView.frustum = frustum;
             context.cullMaxDistance = selection == 0 ? 0.0f : 5.0f;
             scene::skinning_demand_detail::GpuOutputDemandScope demand(context, outputs, *m_bundle.renderer);
             scene::ExecuteSkinningComputePass(context, outputs, *m_bundle.renderer);
@@ -2562,7 +2562,7 @@ TEST_F(RaySkinningTest, GpuDemandShadowOnlyCasterAndUnknownNativeKeepFullDispatc
             Target(), ~0u}};
         renderer::RenderPassOutputs outputs;
         context.frameCount = m_frame;
-        context.cameraFrustum = &cameraFrustum;
+        context.cullingView.frustum = cameraFrustum;
         context.frustumCullingEnabled = true;
         context.Lighting().shadowStrength = 1;
         context.Lighting().shadowCascadeCount = 1;

@@ -67,7 +67,8 @@ bool IsClusterMeshletVisible(FbzzMeshletDescriptor descriptor, float4x4 objectWo
     const float3 worldExtent = extent.x * abs(objectWorld[0].xyz)
         + extent.y * abs(objectWorld[1].xyz) + extent.z * abs(objectWorld[2].xyz);
     const float guard = max(1.0e-5f, length(abs(worldCenter) + worldExtent) * 1.0e-6f);
-    return !OccludedByHiZ(worldCenter, length(worldExtent) + guard, viewProjection, g_clusterHiZSize, g_clusterHiZ);
+    // Hi-Z を作った判定の行列で投影する。描画の b0 (描くカメラ) の行列で読むと、別カメラで作った Hi-Z と画素が合わない。
+    return !OccludedByHiZ(worldCenter, length(worldExtent) + guard, g_clusterCullViewProjection, g_clusterHiZSize, g_clusterHiZ);
 }
 
 #endif /// @note FBZZ_CLUSTER_MESHLET_VISIBILITY_HLSLI

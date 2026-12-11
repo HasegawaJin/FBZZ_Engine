@@ -249,7 +249,8 @@ bool TrySubmitGBufferMeshlet(GBufferPassState& s, InstanceBatcher& batcher, cons
     if (skinned) {
         objectClusterView.skinDisplacement = entry.object->skinClusterDisplacement;
     }
-    const MeshletDrawRequest meshRequest{s.frame.viewProjection, entry.object->world, MeshletDrawPass::GBUFFER,
+    // メッシュレットの視錐台判定と Hi-Z の投影は判定ビューの行列で行う (見えるか)。クラスターの細かさの選択は clusterView (描くカメラ) で行う (見え方)。
+    const MeshletDrawRequest meshRequest{visibility.culling.cullingView.viewProjection, entry.object->world, MeshletDrawPass::GBUFFER,
         *entry.item, skinned, visibility.culling.frustumCullingEnabled, false,
         clusterEligible ? &objectClusterView : nullptr, &s.clusterHierarchy};
     if (!TryPrepareMeshletDraw(core.Resources(), core.Info(), core.ResourceOps(), meshRequest, meshCall)) {
@@ -344,8 +345,8 @@ void RecordGBufferPass(const GBufferPassInputs& in, RenderPassOutputs& out)
     state.frame = MakeCameraFrameCB(camera, layout.taaJitterNdcX, layout.taaJitterNdcY);
     if (visibility.geometry.drawMode == GeometryDrawMode::MESH_SHADER) {
         state.clusterView = {camera.GetGpuProjectionMatrix() * state.frame.view, layout.width, layout.height};
-        // クラスターの遮蔽判定は clusterView (描くカメラ) の行列で Hi-Z を読む。検証用の別カメラで作った Hi-Z は画素が合わないので渡さない。
-        if (layout.isDeferred && !visibility.occlusion.occlusionCamera) {
+        // クラスターの遮蔽判定は、Hi-Z を作った判定ビューの行列 (MeshletDrawRequest::cullViewProjection) で Hi-Z を読む。
+        if (layout.isDeferred) {
             state.clusterHierarchy = ReadViewGpuHiZ(visibility);
         }
     }

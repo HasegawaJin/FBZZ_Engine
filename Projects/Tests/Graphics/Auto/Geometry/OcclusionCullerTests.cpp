@@ -685,9 +685,9 @@ TEST_F(TerrainOcclusionRasterTest, RetainsSettingsAndLayerExclusionsAndHonorsDis
     EXPECT_FALSE(Hidden(snapshot));
     m_settings.plan.viewMode = renderer::ViewMode::Lit;
     const auto outside = math::Frustum::FromViewProjection(math::Matrix4::Identity());
-    EXPECT_TRUE(Hidden(snapshot, {0, 0, 20}, [&](auto& context) { context.cameraFrustum = &outside; }));
+    EXPECT_TRUE(Hidden(snapshot, {0, 0, 20}, [&](auto& context) { context.cullingView.frustum = outside; }));
     EXPECT_FALSE(Hidden(snapshot, {0, 0, 20}, [&](auto& context) {
-        context.cameraFrustum = &outside;
+        context.cullingView.frustum = outside;
         context.frustumCullingEnabled = true;
     }));
 }

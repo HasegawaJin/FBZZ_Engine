@@ -146,12 +146,17 @@ void InstancePassExecutor::Run()
         m_frame.viewProjection=m_frame.projection*m_frame.view;
         m_frame.invViewProjection=math::Matrix4::Inverse(m_frame.viewProjection);
     }
-    // 視錐台 (カメラに映る範囲) を作る。影のときは、光源の視錐台を使う。
-    // Scene View の検証用の別カメラ (occlusionCamera) で判定するビューでは、通常メッシュと同じく、そのカメラの錐台で判定する。
-    m_cameraFrustum=ViewCullingFrustum(m_parts.visibility);
-    // Hi-Z を作ったカメラの行列。描くカメラと別のカメラで遮蔽深度を作ったビューでは、描画の行列 (m_frame) と違う。
-    m_hizViewProjection=OcclusionViewProjection(m_parts.visibility);
-    m_frustum=m_plan.lightFrustum ? m_plan.lightFrustum : &m_cameraFrustum;
+    // 視錐台 (カメラに映る範囲) を選ぶ。影のときは光源の視錐台、それ以外はビューの組み立てで作った判定ビューの錐台を使う (パスごとに作り直さない)。
+    // 判定ビューを組み立てていない入力 (テストが手で作った入力) だけは、描くカメラから錐台を作る。
+    const auto& cullingFrustum=m_parts.visibility.culling.cullingView.frustum;
+    if (m_plan.lightFrustum) {
+        m_frustum=m_plan.lightFrustum;
+    } else if (cullingFrustum) {
+        m_frustum=&*cullingFrustum;
+    } else {
+        m_unassembledFrustum=math::Frustum::FromViewProjection(core.GetCamera().GetGpuViewProjection());
+        m_frustum=&m_unassembledFrustum;
+    }
     // 描画の統計 (カリングされた数など) を数えるのは、G-buffer のパスと、Forward のうち Deferred でないときだけ。同じ物を何度も数えないため。
     m_countStatistics=m_pass==InstancePass::GBUFFER || (m_pass==InstancePass::FORWARD && !core.Layout().isDeferred);
     // 遮蔽判定のデータの状態を記録する。途中で差し替わった (古くなった) ことを、後で検出するため。
@@ -254,7 +259,7 @@ void InstancePassExecutor::QueueOrSubmitSet(const RenderInstanceInput& input, In
     InstanceGpuCuller gpuCuller(m_parts.visibility,m_out,*m_cache);
     VegetationCandidates vegetation;
     auto selection=plan.enableGpu && residentShaders
-        ? gpuCuller.Prepare(input,source,view,*m_frustum,{plan.hierarchy,m_scene.get(),m_hizViewProjection},vegetation) : std::nullopt;
+        ? gpuCuller.Prepare(input,source,view,*m_frustum,{plan.hierarchy,m_scene.get(),m_parts.visibility.culling.cullingView.viewProjection},vegetation) : std::nullopt;
     // GPU カリングを貯めた場合は、あとで描く予定として、セットの情報を保存する。
     if (selection) {
         m_pending.push_back({&input,&source,view,m_dispatches.size(),vegetation});

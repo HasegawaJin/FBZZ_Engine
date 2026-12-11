@@ -84,8 +84,10 @@ bool UpdateParticleVisibility(ParticleEmitter& emitter, const Transform& transfo
     UpdateParticleBounds(emitter, transform);
     const float cameraDistance = (emitter.runtime.boundsCenter - context.camera.m_position).Length();
     const float coverage = emitter.runtime.boundsRadius / (std::max)(cameraDistance, 0.001f);
-    const bool frustumVisible = !context.frustumCullingEnabled || !context.cameraFrustum
-        || context.cameraFrustum->IntersectsSphere(emitter.runtime.boundsCenter, emitter.runtime.boundsRadius);
+    // 視錐台は見えるかの判定なので判定ビューの錐台、画面に占める割合は見え方なので描くカメラの位置で測る。
+    const auto& cullingFrustum = context.cullingView.frustum;
+    const bool frustumVisible = !context.frustumCullingEnabled || !cullingFrustum
+        || cullingFrustum->IntersectsSphere(emitter.runtime.boundsCenter, emitter.runtime.boundsRadius);
     const bool coverageVisible = emitter.settings.culling.screenCoverageThreshold <= 0.0f
         || coverage >= emitter.settings.culling.screenCoverageThreshold;
     emitter.runtime.isCulledThisFrame = emitter.settings.culling.cullingEnabled && (!frustumVisible || !coverageVisible);

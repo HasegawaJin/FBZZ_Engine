@@ -44,7 +44,7 @@ public:
     /// @brief 記録 (Run) が読む部品。
     struct Inputs {
         const ViewCore& core; ///< 描画の記録・資源の管理器・可視性の束の元。
-        const RenderOcclusionState& occlusion; ///< 遮蔽判定に別カメラを使うか (occlusionCamera)。
+        const RenderCullingState& culling; ///< 判定ビュー (地形を遮蔽物に載せるか)。
     };
 
     std::string_view Name() const override { return DEPTH_PREPASS; }
@@ -67,8 +67,8 @@ public:
         }
         // 深度を最も遠い値で塗りつぶしてから、地形と不透明メッシュの深度だけを描く (色は描かない)。
         core.Commands().ClearDepth();
-        // 地形の遮蔽深度は描くカメラの視点で組むので、検証用の別カメラで遮蔽を判定するときは描かない。
-        const bool terrainSubmitted = !in.occlusion.occlusionCamera && DrawTerrainOccluderDepth(visibility, out);
+        // 地形の遮蔽深度は、判定ビューが地形を遮蔽物に載せるときだけ描く。
+        const bool terrainSubmitted = in.culling.cullingView.terrainOccluders && DrawTerrainOccluderDepth(visibility, out);
         const bool meshSubmitted = DrawOpaqueOccluderDepth(visibility, out);
         // 何か描けたときだけ「深度が使える」という合図 (ブラックボード) を立てる。後続のパスはこの合図を見て実行を決める。
         resources.Blackboard(bbkey::OCCLUDER_DEPTH_READY) = (terrainSubmitted || meshSubmitted) && IsViewOcclusionCurrent(visibility);

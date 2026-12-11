@@ -301,7 +301,8 @@ TEST_F(TaaDepthWitnessTest, GpuFrustumEstimateKeepsTheFirstCullingReasonWhenOccl
     renderer::OcclusionCuller culler;
     renderer::RenderViewInputs context{{},{m_renderer,m_resources,m_camera,m_settings,{},~0u}};
     renderer::RenderPassOutputs outputs;
-    context.cameraFrustum = &frustum;
+    context.cullingView = renderer::MakeRenderCullingView(context.camera, nullptr, context.taaJitterNdcX, context.taaJitterNdcY);
+    context.cullingView.frustum = frustum;
     context.occlusionCuller = &culler;
     context.occlusionCullingEnabled = true;
     context.renderInputs=Scene();

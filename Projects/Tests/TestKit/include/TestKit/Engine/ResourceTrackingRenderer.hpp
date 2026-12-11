@@ -31,6 +31,8 @@ public:
     int m_failIndexAfter = -1; ///< 失敗させるまでに許す添字バッファ生成回数。負値なら無制限。
     bool m_supportTexture3D = true; ///< 3D テクスチャの生成を許可する場合に true。
     bool m_supportRenderTargetTextures = false; ///< 描画先の色・深度の SRV ラッパー (テクスチャ) を作る場合に true。既定では作らず、テクスチャの数え方を変えない。
+    /// @note true の間は SupportsMeshShaders が true を返し、`.ms.hlsl` のシェーダーをメッシュシェーダーとして作る。メッシュレットの定数を記録するテストだけが使う。
+    bool m_supportMeshShaders = false; ///< メッシュシェーダーに対応した描画器として振る舞う場合に true。
     /// @brief 実描画器が確保するはずの描画先・Compute テクスチャ 1 枚の要求。m_measureAllocations が true の間だけ記録する。
     struct Allocation {
         enum class Kind { RENDER_TARGET, COMPUTE_TEXTURE_2D, COMPUTE_TEXTURE_3D }; ///< 確保した資源の種別。
@@ -81,6 +83,7 @@ public:
     std::vector<renderer::DrawCall>* m_drawCalls = nullptr; ///< Submit の引数を追記する非所有の記録先。nullptr なら無記録。
 
     void Shutdown() override {}
+    bool SupportsMeshShaders() const override { return m_supportMeshShaders; }
     void BeginFrame() override {}
     void EndFrame() override {}
     void Clear(const math::Vector4&) override {}
@@ -337,8 +340,8 @@ private:
     };
     class Buffer final : public renderer::IBuffer {
     public:
-        Buffer(const void* data, size_t size, uint32_t stride, size_t& count)
-            : m_size(size), m_stride(stride), m_count(count), m_bytes(size)
+        Buffer(const void* data, size_t size, uint32_t stride, size_t& count, uint32_t bindlessSrvIndex)
+            : m_size(size), m_stride(stride), m_count(count), m_bytes(size), m_bindlessSrvIndex(bindlessSrvIndex)
         {
             ++m_count;
             if (data) {
@@ -366,12 +369,19 @@ private:
         }
         size_t GetSize() const override { return m_size; }
         uint32_t GetStride() const override { return m_stride; }
+        uint32_t GetBindlessSrvIndex() const override { return m_bindlessSrvIndex; }
     private:
         size_t m_size; ///< 全バッファの容量（バイト）。
         uint32_t m_stride; ///< 頂点 1 個あたりのバイト数。添字バッファでは 0。
         size_t& m_count; ///< 生成元が持つ生存頂点・添字バッファの合計数。
         std::vector<uint8_t> m_bytes; ///< 生成・更新時に受け取った転送内容。
+        uint32_t m_bindlessSrvIndex; ///< シェーダーから読む SRV の添字。メッシュシェーダーに対応したふりをしている間だけ有効な値 (それ以外は INVALID_BINDLESS_INDEX)。
     };
+    /// @return 新しい頂点・添字バッファに与える SRV の添字。メッシュレットの構築は SRV を持つバッファだけを使うので、メッシュシェーダー対応のときだけ番号を振る。
+    uint32_t NextBufferSrvIndex() const
+    {
+        return m_supportMeshShaders ? static_cast<uint32_t>(m_buffersAlive) : renderer::INVALID_BINDLESS_INDEX;
+    }
     class ConstantBuffer final : public renderer::IConstantBuffer {
     public:
         ConstantBuffer(size_t size, ResourceTrackingRenderer& device) : m_size(size), m_device(device)
@@ -397,10 +407,11 @@ private:
     };
     class Shader final : public renderer::IShader {
     public:
-        Shader(std::string path, const renderer::ShaderDescriptor& descriptor, size_t& descriptorsShared)
+        Shader(std::string path, const renderer::ShaderDescriptor& descriptor, size_t& descriptorsShared, bool meshShader)
             : m_path(std::move(path)), m_descriptor(std::make_shared<const renderer::ShaderDescriptor>(descriptor)),
-              m_descriptorsShared(descriptorsShared) {}
+              m_descriptorsShared(descriptorsShared), m_meshShader(meshShader) {}
         const std::string& GetPath() const override { return m_path; }
+        bool IsMeshShader() const override { return m_meshShader; }
         const renderer::ShaderDescriptor& GetDescriptor() const override { return *m_descriptor; }
         std::shared_ptr<const renderer::ShaderDescriptor> ShareDescriptor() const override
         {
@@ -411,6 +422,7 @@ private:
         std::string m_path; ///< シェーダー生成時に指定されたソースパス。
         std::shared_ptr<const renderer::ShaderDescriptor> m_descriptor; ///< このシェーダーが公開する不変の記述子。
         size_t& m_descriptorsShared; ///< 生成元が持つ記述子の取得回数。
+        bool m_meshShader; ///< メッシュシェーダーとして振る舞うか。生成時の m_supportMeshShaders とパスで決まる。
     };
     std::unique_ptr<renderer::IBuffer> CreateNativeVertexBuffer(const void* data, size_t bytes, uint32_t stride) override
     {
@@ -420,7 +432,7 @@ private:
         if (m_failVertexAfter > 0) {
             --m_failVertexAfter;
         }
-        return std::make_unique<Buffer>(data, bytes, stride, m_buffersAlive);
+        return std::make_unique<Buffer>(data, bytes, stride, m_buffersAlive, NextBufferSrvIndex());
     }
     std::unique_ptr<renderer::IBuffer> CreateNativeIndexBuffer(const void* data, uint32_t count) override
     {
@@ -430,7 +442,7 @@ private:
         if (m_failIndexAfter > 0) {
             --m_failIndexAfter;
         }
-        return std::make_unique<Buffer>(data, count * sizeof(uint32_t), 0, m_buffersAlive);
+        return std::make_unique<Buffer>(data, count * sizeof(uint32_t), 0, m_buffersAlive, NextBufferSrvIndex());
     }
     std::unique_ptr<renderer::IConstantBuffer> CreateNativeConstantBuffer(size_t bytes) override
     {
@@ -445,7 +457,8 @@ private:
     std::unique_ptr<renderer::IShader> CreateNativeShader(const std::string& path) override
     {
         ++m_shadersCreated;
-        return std::make_unique<Shader>(path, m_shaderDescriptor, m_shaderDescriptorsShared);
+        const bool meshShader = m_supportMeshShaders && path.ends_with(".ms.hlsl");
+        return std::make_unique<Shader>(path, m_shaderDescriptor, m_shaderDescriptorsShared, meshShader);
     }
     std::unique_ptr<renderer::ITexture> CreateNativeTextureFromData(const uint8_t*, uint32_t width, uint32_t height) override
     {

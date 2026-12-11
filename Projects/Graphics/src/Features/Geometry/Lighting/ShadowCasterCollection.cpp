@@ -135,7 +135,7 @@ void ShadowCasterCollector::Collect(std::vector<ShadowCaster>& outCasters, bool 
         const auto bounds = RenderBounds(view.draw.visibility.culling, object);
         const bool hasBounds = bounds.radius > 0.0f;
         // 描画距離の外にある物体は、影も落とさない。
-        if (hasBounds && !renderer::IsWithinDrawDistance(CullingView(view.draw.visibility),
+        if (hasBounds && !renderer::IsWithinDrawDistance(MakeVisibilityQuery(view.draw.visibility),
             { bounds.center, bounds.radius, DrawDistance(view.draw.visibility.culling, object) })) {
             return;
         }
