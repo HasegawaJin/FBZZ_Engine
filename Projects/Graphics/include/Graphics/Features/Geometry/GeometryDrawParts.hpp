@@ -11,6 +11,7 @@
 /// @note 古い形のコード (テスト・撮影) は `GeometryDrawParts{ctx}` と書いて、関数の先頭で 1 回だけ作る。
 #pragma once
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Frame/Passes/CaptureView.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Passes/ViewCore.hpp>
@@ -26,6 +27,12 @@ struct GeometryDrawParts {
     /// @note viewResources が null (ViewPipeline を通らない単体テスト) のときは、何も用意していない空の資源を指す。
     explicit GeometryDrawParts(const RenderViewInputs& ctx)
         : visibility(ctx), view(ReadPart<RenderViewResources>(ctx)), environment(ctx), access(ctx), screenSpace(ctx) {}
+
+    /// @param[in] capture 撮影 (入れ子のビュー) の窓口。GeometryDrawParts より長く生きること。
+    /// @note 撮影の中で配置物などを描く関数 (ExecuteInstanceCapture) が、撮影の入力の部品から束を作る。
+    explicit GeometryDrawParts(const CaptureView& capture)
+        : GeometryDrawParts(capture.Core(), capture.Part<RenderViewResources>(), capture.Part<RenderEnvironmentState>(),
+              capture.Part<RenderPassResourceAccess>(), capture.Part<RenderScreenSpaceState>()) {}
 
     /// @param[in] core このビューの共通部分。
     /// @param[in] viewResources このビューの資源。

@@ -754,6 +754,48 @@ TEST_F(ReflectionProbeCaptureTest, AuxiliaryViewsShareOnePassWithIndependentTarg
     }
 }
 
+/// @brief 補助ビューのパスは計画を省かない (Plan を持たない)。同じパス名のまま描画先の名前が変わっても、次のフレームの申告に反映される。
+/// @note 申告はパス自身の引数 (描画先の名前) を読むので、Plan のバイト列で前フレームと比べて省くと、古い名前の申告が残ってしまう。
+TEST_F(ReflectionProbeCaptureTest, AuxiliaryViewPassReplansWhenTargetNamesChange)
+{
+    auto context = Context();
+    context.Lighting().legacyShapedLightCount = 0;
+    std::vector<r::AuxiliaryRenderView> mirror(1);
+    mirror[0].targetName = "Mirror";
+    mirror[0].target = m_resources->RenderTargets().Create(32, 16, 1);
+    mirror[0].camera.m_aspect = 2.0f;
+    mirror[0].camera.m_fovY = 20.0f;
+    auto portal = mirror;
+    portal[0].targetName = "Portal";
+    portal[0].target = m_resources->RenderTargets().Create(32, 16, 1);
+
+    ProbeMaterialConstants emitter;
+    emitter.emission = {3, 0, 0};
+    emitter.emissionScale = 1;
+    r::RenderPipeline pipeline;
+    // 毎フレーム、パスを登録し直して実行する (製品の ViewPipeline と同じ順序)。
+    const auto runFrame = [&](const std::vector<r::AuxiliaryRenderView>& views) {
+        pipeline.BeginBuild();
+        if (!r::AddAuxiliaryViewPass(pipeline, *m_resources, "AuxiliaryViews", views, {})) {
+            return false;
+        }
+        pipeline.SetOutputs({views[0].targetName});
+        Begin();
+        m_resources->Update(m_material, &emitter, sizeof(emitter));
+        r::RenderPassOutputs outputs;
+        const bool executed = pipeline.Execute(context, outputs);
+        End();
+        return executed;
+    };
+    ASSERT_TRUE(runFrame(mirror));
+    ASSERT_TRUE(runFrame(portal)) << "描画先の名前が変わったフレームで、申告が新しい名前に揃わなかった";
+
+    std::vector<float> pixels;
+    uint32_t width = 0, height = 0;
+    ASSERT_TRUE(m_bundle.renderer->CaptureRenderTargetToLinearRGBA(portal[0].target, *m_resources, pixels, width, height));
+    EXPECT_GT(pixels[((height / 2) * width + width / 2) * 4], 2.0f) << "2 フレーム目の描画先へ撮影されていない";
+}
+
 /// @brief 補助カメラの所有メッシュが実際に見える大きさで解像度を変え、画面外では撮影を省く。
 TEST_F(ReflectionProbeCaptureTest, BatchedSurfaceCamerasFollowProjectedSizeAndSkipOffscreenOwner)
 {

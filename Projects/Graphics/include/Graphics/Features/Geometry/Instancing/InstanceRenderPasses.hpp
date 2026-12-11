@@ -5,7 +5,7 @@
 #pragma once
 #include <Graphics/Api.hpp>
 #include <Graphics/Features/Geometry/GeometryDrawParts.hpp>
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/ViewCore.hpp>
 #include <Graphics/Frame/Passes/ViewVisibility.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/RHI/Resources/Format.hpp>
@@ -24,9 +24,15 @@ FBZZ_GRAPHICS_API void ExecuteInstanceGBuffer(const GeometryDrawParts& parts, Re
 FBZZ_GRAPHICS_API void ExecuteInstanceForward(const GeometryDrawParts& parts, RenderPassOutputs& out,const GpuHiZ& hierarchy);
 FBZZ_GRAPHICS_API void ExecuteInstanceSelection(const GeometryDrawParts& parts, RenderPassOutputs& out);
 FBZZ_GRAPHICS_API void ExecuteInstanceVelocity(const GeometryDrawParts& parts, RenderPassOutputs& out);
-/// @note ctx を取るのは、撮影用の別の入力 (MakeCaptureInputs) を中で作るため。他の入口は部品の束を受ける。
+/// @brief 撮影のカメラの視点で、配置物を撮影先へ描く。
+/// @param[in] core 主ビューの共通部分。ここから撮影用の入れ子のビュー (ViewCore::Capture) を作る。
+/// @param[in] captureCamera 撮影のカメラ。
+/// @param[in] resolution 撮影の高さ [px]。幅はカメラの縦横比から決める。
+/// @param[in] excludedIndex 描かない持ち主 (撮影するプローブ自身) の添字。
+/// @param[in] excludedGeneration 描かない持ち主の世代。
+/// @param[in] excludedIndices 描かない元物体の添字 (昇順)。
 /// @note 通常 Z のプローブキャプチャでは専用のカメラと影・ライトクッキーを使い、プローブの所有オブジェクトを除外する。
-FBZZ_GRAPHICS_API void ExecuteInstanceCapture(const RenderViewInputs& context,const Camera& captureCamera,uint32_t resolution,
+FBZZ_GRAPHICS_API void ExecuteInstanceCapture(const ViewCore& core,const Camera& captureCamera,uint32_t resolution,
     uint32_t excludedIndex,uint32_t excludedGeneration,std::span<const uint32_t> excludedIndices = {});
 FBZZ_GRAPHICS_API void SubmitInstanceShadows(const GeometryDrawParts& parts, RenderPassOutputs& out,const math::Frustum& frustum,
     ResourceHandle<ConstantBufferTag> frameConstants);

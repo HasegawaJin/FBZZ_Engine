@@ -67,8 +67,15 @@ struct CaptureFaceScene {
     std::span<const uint32_t> excludedIndices = {}; ///< 描かない元物体の添字。
 };
 
-std::vector<CaptureCandidate> CollectCaptureCandidates(const RenderViewInputs& context, bool auxiliary);
+/// @brief 撮影で描き得る物体とメッシュ項目の一覧 (候補) を、シーン入力から集める。
+/// @param[in] core 撮影する側のビューの共通部分 (シーン入力と描画を許すレイヤーを読む)。
+/// @param[in] auxiliary 補助ビューの撮影なら true (スキンメッシュも候補に入れる)。
+/// @return 候補の一覧。視錐台での絞り込みは面ごとに RenderSceneFace が行う。
+std::vector<CaptureCandidate> CollectCaptureCandidates(const ViewCore& core, bool auxiliary);
 
-void RenderSceneFace(const RenderViewInputs& ctx, const CaptureFaceScene& scene);
+/// @brief 1 つの面 (1 台のカメラ) ぶんの周辺メッシュと配置物を描く。
+/// @param[in] parts 撮影する側のビューの描画の束 (記録・資源・照明の束縛・面撮影の b8 を読む)。配置物は ExecuteInstanceCapture が入れ子のビューで描く。
+/// @param[in] scene この面の入力 (カメラ定数・候補・作業用配列・命令キャッシュ)。
+void RenderSceneFace(const GeometryDrawParts& parts, const CaptureFaceScene& scene);
 
 } // namespace fbzz::renderer::probe_capture_detail

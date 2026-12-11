@@ -477,7 +477,8 @@ FBZZ_DEFINE_PASS_WITH(ContactShadowsPass, FBZZ_GRAPHICS_API);
 Plan に置いてよいもの・いけないもの:
 - 置いてよい: 値だけの部品 (設定の節、`Render*State` の bool、`RenderViewLayout` の解像度)。部品の中身が変わらない限り、計画の結果も変わらないものだけ。
 - 置かない: `ViewCore` (中身が毎フレーム変わるように見え、省略が効かなくなる)、`std::vector`・`std::string`・`shared_ptr`・仮想関数を持つ型 (バイト列の比較が意味を持たない。コンパイル時に止まる)、登録簿 (`resourceRegistry`) の有無やシーンの中身を読む判定 (Plan を持たない形で `Setup(builder, Inputs)` を書く)、時刻・フレーム番号 (毎フレーム変わり、計画が省けない)。
-- 入力の全体 (`RenderViewInputs`) の include・`static_cast`、新しい `*PassHandles` 型、`IRenderPass` の直接継承は AgentLint が止める (規則 `pass-view-inputs-include`・`pass-view-inputs-cast`・`pass-handles-type`・`pass-direct-irenderpass`、全ファイルの検査は CTest の `GraphicsPassInputs`)。例外は `Projects/DevTools/AgentLint/graphicsPassInputs.mjs` の許可表に理由つきで書く。現在の許可は、`LambdaPass`・`HostPass` (Engine のパス列を 1 つのパスとして載せる橋)・`RenderPassWith` 自身と、`AuxiliaryViewPass` (撮影ごとに別の入力を作る補助関数が入力全体を受け取るため、部品へ分けられない)。
+- 入力の全体 (`RenderViewInputs`) の include・`static_cast`、新しい `*PassHandles` 型、`IRenderPass` の直接継承は AgentLint が止める (規則 `pass-view-inputs-include`・`pass-view-inputs-cast`・`pass-handles-type`・`pass-direct-irenderpass`、全ファイルの検査は CTest の `GraphicsPassInputs`)。例外は `Projects/DevTools/AgentLint/graphicsPassInputs.mjs` の許可表に理由つきで書く。現在の許可は、`LambdaPass`・`HostPass` (Engine のパス列を 1 つのパスとして載せる橋)・`RenderPassWith` 自身だけで、描画パスはすべて `RenderPassWith` で書く。そのため `pass-direct-irenderpass` も ERROR にした (2026-12-12)。
+- 入れ子の描画 (撮影の中で別のカメラから描く): `ViewCore::Capture(camera, options)` が主ビューの入力から撮影の入力を作り、`CaptureView` (`Frame/Passes/CaptureView.hpp`) に閉じ込める。撮影側の関数は `GeometryDrawParts{capture}` か `capture.Part<T>()` で部品だけを読み、入力全体は受け取らない。例: `ExecuteInstanceCapture(core, camera, ...)` (反射プローブ・補助ビューの撮影で配置物を描く)。
 
 テストでパスを 1 つだけ動かすときは、`IRenderPass&` から `Setup` と `Execute` を呼ぶ (具体型の `Setup` は基底の `Setup(builder, ctx)` を隠す)。グラフを通さず `Run` だけを呼ぶなら `renderer_test::ExecutePassOutsideGraph` を使う。手で組んだ入力は、計画値 (`ssrQueueComposite`・`taaActive`・`gbufferDepthReady` など) を自分で書く。
 
@@ -715,7 +716,7 @@ Engine をリンクしない `FBZZTestsGraphicsStandalone` を追加した。Eng
 - 二重の判定の一本化: 「パスが有効か」(`RenderGraphSettings::IsPassEnabled`)、「体積ライトが有効か」(`IsVolumetricLightActive`)、「GBuffer を使うか」(`RenderPlanSettings::UsesGBuffer`) は節の側に 1 つだけ置き、`RenderSettings` のメンバー関数は転送だけにした。
 - 抜け道の閉鎖: `RenderPassBinding::settings` (設定の全体) は `ViewCore` が見せない。パスと補助関数は設定の節を型で受け取る (`ReadPart<T>(ctx)` か Plan / Inputs)。`ViewVisibility` の構築も同じ取り出し口を通る。設定の全体を読むのは、ビューを組む側 (`ViewPipeline`・`ViewPreparation`・`RenderSystem`・拡張のフック・RayTracing のパイプライン) だけ。
 - `RenderViewLayout` の整理: 機能に属するメンバーを機能別の状態へ移した。`gbufferDepthReady`・`screenAoTexture`・`screenContactShadowTexture` は `RenderScreenSpaceState`、`selectionOutlineEnabled`・`objectMaskEnabled` は新しい `RenderSelectionState` (`RenderViewInputs` の基底型)。前方描画の束縛 (`BindForwardShadingResources`) が AO を読めるよう、`GeometryDrawParts` と `GeometryPassInputs` に `screenSpace` を足した。`RenderViewLayout` には、解像度・チェーンの出力先・ジッター・`isDeferred`・`dedicatedViewActive` が残る (複数の機能が読む、ビュー全体の配置)。視錐台 (旧 `cameraFrustum`) は判定ビュー `RenderCullingState::cullingView` へ移した (6.2.6)。
-- 残した `IRenderPass` の直接継承: `AuxiliaryViewPass` (反射プローブ・面撮影の補助ビュー。撮影ごとに別の入力を作り、`RenderSceneFace` や `DrawCaptureSky` など入力全体を受け取る関数へ渡すため、部品へ分けられない)、`LambdaPass`、`HostPass`。
+- 残した `IRenderPass` の直接継承: `LambdaPass`、`HostPass`。補助ビューの `AuxiliaryViewPass` は 2026-12-12 に `RenderPassWith` へ移した (Plan なし。申告がコンストラクター引数の描画先の名前を読むため)。撮影の補助関数 (`RenderSceneFace`・`DrawCaptureSky`・`CollectCaptureCandidates`・`PrepareProbeCaptureShadowConstants`) は `GeometryDrawParts`・`ViewCore`・`ShadowSettings` を受け、配置物の撮影 (`ExecuteInstanceCapture`) は入れ子のビュー `ViewCore::Capture` を使う。
 - AgentLint: `Projects/DevTools/AgentLint/graphicsPassInputs.mjs` に 4 つの規則を足した (6.2.5)。テストは `Projects/Tests/DevTools/AgentLintGraphicsPassInputsTests.mjs`。
 
 ## 9. 検証と受け入れ基準

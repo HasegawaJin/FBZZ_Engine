@@ -22,6 +22,7 @@
 #include <cmath>
 #include <cstring>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Frame/View/Settings/ShadowSettings.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 
@@ -174,9 +175,10 @@ inline auto MaterialPipeline(const ViewVisibility& visibility, const renderer::R
 }
 
 /// @brief メインビューのシャドウ描画より前に使うプローブ撮影用の定数を更新する。
-/// @param[in] ctx 現在の照明設定とプローブ撮影用の定数バッファ。メインビューの定数は保持する。撮影の入力を作る側なので、入力全体を受ける。
+/// @param[in] core 撮影する側のビューの共通部分 (照明の入力・資源・撮影用の定数バッファの持ち主を読む)。メインビューの定数は保持する。
+/// @param[in] shadow 影の設定 (雲影と光源の形状を写す)。
 /// @return 撮影用の定数バッファを更新できた場合は true。不足時は定数を更新せず false。
-[[nodiscard]] bool PrepareProbeCaptureShadowConstants(const RenderViewInputs& ctx);
+[[nodiscard]] bool PrepareProbeCaptureShadowConstants(const ViewCore& core, const ShadowSettings& shadow);
 
 /// @brief プローブ撮影に線形ライト一覧と撮影専用の影設定を束縛する。
 /// @param[in,out] draw プローブ撮影の描画コマンド。

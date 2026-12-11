@@ -324,7 +324,7 @@ void DilateVolume(const RenderViewInputs& ctx, const RenderLightProbeInput& volu
 void BakeLightProbe(const RenderViewInputs& ctx, const RenderLightProbeInput& input, int index, ResourceHandle<TextureTag> probeInput)
 {
     // 外部から呼ばれる入口。影用の定数を用意できなければ何もせず、できたら 1 プローブを焼く。
-    if (!PrepareProbeCaptureShadowConstants(ctx)) {
+    if (!PrepareProbeCaptureShadowConstants(ViewCore{ctx}, ReadPart<ShadowSettings>(ctx))) {
         return;
     }
 

@@ -55,13 +55,12 @@ void ExecuteInstanceVelocity(const GeometryDrawParts& parts, RenderPassOutputs& 
     // 速度 (モーションベクター: 1 フレームでの画面上の動き) を描く。TAA やモーションブラーが使う。
     instancing::InstancePassExecutor(parts, out, {.pass = instancing::InstancePass::VELOCITY, .acceptInput = instancing::InstancePassPlan::All}).Run();
 }
-void ExecuteInstanceCapture(const RenderViewInputs& ctx,const Camera& camera,uint32_t resolution,uint32_t excludedIndex,
+void ExecuteInstanceCapture(const ViewCore& core,const Camera& camera,uint32_t resolution,uint32_t excludedIndex,
                             uint32_t excludedGeneration, std::span<const uint32_t> excludedIndices)
 {
-    // キューブマップなどの撮影のために、指定カメラの視点で配置物を描く。撮影用に、画面の大きさを撮影の解像度に合わせた文脈 (コンテキスト) を作る。撮影したプローブ自身の配置物 (excludedOwner) などは除く。
-    RenderViewInputs capture = MakeCaptureInputs(ctx, camera, {.inheritTargets = true});
-    capture.height = resolution;
-    capture.width = static_cast<uint32_t>(std::max(1.0f, std::round(camera.m_aspect * static_cast<float>(resolution))));
+    // キューブマップなどの撮影のために、指定カメラの視点で配置物を描く。撮影用に、画面の大きさを撮影の解像度に合わせた入れ子のビュー (撮影の入力) を作る。撮影したプローブ自身の配置物 (excludedOwner) などは除く。
+    CaptureView capture = core.Capture(camera, {.inheritTargets = true});
+    capture.SetExtent(static_cast<uint32_t>(std::max(1.0f, std::round(camera.m_aspect * static_cast<float>(resolution)))), resolution);
     const auto owner = (static_cast<uint64_t>(excludedGeneration) << 32) | excludedIndex;
     // 撮影の統計は本描画の統計へ足さないので、撮影ごとの使い捨ての出力へ書く。
     RenderPassOutputs discardedOutputs;

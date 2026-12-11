@@ -32,7 +32,9 @@
 #include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
 #include <Graphics/Features/PostProcess/PostProcessResources.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Frame/Passes/RenderPassWith.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
+#include <Graphics/Frame/View/Settings/ShadowSettings.hpp>
 namespace fbzz::renderer {
 
 using probe_capture_detail::CaptureCandidate;
@@ -45,21 +47,25 @@ using probe_capture_detail::VisibleCaptureItem;
 
 namespace {
 
-bool PrepareSurfaceCaptureLighting(const RenderViewInputs& context, const AtmosphereCB& atmosphere)
+/// @brief 補助ビューの撮影用に、ライト・ポストプロセス・大気の定数を書いて準備する。
+/// @param[in] core 撮影する側のビューの共通部分 (シーン入力・照明の入力・時刻・定数バッファの持ち主を読む)。
+/// @param[in] shadow 影の設定 (撮影用の影の定数を作る)。
+/// @param[in] atmosphere 撮影に使う大気の定数。
+/// @return 準備できたら true。シーン入力や撮影用の定数バッファが無ければ false。
+bool PrepareSurfaceCaptureLighting(const ViewCore& core, const ShadowSettings& shadow, const AtmosphereCB& atmosphere)
 {
-    // 補助ビューの撮影用に、ライト・ポストプロセス・大気の定数を書いて準備する関数。
-    if (!context.renderInputs || !PrepareProbeCaptureShadowConstants(context)) {
+    const RenderPassInputs& inputs = core.PassInputs();
+    if (!inputs.renderInputs || !PrepareProbeCaptureShadowConstants(core, shadow)) {
         return false;
     }
 
-    const auto& common = ReadPart<CommonRenderResources>(context);
-    auto& resources = context.resources;
-    resources.Update(common.lightCB, &context.Lighting().lightData, sizeof(context.Lighting().lightData));
+    auto& resources = core.Resources();
+    resources.Update(core.Owner<CommonRenderResources>().lightCB, &inputs.Lighting().lightData, sizeof(inputs.Lighting().lightData));
     PostProcCB post{};
     post.exposure = 1.0f;
-    post.time = context.time;
-    resources.Update(ReadPart<PostProcessResources>(context).postprocCB, &post, sizeof(post));
-    resources.Update(ReadPart<SkyResources>(context).atmCB, &atmosphere, sizeof(atmosphere));
+    post.time = inputs.time;
+    resources.Update(core.Owner<PostProcessResources>().postprocCB, &post, sizeof(post));
+    resources.Update(core.Owner<SkyResources>().atmCB, &atmosphere, sizeof(atmosphere));
     return true;
 }
 
@@ -71,7 +77,12 @@ struct SurfaceCaptureScene {
     CaptureCommandCache* cache; ///< 準備済み命令のキャッシュ。無ければ毎回準備する。
 };
 
-void DrawSurfaceCapture(const RenderViewInputs& context, const RenderReflectionProbeInput& input, const Camera& camera,
+/// @brief カメラ 1 台ぶんの撮影を行う。描画先をクリアし、空 (あれば) と周辺メッシュを描く。
+/// @param[in] parts 撮影する側のビューの描画の束。
+/// @param[in] input 描画先と解像度。
+/// @param[in] camera 撮影のカメラ。
+/// @param[in] scene 候補と作業用の領域。
+void DrawSurfaceCapture(const GeometryDrawParts& parts, const RenderReflectionProbeInput& input, const Camera& camera,
     const SurfaceCaptureScene& scene)
 {
     const auto excludedIndices = scene.excludedIndices;
@@ -89,44 +100,64 @@ void DrawSurfaceCapture(const RenderViewInputs& context, const RenderReflectionP
     frame.cameraPos = camera.m_position;
     frame.nearZ = camera.m_near;
     frame.farZ = camera.m_far;
-    context.commands.SetRenderTarget(input.target, context.resources);
-    context.commands.Clear(camera.m_backgroundColor);
-    context.commands.ClearDepth();
+    const ViewCore& core = parts.visibility.core;
+    core.Commands().SetRenderTarget(input.target, core.Resources());
+    core.Commands().Clear(camera.m_backgroundColor);
+    core.Commands().ClearDepth();
     // 空を描く資源がそろっていて、空を描く設定のときだけ空を描く。
-    const bool skyReady = ReadPart<SkyResources>(context).HasSkydome();
-    if (context.Environment().sky && skyReady) {
-        DrawCaptureSky(context, frame);
+    const bool skyReady = core.Owner<SkyResources>().HasSkydome();
+    if (core.PassInputs().Environment().sky && skyReady) {
+        DrawCaptureSky(core, frame);
     }
-    RenderSceneFace(context, {input, frame, {camera.GetForward(), camera.GetUp()}, candidates, visible, cache, &camera,
+    RenderSceneFace(parts, {input, frame, {camera.GetForward(), camera.GetUp()}, candidates, visible, cache, &camera,
         excludedIndices});
 }
 
 /// メインのカメラとは別の視点 (補助ビュー) を描くレンダーグラフのパス。別視点の映像を別の描画先へ撮る。
-class AuxiliaryViewPass final : public IRenderPass {
+/// @note Plan は持たない。申告 (Setup) が読むのはパス自身の引数 (描画先の名前) で、Plan のバイト列 (計画の省略の比較) に出せないため。
+/// @note       同じ位置・同じ名前のパスでも描画先の名前は変わりうるので、計画は毎フレーム呼ぶ (HasPlanSnapshot は false)。
+/// @note 撮影の中の配置物は、ExecuteInstanceCapture が入れ子のビュー (ViewCore::Capture) で描く。入力全体は受け取らない。
+class AuxiliaryViewPass final : public RenderPassWith<AuxiliaryViewPass> {
 public:
+    /// @brief 記録 (Run) と有効かの判定が読む部品。描画の束 (GeometryDrawParts) の 5 つと、撮影用の影の定数を作る影の設定。
+    struct Inputs {
+        const ViewCore& core; ///< 描画の記録・資源・シーン入力・照明の入力・時刻。
+        const RenderViewResources& view; ///< このビューの資源 (照明の束縛が読む)。
+        const RenderEnvironmentState& environment; ///< IBL・ライトプローブ・面撮影の b8。
+        const RenderPassResourceAccess& access; ///< パス資源への経路。
+        const RenderScreenSpaceState& screenSpace; ///< 画面空間の出力 (撮影では束縛を外すが、束の一部として渡す)。
+        const ShadowSettings& shadow; ///< 撮影用の影の定数を作る影の設定。
+
+        /// @return 5 つの部品から作った描画の束。
+        [[nodiscard]] GeometryDrawParts Parts() const { return GeometryDrawParts{core, view, environment, access, screenSpace}; }
+    };
+
     AuxiliaryViewPass(std::string name, std::vector<AuxiliaryRenderView> views,
         const AtmosphereCB& atmosphere, bool allowCulling)
         : m_name(std::move(name)), m_views(std::move(views)), m_atmosphere(atmosphere), m_allowCulling(allowCulling) {}
 
     std::string_view Name() const override { return m_name; }
     bool AllowCulling() const override { return m_allowCulling; }
-    bool IsEnabled(const RenderViewInputs& context) const override { return context.renderInputs != nullptr; }
+    /// @return シーン入力があるときだけ載る (撮る物が無ければ何もしない)。
+    bool IsEnabled(const Inputs& in) const { return in.core.PassInputs().renderInputs != nullptr; }
 
-    void Setup(PassBuilder& builder, const RenderViewInputs&) const override
+    /// @brief どの描画先へ書くかを、レンダーグラフ (パスの実行順を決める仕組み) へ宣言する。パス自身の引数だけを読む。
+    void Setup(PassBuilder& builder) const
     {
-        // どの描画先へ書くかを、レンダーグラフ (パスの実行順を決める仕組み) へ宣言する。
         for (const auto& view : m_views) {
             builder.Write(view.targetName);
         }
     }
 
-    void Execute(PassResources& resources, const RenderViewInputs& context, RenderPassOutputs&) override
+    void Run(PassResources& resources, const Inputs& in, RenderPassOutputs&)
     {
         // パスの実行。ビューを 1 つずつ、それぞれの描画先へ撮影する。
-        if (!PrepareSurfaceCaptureLighting(context, m_atmosphere)) {
+        const ViewCore& core = in.core;
+        if (!PrepareSurfaceCaptureLighting(core, in.shadow, m_atmosphere)) {
             return;
         }
-        const auto candidates = CollectCaptureCandidates(context, true);
+        const GeometryDrawParts parts = in.Parts();
+        const auto candidates = CollectCaptureCandidates(core, true);
         std::vector<VisibleCaptureItem> visible;
         std::optional<CaptureCommandCache> cache;
         // ビューが複数ある場合だけ、準備した描画命令を共有するためのキャッシュを作る。
@@ -135,7 +166,7 @@ public:
         }
         for (const auto& view : m_views) {
             const auto targetHandle = resources.Target(view.targetName);
-            const auto* target = context.resources.Get(targetHandle);
+            const auto* target = core.Resources().Get(targetHandle);
             if (!target) {
                 continue;
             }
@@ -145,10 +176,10 @@ public:
             input.sourceIndex = UINT32_MAX;
             input.target = targetHandle;
             input.resolution = target->GetHeight();
-            DrawSurfaceCapture(context, input, view.camera,
+            DrawSurfaceCapture(parts, input, view.camera,
                 {view.excludedIndices, candidates, visible, cache ? &*cache : nullptr});
         }
-        context.commands.SetRenderTarget({}, context.resources);
+        core.Commands().SetRenderTarget({}, core.Resources());
     }
 
 private:
@@ -164,14 +195,17 @@ bool CaptureSurfaceView(const RenderViewInputs& context, const RenderReflectionP
                         const Camera& camera, std::span<const uint32_t> excludedIndices)
 {
     // 1 つのカメラの視点から、指定の描画先へ周辺を撮影する関数。補助ビューの 1 回だけの撮影で使われる。
-    if (!context.resources.Get(input.target) || !PrepareSurfaceCaptureLighting(context, input.atmosphere)) {
+    // 撮影の補助関数は部品だけを読む。入口のここで 1 回だけ部品の束を作る。
+    const GeometryDrawParts parts{context};
+    const ViewCore& core = parts.visibility.core;
+    if (!core.Resources().Get(input.target) || !PrepareSurfaceCaptureLighting(core, ReadPart<ShadowSettings>(context), input.atmosphere)) {
         return false;
     }
-    const auto candidates = CollectCaptureCandidates(context, false);
+    const auto candidates = CollectCaptureCandidates(core, false);
 
     std::vector<VisibleCaptureItem> visible;
-    DrawSurfaceCapture(context, input, camera, {excludedIndices, candidates, visible, nullptr});
-    context.commands.SetRenderTarget({}, context.resources);
+    DrawSurfaceCapture(parts, input, camera, {excludedIndices, candidates, visible, nullptr});
+    core.Commands().SetRenderTarget({}, core.Resources());
     return true;
 }
 

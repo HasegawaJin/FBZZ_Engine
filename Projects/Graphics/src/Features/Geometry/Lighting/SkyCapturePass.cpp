@@ -158,7 +158,7 @@ void ExecuteSkyCapturePass(const RenderViewInputs& ctx, bool animateCloudSetting
     for (uint32_t face = 0; face < CUBEMAP_FACE_BASES.size(); ++face) {
         // 大気ドームと雲に同じ捕捉面の定数を渡す。雲は実カメラの位置も使う。
         const auto faceFrame = MakeCubemapFaceFrame(capturePosition, face, projection, CAPTURE_NEAR, captureFar);
-        DrawSkyCubemapFace(ctx, sky.skyEnvCubeRT, face, faceFrame);
+        DrawSkyCubemapFace(ViewCore{ctx}, sky.skyEnvCubeRT, face, faceFrame);
         if (captureClouds) {
             DrawSkyCaptureClouds(ctx);
         }

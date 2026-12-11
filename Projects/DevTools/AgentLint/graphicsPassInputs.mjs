@@ -27,12 +27,14 @@ const VIEW_INPUTS_INCLUDE_ALLOWED = [
     { file: 'Projects/Graphics/src/Features/Geometry/Animation/BakedBoneReplay.cpp', reason: '骨パレットの生成 (ExecuteBoneReplay) はパスではなく、フレームの準備中に入力全体 (資源の管理器・デバイスの問い合わせ) を受け取る公開関数。' },
 ];
 
-/** @brief IRenderPass を直接継承してよいクラス。移せない理由を書く。 */
+/**
+ * @brief IRenderPass を直接継承してよいクラス。移せない理由を書く。
+ * @note 残っているのは、パスの基底 (RenderPassWith) と、読む部品を持たない橋・汎用パスだけ。描画パスはすべて RenderPassWith で書く (最後の AuxiliaryViewPass も 2026-12-12 に移した)。
+ */
 const DIRECT_IRENDERPASS_ALLOWED = [
     { name: 'RenderPassWith', reason: 'RenderPassWith<Self> 自身 (Graphics 版と Engine 版)。IRenderPass の契約を Plan / Inputs へ橋渡しする基底クラスで、新しいパスはこれを継承する。' },
     { name: 'HostPass', reason: 'Engine のパス列 (scene::RenderPipeline) を 1 つのパスとして Graphics のグラフへ載せる橋。読む部品を持たない。' },
     { name: 'LambdaPass', reason: 'ラムダを渡して作る登録用の汎用パス。読む部品を持たない。' },
-    { name: 'AuxiliaryViewPass', reason: '撮影ごとに別の入力を作る補助関数 (RenderSceneFace・DrawCaptureSky など) が入力全体 (RenderViewInputs) を受け取るため、部品へ分けられない。' },
 ];
 
 const INCLUDE_PATTERN = /^[ \t]*#[ \t]*include[ \t]+[<"]([^>"]*RenderViewInputs\.hpp)[>"]/;
@@ -116,7 +118,7 @@ export function LintGraphicsPassInputs(repoPath, source) {
             'Do not add a *PassHandles type. Put a GPU resource in its owner (IGpuResourceOwner) or RenderViewResources, and a per-view value in the feature state (Render*State)'));
     }
     for (const v of FindDirectRenderPasses(repoPath, source)) {
-        findings.push(Finding('warn', 'pass-direct-irenderpass', v,
+        findings.push(Finding('error', 'pass-direct-irenderpass', v,
             `${v.name} inherits IRenderPass directly. Write new passes with RenderPassWith<Self> (Plan / Inputs). If it truly cannot move, add it to DIRECT_IRENDERPASS_ALLOWED in graphicsPassInputs.mjs with the reason`));
     }
     return findings;
@@ -133,7 +135,7 @@ function* WalkSources(directory) {
 /**
  * @brief 全ファイルを検査する。
  * @param[in] root リポジトリのルート。
- * @return {string[]} 違反の一覧 (1 件 1 行)。警告 (pass-direct-irenderpass) も含む。
+ * @return {string[]} 違反の一覧 (1 件 1 行)。
  */
 export function CheckPassInputsTree(root = REPO_ROOT) {
     const problems = [];

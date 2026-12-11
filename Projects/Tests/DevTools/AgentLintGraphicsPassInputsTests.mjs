@@ -46,17 +46,19 @@ test('a class that inherits IRenderPass directly is reported unless it is allowl
     assert.deepEqual(FindDirectRenderPasses(GRAPHICS_PASS, 'class ExamplePass final : public IRenderPass {\n').map(v => [v.line, v.name]), [[1, 'ExamplePass']]);
     assert.deepEqual(FindDirectRenderPasses(GRAPHICS_PASS, 'class FBZZ_GRAPHICS_API ExamplePass : public renderer::IRenderPass {\n').map(v => v.name), ['ExamplePass']);
     assert.deepEqual(FindDirectRenderPasses(GRAPHICS_PASS, 'class LambdaPass final : public IRenderPass {\n'), []);
+    assert.deepEqual(FindDirectRenderPasses(GRAPHICS_PASS, 'class AuxiliaryViewPass final : public IRenderPass {\n').map(v => v.name), ['AuxiliaryViewPass'],
+        'AuxiliaryViewPass は RenderPassWith へ移したので、許可表に無い');
     assert.deepEqual(FindDirectRenderPasses(GRAPHICS_PASS, 'class ExamplePass final : public RenderPassWith<ExamplePass> {\n'), []);
 });
 
-test('lint reports the include and handle rules as errors and the direct inheritance as a warning', () => {
+test('lint reports the include, handle and direct inheritance rules as errors', () => {
     const header = '/// @file    ExamplePass.hpp\n/// @brief   例。\n/// @author  Hasegawa Jin\n/// @date    2026-12-07\n';
     const source = `${header}#pragma once\n${INCLUDE}struct ExamplePassHandles {};\nclass ExamplePass final : public IRenderPass {};\n`;
     const findings = LintContent(GRAPHICS_PASS.replace('.cpp', '.hpp'), source);
     const pick = rule => findings.filter(finding => finding.rule === rule).map(({ severity, line }) => [severity, line]);
     assert.deepEqual(pick('pass-view-inputs-include'), [['error', 6]]);
     assert.deepEqual(pick('pass-handles-type'), [['error', 7]]);
-    assert.deepEqual(pick('pass-direct-irenderpass'), [['warn', 8]]);
+    assert.deepEqual(pick('pass-direct-irenderpass'), [['error', 8]]);
 });
 
 test('the source tree has no violations', () => {

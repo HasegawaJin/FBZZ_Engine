@@ -6,7 +6,7 @@
 
 #include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
 #include <Graphics/Features/PostProcess/PostProcessResources.hpp>
-#include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Frame/Passes/ViewCore.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/RHI/Resources/Format.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
@@ -41,11 +41,13 @@ namespace fbzz::renderer {
 }
 
 /// @brief 既に束縛した捕捉先へ、このカメラから見える空を描く。
-inline void DrawCaptureSky(const RenderViewInputs& context, const PerFrameCB& frame)
+/// @param[in] core 撮影する側のビューの共通部分 (記録・資源・空と照明の定数の持ち主を読む)。
+/// @param[in] frame この面のカメラ定数。
+inline void DrawCaptureSky(const ViewCore& core, const PerFrameCB& frame)
 {
-    const auto& sky = ReadPart<SkyResources>(context);
-    auto& resources = context.resources;
-    auto& renderer = context.commands;
+    const auto& sky = core.Owner<SkyResources>();
+    auto& resources = core.Resources();
+    auto& renderer = core.Commands();
     // 球メッシュが無ければ描けない (呼び出し側は HasSkydome で確かめている)。
     if (!sky.skydomeMesh) {
         return;
@@ -60,19 +62,23 @@ inline void DrawCaptureSky(const RenderViewInputs& context, const PerFrameCB& fr
     draw.shader = sky.skydomeShader;
     draw.pipelineState = sky.skydomePSO;
     draw.constantBuffers[cb::CAMERA] = sky.skyCaptureFrameCB;
-    draw.constantBuffers[cb::LIGHT] = ReadPart<CommonRenderResources>(context).lightCB;
-    draw.constantBuffers[cb::POSTPROC] = ReadPart<PostProcessResources>(context).postprocCB;
+    draw.constantBuffers[cb::LIGHT] = core.Owner<CommonRenderResources>().lightCB;
+    draw.constantBuffers[cb::POSTPROC] = core.Owner<PostProcessResources>().postprocCB;
     draw.constantBuffers[cb::ATMOSPHERE] = sky.atmCB;
     renderer.Submit(draw, resources);
 }
 
 /// @brief 指定したキューブ面の mip 0 にスカイドームを描く。
-inline void DrawSkyCubemapFace(const RenderViewInputs& context, ResourceHandle<RenderTargetTag> target,
+/// @param[in] core 撮影する側のビューの共通部分。
+/// @param[in] target 描くキューブマップ。
+/// @param[in] faceIndex CUBEMAP_FACE_BASES の添字。
+/// @param[in] frame この面のカメラ定数。
+inline void DrawSkyCubemapFace(const ViewCore& core, ResourceHandle<RenderTargetTag> target,
                               uint32_t faceIndex, const PerFrameCB& frame)
 {
-    context.commands.SetRenderTargetFace(target, faceIndex, 0, context.resources);
-    context.commands.ClearDepth();
-    DrawCaptureSky(context, frame);
+    core.Commands().SetRenderTargetFace(target, faceIndex, 0, core.Resources());
+    core.Commands().ClearDepth();
+    DrawCaptureSky(core, frame);
 }
 
 } // namespace fbzz::renderer

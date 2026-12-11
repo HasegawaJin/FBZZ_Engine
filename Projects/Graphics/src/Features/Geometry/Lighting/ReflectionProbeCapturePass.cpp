@@ -56,15 +56,15 @@ constexpr float CAPTURE_FAR = 500.0f;
 
 namespace probe_capture_detail {
 
-std::vector<CaptureCandidate> CollectCaptureCandidates(const RenderViewInputs& context, bool auxiliary)
+std::vector<CaptureCandidate> CollectCaptureCandidates(const ViewCore& core, bool auxiliary)
 {
     // 撮影で描き得る物体とメッシュ項目の一覧 (候補) を、シーン入力から集める関数。視錐台での絞り込みは、面ごとに後で行う。
     // auxiliary が true のときはスキンメッシュ (骨で変形するメッシュ) も候補に入れる。
-    const auto& scene = SceneInput(context);
+    const auto& scene = SceneInput(core.PassInputs());
     std::vector<CaptureCandidate> candidates;
     for (const auto& object : scene.Objects()) {
         // 色を描けない物体、このビューに映らない物体、(補助ビューでないときの) スキンメッシュは候補にしない。
-        if ((!auxiliary && object.skinned) || !object.colorEligible || !MatchesView(context.cullingMask, object)) {
+        if ((!auxiliary && object.skinned) || !object.colorEligible || !MatchesView(core.CullingMask(), object)) {
             continue;
         }
         // 物体が持つメッシュ項目 (サブメッシュと材質の組) を 1 つずつ調べる。
@@ -173,7 +173,7 @@ struct CachedCaptureDraw {
     DrawCall draw; ///< ビューに依存しないコマンドの部分。
 };
 
-DrawCall PrepareCaptureDrawBindings(const RenderViewInputs& context, const CaptureDrawInputs& input)
+DrawCall PrepareCaptureDrawBindings(ResourceManager& resources, const CaptureDrawInputs& input)
 {
     // ビューに依存しない描画命令 (DrawCall) の部分を作る関数。頂点・インデックス・シェーダー・PSO・材質定数・テクスチャを束ねる。
     DrawCall draw;
@@ -183,7 +183,7 @@ DrawCall PrepareCaptureDrawBindings(const RenderViewInputs& context, const Captu
     draw.indexCount = input.indexCount;
     draw.shader = input.shader;
     // 材質のブレンド方式・両面・深度バイアスから PSO を取得する (すでにあれば再利用、無ければ作る)。
-    draw.pipelineState = GetOrCreateMaterialPSO(context.resources, input.blend,
+    draw.pipelineState = GetOrCreateMaterialPSO(resources, input.blend,
         input.doubleSided, input.depthBias, input.depthBiasSlope, renderer::MaterialFillMode::SOLID);
     draw.constantBuffers[cb::MATERIAL] = input.material;
     std::copy(input.textures.begin(), input.textures.end(), draw.textures.begin());
@@ -205,15 +205,16 @@ struct CaptureDrawCache final : IGpuResourceOwner {
     }
 };
 
-DrawCall ResolveStaticCaptureDraw(const RenderViewInputs& context, const CaptureDrawInputs& input,
+DrawCall ResolveStaticCaptureDraw(const ViewCore& core, const CaptureDrawInputs& input,
     const RenderObject& object, const RenderMeshGeometry& geometry)
 {
     // スキンしない物体 (静的) の描画命令を、キャッシュから取り出す、無ければ作ってキャッシュする関数。
     // 毎回作り直す手間を省くためのキャッシュで、材質の内容などが変わったら (入力が違えば) 作り直す。
     // キャッシュ本体は ResourceManager の寿命管理から取得する (ResourceManager が消えるとキャッシュも一緒に消える)。
-    auto& cache = context.resources.Lifetime().AcquireOwnedSystem<CaptureDrawCache>();
+    ResourceManager& resources = core.Resources();
+    auto& cache = resources.Lifetime().AcquireOwnedSystem<CaptureDrawCache>();
     // シェーダーのバージョンとシーンの世代が変わったら、古い命令はもう使えない可能性があるのでキャッシュを空にする。
-    const std::array revisions{context.resources.Shaders().Version(), SceneInput(context).sceneGeneration};
+    const std::array revisions{resources.Shaders().Version(), SceneInput(core.PassInputs()).sceneGeneration};
     if (cache.revisions != revisions) {
         cache.draws.clear();
         cache.revisions = revisions;
@@ -225,12 +226,12 @@ DrawCall ResolveStaticCaptureDraw(const RenderViewInputs& context, const Capture
     const uint64_t key = (entity * ::fbzz::util::FNV1A_64_PRIME) ^ geometry.sourceSubmesh;
     const auto found = cache.draws.find(key);
     if (found != cache.draws.end() && found->second.inputs == input
-        && context.resources.Get(found->second.draw.pipelineState)) {
+        && resources.Get(found->second.draw.pipelineState)) {
         return found->second.draw;
     }
 
     // キャッシュに無い、または入力が変わっていた場合は新しく作る。
-    auto draw = PrepareCaptureDrawBindings(context, input);
+    auto draw = PrepareCaptureDrawBindings(resources, input);
     // キャッシュが際限なく増えないよう、上限 (8192) を超えたら新規は登録しない。すでにあるキーの更新は許す。
     constexpr size_t MAX_CACHED_DRAWS = 8192;
     if (found != cache.draws.end() || cache.draws.size() < MAX_CACHED_DRAWS) {
@@ -239,13 +240,14 @@ DrawCall ResolveStaticCaptureDraw(const RenderViewInputs& context, const Capture
     return draw;
 }
 
-PreparedCaptureDraw PrepareCaptureDraw(const RenderViewInputs& ctx, const CaptureCandidate& candidate)
+PreparedCaptureDraw PrepareCaptureDraw(const GeometryDrawParts& parts, const CaptureCandidate& candidate)
 {
     // 1 つの候補の描画命令とオブジェクト定数を準備する関数。可視になった候補について、最初の 1 回だけ呼ばれる。
     const auto& object = *candidate.object;
     const auto& item = *candidate.mesh;
     const auto& material = *candidate.material;
-    const auto& common = ReadPart<CommonRenderResources>(ctx);
+    const ViewCore& core = parts.visibility.core;
+    const auto& common = core.Owner<CommonRenderResources>();
 
     PreparedCaptureDraw prepared{};
     prepared.constants = ObjectConstants(object);
@@ -258,7 +260,7 @@ PreparedCaptureDraw PrepareCaptureDraw(const RenderViewInputs& ctx, const Captur
         material.depthBias, material.depthBiasSlope};
     auto& draw = prepared.draw;
     // スキンメッシュは骨の動きで毎フレーム頂点が変わるのでキャッシュせず作り、静的な物体はキャッシュを使う。
-    draw = object.skinned ? PrepareCaptureDrawBindings(ctx, input) : ResolveStaticCaptureDraw(ctx, input, object, geometry);
+    draw = object.skinned ? PrepareCaptureDrawBindings(core.Resources(), input) : ResolveStaticCaptureDraw(core, input, object, geometry);
 
     // カメラ・物体・ライトの定数バッファーを割り当てる。中身は面ごと・物体ごとに書き換えて使い回す。
     draw.constantBuffers[cb::CAMERA] = common.frameCB;
@@ -269,13 +271,13 @@ PreparedCaptureDraw PrepareCaptureDraw(const RenderViewInputs& ctx, const Captur
         draw.constantBuffers[cb::SKINNING] = object.skinningPalette;
         BindGpuBonePalette(draw, object);
     }
-    BindProbeCaptureLightingResources(draw, GeometryDrawParts{ctx});
+    BindProbeCaptureLightingResources(draw, parts);
     return prepared;
 }
 
 } // namespace
 
-void RenderSceneFace(const RenderViewInputs& ctx, const CaptureFaceScene& scene)
+void RenderSceneFace(const GeometryDrawParts& parts, const CaptureFaceScene& scene)
 {
     const auto& probeObject = scene.probeObject;
     const auto& frame = scene.frame;
@@ -287,8 +289,10 @@ void RenderSceneFace(const RenderViewInputs& ctx, const CaptureFaceScene& scene)
     const auto excludedIndices = scene.excludedIndices;
     // 1 つの面ぶんの周辺メッシュを描く関数。見える物を選んで並べ、1 つずつ描く。インスタンス描画 (同じメッシュをまとめて描く方式) も、
     // 不透明の後・透明の前の位置で 1 回だけ差し込む。
-    const auto& common = ReadPart<CommonRenderResources>(ctx);
-    auto& resources = ctx.resources;
+    const ViewCore& core = parts.visibility.core;
+    const auto& common = core.Owner<CommonRenderResources>();
+    auto& resources = core.Resources();
+    auto& commands = core.Commands();
     const auto& position = frame.cameraPos;
     // この面のカメラ情報 (行列など) を定数バッファーへ書く。
     resources.Update(common.frameCB, &frame, sizeof(frame));
@@ -307,7 +311,7 @@ void RenderSceneFace(const RenderViewInputs& ctx, const CaptureFaceScene& scene)
         camera.m_near = CAPTURE_NEAR;
         camera.m_far = CAPTURE_FAR;
         camera.m_rotation = math::Quaternion::LookRotation(faceBasis.forward, faceBasis.up);
-        ExecuteInstanceCapture(ctx, surfaceCamera ? *surfaceCamera : camera, probeObject.resolution,
+        ExecuteInstanceCapture(core, surfaceCamera ? *surfaceCamera : camera, probeObject.resolution,
             probeObject.sourceIndex, probeObject.sourceGeneration, excludedIndices);
         resources.Update(common.frameCB, &frame, sizeof(frame));
         instancesDrawn = true;
@@ -321,9 +325,9 @@ void RenderSceneFace(const RenderViewInputs& ctx, const CaptureFaceScene& scene)
         }
         // キャッシュが無いときは、毎回準備して描く。
         if (!cache) {
-            const auto prepared = PrepareCaptureDraw(ctx, *entry.candidate);
+            const auto prepared = PrepareCaptureDraw(parts, *entry.candidate);
             resources.Update(common.objectCB, &prepared.constants, sizeof(prepared.constants));
-            ctx.commands.Submit(prepared.draw, resources);
+            commands.Submit(prepared.draw, resources);
             continue;
         }
 
@@ -332,11 +336,11 @@ void RenderSceneFace(const RenderViewInputs& ctx, const CaptureFaceScene& scene)
         auto& row = cache->rows[static_cast<size_t>(entry.candidate - candidates.data())];
         if (row == SIZE_MAX) {
             row = cache->commands.size();
-            cache->commands.push_back(PrepareCaptureDraw(ctx, *entry.candidate));
+            cache->commands.push_back(PrepareCaptureDraw(parts, *entry.candidate));
         }
         const auto& prepared = cache->commands[row];
         resources.Update(common.objectCB, &prepared.constants, sizeof(prepared.constants));
-        ctx.commands.Submit(prepared.draw, resources);
+        commands.Submit(prepared.draw, resources);
     }
     // 透明物が 1 つも無かったときも、インスタンス描画を最後に 1 回行う。
     if (!instancesDrawn) {
@@ -346,12 +350,12 @@ void RenderSceneFace(const RenderViewInputs& ctx, const CaptureFaceScene& scene)
 
 } // namespace probe_capture_detail
 
-bool PrepareProbeCaptureShadowConstants(const RenderViewInputs& ctx)
+bool PrepareProbeCaptureShadowConstants(const ViewCore& core, const ShadowSettings& shadowSettings)
 {
     // 撮影用の影の定数バッファーを用意する関数。撮影はメインカメラの影 (カスケードなど) を使えないので、影を無効にした値を書く。
     // バッファーが無い・小さい場合は false を返して撮影を諦める。
-    const auto& probe = ReadPart<ProbeCaptureResources>(ctx);
-    auto& resources = ctx.resources;
+    const auto& probe = core.Owner<ProbeCaptureResources>();
+    auto& resources = core.Resources();
     const auto* shadowBuffer = resources.Get(probe.reflectionProbeCaptureShadowCB);
     if (!shadowBuffer || shadowBuffer->GetSize() < sizeof(ShadowConstantsCB)) {
         return false;
@@ -363,10 +367,10 @@ bool PrepareProbeCaptureShadowConstants(const RenderViewInputs& ctx)
 
     // ワールド空間の雲影と光源の形状を保持し、メインビューのアトラスを参照する設定を外す。
     // 通常の影定数を作り、メインビューの影アトラス (影をまとめたテクスチャ) に依存する部分だけを無効化する。
-    auto shadow = MakeShadowConstants(ViewCore{ctx}, ReadPart<ShadowSettings>(ctx));
+    auto shadow = MakeShadowConstants(core, shadowSettings);
     shadow.shadowStrength = 0.0f;
     shadow.cascadeDebugView = 0;
-    auto punctual = MakePunctualShadowConstants(ViewCore{ctx}, ReadPart<ShadowSettings>(ctx));
+    auto punctual = MakePunctualShadowConstants(core, shadowSettings);
     punctual.punctualShadowCount = 0;
     punctual.lightCookieCount = 0;
     // 点光源・スポットライトの影スロット番号を -1 (影なし) にする。
@@ -388,9 +392,12 @@ bool CaptureReflectionProbe(const RenderViewInputs& ctx, const RenderReflectionP
 {
     // リフレクションプローブ 1 つぶんを撮影する関数。空 (と、必要なら周辺メッシュ) を 6 面へ描き、拡散用・鏡面用の IBL テクスチャへ畳み込む。
     // IBL は、空や周囲の光を事前に処理したテクスチャを使い、環境光と反射を安く計算する方式。
-    const auto& common = ReadPart<CommonRenderResources>(ctx);
-    auto& resources = ctx.resources;
-    if (input.captureScene && !PrepareProbeCaptureShadowConstants(ctx)) {
+    // 撮影の補助関数は部品だけを読む。入口のここで 1 回だけ部品の束を作る。
+    const GeometryDrawParts parts{ctx};
+    const ViewCore& core = parts.visibility.core;
+    const auto& common = core.Owner<CommonRenderResources>();
+    auto& resources = core.Resources();
+    if (input.captureScene && !PrepareProbeCaptureShadowConstants(core, ReadPart<ShadowSettings>(ctx))) {
         return false;
     }
     // 撮影で使う定数 (ライト・ポストプロセス・大気) を書く。露出 (exposure) は 1 に固定する。
@@ -405,16 +412,16 @@ bool CaptureReflectionProbe(const RenderViewInputs& ctx, const RenderReflectionP
     std::vector<CaptureCandidate> candidates;
     std::vector<VisibleCaptureItem> visible;
     if (input.captureScene) {
-        candidates = CollectCaptureCandidates(ctx, false);
+        candidates = CollectCaptureCandidates(core, false);
     }
     CaptureCommandCache cache(candidates.size());
 
     // キューブの 6 面を順に描く。空を先に描き、周辺メッシュを撮る設定ならその上へ重ねる。
     for (uint32_t face = 0; face < CUBEMAP_FACE_BASES.size(); ++face) {
         const auto frame = MakeCubemapFaceFrame(input.position, face, projection, CAPTURE_NEAR, CAPTURE_FAR);
-        DrawSkyCubemapFace(ctx, input.target, face, frame);
+        DrawSkyCubemapFace(core, input.target, face, frame);
         if (input.captureScene) {
-            RenderSceneFace(ctx, {input, frame, CUBEMAP_FACE_BASES[face], candidates, visible, &cache});
+            RenderSceneFace(parts, {input, frame, CUBEMAP_FACE_BASES[face], candidates, visible, &cache});
         }
     }
     ctx.commands.SetRenderTarget({}, resources);

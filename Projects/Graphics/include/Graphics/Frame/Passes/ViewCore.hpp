@@ -12,6 +12,7 @@
 namespace fbzz::renderer {
 
 struct ViewVisibility;
+class CaptureView;
 
 /// @brief RenderViewInputs のうち、全パスが共通で使う部分だけを読む窓口。値は持たず、元の入力を指すだけ。
 /// @note 持ち主は RenderPassWith の呼び出しの間だけ生きる呼び出し側。パスは ViewCore を保存しない。
@@ -55,6 +56,12 @@ public:
     [[nodiscard]] const T& Owner() const { return m_ctx.resources.Lifetime().template AcquireOwnedSystem<T>(); }
     /// @return 可視性の判定 (遮蔽・視錐台・距離) と描画の束ねが読む部品への参照の束。定義は ViewVisibility.hpp (使うときはそれを include する)。
     [[nodiscard]] ViewVisibility Visibility() const;
+    /// @brief このビューの入力から、別カメラで撮影する入れ子のビュー (撮影の入力) を作る。定義は CaptureView.hpp (使うときはそれを include する)。
+    /// @param[in] camera 撮影のカメラ。
+    /// @param[in] options 出力先・論理名の対応表・面撮影の b8 を引き継ぐか。
+    /// @return 撮影の入力を閉じ込めた窓口。このビューの入力より短く生きること。
+    /// @note 入れ子の描画 (撮影の中で配置物を描く ExecuteInstanceCapture など) だけが使う。撮影の入力も部品としてだけ読める。
+    [[nodiscard]] CaptureView Capture(const Camera& camera, const CaptureInputsOptions& options) const;
 
 private:
     const RenderViewInputs& m_ctx; ///< 読み取り元の入力。非所有。
