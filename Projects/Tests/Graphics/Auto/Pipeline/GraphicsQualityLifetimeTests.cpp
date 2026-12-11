@@ -640,7 +640,7 @@ TEST_F(GraphicsQualityShaderTest, TaaResourcesAreLazyRetiredAndRecreatedWithoutO
     EXPECT_FALSE(view.taa.ColorA().IsValid());
     EXPECT_FALSE(view.taa.ColorB().IsValid());
 }
-/// @brief サンプリングする HDR 合成資源は遅延作成し、モード切り替え時に以前の履歴を拒否する。
+/// @brief サンプリングする HDR 合成資源の色面の数は設定から決め (実体はグラフが所有する)、モード切り替え時に以前の履歴を拒否する。
 TEST_F(GraphicsQualityShaderTest, SampledHdrCompositeIsLazyAndSwitchingModesRejectsOldHistory)
 {
     auto& rendering = m_resources->Lifetime().AcquireOwnedSystem<renderer::RenderResources>();
@@ -651,22 +651,19 @@ TEST_F(GraphicsQualityShaderTest, SampledHdrCompositeIsLazyAndSwitchingModesReje
     settings.taa.enabled = true;
     settings.postProcess.fxaaEnabled = false;
     ASSERT_TRUE(rendering.PrepareView(view, *m_bundle.renderer, m_output, settings));
-    EXPECT_EQ(m_resources->Get(view.ldr)->GetColorCount(), 2u);
-    const auto hdr = view.hdr, sampledLdr = view.ldr;
+    EXPECT_EQ(view.ldrColorCount, 2u);
     view.taa.valid = view.taa.provider.valid = true;
     settings.clustered.forceAllLights = true;
     ASSERT_TRUE(rendering.PrepareView(view, *m_bundle.renderer, m_output, settings));
-    EXPECT_EQ(m_resources->Get(view.ldr)->GetColorCount(), 1u);
-    EXPECT_EQ(m_resources->Get(sampledLdr), nullptr);
-    EXPECT_EQ(view.hdr, hdr);
+    EXPECT_EQ(view.ldrColorCount, 1u);
     EXPECT_FALSE(view.taa.valid);
     EXPECT_FALSE(view.taa.provider.valid);
     settings.clustered.forceAllLights = false;
     ASSERT_TRUE(rendering.PrepareView(view, *m_bundle.renderer, m_output, settings));
-    EXPECT_EQ(m_resources->Get(view.ldr)->GetColorCount(), 2u);
+    EXPECT_EQ(view.ldrColorCount, 2u);
     settings.taa.enabled = false;
     ASSERT_TRUE(rendering.PrepareView(view, *m_bundle.renderer, m_output, settings));
-    EXPECT_EQ(m_resources->Get(view.ldr)->GetColorCount(), 1u);
+    EXPECT_EQ(view.ldrColorCount, 1u);
     EXPECT_FALSE(view.taa.ColorA().IsValid());
 }
 /// @brief 資源管理者を交互に使い、一方をリセットしても地形を描画する。
@@ -1037,17 +1034,18 @@ TEST_F(GraphicsQualityShaderTest, MotionBlurRemovesRasterJitterAndPreservesCamer
         ASSERT_TRUE(output);
         postProcessRes.motionBlurShader = m_resources->Shaders().Load(path.generic_string());
     }
-    view.motionBlurResult = m_resources->RenderTargets().CreateComputeTexture(8,8);
+    const auto motionBlurResult = m_resources->RenderTargets().CreateComputeTexture(8,8); // 実体はグラフの一時資源。ここでは論理名へ束縛して渡す。
     r::RenderSettings settings;
     settings.motionBlur.enabled = true;
     r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u}};
     context.viewResources = &viewRes;
     context.width = context.height = 8;
     context.resourceRegistry.BindTarget("HDR", hdr);
+    context.resourceRegistry.BindTexture("MotionBlurResult", motionBlurResult);
     m_data.motionBlurStrength = 1;
     m_data.motionBlurSamples = 32;
     m_data.screenWidth = m_data.screenHeight = 8;
-    ASSERT_TRUE(texture && copy && hdr && postProcessRes.motionBlurShader && view.motionBlurResult);
+    ASSERT_TRUE(texture && copy && hdr && postProcessRes.motionBlurShader && motionBlurResult);
 
     for (auto projection : {r::ProjectionMode::Perspective, r::ProjectionMode::Orthographic})
     for (bool moving : {false, true}) for (float jitter : {-0.375f, 0.0f, 0.375f}) {
@@ -1070,7 +1068,7 @@ TEST_F(GraphicsQualityShaderTest, MotionBlurRemovesRasterJitterAndPreservesCamer
         m_bundle.renderer->Submit(draw, *m_resources);
         RunMotionBlurOnce(context, view, false);
         m_bundle.renderer->SetRenderTarget(m_output, *m_resources);
-        draw.textures[5] = view.motionBlurResult;
+        draw.textures[5] = motionBlurResult;
         m_bundle.renderer->Submit(draw, *m_resources);
         End();
         if (moving) {
@@ -1096,7 +1094,7 @@ TEST_F(GraphicsQualityShaderTest, MotionBlurIgnoresOldVelocityUntilTheCurrentVie
         = m_resources->Shaders().Load("Assets/Shaders/PostProcess/Motion/MotionBlur.cs.hlsl");
     r::RenderViewResources view;
     view.advancedGraphicsCB = m_advanced;
-    view.motionBlurResult = m_resources->RenderTargets().CreateComputeTexture(8,8);
+    const auto motionBlurResult = m_resources->RenderTargets().CreateComputeTexture(8,8); // 実体はグラフの一時資源。ここでは論理名へ束縛して渡す。
     r::RenderSettings settings;
     settings.motionBlur.enabled = true;
     r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u}};
@@ -1104,6 +1102,7 @@ TEST_F(GraphicsQualityShaderTest, MotionBlurIgnoresOldVelocityUntilTheCurrentVie
     context.width = context.height = 8;
     context.resourceRegistry.BindTarget("HDR", hdr);
     context.resourceRegistry.BindTarget("Velocity", velocity);
+    context.resourceRegistry.BindTexture("MotionBlurResult", motionBlurResult);
     m_data.motionBlurStrength = 1;
     m_data.motionBlurSamples = 32;
     m_data.screenWidth = m_data.screenHeight = 8;
@@ -1120,7 +1119,7 @@ TEST_F(GraphicsQualityShaderTest, MotionBlurIgnoresOldVelocityUntilTheCurrentVie
         m_bundle.renderer->Submit(draw, *m_resources);
         RunMotionBlurOnce(context, view, true);
         m_bundle.renderer->SetRenderTarget(m_output, *m_resources);
-        draw.textures[5] = view.motionBlurResult;
+        draw.textures[5] = motionBlurResult;
         m_bundle.renderer->Submit(draw, *m_resources);
         End();
         const auto color = Read();
@@ -1217,12 +1216,6 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphDescribesAllocatedTargetsForSampledLi
         if (!rendering.PrepareView(view, *m_bundle.renderer, m_output, settings)) {
             return {};
         }
-        const auto* colorTarget = m_resources->Get(view.ldr);
-        const auto* volumeTexture = m_resources->Get(view.volumetricRaw);
-        if (!colorTarget || !volumeTexture) {
-            return {};
-        }
-
         rendering.PrepareViewResources(view);
         r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u}};
         r::RenderPassOutputs outputs;
@@ -1241,6 +1234,12 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphDescribesAllocatedTargetsForSampledLi
         const bool executed = view.pipeline.Execute(context, outputs);
         End();
         if (!executed) {
+            return {};
+        }
+        // LDR と体積光の実体はグラフが所有する。計画のあとに論理名で引く。
+        const auto* colorTarget = m_resources->Get(view.pipeline.Transients().FindTarget("LDR"));
+        const auto* volumeTexture = m_resources->Get(view.pipeline.Transients().FindTexture("VolumetricRaw"));
+        if (!colorTarget || !volumeTexture) {
             return {};
         }
         const auto& lifetimes = view.pipeline.LastReport().lifetimes;
@@ -1488,6 +1487,9 @@ TEST_F(GraphicsQualityShaderTest, AutoExposureResumesAtCurrentBrightnessAfterSet
     postProcessRes.exposureAverageCS = m_resources->Shaders().Load("Assets/Shaders/PostProcess/Color/ExposureAverage.cs.hlsl");
     postProcessRes.exposureCB = m_resources->Buffers().CreateConstant(sizeof(r::AutoExposureCB));
     ASSERT_TRUE(postProcessRes.exposureHistogramCS && postProcessRes.exposureAverageCS && postProcessRes.exposureCB);
+    // HDR はグラフが所有する資源でビューには無い。このテストはグラフを通さないので、論理名へ束縛する描画先を自前で作る。
+    const auto hdr = m_resources->RenderTargets().Create(8, 8, r::CameraDepthTargetDesc(1));
+    ASSERT_TRUE(hdr.IsValid());
     for (bool overrideDisable : {false, true}) {
         auto& view = rendering.View(overrideDisable ? 93 : 92);
         for (uint32_t step = 0; step < 3; ++step) {
@@ -1500,9 +1502,9 @@ TEST_F(GraphicsQualityShaderTest, AutoExposureResumesAtCurrentBrightnessAfterSet
             r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u}};
             context.width = context.height = 8;
             context.viewResources = &view;
-            context.resourceRegistry.BindTarget("HDR", view.hdr);
+            context.resourceRegistry.BindTarget("HDR", hdr);
             Begin();
-            m_bundle.renderer->SetRenderTarget(view.hdr, *m_resources);
+            m_bundle.renderer->SetRenderTarget(hdr, *m_resources);
             const float brightness = step == 0 ? 0.25f : 4.0f;
             m_bundle.renderer->Clear({brightness,brightness,brightness,1});
             if (settings.autoExposure.enabled && settings.IsPassEnabled("AutoExposure")) {

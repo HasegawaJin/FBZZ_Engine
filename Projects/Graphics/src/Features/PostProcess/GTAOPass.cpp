@@ -38,7 +38,7 @@ void GTAOPass::Run(PassResources&, const Inputs& in, RenderPassOutputs&)
     // 設定で無効、シェーダーや作業用・結果用テクスチャ、GBuffer が無いときは何もしない。
     if (!gtao.enabled ||
         !post.gtaoShader.IsValid()     || !post.gtaoBlurShader.IsValid() ||
-        !view.gtaoRaw.IsValid()        || !res.Texture(resname::GTAO_RESULT).IsValid()       ||
+        !res.Texture(resname::GTAO_RAW).IsValid() || !res.Texture(resname::GTAO_RESULT).IsValid() ||
         !res.Target(resname::GBUFFER).IsValid()) {
         return;
     }
@@ -76,7 +76,7 @@ void GTAOPass::Run(PassResources&, const Inputs& in, RenderPassOutputs&)
     // t7: Depth
     gtaoDC.srvInputs[srv::DEPTH]      = resources.RenderTargets().GetDepthTexture(res.Target(resname::GBUFFER));
     // u6: UAV_GTAO_RAW
-    gtaoDC.uavOutputs[uav::GTAO_RAW]     = view.gtaoRaw;
+    gtaoDC.uavOutputs[uav::GTAO_RAW]     = res.Texture(resname::GTAO_RAW);
     // 結果は縦横半分の解像度。1 グループは 8x8 スレッドで、(n + 7) / 8 は切り上げ割り算。
     gtaoDC.dispatchX         = (width  / 2 + 7) / 8;
     gtaoDC.dispatchY         = (height / 2 + 7) / 8;
@@ -95,7 +95,7 @@ void GTAOPass::Run(PassResources&, const Inputs& in, RenderPassOutputs&)
     blurDC.constantBuffers[cb::CAMERA] = in.common.frameCB;
     blurDC.srvInputs[srv::DEPTH]      = resources.RenderTargets().GetDepthTexture(res.Target(resname::GBUFFER));
     // t23: TEX_GTAO (raw)
-    blurDC.srvInputs[srv::GTAO]     = view.gtaoRaw;
+    blurDC.srvInputs[srv::GTAO]     = res.Texture(resname::GTAO_RAW);
     // u7: UAV_GTAO_BLUR
     blurDC.uavOutputs[uav::GTAO_BLUR]     = res.Texture(resname::GTAO_RESULT);
     blurDC.dispatchX         = (width  / 2 + 7) / 8;
@@ -116,7 +116,8 @@ void GTAOPass::Setup(PassBuilder& builder, const Plan&) const
     // レンダーグラフへの申告: GBuffer を読み、GTAO_RESULT へ書く。
     // HDR は申告しない。GBuffer の法線と深度だけから作るので、本描画前の
     // HDR へ依存を張ると偽の順序制約になる。
-    builder.Read(resname::GBUFFER).Write(resname::GTAO_RESULT);
+    // GTAO_RAW (ぼかし前) と GTAO_RESULT は一時資源で、このパスの間だけ生きる。
+    builder.Read(resname::GBUFFER).Write(resname::GTAO_RAW).Write(resname::GTAO_RESULT);
 }
 
 bool GTAOPass::IsEnabled(const Plan& plan) const

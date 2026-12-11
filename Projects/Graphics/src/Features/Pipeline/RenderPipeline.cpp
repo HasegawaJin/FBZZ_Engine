@@ -5,6 +5,7 @@
 #include "Graphics/Features/Pipeline/RenderPipeline.hpp"
 #include <Graphics/Frame/Capture/RenderPassCapture.hpp>
 #include <Graphics/Frame/Culling/GpuHiZ.hpp>
+#include <Graphics/Frame/RenderGraph/RenderGraphPacking.hpp>
 #include <Graphics/Frame/View/RenderPassNames.hpp>
 #include <Graphics/Features/Geometry/ViewOcclusion.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
@@ -40,6 +41,27 @@ const char* InternRenderPassProfileName(std::string_view name)
     return it->c_str();
 }
 
+/// 資源の形から、ヒープへ置く大きさ・位置の単位・ヒープの種類をデバイスへ問い合わせる。答えられなければ GPU を使わない見積もりに倒す。
+renderer::RenderGraphAllocationInfo QueryAllocation(renderer::ResourceManager& resources, const renderer::RenderGraphResourceDesc& desc)
+{
+    PlacedAllocationInfo info;
+    if (desc.kind == renderer::RenderGraphResourceKind::RenderTarget) {
+        RenderTargetDesc target;
+        target.colorCount = desc.colorCount;
+        target.format = desc.format;
+        target.withDepth = desc.withDepth;
+        target.reversedZ = desc.reversedZ;
+        target.withStencil = desc.withStencil;
+        info = resources.RenderTargets().QueryRenderTargetAllocation(desc.width, desc.height, target);
+    } else if (desc.kind == renderer::RenderGraphResourceKind::Texture) {
+        info = resources.RenderTargets().QueryComputeTextureAllocation(desc.width, desc.height);
+    }
+    if (info.sizeBytes == 0) {
+        return renderer::EstimateAllocation(desc);
+    }
+    return renderer::RenderGraphAllocationInfo{info.sizeBytes, info.alignment, static_cast<uint32_t>(info.kind)};
+}
+
 } // namespace
 
 const RenderEnvironmentInput& RenderPassInputs::Environment() const
@@ -57,6 +79,7 @@ void RenderPipeline::BeginBuild()
     m_entries.clear();
     m_resources.clear();
     m_outputs.clear();
+    m_afterPlanHook = {};
     m_graph.Blackboard().Clear();
     m_gpuBegin = {};
     m_gpuEnd = {};
@@ -87,7 +110,28 @@ void RenderPipeline::DeclareTarget(std::string_view name,
     // 描画先 (レンダーターゲット) をグラフへ申告する。確保はせず、名前とハンドルの対応だけを預かる。
     // 確保はしない。実体は呼び出し側 (ViewRenderTargets) が持ち、ここは «その名前が
     // どれを指すか» を申告と一緒に預かるだけ。記述の変更検出は Execute() の指紋が行う。
+    desc.owned = false;
     m_resources.push_back({ std::string(name), desc, handle, {} });
+}
+
+void RenderPipeline::DeclareTransientTarget(std::string_view name, renderer::RenderGraphResourceDesc desc)
+{
+    // グラフが所有する一時の描画先を申告する。実体 (ハンドル) は持たず、計画が置き場所を決めたあとに TransientResources が作る。
+    desc.kind = renderer::RenderGraphResourceKind::RenderTarget;
+    desc.owned = true;
+    desc.transient = true;
+    m_resources.push_back({ std::string(name), desc, {}, {} });
+}
+
+void RenderPipeline::DeclareTransientTexture(std::string_view name, renderer::RenderGraphResourceDesc desc)
+{
+    // グラフが所有する一時の Compute 用テクスチャを申告する。形式は Compute 用の 2D テクスチャに固定 (RGBA16F)。
+    desc.kind = renderer::RenderGraphResourceKind::Texture;
+    desc.format = renderer::Format::RGBA16F;
+    desc.colorCount = 1;
+    desc.owned = true;
+    desc.transient = true;
+    m_resources.push_back({ std::string(name), desc, {}, {} });
 }
 
 void RenderPipeline::DeclareTexture(std::string_view name,
@@ -104,6 +148,7 @@ void RenderPipeline::DeclareBuffer(std::string_view name,
 {
     // 通常のバッファ (GPU が読むデータの置き場) をグラフへ申告する。種類はバッファに固定する。
     desc.kind = renderer::RenderGraphResourceKind::Buffer;
+    desc.owned = false;
     m_resources.push_back({ std::string(name), desc, {}, {}, handle });
 }
 
@@ -121,6 +166,7 @@ void RenderPipeline::DeclareStructuredBuffer(std::string_view name,
 {
     // 構造化バッファ (同じ形の要素が並んだ GPU のバッファ) をグラフへ申告する。
     desc.kind = renderer::RenderGraphResourceKind::Buffer;
+    desc.owned = false;
     m_resources.push_back({ std::string(name), desc, {}, {}, {}, handle });
 }
 
@@ -131,6 +177,7 @@ void RenderPipeline::DeclareAccelerationStructure(std::string_view name,
     // レイトレーシング用の加速構造 (光線と物の当たりを高速に調べる空間の索引) をグラフへ申告する。使い回し (エイリアス) は禁止する。
     desc.kind = renderer::RenderGraphResourceKind::AccelerationStructure;
     desc.allowAliasing = false;
+    desc.owned = false;
     m_resources.push_back({ std::string(name), desc, {}, {}, {}, {}, handle });
 }
 
@@ -139,6 +186,7 @@ void RenderPipeline::BindDeclaredResources(RenderViewInputs& ctx) const
     // 申告された資源の名前を、パスが名前から取り出せる登録簿 (resourceRegistry) へ登録する。
     // 呼ばれる時期: パスの実行前、毎フレーム。登録簿は毎回、申告から作り直す。
     // 登録簿はこのフレームの宣言から «導かれる» もの。別に持ち回らない。
+    // 一時資源の実体は計画のあとで束縛する (Execute)。ここで束縛するのは、呼び出し側が実体を持つ資源だけ。
     ctx.resourceRegistry.Clear();
     for (const auto& resource : m_resources) {
         if (resource.target.IsValid()) {
@@ -217,6 +265,9 @@ void RenderPipeline::ReleaseViewResources(renderer::ResourceManager& resources)
     // 毒用の RT は呼び出し元 (ReleaseViewRenderTargets) がこの直後に RenderPipeline ごと
     // 作り直すので、ここで返さないとハンドルを握ったまま消える。
     m_bindingPoisonRT.Release(resources);
+    // 一時資源 (ヒープに置いた中間テクスチャ) も返す。実体が無くなるので、次の Execute は必ず計画から作り直す。
+    m_transients.Release(resources);
+    m_planValid = false;
 }
 
 std::vector<size_t> RenderPipeline::CollectEnabledSetups(RenderViewInputs& ctx)
@@ -400,7 +451,7 @@ void RenderPipeline::GraphFingerprint::MixResource(
     // 型ごとの大きさでそのまま混ぜる。順序を変えると指紋が変わるので、宣言の順に並べる。
     const auto mix = [this](const auto&... values) { (MixBytes(&values, sizeof(values)), ...); };
     mix(desc.kind, desc.width, desc.height, desc.format, desc.colorCount, desc.withDepth, desc.external, desc.transient,
-        desc.byteSize, desc.stride, desc.allowAliasing);
+        desc.byteSize, desc.stride, desc.allowAliasing, desc.withStencil, desc.reversedZ, desc.owned);
 }
 
 void RenderPipeline::GraphFingerprint::MixOutput(std::string_view name)
@@ -501,7 +552,8 @@ void RenderPipeline::BuildGraph(const std::vector<size_t>& enabled)
     m_graph.Planner().SetDebugLogHook([](const char* msg) { FBZZ_LOG_ERROR("%s", msg); });
 }
 
-bool RenderPipeline::PlanGraphIfChanged(const std::vector<size_t>& enabledNow, uint64_t fingerprint, bool topologyChanged)
+bool RenderPipeline::PlanGraphIfChanged(const std::vector<size_t>& enabledNow, uint64_t fingerprint, bool topologyChanged,
+                                        renderer::ResourceManager& resources)
 {
     // 構成が変わったときだけ、グラフを作り直して依存の解析 (Plan) をやり直す。成功なら true。
     auto& graph = m_graph;
@@ -510,7 +562,13 @@ bool RenderPipeline::PlanGraphIfChanged(const std::vector<size_t>& enabledNow, u
         // 失敗 (循環した依存や、書き手の無い資源) したら、有効なパスを全部ログに出して終了する。
         if (topologyChanged) {
             BuildGraph(enabledNow);
-            if (!graph.Plan()) {
+            // 資源の置く大きさはデバイスにしか分からない (テクスチャのタイル配置で、画素数から見積もった値より大きくなる)。計画のあいだだけ問い合わせる。
+            graph.Planner().SetAllocationFn([&resources](const renderer::RenderGraphResourceDesc& desc) {
+                return QueryAllocation(resources, desc);
+            });
+            const bool planned = graph.Plan();
+            graph.Planner().SetAllocationFn({});
+            if (!planned) {
                 m_planValid = false;
                 // どのパスが有効か・カリングされたかを出力して依存関係の問題を特定する
                 FBZZ_LOG_ERROR("RenderGraph::Plan() failed — dependency cycle or missing resource writer.");
@@ -522,6 +580,8 @@ bool RenderPipeline::PlanGraphIfChanged(const std::vector<size_t>& enabledNow, u
                 return false;
             }
             m_planValid = true;
+            // 計画が決めた置き場所へ、一時資源の実体を揃える (配置が前回と同じなら何もしない)。
+            m_transients.Reconcile(resources, graph.GetLastReport());
             // 構成が変わったときだけ作る。毎フレーム作ると文字列連結が乗るうえ、
             // 差分を見たいのは «変わった瞬間» だけ。
             m_lastPlanDescription = graph.DescribeLastPlan();
@@ -623,8 +683,13 @@ bool RenderPipeline::Execute(RenderViewInputs& ctx, RenderPassOutputs& out, Rend
         || fingerprint != m_lastGraphFingerprint;
 
     auto& graph = m_graph;
-    if (!PlanGraphIfChanged(enabledNow, fingerprint, topologyChanged)) {
+    if (!PlanGraphIfChanged(enabledNow, fingerprint, topologyChanged, ctx.resources)) {
         return false;
+    }
+    // 一時資源の実体を、論理名の束縛と、パスの入力へ配る (登録簿は毎フレーム作り直しているので、毎フレーム束縛する)。
+    m_transients.Bind(ctx.resourceRegistry);
+    if (m_afterPlanHook) {
+        m_afterPlanHook(ctx);
     }
 
     // 遮蔽データはこのフレームの実行順から再構築し、除外されたパスの結果を使わない。
@@ -655,6 +720,8 @@ bool RenderPipeline::Execute(RenderViewInputs& ctx, RenderPassOutputs& out, Rend
             const size_t index = enabledNow[passIndex];
             auto& pass = *m_entries[index];
             const auto& setup = m_setups[index];
+            // このパスが最初に使う一時資源を、使える状態にする (領域を共有していた別の資源から切り替わる)。
+            m_transients.ActivateBeforePass(passIndex, ctx.commands, ctx.resources);
             if (poisonBindings) {
                 ctx.commands.SetRenderTarget(poison, ctx.resources);
             }
@@ -672,6 +739,7 @@ bool RenderPipeline::Execute(RenderViewInputs& ctx, RenderPassOutputs& out, Rend
             ctx.passResources = nullptr;
         });
     }
+    m_transients.OnFrameRecorded();
     // GPU 計測を閉じて、フックを元に戻す。
     if (gpuViewAccepted) {
         gpuView->profiler.GpuProfEndRecordedView();

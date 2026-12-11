@@ -1,15 +1,17 @@
 /// @file    RenderGraphLifetimeTests.cpp
-/// @brief   リソース寿命の算出とエイリアスグループの割り当て規則を検証する。
+/// @brief   リソース寿命の算出と、ヒープ上の置き場所 (オフセット) の割り当て規則を検証する。
 /// @author  Hasegawa Jin
 /// @date    2026-09-10
-/// @note 寿命が重ならない同型資源だけを同じ alias group に入れる。
+/// @note 寿命が重ならない資源は、形が違ってもヒープの同じ領域を使い回す。
 /// @note lastPass == firstPass の資源は同じパスで生存しているため共有できない。
 #include <TestKit/TestKit.hpp>
 
 #include <Graphics/Frame/RenderGraph/RenderGraph.hpp>
+#include <Graphics/Frame/RenderGraph/RenderGraphPacking.hpp>
 
 #include <algorithm>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -67,6 +69,13 @@ const renderer::RenderGraphResourceLifetime* Find(const RG& graph, std::string_v
     return it == lifetimes.end() ? nullptr : &*it;
 }
 
+/// 2 つの資源がヒープ上で 1 バイトでも同じ場所を使うか。
+bool SharesSpace(const renderer::RenderGraphResourceLifetime& a, const renderer::RenderGraphResourceLifetime& b)
+{
+    return a.heapIndex == b.heapIndex && a.heapOffset < b.heapOffset + b.placedBytes &&
+           b.heapOffset < a.heapOffset + a.placedBytes;
+}
+
 } /// @note namespace
 
 class RenderGraphLifetimeTest : public testkit::Fixture {};
@@ -115,7 +124,7 @@ TEST_F(RenderGraphLifetimeTest, OmitsResourcesTouchedOnlyByCulledPasses)
 /// @brief Sorts lifetimes by first use then name.
 TEST_F(RenderGraphLifetimeTest, SortsLifetimesByFirstUseThenName)
 {
-    // 構成が同じときに異なる資源へ alias group が配られないよう順序を固定する。
+    // 構成が同じときに異なる資源へ置き場所が配られないよう順序を固定する。
     RG graph;
     graph.Declaration().DeclareResource("Zebra", TransientRT());
     graph.Declaration().DeclareResource("Alpha", TransientRT());
@@ -132,10 +141,10 @@ TEST_F(RenderGraphLifetimeTest, SortsLifetimesByFirstUseThenName)
     EXPECT_EQ(lifetimes[1].name, "Zebra");
 }
 
-/// @name エイリアス
+/// @name ヒープ上の置き場所
 
-/// @brief Shares one group between resources whose lifetimes do not overlap.
-TEST_F(RenderGraphLifetimeTest, SharesOneGroupBetweenResourcesWhoseLifetimesDoNotOverlap)
+/// @brief Shares one region between resources whose lifetimes do not overlap.
+TEST_F(RenderGraphLifetimeTest, SharesOneRegionBetweenResourcesWhoseLifetimesDoNotOverlap)
 {
     // Early は Middle で死に、Late は MakeLate で生まれる。間が 1 段空くので貸し回せる。
     RG graph;
@@ -156,11 +165,15 @@ TEST_F(RenderGraphLifetimeTest, SharesOneGroupBetweenResourcesWhoseLifetimesDoNo
     ASSERT_NE(early, nullptr);
     ASSERT_NE(late, nullptr);
     EXPECT_LT(early->lastPass, late->firstPass);
-    EXPECT_EQ(early->aliasGroup, late->aliasGroup);
+    EXPECT_GE(early->heapIndex, 0);
+    EXPECT_EQ(early->heapIndex, late->heapIndex);
+    EXPECT_EQ(early->heapOffset, late->heapOffset);
+    EXPECT_TRUE(early->sharesMemory);
+    EXPECT_TRUE(late->sharesMemory);
 }
 
-/// @brief Separates groups for resources alive at the same time.
-TEST_F(RenderGraphLifetimeTest, SeparatesGroupsForResourcesAliveAtTheSameTime)
+/// @brief Separates regions for resources alive at the same time.
+TEST_F(RenderGraphLifetimeTest, SeparatesRegionsForResourcesAliveAtTheSameTime)
 {
     RG graph;
     graph.Declaration().DeclareResource("A", TransientRT());
@@ -177,13 +190,13 @@ TEST_F(RenderGraphLifetimeTest, SeparatesGroupsForResourcesAliveAtTheSameTime)
     const renderer::RenderGraphResourceLifetime* b = Find(graph, "B");
     ASSERT_NE(a, nullptr);
     ASSERT_NE(b, nullptr);
-    EXPECT_NE(a->aliasGroup, b->aliasGroup);
+    EXPECT_FALSE(SharesSpace(*a, *b));
 }
 
-/// @brief Refuses to share a group when descriptors differ.
-TEST_F(RenderGraphLifetimeTest, RefusesToShareAGroupWhenDescriptorsDiffer)
+/// @brief Shares one region between differently sized resources.
+TEST_F(RenderGraphLifetimeTest, SharesOneRegionBetweenDifferentlySizedResources)
 {
-    // 寿命が重ならなくても寸法が違う資源は共有できない。
+    // 寿命が重ならなければ、寸法が違う資源も同じ領域を使う。大きい方が先に置かれ、小さい方はその先頭に収まる。
     RG graph;
     graph.Declaration().DeclareResource("Full", TransientRT(1920, 1080));
     graph.Declaration().DeclareResource("Mid", TransientRT(1920, 1080));
@@ -203,14 +216,16 @@ TEST_F(RenderGraphLifetimeTest, RefusesToShareAGroupWhenDescriptorsDiffer)
     ASSERT_NE(half, nullptr);
     // 枠は空いている
     EXPECT_LT(full->lastPass, half->firstPass);
-    // それでも共有しない
-    EXPECT_NE(full->aliasGroup, half->aliasGroup);
+    // 形が違っても共有する
+    EXPECT_TRUE(SharesSpace(*full, *half));
+    EXPECT_GT(full->placedBytes, half->placedBytes);
+    EXPECT_EQ(full->heapOffset, half->heapOffset);
 }
 
-/// @brief Refuses to share a group between depth only and colour targets.
-TEST_F(RenderGraphLifetimeTest, RefusesToShareAGroupBetweenDepthOnlyAndColourTargets)
+/// @brief Shares one region between depth only and colour targets.
+TEST_F(RenderGraphLifetimeTest, SharesOneRegionBetweenDepthOnlyAndColourTargets)
 {
-    // 寸法と形式が一致しても colorCount の違う資源は共有できない。
+    // 寸法と形式が一致しても colorCount の違う資源は大きさが違うが、寿命が重ならなければ共有できる。
     RG graph;
     graph.Declaration().DeclareResource("Colour", TransientRT(1920, 1080));
     graph.Declaration().DeclareResource("Mid",    TransientRT(1920, 1080));
@@ -230,12 +245,12 @@ TEST_F(RenderGraphLifetimeTest, RefusesToShareAGroupBetweenDepthOnlyAndColourTar
     ASSERT_NE(depth, nullptr);
     // 枠は空いている
     EXPECT_LT(colour->lastPass, depth->firstPass);
-    // それでも共有しない
-    EXPECT_NE(colour->aliasGroup, depth->aliasGroup);
+    EXPECT_TRUE(SharesSpace(*colour, *depth));
+    EXPECT_NE(colour->placedBytes, depth->placedBytes);
 }
 
-/// @brief Refuses to share a group when only the depth flag differs.
-TEST_F(RenderGraphLifetimeTest, RefusesToShareAGroupWhenOnlyTheDepthFlagDiffers)
+/// @brief Shares one region when only the depth flag differs.
+TEST_F(RenderGraphLifetimeTest, SharesOneRegionWhenOnlyTheDepthFlagDiffers)
 {
     // colorCount も形式も同じで、深度を持つかだけが違う。
     RG graph;
@@ -256,13 +271,14 @@ TEST_F(RenderGraphLifetimeTest, RefusesToShareAGroupWhenOnlyTheDepthFlagDiffers)
     ASSERT_NE(withDepth, nullptr);
     ASSERT_NE(noDepth, nullptr);
     EXPECT_LT(withDepth->lastPass, noDepth->firstPass);
-    EXPECT_NE(withDepth->aliasGroup, noDepth->aliasGroup);
+    EXPECT_TRUE(SharesSpace(*withDepth, *noDepth));
+    EXPECT_GT(withDepth->placedBytes, noDepth->placedBytes);
 }
 
-/// @brief Excludes imported and persistent resources from aliasing.
-TEST_F(RenderGraphLifetimeTest, ExcludesImportedAndPersistentResourcesFromAliasing)
+/// @brief Excludes imported and persistent resources from the heap.
+TEST_F(RenderGraphLifetimeTest, ExcludesImportedAndPersistentResourcesFromTheHeap)
 {
-    // 外部資源と履歴の aliasGroup は -1。
+    // 外部資源と履歴はヒープに置かない (heapIndex は -1)。
     RG graph;
     graph.Declaration().DeclareResource("HDR", TransientRT());
     graph.Declaration().DeclareResource("History", PersistentRT());
@@ -279,15 +295,15 @@ TEST_F(RenderGraphLifetimeTest, ExcludesImportedAndPersistentResourcesFromAliasi
     ASSERT_NE(hdr, nullptr);
     ASSERT_NE(history, nullptr);
     ASSERT_NE(output, nullptr);
-    EXPECT_EQ(history->aliasGroup, -1);
-    EXPECT_EQ(output->aliasGroup, -1);
-    EXPECT_GE(hdr->aliasGroup, 0);
+    EXPECT_EQ(history->heapIndex, -1);
+    EXPECT_EQ(output->heapIndex, -1);
+    EXPECT_GE(hdr->heapIndex, 0);
 }
 
-/// @brief Shares a group between undeclared resources because they get the default desc.
-TEST_F(RenderGraphLifetimeTest, SharesAGroupBetweenUndeclaredResourcesBecauseTheyGetTheDefaultDesc)
+/// @brief Does not place undeclared resources because their shape is unknown.
+TEST_F(RenderGraphLifetimeTest, DoesNotPlaceUndeclaredResourcesBecauseTheirShapeIsUnknown)
 {
-    // 未宣言資源は既定の Unknown 記述となり、現状では互いに alias できてしまう。
+    // 未宣言資源は既定の Unknown 記述となり、大きさが分からないのでヒープへ置かない。
     RG graph;
     graph.Declaration().DeclareResource("Output", ImportedRT());
     AddPass(graph, "MakeA", {}, { "UndeclaredA" });
@@ -304,11 +320,12 @@ TEST_F(RenderGraphLifetimeTest, SharesAGroupBetweenUndeclaredResourcesBecauseThe
     ASSERT_NE(b, nullptr);
     EXPECT_EQ(a->desc.kind, renderer::RenderGraphResourceKind::Unknown);
     EXPECT_EQ(a->desc.width, 0u);
-    EXPECT_EQ(a->aliasGroup, b->aliasGroup);
+    EXPECT_EQ(a->heapIndex, -1);
+    EXPECT_EQ(b->heapIndex, -1);
 }
 
-/// @brief Buffer aliasing requires the same byte size and stride.
-TEST_F(RenderGraphLifetimeTest, BufferAliasingRequiresTheSameByteSizeAndStride)
+/// @brief Buffers are placed by their rounded byte size, whatever their stride.
+TEST_F(RenderGraphLifetimeTest, BuffersArePlacedByTheirRoundedByteSizeWhateverTheirStride)
 {
     renderer::RenderGraphResourceDesc first;
     first.kind = renderer::RenderGraphResourceKind::Buffer;
@@ -338,15 +355,15 @@ TEST_F(RenderGraphLifetimeTest, BufferAliasingRequiresTheSameByteSizeAndStride)
         ASSERT_NE(early, nullptr);
         ASSERT_NE(late, nullptr);
         EXPECT_LT(early->lastPass, late->firstPass);
-        if (byteSize == first.byteSize && stride == first.stride)
-            EXPECT_EQ(early->aliasGroup, late->aliasGroup);
-        else
-            EXPECT_NE(early->aliasGroup, late->aliasGroup);
+        // 寿命が重ならないので、byteSize や stride が違っても同じ位置を使う。置く大きさは 64 KiB の倍数に切り上がる。
+        EXPECT_EQ(early->heapOffset, late->heapOffset);
+        EXPECT_EQ(late->placedBytes % renderer::PLACEMENT_ALIGNMENT_DEFAULT, 0u);
+        EXPECT_GE(late->placedBytes, byteSize);
     }
 }
 
-/// @brief Explicit no alias resources have no alias group.
-TEST_F(RenderGraphLifetimeTest, ExplicitNoAliasResourcesHaveNoAliasGroup)
+/// @brief Explicit no alias resources get an exclusive position.
+TEST_F(RenderGraphLifetimeTest, ExplicitNoAliasResourcesGetAnExclusivePosition)
 {
     RG graph;
     auto noAlias = TransientRT();
@@ -360,7 +377,8 @@ TEST_F(RenderGraphLifetimeTest, ExplicitNoAliasResourcesHaveNoAliasGroup)
     ASSERT_TRUE(graph.Plan());
     const auto* history = Find(graph, "History");
     ASSERT_NE(history, nullptr);
-    EXPECT_EQ(history->aliasGroup, -1);
+    EXPECT_GE(history->heapIndex, 0);
+    EXPECT_FALSE(history->sharesMemory);
     EXPECT_FALSE(history->desc.allowAliasing);
 }
 
@@ -384,7 +402,7 @@ TEST_F(RenderGraphLifetimeTest, AccelerationStructuresCannotAliasEvenWhenRequest
     for (const auto name : { "BLAS", "TLAS" }) {
         const auto* resource = Find(graph, name);
         ASSERT_NE(resource, nullptr);
-        EXPECT_EQ(resource->aliasGroup, -1);
+        EXPECT_EQ(resource->heapIndex, -1);
         EXPECT_FALSE(resource->desc.allowAliasing);
     }
 }
@@ -442,10 +460,10 @@ TEST_F(RenderGraphLifetimeTest, PreparationOutputKeepsItsProducersWithoutAViewGr
     EXPECT_EQ(graph.GetLastReport().culledPasses, (std::vector<size_t>{ 2 }));
 }
 
-/// @brief Assigns identical alias groups across repeated plans.
-TEST_F(RenderGraphLifetimeTest, AssignsIdenticalAliasGroupsAcrossRepeatedPlans)
+/// @brief Assigns identical placements across repeated plans.
+TEST_F(RenderGraphLifetimeTest, AssignsIdenticalPlacementsAcrossRepeatedPlans)
 {
-    // unordered_map の走査順が alias group の割り当てを変えてはならない。
+    // unordered_map の走査順が置き場所の割り当てを変えてはならない。
     RG graph;
     graph.Declaration().DeclareResource("A", TransientRT());
     graph.Declaration().DeclareResource("B", TransientRT());
@@ -457,17 +475,17 @@ TEST_F(RenderGraphLifetimeTest, AssignsIdenticalAliasGroupsAcrossRepeatedPlans)
     AddPass(graph, "Present", { "C" }, { "Output" });
     graph.Declaration().SetOutputs({ "Output" });
 
-    const auto groupsOf = [&graph] {
-        std::vector<std::pair<std::string, int>> result;
+    const auto placementsOf = [&graph] {
+        std::vector<std::tuple<std::string, int, uint64_t>> result;
         for (const auto& lifetime : graph.GetLastReport().lifetimes)
-            result.emplace_back(lifetime.name, lifetime.aliasGroup);
+            result.emplace_back(lifetime.name, lifetime.heapIndex, lifetime.heapOffset);
         return result;
     };
 
     ASSERT_TRUE(graph.Plan());
-    const std::vector<std::pair<std::string, int>> first = groupsOf();
+    const auto first = placementsOf();
     ASSERT_TRUE(graph.Plan());
-    const std::vector<std::pair<std::string, int>> second = groupsOf();
+    const auto second = placementsOf();
 
     EXPECT_EQ(first, second);
 }

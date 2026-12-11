@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-21
 #include <Graphics/Frame/Resources/OwnerHandles.hpp>
+#include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Features/Geometry/OutlineMaskResources.hpp>
 #include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
@@ -86,14 +87,11 @@ void PrepareViewJitter(RenderViewInputs& context, RenderViewResources& view)
     ++view.taaFrameIndex;
 }
 
-const char* ObjectMaskDisabledReason(const RenderViewResources& view,
+const char* ObjectMaskDisabledReason(
     ResourceManager& resources, const RenderSettings& settings, uint64_t frame)
 {
     // 物体マスク (特定の物体だけを別の画像に描く仕組み) が使えない理由を文字列で返す。使えるなら nullptr。
     // 資源が作れていない、シェーダーが読めない、有効な要求が届いていない、のどれかをログで見分けるために使う。
-    if (!view.objectMask.IsValid()) {
-        return "objectMaskRT is not created.";
-    }
     if (!OwnedHandle(resources, &OutlineMaskResources::selectionMaskPso).IsValid()) {
         return "selectionMaskPso is not created.";
     }
@@ -168,26 +166,28 @@ ScreenSpaceViewEffects PrepareScreenSpaceViewEffects(RenderViewInputs& context,
     context.taaActive = settings.IsTaaActive();
     context.ssaoEnabled = screenSpaceReady && settings.postProcess.ambientOcclusion.enabled
         && OwnedHandle(resources, &PostProcessResources::ssaoShader).IsValid()
-        && OwnedHandle(resources, &PostProcessResources::ssaoBlurShader).IsValid()
-        && view.ssaoRaw.IsValid() && view.ssaoBlur.IsValid();
+        && OwnedHandle(resources, &PostProcessResources::ssaoBlurShader).IsValid();
     context.selectionOutlineEnabled = settings.selection.showOutline
-        && (!settings.selection.selectedObjects.empty() || previewSelection) && view.selectionMask.IsValid()
+        && (!settings.selection.selectedObjects.empty() || previewSelection)
         && OwnedHandle(resources, &OutlineMaskResources::selectionMaskPso).IsValid()
         && OwnedHandle(resources, &OutlineMaskResources::selectionOutlineShader).IsValid();
 
     ScreenSpaceViewEffects effects;
-    effects.objectMaskDisabledReason = ObjectMaskDisabledReason(view, resources, settings, frame);
+    effects.objectMaskDisabledReason = ObjectMaskDisabledReason(resources, settings, frame);
     context.objectMaskEnabled = effects.objectMaskDisabledReason == nullptr;
     // AO は GTAO が使えれば GTAO を優先し、無ければ SSAO を使う。
-    if (screenSpaceReady && settings.IsGtaoActive() && view.gtaoBlur.IsValid()) {
-        context.screenAoTexture = view.gtaoBlur;
+    // 実体はグラフの一時資源なので、ここでは論理名だけを決める (計画のあとに引き当てる)。
+    context.screenAoResource = {};
+    context.screenContactShadowResource = {};
+    if (screenSpaceReady && settings.IsGtaoActive()) {
+        context.screenAoResource = resname::GTAO_RESULT;
         effects.ambientOcclusionStrength = 1.0f;
     } else if (context.ssaoEnabled) {
-        context.screenAoTexture = view.ssaoBlur;
+        context.screenAoResource = resname::SSAO;
         effects.ambientOcclusionStrength = settings.postProcess.ambientOcclusion.intensity;
     }
-    if (screenSpaceReady && settings.contactShadow.enabled && view.contactShadowResult.IsValid()) {
-        context.screenContactShadowTexture = view.contactShadowResult;
+    if (screenSpaceReady && settings.contactShadow.enabled) {
+        context.screenContactShadowResource = resname::CONTACT_SHADOW_RESULT;
         effects.contactShadowStrength = 1.0f;
     }
     return effects;
@@ -330,6 +330,8 @@ void PrepareViewPassContext(RenderViewInputs& context, RenderViewResources& view
     context.cullProjScaleY = camera.GetProjectionMatrix().m[1][1];
     context.cullOrthographic = IsOrthographicProjection(camera.m_projection);
     context.cullCameraForward = camera.GetForward();
+    // ライトの転送とカスタムポストの抽出は、パイプラインの組み立てよりも先にこのビューの資源を読む。
+    context.viewResources = &view;
     context.width = view.width;
     context.height = view.height;
     context.outputWidth = view.nativeWidth;

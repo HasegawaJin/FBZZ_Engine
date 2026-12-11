@@ -90,7 +90,8 @@ struct PlanProbe {
     /// 解像度変換 (アップスケール) が必要なビューでは、変換元のテクスチャと、拡大または縮小用のシェーダー (無ければ単純コピー) も必要。
     bool RasterPipelineReady() const
     {
-        const bool ready = HasViewExtent(view.hdr) && HasViewExtent(view.ldr)
+        // HDR・LDR はグラフが確保するので、ここでは内部解像度が決まっているかだけを見る。
+        const bool ready = view.width != 0 && view.height != 0
             && resources.Get(shared.frameCB) && resources.Get(shared.objectCB)
             && resources.Get(shared.lightCB) && resources.Get(Owned(&PostProcessResources::postprocCB))
             && resources.Get(view.advancedGraphicsCB)

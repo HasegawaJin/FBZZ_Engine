@@ -152,6 +152,32 @@ private:
         return Call<RendererCall::CreateNativeComputeTexture>(&ITextureFactory::CreateNativeComputeTexture, Where::current(), width, height);
     }
 
+    std::unique_ptr<IResourceHeap> CreateNativeResourceHeap(const ResourceHeapDesc& desc) override
+    {
+        return Call<RendererCall::CreateNativeResourceHeap>(&IRenderTargetFactory::CreateNativeResourceHeap, Where::current(), desc);
+    }
+
+    std::unique_ptr<IRenderTarget> CreateNativePlacedRenderTarget(uint32_t width, uint32_t height, const RenderTargetDesc& desc,
+                                                                   IResourceHeap& heap, uint64_t offset) override
+    {
+        return Call<RendererCall::CreateNativePlacedRenderTarget>(&IRenderTargetFactory::CreateNativePlacedRenderTarget, Where::current(), width, height, desc, heap, offset);
+    }
+
+    PlacedAllocationInfo QueryNativeRenderTargetAllocation(uint32_t width, uint32_t height, const RenderTargetDesc& desc) const override
+    {
+        return Call<RendererCall::QueryNativeRenderTargetAllocation>(&IRenderTargetFactory::QueryNativeRenderTargetAllocation, Where::current(), width, height, desc);
+    }
+
+    std::unique_ptr<ITexture> CreateNativePlacedComputeTexture(uint32_t width, uint32_t height, IResourceHeap& heap, uint64_t offset) override
+    {
+        return Call<RendererCall::CreateNativePlacedComputeTexture>(&ITextureFactory::CreateNativePlacedComputeTexture, Where::current(), width, height, heap, offset);
+    }
+
+    PlacedAllocationInfo QueryNativeComputeTextureAllocation(uint32_t width, uint32_t height) const override
+    {
+        return Call<RendererCall::QueryNativeComputeTextureAllocation>(&ITextureFactory::QueryNativeComputeTextureAllocation, Where::current(), width, height);
+    }
+
     std::unique_ptr<ITexture> CreateNativeComputeTexture3D(uint32_t width, uint32_t height, uint32_t depth) override
     {
         return Call<RendererCall::CreateNativeComputeTexture3D>(&ITextureFactory::CreateNativeComputeTexture3D, Where::current(), width, height, depth);

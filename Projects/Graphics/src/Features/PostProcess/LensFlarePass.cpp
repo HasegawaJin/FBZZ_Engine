@@ -36,7 +36,7 @@ void LensFlarePass::Run(PassResources& res, const Inputs& in, RenderPassOutputs&
     if (!lf.enabled || lf.intensity <= 0.0f ||
         !post.lensFlareShader.IsValid() || !post.lensFlarePSO.IsValid() ||
         !post.bloomDownShader.IsValid() ||
-        !view.bloomHalf.IsValid()       || !res.Target(resname::HDR).IsValid()) {
+        !res.Texture(resname::LENS_FLARE_SOURCE).IsValid() || !res.Target(resname::HDR).IsValid()) {
         return;
     }
 
@@ -63,15 +63,15 @@ void LensFlarePass::Run(PassResources& res, const Inputs& in, RenderPassOutputs&
     flareData.bloomIntensity = 1.0f;
     resources.Update(post.postprocCB, &flareData, sizeof(PostProcCB));
 
-    // 本パスは Bloom より前に走る (フレアを Bloom に乗せるため)。つまり bloomHalf には
-    // 今フレームの輝点がまだ無く、Bloom 自体が無効なら一度も書かれない。他パスと共有の
-    // バッファに自前で輝度抽出を焼き、後段の Bloom が上書きする前に読み切る。
+    // 本パスは Bloom より前に走る (フレアを Bloom に乗せるため)。つまり Bloom の連鎖にはまだ
+    // 今フレームの輝点が無い。そこでこのパス専用の一時資源 (LENS_FLARE_SOURCE) に自前で輝度抽出を焼き、
+    // その場で読み切る。Bloom の連鎖とは別の資源だが、寿命が重ならないのでメモリは共有される。
     // 輝点抽出: HDR (SRV) を読み、閾値より明るい部分だけを bloomHalf (UAV) へ書く Compute Shader を設定する。
     renderer::ComputeCall brightDC;
     brightDC.shader             = post.bloomDownShader;
     brightDC.constantBuffers[cb::POSTPROC] = post.postprocCB;
     brightDC.srvInputs[srv::BLOOM]      = resources.RenderTargets().GetColorTexture(res.Target(resname::HDR), 0);
-    brightDC.uavOutputs[uav::OUTPUT]      = view.bloomHalf;
+    brightDC.uavOutputs[uav::OUTPUT]      = res.Texture(resname::LENS_FLARE_SOURCE);
     // 半解像度を 8x8 スレッドのグループで覆う数。(n + 7) / 8 は切り上げ割り算。
     brightDC.dispatchX = (std::max(1u, width  / 2) + 7) / 8;
     brightDC.dispatchY = (std::max(1u, height / 2) + 7) / 8;
@@ -89,7 +89,7 @@ void LensFlarePass::Run(PassResources& res, const Inputs& in, RenderPassOutputs&
     flareDC.vertexCount        = 3;
     flareDC.constantBuffers[cb::POSTPROC] = post.postprocCB;
     flareDC.constantBuffers[cb::ADVANCED_GRAPHICS] = view.advancedGraphicsCB;
-    flareDC.textures[srv::POST_COLOR]        = view.bloomHalf;
+    flareDC.textures[srv::POST_COLOR]        = res.Texture(resname::LENS_FLARE_SOURCE);
     // 描画命令を GPU へ送る。
     r.Submit(flareDC, resources);
 }

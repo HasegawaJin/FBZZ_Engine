@@ -30,16 +30,18 @@ namespace {
 /// @brief SSR の結果を HDR へ加算する全画面三角形 (頂点 3 つ) の描画命令を組み立てて返す。
 /// @param[in] post 合成のシェーダーを持つポストプロセスの資源。
 /// @param[in] common 全画面描画のパイプライン状態を持つ共通資源。
-/// @param[in] view SSR の結果テクスチャと拡張グラフィックス定数バッファを持つビューの資源。
+/// @param[in] view 拡張グラフィックス定数バッファを持つビューの資源。
+/// @param[in] ssrResult SSR の結果テクスチャ (グラフの一時資源。論理名 SSR_RESULT から引いたもの)。
 /// @return ピクセルシェーダーが SSR の結果 (ssrResult) を HDR に重ねる描画命令。
-DrawCall CompositeDraw(const PostProcessResources& post, const CommonRenderResources& common, const RenderViewResources& view)
+DrawCall CompositeDraw(const PostProcessResources& post, const CommonRenderResources& common, const RenderViewResources& view,
+    ResourceHandle<TextureTag> ssrResult)
 {
     DrawCall draw;
     draw.shader = post.ssrResolveShader;
     draw.pipelineState = common.causticsPSO;
     draw.vertexCount = 3;
     draw.constantBuffers[cb::ADVANCED_GRAPHICS] = view.advancedGraphicsCB;
-    draw.textures[srv::SSR] = view.ssrResult;
+    draw.textures[srv::SSR] = ssrResult;
     return draw;
 }
 }
@@ -76,9 +78,10 @@ void SSRPass::Run(PassResources& passResources, const Inputs& in, RenderPassOutp
     // 書くもの: 映り込みの色 (ssrResult, UAV)。あとで SSRResolvePass が HDR へ加算する (キュー内合成の構成ではこのパスの中で加算まで行う)。
     // 呼ばれる時期: ライティングが終わって HDR が出来たあと。
     // Compute Shader が画素ごとに視線の反射方向へ画面上を進み (レイマーチ)、反射先の色を探す。
-    // 結果テクスチャがこのパスで想定したものと違うときは何もしない。
+    // 結果テクスチャは、グラフの一時資源として論理名から引く。確保されていなければ何もしない。
     const auto& view = in.view;
-    if (passResources.Texture(resname::SSR_RESULT) != view.ssrResult) {
+    const auto ssrResult = passResources.Texture(resname::SSR_RESULT);
+    if (!ssrResult.IsValid()) {
         return;
     }
     // 別名。r: GPU 命令の記録先、resources: GPU 資源の管理、post: ポストプロセスの資源、frameCB: カメラの定数バッファ、ssr: SSR の設定。
@@ -95,7 +98,7 @@ void SSRPass::Run(PassResources& passResources, const Inputs& in, RenderPassOutp
     // GBuffer 経由になるため、反射の見た目を Deferred と揃えられる。
     // 設定で無効、または必要なシェーダー・バッファ・描画先のどれかが無いときは何もしない。
     if (!ssr.enabled ||
-        !resources.Get(post.ssrShader) || !resources.Get(view.ssrResult)
+        !resources.Get(post.ssrShader) || !resources.Get(ssrResult)
         || !resources.Get(frameCB) || !resources.Get(view.advancedGraphicsCB) || !resources.Get(post.postprocCB)
         || !resources.Get(passResources.Target(resname::GBUFFER)) || !resources.Get(passResources.Target(resname::HDR))) {
         return;
@@ -153,7 +156,7 @@ void SSRPass::Run(PassResources& passResources, const Inputs& in, RenderPassOutp
         }
     }
     // 結果の書き込み先。8x8 スレッドのグループで画面全体を覆う (n + 7) / 8 は切り上げ割り算。
-    ssrDC.uavOutputs[uav::SSR]      = view.ssrResult;
+    ssrDC.uavOutputs[uav::SSR]      = ssrResult;
     ssrDC.dispatchX          = (in.layout.width  + 7) / 8;
     ssrDC.dispatchY          = (in.layout.height + 7) / 8;
     ssrDC.dispatchZ          = 1;
@@ -163,7 +166,7 @@ void SSRPass::Run(PassResources& passResources, const Inputs& in, RenderPassOutp
         }
         // キュー内の合成は記録に成功した場合だけ行い、CPU へ成功状態を公開しない。
         // 計算と合成をまとめてキューへ送る。
-        compute_composite_detail::Submit(r, resources, ssrDC, passResources.Target(resname::HDR), CompositeDraw(post, in.common, view));
+        compute_composite_detail::Submit(r, resources, ssrDC, passResources.Target(resname::HDR), CompositeDraw(post, in.common, view, ssrResult));
         return;
     }
     // 通常の経路: 計算だけを記録し、成功したかを合図に残す。合成は SSRResolvePass が行う。
@@ -193,15 +196,16 @@ void SSRResolvePass::Run(PassResources& resources, const Inputs& in, RenderPassO
     const auto& view = in.view;
     auto& gpu = in.core.Resources();
     const auto hdr = resources.Target(resname::HDR);
-    if (!resources.Blackboard(bbkey::SSR_DISPATCH_RECORDED) || resources.Texture(resname::SSR_RESULT) != view.ssrResult
-        || !gpu.Get(view.ssrResult) || !gpu.Get(view.advancedGraphicsCB)
+    const auto ssrResult = resources.Texture(resname::SSR_RESULT);
+    if (!resources.Blackboard(bbkey::SSR_DISPATCH_RECORDED)
+        || !gpu.Get(ssrResult) || !gpu.Get(view.advancedGraphicsCB)
         || !gpu.Get(in.postProcessResources.ssrResolveShader) || !gpu.Get(in.common.causticsPSO)
         || !gpu.Get(hdr)) {
         return;
     }
     // 描画先を HDR に切り替えて、反射を重ねる全画面描画を送る。
     in.core.Commands().SetRenderTarget(hdr, gpu);
-    in.core.Commands().Submit(CompositeDraw(in.postProcessResources, in.common, view), gpu);
+    in.core.Commands().Submit(CompositeDraw(in.postProcessResources, in.common, view, ssrResult), gpu);
     resources.Blackboard(bbkey::SSR_CONTRIBUTION_SUBMITTED) = true;
 }
 

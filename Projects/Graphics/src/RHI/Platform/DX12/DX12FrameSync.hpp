@@ -115,6 +115,9 @@ public:
     /// @brief リソースを、GPU が参照し終える描画フェンスの通過まで保持する。
     /// @param[in,out] resource 所有権を渡す資源。空にする。
     FBZZ_GRAPHICS_API void DeferRelease(Microsoft::WRL::ComPtr<ID3D12Resource>& resource);
+    /// @brief ヒープ (配置リソースの置き場) を、GPU が参照し終える描画フェンスの通過まで保持する。
+    /// @param[in,out] heap 所有権を渡すヒープ。空にする。
+    FBZZ_GRAPHICS_API void DeferRelease(Microsoft::WRL::ComPtr<ID3D12Heap>& heap);
     /// @brief 描画フェンスを通過した遅延解放を回収する。
     FBZZ_GRAPHICS_API void CollectDeferredReleases();
     /// @note 描画 list の fence 通過まで保持し、専用 compute fence の完了だけで output を再利用しない。
@@ -206,7 +209,7 @@ private:
     };
     /// @brief フェンス通過まで解放を保留しているリソース。
     struct DeferredResource {
-        Microsoft::WRL::ComPtr<ID3D12Resource> resource; ///< 保留中の資源。
+        Microsoft::WRL::ComPtr<ID3D12Pageable> resource; ///< 保留中の資源またはヒープ (どちらも ID3D12Pageable)。
         uint64_t fenceValue = 0; ///< この値を描画フェンスが通過したら解放してよい。
     };
 

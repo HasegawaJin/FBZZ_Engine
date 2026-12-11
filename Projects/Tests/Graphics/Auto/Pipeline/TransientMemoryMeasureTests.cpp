@@ -1,13 +1,14 @@
 /// @file    TransientMemoryMeasureTests.cpp
-/// @brief   1 ビューの中間資源の確保量・寿命の区間でオフセット詰めしたときのピーク・1 フレームの遷移の数を、GPU なしで測って出力する。
+/// @brief   1 ビューの中間資源の「実際の確保量」を、グラフの計画 (ヒープの配置) と突き合わせて GPU なしで測り、出力する。
 /// @author  Hasegawa Jin
 /// @date    2026-12-11
 ///
-/// @note 設計メモ Design-TransientBarriers.md §2 の T0 (計測)。実装 (T2〜T4) の前に、どれだけ浮くかを数字で決めるための測定テスト。
+/// @note 設計メモ Design-TransientBarriers.md §2 の T0 (計測) で立てた見積もり (現状 323 / 554 MiB → 詰めると約 55.5 / 134.6 MiB) に、T2 の実装が届いたかを測る。
 /// @note 実際の RenderResources::PrepareView・BuildViewPipeline・RenderPipeline::Execute を偽の描画器 (ResourceTrackingRenderer) の上で動かし、
-/// @note       確保の要求と束縛の呼び出しを偽の描画器に記録させる。大きさは確保の要求から求めるので、寸法や形式の対応表をこのファイルに持たない。
-/// @note 寿命は既存の寿命解析 (RenderGraphPlanner::AnalyzeLifetimes) の結果 (RenderPipeline::LastReport().lifetimes) と、構成テキスト (LastPlanDescription) から読む。
-/// @note 時間は測らない。数値は printf と RecordProperty に出し、検証するのは «求め方が矛盾しないこと» だけ (下限 <= 詰めた結果 <= 合計)。
+/// @note       確保の要求 (m_allocations) とヒープの作成 (m_heaps) を偽の描画器に記録させる。大きさは確保の要求から求めるので、寸法や形式の対応表をこのファイルに持たない。
+/// @note 詰め方そのもの (どの資源をどこへ置くか) は製品の RenderGraphPlanner が決めた結果 (RenderPipeline::LastReport().heaps / lifetimes) を読む。ここに詰め方の写しは持たない。
+/// @note 時間は測らない。数値は printf と RecordProperty に出し、検証するのは «実際の確保量が計画と一致すること» «計画が下限と別々の合計の間に収まること»
+/// @note       «計画が変わらない限り毎フレームの確保が 0 であること» と、実装前の確保量より減ったこと。
 /// @note テスト専用の公開関数やスイッチは製品コードへ足していない。
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
@@ -45,10 +46,17 @@ constexpr double BYTES_PER_MIB = 1024.0 * 1024.0; ///< 1 MiB のバイト数。
 constexpr uint32_t COMPUTE_TEXEL_BYTES = 8; ///< Compute 用テクスチャ (RGBA16F) の 1 テクセルのバイト数。DX12 の CreateComputeTexture と同じ。
 constexpr uint32_t DEPTH_BYTES = 4; ///< 深度面 (D32) の 1 画素のバイト数。
 constexpr uint32_t DEPTH_STENCIL_BYTES = 8; ///< 深度とステンシル (D32 + S8、パディング込み) の 1 画素のバイト数。
-constexpr uint64_t PLACEMENT_ALIGNMENT = 64 * 1024; ///< 配置リソースの大きさと位置を揃える単位 [byte]。D3D12 の既定の配置アラインメント。
 
-/// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12device-createplacedresource ID3D12Device::CreatePlacedResource
-/// @see https://www.gdcvault.com/play/1024612/FrameGraph-Extensible-Rendering-Architecture-in FrameGraph: Extensible Rendering Architecture in Frostbite (GDC 2017) の Transient Resources
+/// @brief 実装前 (T0 の計測、Measure-TransientBarriers.md) の 1920x1080 の Game View の確保量と、詰めたときの見積もり。品質の組ごとの比較の基準。
+struct Baseline {
+    double ownedMiB; ///< RenderViewResources が握っていた合計 [MiB]。
+    double idleMiB; ///< そのうち今フレームの計画で使わない資源 [MiB]。
+    double estimateMiB; ///< 寿命でオフセット詰めしたときの見積もり [MiB]。
+};
+
+/// @brief 品質の組ごとの実装前の数値。T0 の計測結果をそのまま写したもの (実装後の数値はここへ入れず、毎回測る)。
+constexpr Baseline BASELINE_DEFAULT{322.99, 225.44, 55.50};
+constexpr Baseline BASELINE_HIGH{553.70, 110.74, 134.62};
 
 /// @brief 描画の品質の組。既定は RenderSettings の初期値、高品質は画面空間の効果をできるだけ有効にしたもの。
 enum class Quality { DEFAULT, HIGH };
@@ -100,21 +108,6 @@ uint64_t AllocationBytes(const tk::ResourceTrackingRenderer::Allocation& allocat
     return pixels * perPixel;
 }
 
-/// @brief グラフの資源宣言から求めたバイト数。宣言と実体の大きさが食い違っていないかを見るのに使う。
-uint64_t DescriptionBytes(const r::RenderGraphResourceDesc& desc)
-{
-    const uint64_t pixels = static_cast<uint64_t>(desc.width) * desc.height;
-    if (desc.kind == r::RenderGraphResourceKind::RenderTarget) {
-        uint64_t perPixel = static_cast<uint64_t>(desc.colorCount) * r::BytesPerPixel(desc.format);
-        perPixel += desc.withDepth ? DEPTH_BYTES : 0;
-        return pixels * perPixel;
-    }
-    if (desc.kind == r::RenderGraphResourceKind::Texture) {
-        return pixels * r::BytesPerPixel(desc.format);
-    }
-    return desc.kind == r::RenderGraphResourceKind::Buffer ? desc.byteSize : 0;
-}
-
 /// @brief 確保の形を 1 行の文字列にする。同じ形かの判定にも使う。
 std::string DescribeAllocation(const tk::ResourceTrackingRenderer::Allocation& allocation)
 {
@@ -134,217 +127,32 @@ std::string DescribeAllocation(const tk::ResourceTrackingRenderer::Allocation& a
     return text.str();
 }
 
-/// @brief 寿命を持つ確保 1 件。区間の詰め込みの入力になる。
-struct Block {
-    std::string name; ///< 資源の名前 (RenderViewResources 側のメンバー名)。
-    int first = 0; ///< 使い始めのパス (実行順内の位置)。
-    int last = 0; ///< 使い終わりのパス (実行順内の位置)。
-    uint64_t bytes = 0; ///< 大きさ [byte]。64KiB 単位へ切り上げ済み。
-    std::string shape; ///< 形。今の方式 (形が同じものだけ共有) の判定に使う。
-};
-
-/// @brief 2 つの確保の寿命が 1 つでも同じパスで重なるか。
-bool Overlaps(const Block& a, const Block& b)
-{
-    return a.first <= b.last && b.first <= a.last;
-}
-
-/// @brief 配置の単位 (64KiB) へ切り上げる。
-uint64_t AlignUp(uint64_t value)
-{
-    return (value + PLACEMENT_ALIGNMENT - 1) / PLACEMENT_ALIGNMENT * PLACEMENT_ALIGNMENT;
-}
-
-/// @brief 全部を別々に確保したときの合計。
-uint64_t SumBytes(const std::vector<Block>& blocks)
-{
-    uint64_t total = 0;
-    for (const auto& block : blocks) {
-        total += block.bytes;
-    }
-    return total;
-}
-
-/// @brief どの時点でも同時に生きている確保の合計の最大値。どんな詰め方でもこれより小さくはできない下限。
-uint64_t LiveLowerBound(const std::vector<Block>& blocks)
-{
-    int lastPass = 0;
-    for (const auto& block : blocks) {
-        lastPass = (std::max)(lastPass, block.last);
-    }
-    uint64_t peak = 0;
-    for (int pass = 0; pass <= lastPass; ++pass) {
-        uint64_t live = 0;
-        for (const auto& block : blocks) {
-            live += (block.first <= pass && pass <= block.last) ? block.bytes : 0;
-        }
-        peak = (std::max)(peak, live);
-    }
-    return peak;
-}
-
-/// @brief 今の方式 (AnalyzeLifetimes の alias グループと同じ規則) で共有したときの合計。形が完全に同じで寿命が重ならないものだけが 1 つのグループへ入る。
-uint64_t SameShapeSharing(std::vector<Block> blocks)
-{
-    // 使い始めの早い順 (同じなら名前順) に並べ、空いている同形のグループがあればそこへ相乗りする。AnalyzeLifetimes と同じ順序。
-    std::sort(blocks.begin(), blocks.end(), [](const Block& a, const Block& b) {
-        return a.first != b.first ? a.first < b.first : a.name < b.name;
-    });
-    struct Group {
-        int last = 0; ///< グループで最後に使うパス。
-        std::string shape; ///< グループの形。
-        uint64_t bytes = 0; ///< グループの実体の大きさ。
-    };
-    std::vector<Group> groups;
-    for (const auto& block : blocks) {
-        const auto found = std::find_if(groups.begin(), groups.end(), [&](const Group& group) {
-            return group.last < block.first && group.shape == block.shape;
-        });
-        if (found == groups.end()) {
-            groups.push_back({block.last, block.shape, block.bytes});
-        } else {
-            found->last = block.last;
-        }
-    }
-    uint64_t total = 0;
-    for (const auto& group : groups) {
-        total += group.bytes;
-    }
-    return total;
-}
-
-/// @brief オフセット詰めの結果。
-struct PackResult {
-    uint64_t heapSize = 0; ///< ヒープの大きさ [byte]。
-    size_t aliasingBarriers = 0; ///< 先に使い終わった別の資源とメモリを共有する資源の数。従来のバリア方式では、その最初の使用の前に aliasing barrier が 1 本ずつ要る。
-};
-
-/// @brief 配置の結果から、メモリを共有する (先に使い終わった別の資源と領域が重なる) 資源の数を数える。
-size_t CountAliasingBarriers(const std::vector<Block>& blocks, const std::vector<uint64_t>& offsets)
-{
-    size_t count = 0;
-    for (size_t index = 0; index < blocks.size(); ++index) {
-        for (size_t other = 0; other < blocks.size(); ++other) {
-            const bool earlier = blocks[other].last < blocks[index].first;
-            const bool sharesMemory = offsets[other] < offsets[index] + blocks[index].bytes
-                && offsets[index] < offsets[other] + blocks[other].bytes;
-            if (earlier && sharesMemory) {
-                ++count;
-                break;
-            }
-        }
-    }
-    return count;
-}
-
-/// @brief 寿命の区間でオフセット詰めしたときのヒープの大きさ。形が違っても寿命が重ならなければ同じ領域を使う。
-/// @note 大きい順に並べ、寿命が重なる既配置のブロックを避けた最も低い空き位置へ置く貪欲法 (区間グラフの彩色)。
-PackResult PackOffsets(const std::vector<Block>& blocks)
-{
-    std::vector<size_t> order(blocks.size());
-    for (size_t index = 0; index < order.size(); ++index) {
-        order[index] = index;
-    }
-    std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
-        return blocks[a].bytes != blocks[b].bytes ? blocks[a].bytes > blocks[b].bytes : blocks[a].first < blocks[b].first;
-    });
-    std::vector<uint64_t> offsets(blocks.size(), 0);
-    std::vector<size_t> placed;
-    uint64_t heapSize = 0;
-    for (const size_t index : order) {
-        // 寿命が重なる既配置のブロックが使っている範囲を、位置の低い順に集める。
-        std::vector<std::pair<uint64_t, uint64_t>> busy;
-        for (const size_t other : placed) {
-            if (Overlaps(blocks[index], blocks[other])) {
-                busy.emplace_back(offsets[other], offsets[other] + blocks[other].bytes);
-            }
-        }
-        std::sort(busy.begin(), busy.end());
-        // 下から順に見て、大きさが収まる最初の隙間を選ぶ。
-        uint64_t cursor = 0;
-        for (const auto& range : busy) {
-            if (range.first >= cursor + blocks[index].bytes) {
-                break;
-            }
-            cursor = (std::max)(cursor, range.second);
-        }
-        offsets[index] = cursor;
-        placed.push_back(index);
-        heapSize = (std::max)(heapSize, cursor + blocks[index].bytes);
-    }
-    return {heapSize, CountAliasingBarriers(blocks, offsets)};
-}
-
-/// @brief ビューの確保の記録 1 行。RenderViewResources が握る資源 1 つ。
+/// @brief ビューが所有する確保 1 行。グラフが所有する一時資源ではなく、RenderViewResources が握る資源 (GBuffer・履歴・作業用の描画先など)。
 struct InventoryRow {
     std::string label; ///< RenderViewResources 側のメンバー名。
-    std::string graphName; ///< グラフ上の論理名。グラフへ宣言していなければ空。
     std::string shape; ///< 確保の形。未確保なら「未確保」。
-    double areaRatio = -1.0; ///< ビューの描画解像度に対する面積の比。3D は -1。
     uint64_t bytes = 0; ///< 確保したバイト数。未確保は 0。
-    int first = -1; ///< 使い始めのパス (実行順内の位置)。不明は -1。
-    int last = -1; ///< 使い終わりのパス。不明は -1。
-    std::string intervalSource; ///< 区間の出どころ。「グラフ」「パス名から推定」「今フレーム未使用」。
     bool crossFrame = false; ///< フレームをまたいで中身を持ち越すか (履歴・キャッシュ・持ち越しの状態)。
-    bool declared = false; ///< 今フレームの計画にグラフ上の論理資源として載っているか。
-    bool doubleManaged = false; ///< グラフへ transient として申告しているのに、実体は RenderViewResources が持っているか (二重管理)。計画に載らない資源は ViewPipeline.cpp の申告を読んだ前提で判定する。
-    bool sizeMatchesGraph = true; ///< 宣言から求めたバイト数が実体と一致するか。宣言が無ければ true。
 };
 
-/// @brief 資源 1 つの登録に添える補足。
-struct InventoryOptions {
-    bool crossFrame = false; ///< フレームをまたいで中身を持ち越すか。
-    std::vector<std::string> usedBy; ///< グラフへ宣言していない資源を使うパスの名前。区間の推定に使う。
-    bool declaredNonTransient = false; ///< ViewPipeline.cpp が transient=false で申告しているか (GBuffer など)。今フレームの計画に載らない資源の二重管理の判定に使う。
-};
-
-/// @brief 構成テキスト (RenderGraphPlanner::Describe の出力) から、実行順のパス名を取り出す。
-std::vector<std::string> ParsePassNames(const std::string& description)
-{
-    std::vector<std::string> names;
-    std::istringstream stream(description);
-    std::string line;
-    while (std::getline(stream, line)) {
-        if (line.rfind("pass ", 0) != 0) {
-            continue;
-        }
-        const auto space = line.find(' ', 5);
-        if (space != std::string::npos) {
-            names.push_back(line.substr(space + 1));
-        }
-    }
-    return names;
-}
-
-/// @brief ビューが握る資源を 1 つずつ登録して、確保の記録・グラフの寿命と突き合わせた一覧を作る。
+/// @brief ビューが握る資源を 1 つずつ登録して、偽の描画器の確保の記録と突き合わせた一覧を作る。
 class ViewInventory {
 public:
     /// @param[in] device 確保の記録を持つ偽の描画器。
     /// @param[in] resources 資源の実体を引く管理者。
-    /// @param[in] width ビューの描画解像度 (幅)。
-    /// @param[in] height ビューの描画解像度 (高さ)。
-    ViewInventory(const tk::ResourceTrackingRenderer& device, r::ResourceManager& resources, uint32_t width, uint32_t height)
-        : m_device(device), m_resources(resources), m_pixels(static_cast<double>(width) * height) {}
-
-    /// @brief グラフの寿命とパス名の並びを渡す。登録より前に呼ぶ。
-    void SetPlan(const std::vector<r::RenderGraphResourceLifetime>& lifetimes, const std::vector<std::string>& passNames)
-    {
-        m_lifetimes = lifetimes;
-        m_passNames = passNames;
-    }
+    ViewInventory(const tk::ResourceTrackingRenderer& device, r::ResourceManager& resources)
+        : m_device(device), m_resources(resources) {}
 
     /// @brief 描画先 1 つを登録する。
-    void AddTarget(std::string_view label, std::string_view graphName, r::ResourceHandle<r::RenderTargetTag> handle,
-        const InventoryOptions& options = {})
+    void AddTarget(std::string_view label, r::ResourceHandle<r::RenderTargetTag> handle, bool crossFrame = false)
     {
-        AddRow(label, graphName, handle.IsValid() ? m_resources.Get(handle) : nullptr, options);
+        AddRow(label, handle.IsValid() ? m_resources.Get(handle) : nullptr, crossFrame);
     }
 
     /// @brief Compute 用テクスチャ 1 つを登録する。
-    void AddTexture(std::string_view label, std::string_view graphName, r::ResourceHandle<r::TextureTag> handle,
-        const InventoryOptions& options = {})
+    void AddTexture(std::string_view label, r::ResourceHandle<r::TextureTag> handle, bool crossFrame = false)
     {
-        AddRow(label, graphName, handle.IsValid() ? m_resources.Get(handle) : nullptr, options);
+        AddRow(label, handle.IsValid() ? m_resources.Get(handle) : nullptr, crossFrame);
     }
 
     /// @brief 取り出した一覧。
@@ -362,132 +170,57 @@ private:
         return nullptr;
     }
 
-    /// @brief パス名の並びでの位置。無ければ -1。
-    int PassPosition(const std::string& name) const
-    {
-        const auto found = std::find(m_passNames.begin(), m_passNames.end(), name);
-        return found == m_passNames.end() ? -1 : static_cast<int>(found - m_passNames.begin());
-    }
-
-    /// @brief 区間を決める。グラフに宣言があればその寿命を、無ければ使うパス名から推定する。
-    void ResolveInterval(InventoryRow& row, const InventoryOptions& options) const
-    {
-        const auto declared = std::find_if(m_lifetimes.begin(), m_lifetimes.end(),
-            [&](const r::RenderGraphResourceLifetime& lifetime) { return !row.graphName.empty() && lifetime.name == row.graphName; });
-        if (declared != m_lifetimes.end()) {
-            row.first = declared->firstPass;
-            row.last = declared->lastPass;
-            row.intervalSource = "グラフ";
-            row.declared = true;
-            row.doubleManaged = declared->desc.transient && !declared->desc.external;
-            row.sizeMatchesGraph = DescriptionBytes(declared->desc) == row.bytes;
-            return;
-        }
-        for (const auto& pass : options.usedBy) {
-            const int position = PassPosition(pass);
-            if (position < 0) {
-                continue;
-            }
-            row.first = row.first < 0 ? position : (std::min)(row.first, position);
-            row.last = (std::max)(row.last, position);
-        }
-        row.intervalSource = row.first < 0 ? "今フレーム未使用" : "パス名から推定";
-        row.doubleManaged = !row.graphName.empty() && !options.crossFrame && !options.declaredNonTransient;
-    }
-
     /// @brief 一覧へ 1 行足す。native は ResourceManager::Get が返した実体のアドレス。
-    void AddRow(std::string_view label, std::string_view graphName, const void* native, const InventoryOptions& options)
+    void AddRow(std::string_view label, const void* native, bool crossFrame)
     {
         InventoryRow row;
         row.label = label;
-        row.graphName = graphName;
-        row.crossFrame = options.crossFrame;
+        row.crossFrame = crossFrame;
         const auto* allocation = native ? FindAllocation(native) : nullptr;
-        if (!allocation) {
+        if (allocation) {
+            row.bytes = AllocationBytes(*allocation);
+            row.shape = DescribeAllocation(*allocation);
+        } else {
             row.shape = "未確保";
-            row.intervalSource = "-";
-            m_rows.push_back(std::move(row));
-            return;
         }
-        row.bytes = AllocationBytes(*allocation);
-        row.shape = DescribeAllocation(*allocation);
-        row.areaRatio = allocation->kind == tk::ResourceTrackingRenderer::Allocation::Kind::COMPUTE_TEXTURE_3D
-            ? -1.0 : static_cast<double>(allocation->width) * allocation->height / m_pixels;
-        ResolveInterval(row, options);
         m_rows.push_back(std::move(row));
     }
 
     const tk::ResourceTrackingRenderer& m_device; ///< 確保の記録を持つ偽の描画器。
     r::ResourceManager& m_resources; ///< 資源の実体を引く管理者。
-    double m_pixels = 0.0; ///< ビューの描画解像度の画素数。面積の比の分母。
-    std::vector<r::RenderGraphResourceLifetime> m_lifetimes; ///< グラフが知っている資源の寿命。
-    std::vector<std::string> m_passNames; ///< 実行順のパス名。
     std::vector<InventoryRow> m_rows; ///< 登録した資源の一覧。
 };
 
-/// @brief RenderViewResources の描画先・Compute テクスチャをすべて一覧へ登録する。名前は C++ のメンバー名、グラフ名は ViewPipeline が申告する名前。
+/// @brief RenderViewResources が今も所有する描画先・Compute テクスチャを一覧へ登録する。
+/// @note HDR・LDR・マスク・ブルーム・AO などの中間資源はグラフが所有するので、ここには無い (計画のヒープ側で数える)。
 void CollectViewResources(const r::RenderViewResources& view, ViewInventory& inventory)
 {
-    // ビューが固定で確保する描画先 (PrepareView が解像度ごとに作る)。
-    inventory.AddTarget("hdr", "HDR", view.hdr);
-    inventory.AddTarget("ldr", "LDR", view.ldr);
-    inventory.AddTarget("selectionMask", "SelectionMask", view.selectionMask);
-    inventory.AddTarget("outline", "Outline", view.outline);
-    inventory.AddTarget("objectMask", "ObjectMask", view.objectMask);
-    inventory.AddTarget("customPostProcess[0]", "CustomPostProcess0", view.customPostProcess[0]);
-    inventory.AddTarget("customPostProcess[1]", "CustomPostProcess1", view.customPostProcess[1]);
-    inventory.AddTarget("upscaleSrc", "UpscaleSrc", view.upscaleSrc);
-    inventory.AddTarget("gbuffer", "GBuffer", view.gbuffer, {false, {}, true});
-    inventory.AddTarget("velocity", "Velocity", view.velocity);
-    inventory.AddTarget("decalDepth", "DecalDepth", view.decalDepth);
-    inventory.AddTarget("decalMask", "", view.decalMask, {false, {"Decal"}});
-    // Compute 用テクスチャ。bloomHalf は bloomChain[0] の別名なので数えない。
-    for (size_t mip = 0; mip < r::kBloomMipCount; ++mip) {
-        inventory.AddTexture("bloomChain[" + std::to_string(mip) + "]", "", view.bloomChain[mip], {false, {"Bloom"}});
-    }
-    for (size_t mip = 0; mip < r::kBloomMipCount; ++mip) {
-        inventory.AddTexture("bloomUpChain[" + std::to_string(mip) + "]", "", view.bloomUpChain[mip], {false, {"Bloom"}});
-    }
-    inventory.AddTexture("bloomFull", "Bloom", view.bloomFull);
-    inventory.AddTexture("ssaoRaw", "", view.ssaoRaw, {false, {"SSAO"}});
-    inventory.AddTexture("ssaoBlur", "SSAO", view.ssaoBlur, {false, {"SSAO"}});
-    inventory.AddTexture("gtaoRaw", "", view.gtaoRaw, {false, {"GTAO"}});
-    inventory.AddTexture("gtaoBlur", "GTAOResult", view.gtaoBlur, {false, {"GTAO"}});
-    inventory.AddTexture("contactShadowResult", "ContactShadowResult", view.contactShadowResult);
-    inventory.AddTexture("ssrResult", "SSRResult", view.ssrResult);
-    inventory.AddTexture("motionBlurResult", "MotionBlurResult", view.motionBlurResult);
-    inventory.AddTexture("volumetricRaw", "VolumetricRaw", view.volumetricRaw);
-    inventory.AddTexture("volumetricResult", "VolumetricResult", view.volumetricResult);
-}
-
-/// @brief パスが必要になったときに確保される作業用の描画先と、フレームをまたぐ履歴・キャッシュを一覧へ登録する。
-void CollectLazyAndPersistentResources(const r::RenderViewResources& view, ViewInventory& inventory)
-{
-    // パスが Ensure で確保する作業用の描画先。使うパスの名前から区間を推定する。
-    inventory.AddTarget("occluderDepth", "OccluderDepth", view.occluderDepth.Handle());
-    inventory.AddTarget("cloudRT", "", view.cloudRT.Handle(), {false, {"VolumetricCloud"}});
-    inventory.AddTarget("cloudDepthRT", "", view.cloudDepthRT.Handle(), {false, {"VolumetricCloud"}});
-    inventory.AddTarget("waterSceneColorRT", "", view.waterSceneColorRT.Handle(), {false, {"WaterForward"}});
-    inventory.AddTarget("waterSceneDepthRT", "", view.waterSceneDepthRT.Handle(), {false, {"WaterForward"}});
-    inventory.AddTarget("waterMediumAtlasRT", "WaterMediumAtlas", view.waterMediumAtlasRT.Handle());
-    inventory.AddTarget("waterInterfaceRT", "WaterInterface", view.waterInterfaceRT.Handle());
-    inventory.AddTarget("particleSceneColorRT", "", view.particleSceneColorRT.Handle(), {false, {"Particle"}});
-    inventory.AddTarget("particleOverdrawRT", "", view.particleOverdrawRT.Handle(), {false, {"ParticleOverdraw"}});
-    inventory.AddTarget("particleReactiveRT", "", view.particleReactiveRT.Handle(), {false, {"ParticleReactive"}});
-    inventory.AddTarget("causticsDepthRT", "", view.causticsDepthRT.Handle(), {false, {"WaterCaustics"}});
+    // ビューが固定で確保する描画先 (PrepareView が解像度ごとに作る)。GBuffer はグラフの外から読まれるので、ビューが持ち続ける。
+    inventory.AddTarget("upscaleSrc", view.upscaleSrc);
+    inventory.AddTarget("gbuffer", view.gbuffer);
+    // パスが Ensure で確保する作業用の描画先。
+    inventory.AddTarget("occluderDepth", view.occluderDepth.Handle());
+    inventory.AddTarget("cloudRT", view.cloudRT.Handle());
+    inventory.AddTarget("cloudDepthRT", view.cloudDepthRT.Handle());
+    inventory.AddTarget("waterSceneColorRT", view.waterSceneColorRT.Handle());
+    inventory.AddTarget("waterSceneDepthRT", view.waterSceneDepthRT.Handle());
+    inventory.AddTarget("waterMediumAtlasRT", view.waterMediumAtlasRT.Handle());
+    inventory.AddTarget("waterInterfaceRT", view.waterInterfaceRT.Handle());
+    inventory.AddTarget("particleSceneColorRT", view.particleSceneColorRT.Handle());
+    inventory.AddTarget("particleOverdrawRT", view.particleOverdrawRT.Handle());
+    inventory.AddTarget("particleReactiveRT", view.particleReactiveRT.Handle());
+    inventory.AddTarget("causticsDepthRT", view.causticsDepthRT.Handle());
     // フレームをまたぐもの: TAA の履歴・フロクセル霧の散乱ボリューム (前フレームを読む)・固定影のキャッシュ。
-    const InventoryOptions persistent{true, {}};
-    inventory.AddTarget("taa.colorA", "", view.taa.ColorA(), persistent);
-    inventory.AddTarget("taa.colorB", "", view.taa.ColorB(), persistent);
+    inventory.AddTarget("taa.colorA", view.taa.ColorA(), true);
+    inventory.AddTarget("taa.colorB", view.taa.ColorB(), true);
     for (size_t phase = 0; phase < r::TaaCycleCB::PHASE_COUNT; ++phase) {
-        inventory.AddTarget("taa.phase[" + std::to_string(phase) + "]", "TaaRawHistory" + std::to_string(phase),
-            view.taa.PhaseHistory(phase), persistent);
+        inventory.AddTarget("taa.phase[" + std::to_string(phase) + "]", view.taa.PhaseHistory(phase), true);
     }
-    inventory.AddTexture("froxelScatter", "", view.froxelScatter, persistent);
-    inventory.AddTexture("froxelScatterHistory", "", view.froxelScatterHistory, persistent);
-    inventory.AddTexture("froxelIntegrated", "", view.froxelIntegrated, {false, {"FroxelFog"}});
-    inventory.AddTarget("staticShadowAtlas", "", view.staticShadowAtlas.Handle(), persistent);
-    inventory.AddTarget("staticPunctualShadowAtlas", "", view.staticPunctualShadowAtlas.Handle(), persistent);
+    inventory.AddTexture("froxelScatter", view.froxelScatter, true);
+    inventory.AddTexture("froxelScatterHistory", view.froxelScatterHistory, true);
+    inventory.AddTexture("froxelIntegrated", view.froxelIntegrated);
+    inventory.AddTarget("staticShadowAtlas", view.staticShadowAtlas.Handle(), true);
+    inventory.AddTarget("staticPunctualShadowAtlas", view.staticPunctualShadowAtlas.Handle(), true);
 }
 
 /// @brief 偽の描画器の束縛の記録を、実描画器の状態追跡 (DX12StateTracker) と同じ規則でたどったときの数。
@@ -554,30 +287,26 @@ TransitionStats SimulateStateTracker(const std::vector<tk::ResourceTrackingRende
     return stats;
 }
 
-/// @brief 1 つのビューを 2 フレーム実行して測った結果。
+/// @brief 1 つのビューを 3 フレーム実行して測った結果。
 struct ViewMeasure {
-    bool ok = false; ///< 2 フレームとも計画と実行に成功したか。
+    bool ok = false; ///< 3 フレームとも計画と実行に成功したか。
     uint32_t width = 0; ///< ビューの内部描画解像度 (幅)。
     uint32_t height = 0; ///< ビューの内部描画解像度 (高さ)。
-    std::string description; ///< 2 フレーム目の構成テキスト (RenderPipeline::LastPlanDescription)。
-    std::vector<std::string> passNames; ///< 実行順のパス名。
-    std::vector<r::RenderGraphResourceLifetime> lifetimes; ///< グラフが知っている資源の寿命 (AnalyzeLifetimes の結果)。
+    std::string description; ///< 2 フレーム目の構成テキスト (RenderPipeline::LastPlanDescription)。ヒープの配置とピークを含む。
+    std::vector<r::RenderGraphResourceLifetime> lifetimes; ///< グラフが知っている資源の寿命と配置 (AnalyzeLifetimes の結果)。
+    std::vector<r::RenderGraphHeapLayout> heaps; ///< 計画のヒープ (種類ごとの大きさ・同時に生きる量の下限)。
     std::vector<InventoryRow> inventory; ///< RenderViewResources が握っている資源の一覧。
+    uint64_t committedBytes = 0; ///< このビューの測定中に、ヒープへ置かず通常に確保した資源のバイト数。
+    uint64_t heapBytes = 0; ///< このビューの測定中に作られ、まだ生きているヒープの大きさの合計 [byte]。実際の確保量。
+    uint64_t plannedHeapBytes = 0; ///< 計画のヒープの大きさの合計 [byte]。実際の確保量と一致するはず。
+    uint64_t liveLowerBytes = 0; ///< 計画のヒープごとの「同時に生きる量の下限」の合計 [byte]。どう詰めてもこれより小さくはならない。
+    uint64_t separateBytes = 0; ///< ヒープへ置いた資源を別々に確保したときの合計 [byte]。
+    size_t placedCount = 0; ///< 計画がヒープへ置いた資源の数。
+    size_t placedAllocations = 0; ///< 偽の描画器が受け取った、ヒープへ置いた資源の確保の数。
+    size_t sharedCount = 0; ///< 領域を別の資源と共有する資源の数 (最初の使用の前に aliasing barrier が 1 本要る)。
+    size_t extraAllocationsOnThirdFrame = 0; ///< 3 フレーム目 (計画が変わらない) で増えた確保とヒープの数。0 であること。
     TransitionStats transitions; ///< 2 フレーム目の遷移の見積もり。
 };
-
-/// @brief 一覧から、寿命の区間を詰め込みの入力へ変える。区間が不明な資源とフレームをまたぐ資源は含めない (毎フレーム使い回せないため)。
-std::vector<Block> ToBlocks(const std::vector<InventoryRow>& rows, int passOffset)
-{
-    std::vector<Block> blocks;
-    for (const auto& row : rows) {
-        if (row.bytes == 0 || row.first < 0 || row.crossFrame) {
-            continue;
-        }
-        blocks.push_back({row.label, row.first + passOffset, row.last + passOffset, AlignUp(row.bytes), row.shape});
-    }
-    return blocks;
-}
 
 /// @brief バイト数を MiB で表す。
 double Mib(uint64_t bytes)
@@ -585,108 +314,112 @@ double Mib(uint64_t bytes)
     return static_cast<double>(bytes) / BYTES_PER_MIB;
 }
 
+/// @brief 偽の描画器の記録のうち、begin 以降の確保と、生きているヒープから、ビューの確保量を求めて measure へ入れる。
+void SummarizeAllocations(const tk::ResourceTrackingRenderer& device, size_t allocationBegin, size_t heapBegin, ViewMeasure& measure)
+{
+    for (size_t index = allocationBegin; index < device.m_allocations.size(); ++index) {
+        const auto& allocation = device.m_allocations[index];
+        measure.committedBytes += allocation.placed ? 0 : AllocationBytes(allocation);
+        measure.placedAllocations += allocation.placed ? 1 : 0;
+    }
+    for (size_t index = heapBegin; index < device.m_heaps.size(); ++index) {
+        measure.heapBytes += device.m_heaps[index].alive ? device.m_heaps[index].sizeBytes : 0;
+    }
+}
+
+/// @brief 計画 (LastReport) から、ヒープの大きさ・下限・別々の合計・共有する資源の数を求めて measure へ入れる。
+void SummarizePlan(const r::RenderGraphExecutionReport& report, ViewMeasure& measure)
+{
+    measure.lifetimes = report.lifetimes;
+    measure.heaps = report.heaps;
+    for (const auto& heap : report.heaps) {
+        measure.plannedHeapBytes += heap.sizeBytes;
+        measure.liveLowerBytes += heap.liveLowerBoundBytes;
+    }
+    for (const auto& lifetime : report.lifetimes) {
+        if (lifetime.heapIndex < 0) {
+            continue;
+        }
+        ++measure.placedCount;
+        measure.separateBytes += lifetime.placedBytes;
+        measure.sharedCount += lifetime.sharesMemory ? 1 : 0;
+    }
+}
+
 /// @brief ビューが握る資源の一覧を表として出す。
 void PrintInventory(const char* quality, const ViewMeasure& measure)
 {
-    std::printf("[Transient:%s] ## 1 ビューの資源一覧 %ux%u\n", quality, measure.width, measure.height);
-    std::printf("[Transient:%s] 名前 | グラフ名 | 形 | 面積比 | MiB | 使い始め→使い終わり | 区間の出どころ | 持ち越し | グラフ宣言 | 二重管理 | 宣言と実体のバイト数\n", quality);
+    std::printf("[Transient:%s] ## ビューが所有する資源 (グラフが所有する一時資源は含まない) %ux%u\n", quality, measure.width, measure.height);
+    std::printf("[Transient:%s] 名前 | 形 | MiB | 持ち越し\n", quality);
     for (const auto& row : measure.inventory) {
-        const std::string first = row.first < 0 ? "-" : measure.passNames[static_cast<size_t>(row.first)];
-        const std::string last = row.last < 0 ? "-" : measure.passNames[static_cast<size_t>(row.last)];
-        const std::string ratio = row.areaRatio < 0.0 ? "-" : std::to_string(row.areaRatio).substr(0, 6);
-        std::printf("[Transient:%s] %s | %s | %s | %s | %.2f | %s→%s | %s | %s | %s | %s | %s\n", quality, row.label.c_str(),
-            row.graphName.empty() ? "(未宣言)" : row.graphName.c_str(), row.shape.c_str(), ratio.c_str(), Mib(row.bytes),
-            first.c_str(), last.c_str(), row.intervalSource.c_str(), row.crossFrame ? "はい" : "いいえ",
-            row.declared ? "あり" : "なし", row.doubleManaged ? "二重" : "-", row.sizeMatchesGraph ? "一致" : "不一致");
+        if (row.bytes == 0) {
+            continue;
+        }
+        std::printf("[Transient:%s] %s | %s | %.2f | %s\n", quality, row.label.c_str(), row.shape.c_str(), Mib(row.bytes),
+            row.crossFrame ? "はい" : "いいえ");
     }
 }
 
-/// @brief グラフが知っている資源 (寿命解析の結果) を表として出す。ビューの外 (影の共有資源・出力) も含む。
+/// @brief グラフが所有する一時資源 (寿命解析の結果) を表として出す。ヒープのどこへ置かれたかも出す。
 void PrintGraphResources(const char* quality, const ViewMeasure& measure)
 {
-    std::printf("[Transient:%s] ## グラフが知っている資源 (AnalyzeLifetimes の結果)\n", quality);
+    std::printf("[Transient:%s] ## グラフが所有する一時資源 (AnalyzeLifetimes の結果)\n", quality);
     for (const auto& lifetime : measure.lifetimes) {
+        if (lifetime.heapIndex < 0) {
+            continue;
+        }
         const auto& desc = lifetime.desc;
-        std::printf("[Transient:%s] %s | first=%d last=%d alias=%d | %ux%u c%u %s%s | %.2f MiB | %s%s%s\n", quality,
-            lifetime.name.c_str(), lifetime.firstPass, lifetime.lastPass, lifetime.aliasGroup, desc.width, desc.height, desc.colorCount,
-            r::RenderGraphPlanner::DescribeFormat(desc.format), desc.withDepth ? " +D" : "", Mib(DescriptionBytes(desc)),
-            desc.external ? "external " : "", desc.transient ? "transient " : "", desc.allowAliasing ? "" : "noalias");
+        std::printf("[Transient:%s] %s | first=%d last=%d | heap=%d offset=%llu | %ux%u c%u %s%s | %.2f MiB%s%s\n", quality,
+            lifetime.name.c_str(), lifetime.firstPass, lifetime.lastPass, lifetime.heapIndex,
+            static_cast<unsigned long long>(lifetime.heapOffset), desc.width, desc.height, desc.colorCount,
+            r::RenderGraphPlanner::DescribeFormat(desc.format), desc.withDepth ? " +D" : "", Mib(lifetime.placedBytes),
+            lifetime.sharesMemory ? " shared" : "", desc.allowAliasing ? "" : " noalias");
     }
 }
 
-/// @brief 持ち越しを含むビューの確保の合計と、フレーム内だけの資源の合計。
-std::pair<uint64_t, uint64_t> OwnedTotals(const std::vector<InventoryRow>& rows)
-{
-    uint64_t owned = 0;
-    uint64_t crossFrame = 0;
-    for (const auto& row : rows) {
-        owned += row.bytes;
-        crossFrame += row.crossFrame ? row.bytes : 0;
-    }
-    return {owned, crossFrame};
-}
-
-/// @brief 確保済みだが今フレームの計画で使わない (区間が分からない) 資源の合計。持ち越しの資源は含めない。
-uint64_t IdleBytes(const std::vector<InventoryRow>& rows)
-{
-    uint64_t idle = 0;
-    for (const auto& row : rows) {
-        idle += (!row.crossFrame && row.first < 0) ? row.bytes : 0;
-    }
-    return idle;
-}
-
-/// @brief 確保量と詰め込みの見積もりをまとめて出し、RecordProperty へ残す。
-void ReportEstimates(const char* quality, const ViewMeasure& sceneView, const ViewMeasure& gameView,
+/// @brief 実際の確保量と計画・実装前の数値を並べて出し、RecordProperty へ残す。
+void ReportMemory(const char* quality, const Baseline& baseline, const ViewMeasure& sceneView, const ViewMeasure& gameView,
     std::function<void(const std::string&, double)> record)
 {
-    const auto gameBlocks = ToBlocks(gameView.inventory, 0);
-    const auto sceneBlocks = ToBlocks(sceneView.inventory, 0);
-    const auto [owned, crossFrame] = OwnedTotals(gameView.inventory);
-    const uint64_t sum = SumBytes(gameBlocks);
-    const uint64_t sameShape = SameShapeSharing(gameBlocks);
-    const auto packedResult = PackOffsets(gameBlocks);
-    const uint64_t packed = packedResult.heapSize;
-    const uint64_t lower = LiveLowerBound(gameBlocks);
-    // 2 ビューは同じキューで順に描くので、Scene View の全パスの後に Game View のパスが続くものとして寿命を並べる。
-    auto both = ToBlocks(sceneView.inventory, 0);
-    const auto shifted = ToBlocks(gameView.inventory, static_cast<int>(sceneView.passNames.size()) + 1);
-    both.insert(both.end(), shifted.begin(), shifted.end());
-    const uint64_t bothSum = SumBytes(both);
-    const uint64_t bothSameShape = SameShapeSharing(both);
-    const auto bothPackedResult = PackOffsets(both);
-    const uint64_t bothPacked = bothPackedResult.heapSize;
-    const uint64_t sceneOwned = OwnedTotals(sceneView.inventory).first;
-    const uint64_t idle = IdleBytes(gameView.inventory);
-    std::printf("[Transient:%s] ## 見積もり (Game View %ux%u / Scene View %ux%u、64KiB 単位)\n", quality, gameView.width, gameView.height,
+    const auto [owned, crossFrame] = [&] {
+        uint64_t total = 0;
+        uint64_t persistent = 0;
+        for (const auto& row : gameView.inventory) {
+            total += row.bytes;
+            persistent += row.crossFrame ? row.bytes : 0;
+        }
+        return std::make_pair(total, persistent);
+    }();
+    const uint64_t actual = gameView.committedBytes + gameView.heapBytes;
+    std::printf("[Transient:%s] ## 実際の確保量 (Game View %ux%u / Scene View %ux%u、64KiB 単位)\n", quality, gameView.width, gameView.height,
         sceneView.width, sceneView.height);
-    std::printf("[Transient:%s] Game View: RenderViewResources が握る合計 = %.2f MiB (うちフレームをまたぐ %.2f MiB)\n", quality, Mib(owned), Mib(crossFrame));
-    std::printf("[Transient:%s] Game View: 確保済みだがこの設定・空のシーンでは今フレーム使わない資源 = %.2f MiB\n", quality, Mib(idle));
-    std::printf("[Transient:%s] 2 ビューの現状 (全部常時確保) = %.2f MiB\n", quality, Mib(owned + sceneOwned));
-    std::printf("[Transient:%s] Game View: フレーム内だけの中間資源 (区間が分かるもの) の合計 = %.2f MiB (%zu 件)\n", quality, Mib(sum), gameBlocks.size());
-    std::printf("[Transient:%s] Game View: 今の方式 (形が同じものだけ共有) = %.2f MiB\n", quality, Mib(sameShape));
-    std::printf("[Transient:%s] Game View: 寿命でオフセット詰め (形は問わない) = %.2f MiB / 同時に生きる量の下限 = %.2f MiB\n", quality, Mib(packed), Mib(lower));
-    std::printf("[Transient:%s] 2 ビュー: 別々 = %.2f MiB / 形が同じものだけ共有 = %.2f MiB / ビューをまたいでオフセット詰め = %.2f MiB\n", quality, Mib(bothSum), Mib(bothSameShape), Mib(bothPacked));
-    std::printf("[Transient:%s] 詰めたときに増える aliasing barrier (従来方式) : Game View 単独 %zu 本 / 2 ビュー %zu 本\n", quality,
-        packedResult.aliasingBarriers, bothPackedResult.aliasingBarriers);
-    std::printf("[Transient:%s] Scene View 単独の合計 = %.2f MiB (%zu 件)\n", quality, Mib(SumBytes(sceneBlocks)), sceneBlocks.size());
-    record("OwnedMiB", Mib(owned));
-    record("CrossFrameMiB", Mib(crossFrame));
-    record("IntraFrameSumMiB", Mib(sum));
-    record("SameShapeSharingMiB", Mib(sameShape));
-    record("OffsetPackedMiB", Mib(packed));
-    record("LiveLowerBoundMiB", Mib(lower));
-    record("TwoViewSeparateMiB", Mib(bothSum));
-    record("TwoViewSameShapeMiB", Mib(bothSameShape));
-    record("TwoViewOffsetPackedMiB", Mib(bothPacked));
-    record("IdleMiB", Mib(idle));
-    record("AliasingBarriersGameView", static_cast<double>(packedResult.aliasingBarriers));
-    record("AliasingBarriersTwoViews", static_cast<double>(bothPackedResult.aliasingBarriers));
-    EXPECT_LE(lower, packed) << "詰め方に依らない下限より小さくはならない";
-    EXPECT_LE(packed, sum) << "詰めた結果が別々の合計を超えない";
-    EXPECT_LE(sameShape, sum) << "同形の共有が別々の合計を超えない";
-    EXPECT_LE(LiveLowerBound(both), bothPacked);
-    EXPECT_LE(bothPacked, bothSum);
+    std::printf("[Transient:%s] Game View: 実装前の確保量 = %.2f MiB (うち今フレーム使わない %.2f MiB)\n", quality, baseline.ownedMiB, baseline.idleMiB);
+    std::printf("[Transient:%s] Game View: 実装後の確保量 = %.2f MiB (ビューが所有 %.2f MiB + グラフのヒープ %.2f MiB)\n", quality,
+        Mib(actual), Mib(gameView.committedBytes), Mib(gameView.heapBytes));
+    std::printf("[Transient:%s] Game View: ビューが所有する資源のうちフレームをまたぐもの = %.2f MiB (一覧の合計 %.2f MiB)\n", quality, Mib(crossFrame), Mib(owned));
+    std::printf("[Transient:%s] Game View: グラフのヒープ = %.2f MiB (計画 %.2f MiB) / 同時に生きる量の下限 = %.2f MiB / 別々に確保したときの合計 = %.2f MiB / 見積もり = %.2f MiB\n",
+        quality, Mib(gameView.heapBytes), Mib(gameView.plannedHeapBytes), Mib(gameView.liveLowerBytes), Mib(gameView.separateBytes), baseline.estimateMiB);
+    std::printf("[Transient:%s] Game View: ヒープへ置いた資源 %zu 件 (確保 %zu 件) / 領域を共有する資源 = aliasing barrier %zu 本 / 3 フレーム目の追加確保 %zu 件\n",
+        quality, gameView.placedCount, gameView.placedAllocations, gameView.sharedCount, gameView.extraAllocationsOnThirdFrame);
+    std::printf("[Transient:%s] Scene View: 実際の確保量 = %.2f MiB (ヒープ %.2f MiB、別々の合計 %.2f MiB)\n", quality,
+        Mib(sceneView.committedBytes + sceneView.heapBytes), Mib(sceneView.heapBytes), Mib(sceneView.separateBytes));
+    record("BaselineOwnedMiB", baseline.ownedMiB);
+    record("ActualMiB", Mib(actual));
+    record("ViewOwnedMiB", Mib(gameView.committedBytes));
+    record("HeapMiB", Mib(gameView.heapBytes));
+    record("PlannedHeapMiB", Mib(gameView.plannedHeapBytes));
+    record("LiveLowerBoundMiB", Mib(gameView.liveLowerBytes));
+    record("SeparateMiB", Mib(gameView.separateBytes));
+    record("EstimateMiB", baseline.estimateMiB);
+    record("AliasingBarriersGameView", static_cast<double>(gameView.sharedCount));
+    for (const ViewMeasure* view : {&gameView, &sceneView}) {
+        EXPECT_EQ(view->heapBytes, view->plannedHeapBytes) << "実際に作ったヒープの大きさは、計画のヒープの大きさと一致する";
+        EXPECT_LE(view->liveLowerBytes, view->plannedHeapBytes) << "詰め方に依らない下限より小さくはならない";
+        EXPECT_LE(view->plannedHeapBytes, view->separateBytes) << "詰めた結果が別々の合計を超えない";
+        EXPECT_EQ(view->placedCount, view->placedAllocations) << "計画がヒープへ置いた資源は、すべて置いて確保している";
+        EXPECT_EQ(view->extraAllocationsOnThirdFrame, 0u) << "計画が変わらないフレームでは、確保もヒープの作成もしない";
+    }
+    EXPECT_LT(Mib(actual), baseline.ownedMiB) << "実装前より確保量が減った";
 }
 
 /// @brief 遷移の見積もりを出し、RecordProperty へ残す。
@@ -700,7 +433,7 @@ void ReportTransitions(const char* quality, const char* viewName, const ViewMeas
     record(std::string("ResourceBarrierCalls.") + viewName, static_cast<double>(stats.flushes));
 }
 
-/// @brief 偽の描画器・資源管理・カメラを 1 組そろえ、ビューを 2 フレーム実行して測る土台。
+/// @brief 偽の描画器・資源管理・カメラを 1 組そろえ、ビューを 3 フレーム実行して測る土台。
 class TransientMemoryMeasureTest : public ::testing::Test {
 protected:
     TransientMemoryMeasureTest() : resources(device)
@@ -710,7 +443,7 @@ protected:
         device.m_supportRenderTargetTextures = true;
     }
 
-    /// @brief ビュー key を width x height で 2 フレーム実行し、確保・寿命・遷移を測る。
+    /// @brief ビュー key を width x height で 3 フレーム実行し、確保・計画・遷移を測る。
     ViewMeasure MeasureView(uint32_t key, uint32_t width, uint32_t height, const r::RenderSettings& settings)
     {
         ViewMeasure measure;
@@ -718,6 +451,8 @@ protected:
         rendering.PrepareFrame(settings);
         const auto output = resources.RenderTargets().Create(width, height, r::RenderTargetDesc{1, r::Format::RGBA8, false});
         auto& view = rendering.View(key);
+        const size_t allocationBegin = device.m_allocations.size();
+        const size_t heapBegin = device.m_heaps.size();
         const size_t eventsBegin = device.m_events.size();
         size_t secondFrameBegin = eventsBegin;
         for (int frame = 0; frame < 2; ++frame) {
@@ -726,20 +461,21 @@ protected:
                 return measure;
             }
         }
-        measure.ok = true;
         measure.width = view.width;
         measure.height = view.height;
         measure.description = view.pipeline.LastPlanDescription();
-        measure.passNames = ParsePassNames(measure.description);
-        measure.lifetimes = view.pipeline.LastReport().lifetimes;
-        ViewInventory inventory(device, resources, view.width, view.height);
-        inventory.SetPlan(measure.lifetimes, measure.passNames);
+        SummarizePlan(view.pipeline.LastReport(), measure);
+        ViewInventory inventory(device, resources);
         CollectViewResources(view, inventory);
-        CollectLazyAndPersistentResources(view, inventory);
         measure.inventory = inventory.Rows();
         const std::vector<tk::ResourceTrackingRenderer::BindingEvent> events(
             device.m_events.begin() + static_cast<std::ptrdiff_t>(eventsBegin), device.m_events.end());
         measure.transitions = SimulateStateTracker(events, secondFrameBegin - eventsBegin);
+        // 3 フレーム目: 計画が変わらないので、確保もヒープの作成も起きてはならない。
+        const size_t allocationsBefore = device.m_allocations.size() + device.m_heaps.size();
+        measure.ok = RunFrame(rendering, view, output, settings);
+        measure.extraAllocationsOnThirdFrame = device.m_allocations.size() + device.m_heaps.size() - allocationsBefore;
+        SummarizeAllocations(device, allocationBegin, heapBegin, measure);
         return measure;
     }
 
@@ -771,7 +507,7 @@ protected:
     }
 
     /// @brief 品質の組 1 つ分の測定を行って出力する。Game View と Scene View を同じ資源管理の上で順に測る。
-    void MeasureQuality(Quality quality)
+    void MeasureQuality(Quality quality, const Baseline& baseline)
     {
         const auto settings = MakeSettings(quality);
         const char* name = QualityName(quality);
@@ -779,14 +515,15 @@ protected:
         const auto sceneView = MeasureView(2, SCENE_VIEW_WIDTH, SCENE_VIEW_HEIGHT, settings);
         ASSERT_TRUE(gameView.ok);
         ASSERT_TRUE(sceneView.ok);
-        ASSERT_FALSE(gameView.inventory.empty());
+        ASSERT_FALSE(gameView.lifetimes.empty());
+        ASSERT_GT(gameView.placedCount, 0u) << "計画が一時資源を 1 つもヒープへ置いていない";
         std::printf("[Transient:%s] ## 構成テキスト (Game View)\n%s", name, gameView.description.c_str());
         PrintInventory(name, gameView);
         PrintGraphResources(name, gameView);
         const auto record = [&](const std::string& key, double value) {
             RecordProperty(key + "." + name, std::to_string(value));
         };
-        ReportEstimates(name, sceneView, gameView, record);
+        ReportMemory(name, baseline, sceneView, gameView, record);
         ReportTransitions(name, "GameView", gameView, record);
         ReportTransitions(name, "SceneView", sceneView, record);
     }
@@ -798,14 +535,14 @@ protected:
 
 TEST_F(TransientMemoryMeasureTest, MeasureDefaultQuality)
 {
-    // 既定の描画設定 (Forward) で、1 ビューの中間資源・オフセット詰めの見積もり・遷移の数を測る。
-    MeasureQuality(Quality::DEFAULT);
+    // 既定の描画設定 (Forward) で、1 ビューの実際の確保量・ヒープの配置・遷移の数を測る。
+    MeasureQuality(Quality::DEFAULT, BASELINE_DEFAULT);
 }
 
 TEST_F(TransientMemoryMeasureTest, MeasureHighQuality)
 {
     // 画面空間の効果 (Deferred・TAA・SSR・モーションブラー・体積光・フロクセル霧・接触影・ブルーム) を有効にした設定で同じ測定をする。
-    MeasureQuality(Quality::HIGH);
+    MeasureQuality(Quality::HIGH, BASELINE_HIGH);
 }
 
 } // namespace

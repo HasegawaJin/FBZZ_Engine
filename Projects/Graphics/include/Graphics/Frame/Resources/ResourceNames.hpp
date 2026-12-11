@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #pragma once
+#include <array>
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -33,7 +34,14 @@ inline constexpr std::string_view LENS_FLARE_SOURCE = "LensFlareSource"; ///< �
 inline constexpr std::string_view SELECTION_MASK = "SelectionMask"; ///< 選択ハイライト用のマスク。
 inline constexpr std::string_view OUTLINE = "Outline"; ///< 選択ハイライトのアウトライン合成後の色。
 inline constexpr std::string_view OBJECT_MASK = "ObjectMask"; ///< オブジェクトマスク (カスタムポストが参照する)。
+/// @brief カスタムポストプロセスが交互に使う中間ターゲットの資源名。グラフが所有する一時資源。
+inline constexpr std::array<std::string_view, 2> CUSTOM_POST_TARGETS{"CustomPostProcess0", "CustomPostProcess1"};
 inline constexpr std::string_view DECAL_DEPTH = "DecalDepth"; ///< デカールが参照する深度のコピー。
+inline constexpr std::string_view DECAL_MASK = "DecalMask"; ///< デカールのマスク。
+inline constexpr std::string_view SSAO_RAW = "SSAORaw"; ///< SSAO のぼかし前の遮蔽率。
+inline constexpr std::string_view GTAO_RAW = "GTAORaw"; ///< GTAO のぼかし前の遮蔽率。
+inline constexpr std::string_view BLOOM_CHAIN_PREFIX = "BloomChain"; ///< ブルームのダウンサンプル連鎖の名前の前半。後ろに段の番号を付ける。
+inline constexpr std::string_view BLOOM_UP_CHAIN_PREFIX = "BloomUpChain"; ///< ブルームの足し戻し連鎖の名前の前半。後ろに段の番号を付ける。
 inline constexpr std::string_view WATER_MEDIUM_ATLAS = "WaterMediumAtlas"; ///< 水中媒質のアトラス。
 inline constexpr std::string_view WATER_INTERFACE = "WaterInterface"; ///< 水面の境界情報。
 inline constexpr std::string_view SHADOW_MAP = "ShadowMap"; ///< 太陽光の影アトラス。

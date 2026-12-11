@@ -20,6 +20,7 @@ void DX12StateTracker::Remove(ID3D12Resource* resource)
 {
     // リソースが解放されるときに追跡をやめる。
     m_states.erase(resource);
+    m_placed.erase(resource);
     // 未発行の遷移も破棄し、同じアドレスに再登録された資源へ適用しない。
     std::erase_if(m_pendingBarriers, [resource](const D3D12_RESOURCE_BARRIER& barrier) {
         return barrier.Type == D3D12_RESOURCE_BARRIER_TYPE_TRANSITION
@@ -139,9 +140,47 @@ void DX12StateTracker::FlushBarriers(ID3D12GraphicsCommandList* commands)
     m_pendingBarriers.clear();
 }
 
+void DX12StateTracker::RegisterPlaced(ID3D12Resource* resource, ID3D12Heap* heap, uint64_t offset, uint64_t sizeBytes)
+{
+    // 置いた資源は未活性で登録する。状態は COMMON (最初の ActivateAliased までは何も出さないので、どの状態でもよい)。
+    if (!resource) {
+        return;
+    }
+    m_states[resource] = D3D12_RESOURCE_STATE_COMMON;
+    m_placed[resource] = PlacedInfo{heap, offset, offset + sizeBytes, false};
+}
+
+void DX12StateTracker::ActivateAliased(ID3D12GraphicsCommandList* commands, ID3D12Resource* resource)
+{
+    // 切り替え前の資源に対する遷移を先に確定してから、aliasing barrier で「これからこの資源を使う」と GPU へ伝える。
+    const auto placed = m_placed.find(resource);
+    if (!commands || placed == m_placed.end()) {
+        return;
+    }
+    FlushBarriers(commands);
+    // 同じヒープで範囲が重なる別の資源は、この切り替えで中身が失われる。未活性にして、以後バリアを出さない。
+    for (auto& [other, info] : m_placed) {
+        if (other != resource && info.heap == placed->second.heap && info.begin < placed->second.end
+            && placed->second.begin < info.end) {
+            info.active = false;
+            m_states[other] = D3D12_RESOURCE_STATE_COMMON;
+        }
+    }
+    // pResourceBefore を nullptr にすると «どの資源からでも切り替わる» の意味になる。
+    D3D12_RESOURCE_BARRIER barrier{};
+    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_ALIASING;
+    barrier.Aliasing.pResourceBefore = nullptr;
+    barrier.Aliasing.pResourceAfter = resource;
+    commands->ResourceBarrier(1, &barrier);
+    placed->second.active = true;
+    // 切り替え直後の状態は規定されていないので、初期状態 (COMMON) として扱い、使う側が必要な状態へ遷移させる。
+    m_states[resource] = D3D12_RESOURCE_STATE_COMMON;
+}
+
 void DX12StateTracker::Clear()
 {
     // 追跡中の状態と保留バリアをすべて捨てる。
+    m_placed.clear();
     m_states.clear();
     m_pendingBarriers.clear();
 }

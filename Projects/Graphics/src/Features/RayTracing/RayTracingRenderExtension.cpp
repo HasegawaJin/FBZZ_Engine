@@ -131,11 +131,8 @@ private:
         auto& resources = inputs.resources;
         const auto& view = inputs.view;
         const auto& path = rayView.path;
-        const auto hasViewExtent = [&](ResourceHandle<RenderTargetTag> handle) {
-            const auto* target = resources.Get(handle);
-            return target && target->GetWidth() == view.width && target->GetHeight() == view.height;
-        };
-        return rayView.pathPrepared && path.gpu.ready && hasViewExtent(view.hdr)
+        // HDR はグラフが確保するので、ビューの内部解像度が決まっているかだけを見る。
+        return rayView.pathPrepared && path.gpu.ready && view.width != 0 && view.height != 0
             && resources.Get(path.output) && resources.Get(path.firstSurface)
             && resources.Get(path.firstMaterial) && resources.Get(path.firstGeometry)
             && resources.Get(path.historyBuffer) && resources.Get(path.idsBuffer) && resources.Get(path.constants)

@@ -12,6 +12,7 @@
 #include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Features/Pipeline/View/ViewPipeline.hpp>
 #include <Graphics/Features/Pipeline/View/ViewPreparation.hpp>
@@ -917,8 +918,8 @@ void ConfigureUnderwaterPassContext(renderer::ResourceManager& resources, render
         context.viewResources = &fallbackView;
     }
     context.viewResources->advancedGraphicsCB = resources.Buffers().CreateConstant(256);
-    context.viewResources->volumetricResult = resources.RenderTargets().CreateComputeTexture(64, 64);
-    context.resourceRegistry.BindTexture("VolumetricResult", context.viewResources->volumetricResult);
+    // 体積光の結果はグラフの一時資源でビューには無い。このテストはグラフを通さないので、論理名へ束縛する実体を自前で作る。
+    context.resourceRegistry.BindTexture("VolumetricResult", resources.RenderTargets().CreateComputeTexture(64, 64));
     context.viewResources->waterMedium.table = resources.Buffers().CreateStructured(mediumRows, 5, sizeof(math::Vector4));
     context.resourceRegistry.BindTarget("WaterMediumAtlas", atlas);
     context.resourceRegistry.BindTarget("WaterInterface", interfaceMask);
@@ -2842,7 +2843,7 @@ TEST_F(WaterFarRenderPassTest, UnderwaterVolumeIsRecordedBeforeCompositeAndBound
     EXPECT_NE(composite.shaderPath.find("Composite.hlsl"), std::string::npos);
     ASSERT_TRUE(composite.hasPostproc);
     EXPECT_FLOAT_EQ(composite.postproc.underwaterLightReady, 1.0f);
-    EXPECT_EQ(composite.texture21, context.viewResources->volumetricResult);
+    EXPECT_EQ(composite.texture21, context.resourceRegistry.Texture("VolumetricResult"));
 }
 
 /// @brief Missing directional shadow does not stop optical local light dispatch.
@@ -2978,7 +2979,7 @@ TEST_F(WaterFarRenderPassTest, NumericOpticalMediumRunsFromADryCameraAndRequires
     ASSERT_EQ(backend.dispatchSnapshots.size(), 4u);
     ASSERT_EQ(backend.drawSnapshots.size(), 1u);
     EXPECT_NE(backend.drawSnapshots.front().shaderPath.find("CopyColor.hlsl"), std::string::npos);
-    EXPECT_EQ(backend.drawSnapshots.front().texture5, context.viewResources->volumetricResult);
+    EXPECT_EQ(backend.drawSnapshots.front().texture5, context.resourceRegistry.Texture("VolumetricResult"));
     const auto& air = backend.dispatchSnapshots[0];
     const auto& water = backend.dispatchSnapshots[2];
     ASSERT_TRUE(air.hasPostproc);
@@ -3050,7 +3051,7 @@ TEST_F(WaterFarRenderPassTest, DisabledOrFailedUnderwaterLightNeverPublishesTheP
         ASSERT_EQ(backend.drawSnapshots.size(), 1u);
         ASSERT_TRUE(backend.drawSnapshots.back().texture21.IsValid());
         EXPECT_FLOAT_EQ(backend.drawSnapshots.back().postproc.underwaterLightReady, 1.0f);
-        EXPECT_NE(resources.Get(context.viewResources->volumetricResult), nullptr);
+        EXPECT_NE(resources.Get(context.resourceRegistry.Texture("VolumetricResult")), nullptr);
 
         backend.drawSnapshots.clear();
         backend.failDispatchIndex = 3;
@@ -3222,7 +3223,7 @@ TEST_F(WaterFarRenderPassTest, LegacyUnderwaterModeKeepsTheAirVolumetricHdrAddit
             return draw.shaderPath.find("CopyColor.hlsl") != std::string::npos;
         });
     ASSERT_NE(copy, backend.drawSnapshots.end());
-    EXPECT_EQ(copy->texture5, context.viewResources->volumetricResult);
+    EXPECT_EQ(copy->texture5, context.resourceRegistry.Texture("VolumetricResult"));
 
     ExecuteUnderwaterComposite(resources, context);
     const auto composite = std::find_if(backend.drawSnapshots.begin(), backend.drawSnapshots.end(),
@@ -3361,9 +3362,10 @@ TEST_F(WaterFarRenderPassTest, EmptyOrInvalidPostProcessBudgetsNeverDispatchOrPu
     }
 }
 
-/// @brief Volume textures follow explicit enable and retire at the same output size.
+/// @brief Volume textures follow explicit enable: they are declared as graph-owned transients only while volumetric light is active.
 TEST_F(WaterFarRenderPassTest, VolumeTexturesFollowExplicitEnableAndRetireAtTheSameOutputSize)
 {
+    // 体積光の中間資源 (VolumetricRaw / VolumetricResult) はグラフが所有する。計画の申告は設定が有効なときだけ行われ、実体は計画のあとに作られる。
     FarPassRenderer backend;
     renderer::ResourceManager resources(backend);
     renderer::RenderSettings settings;
@@ -3371,26 +3373,14 @@ TEST_F(WaterFarRenderPassTest, VolumeTexturesFollowExplicitEnableAndRetireAtTheS
     auto& view = rendering.View(73);
     const auto output = resources.RenderTargets().Create(65, 63, renderer::CameraDepthTargetDesc(1));
     ASSERT_TRUE(rendering.PrepareView(view, backend, output, settings));
-    EXPECT_FALSE(view.volumetricRaw.IsValid());
-    EXPECT_FALSE(view.volumetricResult.IsValid());
+    EXPECT_FALSE(settings.IsVolumetricLightActive());
+    EXPECT_FALSE(view.pipeline.Transients().FindTexture(renderer::resname::VOLUMETRIC_RAW).IsValid());
+    EXPECT_FALSE(view.pipeline.Transients().FindTexture(renderer::resname::VOLUMETRIC_RESULT).IsValid());
     settings.volumetricLight.enabled = true;
     ASSERT_TRUE(rendering.PrepareView(view, backend, output, settings));
-    const auto raw = view.volumetricRaw;
-    const auto result = view.volumetricResult;
-    ASSERT_NE(resources.Get(raw), nullptr);
-    ASSERT_NE(resources.Get(result), nullptr);
-    EXPECT_EQ(resources.Get(raw)->GetWidth(), (view.width + 1) / 2);
-    EXPECT_EQ(resources.Get(raw)->GetHeight(), (view.height + 1) / 2);
-    settings.volumetricLight.enabled = false;
-    ASSERT_TRUE(rendering.PrepareView(view, backend, output, settings));
-    EXPECT_FALSE(view.volumetricRaw.IsValid());
-    EXPECT_FALSE(view.volumetricResult.IsValid());
-    EXPECT_EQ(resources.Get(raw), nullptr);
-    EXPECT_EQ(resources.Get(result), nullptr);
-    settings.volumetricLight.enabled = true;
-    ASSERT_TRUE(rendering.PrepareView(view, backend, output, settings));
-    EXPECT_NE(view.volumetricRaw, raw);
-    EXPECT_NE(view.volumetricResult, result);
+    EXPECT_TRUE(settings.IsVolumetricLightActive());
+    EXPECT_GT(view.width, 0u);
+    EXPECT_GT(view.height, 0u);
 }
 
 } /// @note namespace

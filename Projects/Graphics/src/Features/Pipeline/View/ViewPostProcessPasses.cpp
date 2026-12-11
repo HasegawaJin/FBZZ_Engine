@@ -53,18 +53,23 @@ struct CustomColorPassSpec {
     bool readsObjectMask = false; ///< 物体マスクを読むか。
     bool readsVelocity = false; ///< 速度の更新済み印を読むか。
     bool chainsPostProcessInput = false; ///< LDR の鎖 (後段の入力) に繋ぐか。
+    bool usesScratch = false; ///< 中間の作業用ターゲット (CustomPostProcess0/1) を使う可能性があるか。HDR の効果は置き換えや縮小の指定で使う。
+    bool readsSceneDepth = false; ///< LDR 効果が HDR 描画先の深度を参照するか。
 };
 
 template<typename Execute>
 void AddCustomColorPass(RenderPipeline& pipeline, const CustomColorPassSpec& spec, Execute&& execute)
 {
-    const auto [name, input, output, readsObjectMask, readsVelocity, chainsPostProcessInput] = spec;
+    const auto [name, input, output, readsObjectMask, readsVelocity, chainsPostProcessInput, usesScratch, readsSceneDepth] = spec;
     // カスタム効果 1 つぶんのパス (生のパス) を、読む資源と書く資源を指定して登録する。
     // 物体マスクや速度を読む効果は、それらの生成が済んだあとに実行されるよう、読む資源として申告する。
     using Usage = RenderResourceUsage;
     std::vector<RenderResourceAccess> accesses;
-    accesses.reserve(4u);
+    accesses.reserve(7u);
     accesses.push_back({std::string(input), Usage::Read});
+    if (readsSceneDepth) {
+        accesses.push_back({std::string(resname::HDR), Usage::Read});
+    }
     if (readsObjectMask) {
         accesses.push_back({std::string(resname::OBJECT_MASK), Usage::Read});
     }
@@ -77,6 +82,12 @@ void AddCustomColorPass(RenderPipeline& pipeline, const CustomColorPassSpec& spe
         // LDR の効果は、直前の結果を読んで、自分の結果を後段へ公開する。登録順に並ぶので、LDR の鎖と同じ順序になる。
         accesses.push_back({BlackboardResourceName(bbkey::POST_PROCESS_INPUT.name), Usage::ReadWrite});
         accesses.push_back({BlackboardResourceName(bbkey::FXAA_INPUT.name), Usage::Write});
+    }
+    if (usesScratch) {
+        // 作業用ターゲットは一時資源。使うと申告しないと、効果の途中でメモリを他へ譲ってしまう。
+        for (const auto scratch : resname::CUSTOM_POST_TARGETS) {
+            accesses.push_back({std::string(scratch), Usage::Write});
+        }
     }
     accesses.push_back({std::string(output), Usage::Write});
     pipeline.AddRawPass(name, std::move(accesses), std::forward<Execute>(execute));
@@ -91,7 +102,7 @@ void AddCustomHdrPasses(RenderPipeline& pipeline, const RenderViewInputs& contex
     // オブジェクトマスクを使う段は、マスクの生成が終わってから HDR の効果を描く。
     for (size_t position = 0; position < indices.size(); ++position) {
         const auto name = std::string(prefix) + std::to_string(position);
-        AddCustomColorPass(pipeline, {name, resname::HDR, resname::HDR, context.objectMaskEnabled},
+        AddCustomColorPass(pipeline, {name, resname::HDR, resname::HDR, context.objectMaskEnabled, false, false, true},
             [&context, effectIndex = indices[position]] { ExecuteCustomHdrPass(context, effectIndex); });
     }
 }
@@ -103,14 +114,10 @@ struct CustomLdrEffect {
     uint32_t index; ///< ビューのカスタム効果リストと描画入力に共通する添字。
 };
 
-std::vector<CustomLdrEffect> CollectCustomLdrEffects(const RenderViewInputs& context,
-    const RenderViewResources& view, const std::vector<uint32_t>& indices)
+std::vector<CustomLdrEffect> CollectCustomLdrEffects(const RenderViewInputs& context, const std::vector<uint32_t>& indices)
 {
-    // LDR (トーンマップ後) のカスタム効果のうち、パスの上書きで無効にされていないものを集める。中間の描画先が用意できていなければ、空を返す。
-    if (!view.customPostProcess[0].IsValid() || !view.customPostProcess[1].IsValid()) {
-        return {};
-    }
-
+    // LDR (トーンマップ後) のカスタム効果のうち、パスの上書きで無効にされていないものを集める。
+    // 中間の描画先 (CustomPostProcess0/1) はグラフが所有する一時資源なので、ここで用意を確かめる必要はない。
     std::vector<CustomLdrEffect> effects;
     effects.reserve(indices.size());
     for (size_t position = 0; position < indices.size(); ++position) {
@@ -128,13 +135,16 @@ std::string_view AddCustomLdrPasses(RenderPipeline& pipeline, const RenderViewIn
     // LDR のカスタム効果を、設定の順にパスとして登録する。中間の 2 枚の描画先を交互に使い、最後の効果だけ、チェーンの出力へ直接書く。
     // 戻り値は、最後の効果の出力の名前 (次のパスの入力になる)。
     // 残った効果だけで中間ターゲットを交互に使う。末尾の効果はチェーン終端へ直接描く。
-    constexpr uint32_t OUTPUT_SLOT = static_cast<uint32_t>(CUSTOM_POST_TARGETS.size());
+    constexpr uint32_t OUTPUT_SLOT = static_cast<uint32_t>(resname::CUSTOM_POST_TARGETS.size());
     for (size_t position = 0; position < effects.size(); ++position) {
         const auto& effect = effects[position];
         const bool writesOutput = position + 1u == effects.size() && !hasNextEffect;
-        const auto outputSlot = writesOutput ? OUTPUT_SLOT : static_cast<uint32_t>(position % CUSTOM_POST_TARGETS.size());
-        const auto next = writesOutput ? output : CUSTOM_POST_TARGETS[outputSlot];
-        AddCustomColorPass(pipeline, {effect.name, current, next, context.objectMaskEnabled, true, true},
+        const auto outputSlot = writesOutput ? OUTPUT_SLOT : static_cast<uint32_t>(position % resname::CUSTOM_POST_TARGETS.size());
+        const auto next = writesOutput ? output : resname::CUSTOM_POST_TARGETS[outputSlot];
+        CustomColorPassSpec spec{effect.name, current, next, context.objectMaskEnabled, true, true};
+        const auto& custom = context.settings.postProcess.customEffects[effect.index];
+        spec.readsSceneDepth = (custom.inputs & CUSTOM_PASS_INPUT_SCENE_DEPTH) != 0u;
+        AddCustomColorPass(pipeline, spec,
             [&context, effectIndex = effect.index, outputSlot] {
                 ExecuteCustomPostProcessPass(context, effectIndex, outputSlot);
             });
@@ -158,7 +168,7 @@ void AddPostProcessPasses(RenderPipeline& pipeline, const RenderViewInputs& cont
     const bool taaEnabled = settings.IsTaaActive();
     const bool motionBlurEnabled = settings.motionBlur.enabled;
     // 速度 (画素ごとの動き) は、モーションブラーか TAA が使うときだけ作る。
-    const bool velocityNeeded = view.velocity.IsValid() && settings.IsPassEnabled("Velocity")
+    const bool velocityNeeded = settings.IsPassEnabled("Velocity")
         && (motionBlurEnabled || taaEnabled);
     if (velocityNeeded) {
         pipeline.AddPass<VelocityPass>();
@@ -176,7 +186,7 @@ void AddPostProcessPasses(RenderPipeline& pipeline, const RenderViewInputs& cont
 
     // 上書きで外れたパスを除いてから Composite の出力と中継先を決める。
     // 後段のどれが有効かを調べ、合成の出力先 (LDR の中継か、最終出力か) を決める。
-    const auto customEffects = CollectCustomLdrEffects(context, view, options.customPostProcessIndices);
+    const auto customEffects = CollectCustomLdrEffects(context, options.customPostProcessIndices);
     const bool fxaaEnabled = settings.postProcess.fxaaEnabled && settings.IsPassEnabled("FXAA");
     const bool outlineEnabled = context.selectionOutlineEnabled && extensions.selectionOutline
         && settings.IsPassEnabled("SelectionOutline");

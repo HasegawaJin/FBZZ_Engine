@@ -388,6 +388,7 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Rendering/Geometry/InstanceSetTests.cpp
         Engine/Auto/Rendering/Pipeline/RenderBlackboardTests.cpp
         Engine/Auto/Rendering/Pipeline/RenderGraphTests.cpp
+        Engine/Auto/Rendering/Pipeline/RenderGraphPackingTests.cpp
         Engine/Auto/Rendering/Pipeline/RenderPipelineTests.cpp
         Engine/Auto/Rendering/Pipeline/RenderPassCaptureTests.cpp
         Engine/Auto/Rendering/Shaders/ShaderReloadTests.cpp

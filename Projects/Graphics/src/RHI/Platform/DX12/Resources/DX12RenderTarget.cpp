@@ -8,6 +8,7 @@
 #include "../Commands/DX12StateTracker.hpp"
 #include "../Pipeline/DX12PipelineTargetKey.hpp"
 #include <Core/Logger/Logger.hpp>
+#include <algorithm>
 #include <cassert>
 #include <bit>
 
@@ -29,6 +30,7 @@ DX12RenderTarget::~DX12RenderTarget()
         }
         m_context->GetFrameSync().DeferRelease(m_depth);
         m_context->GetFrameSync().DeferRelease(m_cube);
+        m_context->GetFrameSync().DeferRelease(m_heapRef);
     }
 }
 
@@ -44,7 +46,76 @@ bool CreateDescriptorHeapOfType(ID3D12Device* device, D3D12_DESCRIPTOR_HEAP_TYPE
     return SUCCEEDED(device->CreateDescriptorHeap(&desc, IID_PPV_ARGS(&heap)));
 }
 
+// 2D の色の面の資源の記述を作る。通常の確保・配置・大きさの問い合わせが同じ記述を使う。
+D3D12_RESOURCE_DESC BuildColorDesc(uint32_t width, uint32_t height, const RenderTargetDesc& desc)
+{
+    D3D12_RESOURCE_DESC colorDesc{};
+    colorDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    colorDesc.Width = width;
+    colorDesc.Height = height;
+    colorDesc.DepthOrArraySize = 1;
+    colorDesc.MipLevels = 1;
+    // カラーの形式は呼び出し側が指定する (HDR なら RGBA16F など)。
+    colorDesc.Format = ToDxgiFormat(desc.format);
+    colorDesc.SampleDesc.Count = 1;
+    colorDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+    return colorDesc;
+}
+
+// 深度 (・ステンシル) の面の資源の記述を作る。ビューごとに型を決めるため、リソースは型なしにする。
+D3D12_RESOURCE_DESC BuildDepthDesc(const D3D12_RESOURCE_DESC& colorDesc, const RenderTargetDesc& desc)
+{
+    D3D12_RESOURCE_DESC depthDesc = colorDesc;
+    // 深度専用なら R32_TYPELESS、ステンシルも持つなら R32G8X24_TYPELESS で作る。
+    depthDesc.Format = desc.withStencil ? DXGI_FORMAT_R32G8X24_TYPELESS : DXGI_FORMAT_R32_TYPELESS;
+    depthDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+    return depthDesc;
+}
+
+// 資源 1 つを cursor の位置へ (資源の位置の単位に揃えて) 置き、cursor をその末尾へ進める。置いた先頭の位置を返す。
+// 資源の大きさと位置の単位は、デバイスが決める (テクスチャのタイル配置で、画素数から見積もった値より大きくなる)。
+uint64_t AdvanceCursor(ID3D12Device* device, const D3D12_RESOURCE_DESC& resourceDesc, uint64_t& cursor,
+                       uint64_t& alignment, uint64_t& sizeBytes)
+{
+    const D3D12_RESOURCE_ALLOCATION_INFO info = device->GetResourceAllocationInfo(0, 1, &resourceDesc);
+    const uint64_t unit = info.Alignment != 0 ? info.Alignment : D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT;
+    const uint64_t begin = (cursor + unit - 1) / unit * unit;
+    cursor = begin + info.SizeInBytes;
+    alignment = (std::max)(alignment, unit);
+    sizeBytes = info.SizeInBytes;
+    return begin;
+}
+
 } // namespace
+
+// 色・深度の資源を 1 つ作る。通常は確保、ヒープへ置くときは m_placedCursor の位置へ置く。作った資源は状態追跡へも登録する。
+bool DX12RenderTarget::CreateTargetResource(ID3D12Device* device, const D3D12_RESOURCE_DESC& resourceDesc,
+                                            D3D12_RESOURCE_STATES committedState, const D3D12_CLEAR_VALUE* clear,
+                                            Microsoft::WRL::ComPtr<ID3D12Resource>& out)
+{
+    if (!m_placedHeap) {
+        // GPU 専用 (DEFAULT) のメモリへ、資源と置き場を一緒に作る。
+        D3D12_HEAP_PROPERTIES defaultHeap{};
+        defaultHeap.Type = D3D12_HEAP_TYPE_DEFAULT;
+        if (FAILED(device->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &resourceDesc, committedState,
+                                                   clear, IID_PPV_ARGS(&out)))) {
+            return false;
+        }
+        m_tracker->Register(out.Get(), committedState);
+        return true;
+    }
+    // ヒープへ置く。次の位置から資源の位置の単位に揃えて置き、続く資源のために cursor を進める。
+    uint64_t alignment = 0;
+    uint64_t sizeBytes = 0;
+    const uint64_t relative = AdvanceCursor(device, resourceDesc, m_placedCursor, alignment, sizeBytes);
+    const uint64_t offset = m_placedBase + relative;
+    if (FAILED(device->CreatePlacedResource(m_placedHeap, offset, &resourceDesc, D3D12_RESOURCE_STATE_COMMON, clear,
+                                            IID_PPV_ARGS(&out)))) {
+        return false;
+    }
+    m_tracker->RegisterPlaced(out.Get(), m_placedHeap, offset, sizeBytes);
+    return true;
+}
 
 // ヒープ内で次のディスクリプターへ進む間隔 (バイト数) はハードウェアごとに違うので、デバイスに問い合わせて覚えておく。
 void DX12RenderTarget::QueryDescriptorIncrements(ID3D12Device* device)
@@ -211,12 +282,8 @@ bool DX12RenderTarget::CreateTargetHeaps(ID3D12Device* device, uint32_t colorCou
 // 初期状態は PIXEL_SHADER_RESOURCE にしておき、描き込む直前にバリアで RENDER_TARGET へ切り替える。
 bool DX12RenderTarget::CreateColorTargets(ID3D12Device* device, const D3D12_RESOURCE_DESC& colorDesc, uint32_t colorCount)
 {
-    // GPU 専用 (DEFAULT) のメモリへ置く。
-    D3D12_HEAP_PROPERTIES defaultHeap{};
-    defaultHeap.Type = D3D12_HEAP_TYPE_DEFAULT;
     for (uint32_t index = 0; index < colorCount; ++index) {
-        if (FAILED(device->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &colorDesc,
-                D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, nullptr, IID_PPV_ARGS(&m_colors[index])))) {
+        if (!CreateTargetResource(device, colorDesc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, nullptr, m_colors[index])) {
             return false;
         }
         // desc に nullptr を渡すと、テクスチャ自身の形式でそのまま RTV を作る。
@@ -227,7 +294,6 @@ bool DX12RenderTarget::CreateColorTargets(ID3D12Device* device, const D3D12_RESO
         srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
         srv.Texture2D.MipLevels = 1;
         device->CreateShaderResourceView(m_colors[index].Get(), &srv, GetColorSrv(index));
-        m_tracker->Register(m_colors[index].Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     }
     return true;
 }
@@ -235,22 +301,16 @@ bool DX12RenderTarget::CreateColorTargets(ID3D12Device* device, const D3D12_RESO
 // 深度 (・ステンシル) バッファと、DSV、読み取り用の SRV を作って状態追跡へ登録する。colorDesc は寸法を写すカラー面の記述。
 bool DX12RenderTarget::CreateDepthTarget(ID3D12Device* device, const D3D12_RESOURCE_DESC& colorDesc, const RenderTargetDesc& desc)
 {
-    D3D12_HEAP_PROPERTIES defaultHeap{};
-    defaultHeap.Type = D3D12_HEAP_TYPE_DEFAULT;
     // Reversed-Z (奥を 0、手前を 1 とする深度。浮動小数の精度を遠くまで保てる) かどうかを記録する。クリア値の「奥」の値が変わる。
     m_reversedZ = desc.reversedZ;
     m_withStencil = desc.withStencil;
 
-    D3D12_RESOURCE_DESC depthDesc = colorDesc;
-    // 深度専用なら R32_TYPELESS、ステンシルも持つなら R32G8X24_TYPELESS で作る。ビューごとに型を決めるため、リソースは型なしにする。
-    depthDesc.Format = m_withStencil ? DXGI_FORMAT_R32G8X24_TYPELESS : DXGI_FORMAT_R32_TYPELESS;
-    depthDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+    const D3D12_RESOURCE_DESC depthDesc = BuildDepthDesc(colorDesc, desc);
     D3D12_CLEAR_VALUE depthClear{};
     depthClear.Format = m_withStencil ? DXGI_FORMAT_D32_FLOAT_S8X24_UINT : DXGI_FORMAT_D32_FLOAT;
     // クリア値は「いちばん奥」の深度。通常は 1.0、Reversed-Z では 0.0。
     depthClear.DepthStencil.Depth = FarDepth(m_reversedZ);
-    if (FAILED(device->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &depthDesc,
-            D3D12_RESOURCE_STATE_DEPTH_WRITE, &depthClear, IID_PPV_ARGS(&m_depth)))) {
+    if (!CreateTargetResource(device, depthDesc, D3D12_RESOURCE_STATE_DEPTH_WRITE, &depthClear, m_depth)) {
         return false;
     }
     // DSV を作る。深度バッファへ書き込めるようにするためのビュー。
@@ -265,13 +325,26 @@ bool DX12RenderTarget::CreateDepthTarget(ID3D12Device* device, const D3D12_RESOU
     depthSrv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
     depthSrv.Texture2D.MipLevels = 1;
     device->CreateShaderResourceView(m_depth.Get(), &depthSrv, GetDepthSrv());
-    m_tracker->Register(m_depth.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE);
     return true;
 }
 
 // 通常の 2D レンダーターゲットを作る。複数のカラー面 (MRT: 1 回の描画で複数のテクスチャへ同時に出力する) と、必要なら深度 (・ステンシル) バッファを持つ。
 bool DX12RenderTarget::Init(DX12Context* context, DX12StateTracker* tracker,
                             uint32_t width, uint32_t height, const RenderTargetDesc& desc)
+{
+    return InitCommon(context, tracker, width, height, desc, nullptr, 0);
+}
+
+// Init のヒープへ置く版。
+bool DX12RenderTarget::InitPlaced(DX12Context* context, DX12StateTracker* tracker, uint32_t width, uint32_t height,
+                                  const RenderTargetDesc& desc, ID3D12Heap* heap, uint64_t offset)
+{
+    return heap && InitCommon(context, tracker, width, height, desc, heap, offset);
+}
+
+// Init と InitPlaced の共通部分。heap が nullptr なら通常の確保。
+bool DX12RenderTarget::InitCommon(DX12Context* context, DX12StateTracker* tracker, uint32_t width, uint32_t height,
+                                  const RenderTargetDesc& desc, ID3D12Heap* heap, uint64_t offset)
 {
     // カラー面の数には上限 (MAX_COLOR) がある。カラーも深度も無いターゲットは作れない。
     const uint32_t colorCount = desc.colorCount;
@@ -285,30 +358,66 @@ bool DX12RenderTarget::Init(DX12Context* context, DX12StateTracker* tracker,
     m_width = width;
     m_height = height;
     m_colorCount = colorCount;
+    m_placedHeap = heap;
+    m_heapRef = heap;
+    m_placedBase = offset;
+    m_placedCursor = 0;
     ID3D12Device* device = context->GetDevice();
     if (!CreateTargetHeaps(device, colorCount, desc.withDepth)) {
         return false;
     }
 
-    D3D12_RESOURCE_DESC colorDesc{};
-    colorDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-    colorDesc.Width = width;
-    colorDesc.Height = height;
-    colorDesc.DepthOrArraySize = 1;
-    colorDesc.MipLevels = 1;
-    // カラーの形式は呼び出し側が指定する (HDR なら RGBA16F など)。
-    colorDesc.Format = ToDxgiFormat(desc.format);
+    const D3D12_RESOURCE_DESC colorDesc = BuildColorDesc(width, height, desc);
     m_colorFormat = colorDesc.Format;
-    colorDesc.SampleDesc.Count = 1;
-    colorDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
-    if (!CreateColorTargets(device, colorDesc, colorCount)) {
+    bool created = CreateColorTargets(device, colorDesc, colorCount);
+    if (created && desc.withDepth) {
+        created = CreateDepthTarget(device, colorDesc, desc);
+    }
+    // 配置の置き先は作る間だけ使う。以後は触らない (ヒープの寿命は持ち主が管理する)。
+    m_placedHeap = nullptr;
+    return created;
+}
+
+// 描画先をヒープへ置くのに要る大きさと位置の単位を、InitPlaced と同じ並び (色の面 → 深度) で数えて答える。
+bool DX12RenderTarget::QueryAllocation(const DX12Context* context, uint32_t width, uint32_t height,
+                                       const RenderTargetDesc& desc, uint64_t& sizeBytes, uint64_t& alignment)
+{
+    if (!context || width == 0 || height == 0 || desc.colorCount > MAX_COLOR) {
         return false;
     }
-
-    if (!desc.withDepth) {
-        return true;
+    ID3D12Device* device = context->GetDevice();
+    const D3D12_RESOURCE_DESC colorDesc = BuildColorDesc(width, height, desc);
+    uint64_t cursor = 0;
+    uint64_t lastSize = 0;
+    alignment = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT;
+    for (uint32_t index = 0; index < desc.colorCount; ++index) {
+        AdvanceCursor(device, colorDesc, cursor, alignment, lastSize);
     }
-    return CreateDepthTarget(device, colorDesc, desc);
+    if (desc.withDepth) {
+        AdvanceCursor(device, BuildDepthDesc(colorDesc, desc), cursor, alignment, lastSize);
+    }
+    sizeBytes = cursor;
+    return sizeBytes != 0;
+}
+
+// 置いた描画先を使えるようにする。色の面ごと・深度ごとに aliasing barrier を出し、描画先の状態へ遷移してから DiscardResource で
+// 「中身は要らない」と GPU へ伝える (配置リソースは、活性化したあとにクリア・Discard・コピーのどれかで初期化してから使う決まり)。
+void DX12RenderTarget::ActivatePlaced(ID3D12GraphicsCommandList* commands)
+{
+    if (!m_tracker || !commands) {
+        return;
+    }
+    for (uint32_t index = 0; index < m_colorCount; ++index) {
+        ID3D12Resource* const color = m_colors[index].Get();
+        m_tracker->ActivateAliased(commands, color);
+        m_tracker->Transition(commands, color, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        commands->DiscardResource(color, nullptr);
+    }
+    if (m_depth) {
+        m_tracker->ActivateAliased(commands, m_depth.Get());
+        m_tracker->Transition(commands, m_depth.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE);
+        commands->DiscardResource(m_depth.Get(), nullptr);
+    }
 }
 
 // index 番目の RTV のハンドル (ディスクリプターヒープ内の位置) を返す。先頭から index x 増分バイト進めた位置になる。

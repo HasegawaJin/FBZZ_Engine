@@ -13,6 +13,7 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <string_view>
 #include <vector>
 
 namespace fbzz::renderer {
@@ -53,6 +54,9 @@ struct RenderScreenSpaceState {
     /// @note AO は GTAO / SSAO のうち実際に走った方が入る (シェーダーからは区別しない)。
     renderer::ResourceHandle<renderer::TextureTag> screenAoTexture; ///< 前方描画に渡す SSAO または GTAO の出力。無効なら束縛しない。
     renderer::ResourceHandle<renderer::TextureTag> screenContactShadowTexture; ///< 前方描画に渡す画面空間接触影。無効なら束縛しない。
+    /// @note AO・接触影の実体はレンダーグラフの一時資源で、計画のあとで決まる。計画の前は「どの論理名を渡すか」だけを持ち、計画のあとに上の 2 つへ引き当てる。
+    std::string_view screenAoResource; ///< 前方描画へ渡す AO の論理名 (resname)。空なら渡さない。
+    std::string_view screenContactShadowResource; ///< 前方描画へ渡す接触影の論理名 (resname)。空なら渡さない。
     /// @note 生きた SSR 資源と pass override を確認した当該ビューの graph 宣言条件。
     [[nodiscard]] bool IsScreenFirstReflectionPlanned() const { return externalReflectionResolvePlanned && ssrPassPlanned; }
 };

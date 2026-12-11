@@ -33,7 +33,7 @@ void SSAOPass::Run(PassResources&, const Inputs& in, RenderPassOutputs&)
     // 設定で無効、シェーダーや作業用・結果用テクスチャが無いときは何もしない。
     if (!ao.enabled ||
         !post.ssaoShader.IsValid() || !post.ssaoBlurShader.IsValid() ||
-        !in.view.ssaoRaw.IsValid() || !res.Texture(resname::SSAO).IsValid()) {
+        !res.Texture(resname::SSAO_RAW).IsValid() || !res.Texture(resname::SSAO).IsValid()) {
         return;
     }
 
@@ -63,7 +63,7 @@ void SSAOPass::Run(PassResources&, const Inputs& in, RenderPassOutputs&)
     ssaoDC.constantBuffers[cb::POSTPROC] = post.postprocCB;
     ssaoDC.srvInputs[srv::GBUFFER1] = resources.RenderTargets().GetColorTexture(res.Target(resname::GBUFFER), 1);
     ssaoDC.srvInputs[srv::DEPTH] = resources.RenderTargets().GetDepthTexture(res.Target(resname::GBUFFER));
-    ssaoDC.uavOutputs[uav::OUTPUT] = in.view.ssaoRaw;
+    ssaoDC.uavOutputs[uav::OUTPUT] = res.Texture(resname::SSAO_RAW);
     // 結果は縦横半分の解像度で作るので、グループ数は画面の半分の大きさから求める。1 グループは 8x8 スレッドで、(n + 7) / 8 は切り上げ割り算。
     ssaoDC.dispatchX = (width / 2 + 7) / 8;
     ssaoDC.dispatchY = (height / 2 + 7) / 8;
@@ -78,7 +78,7 @@ void SSAOPass::Run(PassResources&, const Inputs& in, RenderPassOutputs&)
     // b0 + t7: 奥行きの差で重みを落とし、輪郭の向こうへ AO がにじまないようにする。
     blurDC.constantBuffers[cb::CAMERA] = in.common.frameCB;
     blurDC.srvInputs[srv::DEPTH] = resources.RenderTargets().GetDepthTexture(res.Target(resname::GBUFFER));
-    blurDC.srvInputs[srv::SSAO] = in.view.ssaoRaw;
+    blurDC.srvInputs[srv::SSAO] = res.Texture(resname::SSAO_RAW);
     blurDC.uavOutputs[uav::OUTPUT] = res.Texture(resname::SSAO);
     blurDC.dispatchX = (width / 2 + 7) / 8;
     blurDC.dispatchY = (height / 2 + 7) / 8;
@@ -95,8 +95,9 @@ void SSAOPass::Run(PassResources&, const Inputs& in, RenderPassOutputs&)
 
 void SSAOPass::Setup(PassBuilder& builder, const Plan&) const
 {
-    // レンダーグラフへの申告: GBuffer を読み、SSAO テクスチャへ書く。
-    builder.Read(resname::GBUFFER).Write(resname::SSAO);
+    // レンダーグラフへの申告: GBuffer を読み、粗い AO (SSAO_RAW) と最終の SSAO テクスチャへ書く。
+    // 2 つとも一時資源で、このパスの間だけ生きる。SSAO_RAW はこのパスの外から読まれない。
+    builder.Read(resname::GBUFFER).Write(resname::SSAO_RAW).Write(resname::SSAO);
 }
 
 bool SSAOPass::IsEnabled(const Plan& plan) const

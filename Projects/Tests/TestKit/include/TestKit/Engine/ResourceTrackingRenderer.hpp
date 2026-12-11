@@ -6,6 +6,7 @@
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <cstring>
+#include <type_traits>
 #include <unordered_map>
 #include <vector>
 
@@ -39,7 +40,19 @@ public:
         uint32_t depth = 1; ///< 奥行き (3D テクスチャだけ 1 より大きい)。
         renderer::RenderTargetDesc desc{}; ///< 描画先の記述 (RENDER_TARGET のときだけ意味を持つ)。
         const void* native = nullptr; ///< 生成した実体のアドレス。ResourceManager::Get が返すポインターと一致する。
+        bool placed = false; ///< ヒープへ置いた資源か。true の間は確保量をヒープ側で数える (m_heaps)。
+        const void* heap = nullptr; ///< 置いたヒープの実体のアドレス (placed のときだけ)。
+        uint64_t offset = 0; ///< ヒープ先頭からの位置 [byte] (placed のときだけ)。
     };
+    /// @brief 作られたヒープ 1 つの記録。m_measureAllocations が true の間だけ記録する。
+    struct HeapRecord {
+        const void* native = nullptr; ///< ヒープの実体のアドレス。Allocation::heap と一致する。
+        uint64_t sizeBytes = 0; ///< 要求された大きさ [byte]。
+        renderer::ResourceHeapKind kind = renderer::ResourceHeapKind::ALL; ///< 置ける資源の種類。
+        bool alive = true; ///< まだ解放されていないか。
+    };
+    std::vector<HeapRecord> m_heaps; ///< 作成順のヒープの記録。解放されたものも alive=false で残る。
+    size_t m_placedActivations = 0; ///< ActivatePlacedRenderTarget / ActivatePlacedTexture を受け取った累計回数。
     /// @note 実描画器 (DX12) の確保量を GPU なしで数える測定テスト用。バイト数は記録から BytesPerPixel で求める。既定 (false) の挙動は変えない。
     bool m_measureAllocations = false; ///< true の間、描画先の色面の数を要求どおりに返し、Compute テクスチャ (2D) も作り、確保の要求を m_allocations へ記録する。
     std::vector<Allocation> m_allocations; ///< m_measureAllocations が true の間に確保した資源の要求を作成順に並べたもの。
@@ -52,7 +65,7 @@ public:
     static constexpr uint32_t DEPTH_SUB = 0xFFFFu; ///< BindingKey::sub が深度面を指す値。
     /// @brief 描画先の設定・描画・Dispatch を、実行順に 1 件ずつ記録したもの。
     struct BindingEvent {
-        enum class Kind { SET_TARGET, DRAW, DISPATCH }; ///< 記録した呼び出しの種別。
+        enum class Kind { SET_TARGET, DRAW, DISPATCH, ACTIVATE }; ///< 記録した呼び出しの種別。ACTIVATE はヒープへ置いた資源の活性化 (written に対象の面)。
         Kind kind = Kind::DRAW; ///< 記録した呼び出しの種別。
         std::vector<BindingKey> sampled; ///< 読む資源 (描画のテクスチャ、Dispatch の SRV)。
         std::vector<BindingKey> written; ///< 書く資源 (描画先の面、Dispatch の UAV)。
@@ -97,6 +110,20 @@ public:
         }
     }
     void ClearDepth() override {}
+    void ActivatePlacedRenderTarget(renderer::ResourceHandle<renderer::RenderTargetTag> handle, renderer::ResourceManager& resources) override
+    {
+        ++m_placedActivations;
+        if (m_recordBindings) {
+            RecordActivate(handle.IsValid() ? resources.Get(handle) : nullptr);
+        }
+    }
+    void ActivatePlacedTexture(renderer::ResourceHandle<renderer::TextureTag> handle, renderer::ResourceManager& resources) override
+    {
+        ++m_placedActivations;
+        if (m_recordBindings) {
+            RecordActivate(handle.IsValid() ? resources.Get(handle) : nullptr);
+        }
+    }
     void SetViewport(uint32_t, uint32_t, uint32_t, uint32_t) override {}
 private:
     /// @brief テクスチャ 1 枚を識別する値へ変える。描画先の SRV ラッパーは元の描画先の面を指す。
@@ -166,6 +193,32 @@ private:
         }
         m_events.push_back(std::move(event));
     }
+    /// @brief 活性化を、対象の面 (描画先は色の全面と深度、テクスチャは単体) を書く資源として記録する。
+    template <typename Native>
+    void RecordActivate(const Native* native)
+    {
+        if (!native) {
+            return;
+        }
+        BindingEvent event;
+        event.kind = BindingEvent::Kind::ACTIVATE;
+        if constexpr (std::is_base_of_v<renderer::IRenderTarget, Native>) {
+            for (uint32_t index = 0; index < native->GetColorCount(); ++index) {
+                event.written.push_back({native, index});
+            }
+            for (auto it = m_allocations.rbegin(); it != m_allocations.rend(); ++it) {
+                if (it->native == native) {
+                    if (it->desc.withDepth) {
+                        event.written.push_back({native, DEPTH_SUB});
+                    }
+                    break;
+                }
+            }
+        } else {
+            event.written.push_back(KeyOfTexture(native));
+        }
+        m_events.push_back(std::move(event));
+    }
     std::unordered_map<const renderer::ITexture*, BindingKey> m_textureSources; ///< 描画先の SRV ラッパーから、元の描画先の面への対応。
     class StructuredBuffer final : public renderer::IStructuredBuffer {
     public:
@@ -225,6 +278,24 @@ private:
         uint32_t m_stride; ///< 1 要素あたりのバイト数。
         ResourceTrackingRenderer& m_device; ///< 転送内容と生存件数を持つ生成元。バッファより長く生存する。
         bool m_capture; ///< 生成時に選択した転送内容の記録設定。
+    };
+    /// @brief 記録付きのヒープ。解放されたら記録へ alive=false を書く。
+    class Heap final : public renderer::IResourceHeap {
+    public:
+        Heap(ResourceTrackingRenderer& device, const renderer::ResourceHeapDesc& desc) : m_device(device), m_desc(desc) {}
+        ~Heap() override
+        {
+            for (auto& record : m_device.m_heaps) {
+                if (record.native == this) {
+                    record.alive = false;
+                }
+            }
+        }
+        uint64_t GetSizeBytes() const override { return m_desc.sizeBytes; }
+        renderer::ResourceHeapKind GetKind() const override { return m_desc.kind; }
+    private:
+        ResourceTrackingRenderer& m_device; ///< 記録先。ヒープより長く生存する。
+        renderer::ResourceHeapDesc m_desc; ///< 作成時の記述。
     };
     class Pipeline final : public renderer::IPipelineState {
     public:
@@ -418,6 +489,57 @@ private:
             m_allocations.push_back({Allocation::Kind::RENDER_TARGET, width, height, 1, desc, target.get()});
         }
         return target;
+    }
+    std::unique_ptr<renderer::IResourceHeap> CreateNativeResourceHeap(const renderer::ResourceHeapDesc& desc) override
+    {
+        if (!m_measureAllocations) {
+            return std::make_unique<renderer::NullResourceHeap>(desc);
+        }
+        auto heap = std::make_unique<Heap>(*this, desc);
+        m_heaps.push_back({heap.get(), desc.sizeBytes, desc.kind, true});
+        return heap;
+    }
+    std::unique_ptr<renderer::IRenderTarget> CreateNativePlacedRenderTarget(uint32_t width, uint32_t height, const renderer::RenderTargetDesc& desc,
+                                                                            renderer::IResourceHeap& heap, uint64_t offset) override
+    {
+        if (!m_measureAllocations || !heap.BacksMemory()) {
+            return CreateNativeRenderTarget(width, height, desc);
+        }
+        auto target = std::make_unique<Target>(width, height, desc.colorCount, m_targetsAlive);
+        m_allocations.push_back({Allocation::Kind::RENDER_TARGET, width, height, 1, desc, target.get(), true, &heap, offset});
+        return target;
+    }
+    /// @brief 実デバイスの GetResourceAllocationInfo の代わり。各面を 64 KiB の倍数へ切り上げて足す (D3D12 の最小の単位)。
+    renderer::PlacedAllocationInfo QueryNativeRenderTargetAllocation(uint32_t width, uint32_t height, const renderer::RenderTargetDesc& desc) const override
+    {
+        if (!m_measureAllocations) {
+            return {};
+        }
+        constexpr uint64_t UNIT = 64ull * 1024ull;
+        const auto plane = [&](uint64_t bytesPerPixel) { return (static_cast<uint64_t>(width) * height * bytesPerPixel + UNIT - 1) / UNIT * UNIT; };
+        uint64_t total = plane(renderer::BytesPerPixel(desc.format)) * desc.colorCount;
+        if (desc.withDepth) {
+            total += plane(desc.withStencil ? 8 : 4);
+        }
+        return {total, UNIT, renderer::ResourceHeapKind::ALL};
+    }
+    std::unique_ptr<renderer::ITexture> CreateNativePlacedComputeTexture(uint32_t width, uint32_t height, renderer::IResourceHeap& heap, uint64_t offset) override
+    {
+        if (!m_measureAllocations || !heap.BacksMemory()) {
+            return CreateNativeComputeTexture(width, height);
+        }
+        ++m_texturesCreated;
+        auto texture = std::make_unique<Texture>(width, height, 1, m_texturesAlive);
+        m_allocations.push_back({Allocation::Kind::COMPUTE_TEXTURE_2D, width, height, 1, {}, texture.get(), true, &heap, offset});
+        return texture;
+    }
+    renderer::PlacedAllocationInfo QueryNativeComputeTextureAllocation(uint32_t width, uint32_t height) const override
+    {
+        if (!m_measureAllocations) {
+            return {};
+        }
+        constexpr uint64_t UNIT = 64ull * 1024ull;
+        return {(static_cast<uint64_t>(width) * height * 8u + UNIT - 1) / UNIT * UNIT, UNIT, renderer::ResourceHeapKind::ALL};
     }
     std::unique_ptr<renderer::ITexture> CreateNativeComputeTexture(uint32_t width, uint32_t height) override
     {

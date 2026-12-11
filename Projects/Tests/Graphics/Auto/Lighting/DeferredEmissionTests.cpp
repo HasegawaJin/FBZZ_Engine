@@ -1420,13 +1420,13 @@ TEST_F(DeferredEmissionTest, RejectsStaleSsrReceiptBeforePublishingAnOldResult)
         renderer::RenderViewResources view;
         postProcessRes.ssrShader = resources.Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
             / "PostProcess/Reflections/SSR.cs.hlsl").generic_string());
-        view.ssrResult = resources.RenderTargets().CreateComputeTexture(1, 1);
+        const auto ssrResult = resources.RenderTargets().CreateComputeTexture(1, 1); // SSR の結果はグラフの一時資源。論理名へ束縛して渡す。
         commonRes.frameCB = resources.Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
         view.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
         postProcessRes.postprocCB = resources.Buffers().CreateConstant(sizeof(renderer::PostProcCB));
         const auto gbuffer = resources.RenderTargets().Create(1, 1, renderer::CameraDepthTargetDesc(2));
         const auto hdr = resources.RenderTargets().Create(1, 1, renderer::CameraDepthTargetDesc(1));
-        ASSERT_TRUE(postProcessRes.ssrShader && view.ssrResult && commonRes.frameCB
+        ASSERT_TRUE(postProcessRes.ssrShader && ssrResult && commonRes.frameCB
             && view.advancedGraphicsCB && postProcessRes.postprocCB && gbuffer && hdr);
         renderer::Camera camera;
         renderer::RenderSettings settings;
@@ -1437,7 +1437,7 @@ TEST_F(DeferredEmissionTest, RejectsStaleSsrReceiptBeforePublishingAnOldResult)
         context.externalReflectionResolvePlanned = context.ssrPassPlanned = true;
         context.resourceRegistry.BindTarget("GBuffer", gbuffer);
         context.resourceRegistry.BindTarget("HDR", hdr);
-        context.resourceRegistry.BindTexture("SSRResult", view.ssrResult);
+        context.resourceRegistry.BindTexture("SSRResult", ssrResult);
         renderer::SSRPass ssrPass;
         renderer::IRenderPass& pass = ssrPass;
         renderer::PassBuilder builder;

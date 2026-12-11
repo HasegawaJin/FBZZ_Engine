@@ -5,6 +5,7 @@
 /// @note IRenderer を資源の種類ごとに分けた 1 つ。生成の入口 (CreateNative*) は TextureStore と RenderTargetStore だけが呼べるよう非公開にしてある。
 #pragma once
 #include "Graphics/RHI/Resources/Format.hpp"
+#include "Graphics/RHI/Resources/ResourceHeap.hpp"
 #include "Graphics/RHI/Resources/Textures/IRenderTarget.hpp"
 #include "Graphics/RHI/Resources/Textures/ITexture.hpp"
 #include "Graphics/RHI/Resources/Textures/UploadStatus.hpp"
@@ -67,6 +68,17 @@ private:
     /// @note キューブマップ RT の TextureCube SRV を ITexture 化する (TextureTag として束縛可能にする)。
     virtual std::unique_ptr<ITexture> CreateNativeCubeTextureFromRenderTarget(IRenderTarget&) { return nullptr; }
     virtual std::unique_ptr<ITexture> CreateNativeComputeTexture(uint32_t width, uint32_t height) = 0;
+    /// @note ヒープの offset へ GPU が書くテクスチャを置く。作った直後は «未活性» で、最初に使う前に ActivatePlacedTexture が要る。既定は通常の確保に倒れる。
+    virtual std::unique_ptr<ITexture> CreateNativePlacedComputeTexture(uint32_t width, uint32_t height,
+                                                                        IResourceHeap&, uint64_t)
+    {
+        return CreateNativeComputeTexture(width, height);
+    }
+    /// @note GPU が書くテクスチャをヒープへ置くのに要る大きさと位置の単位を答える。sizeBytes が 0 なら答えられない。
+    [[nodiscard]] virtual PlacedAllocationInfo QueryNativeComputeTextureAllocation(uint32_t, uint32_t) const
+    {
+        return {};
+    }
     /// @note CS が RWTexture3D として書き、後段が Texture3D として読むボリューム (フロクセル霧)。
     /// @note 未対応バックエンドは nullptr を返してよい。呼び出し側は機能そのものを落とすこと。
     virtual std::unique_ptr<ITexture> CreateNativeComputeTexture3D(

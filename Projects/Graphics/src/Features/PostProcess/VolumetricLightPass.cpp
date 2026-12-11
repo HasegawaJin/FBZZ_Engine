@@ -180,7 +180,7 @@ bool VolumetricInputsReady(const VolumetricLightPass::Inputs& in, const renderer
             return false;
         }
     }
-    return resources.Get(raw) && resources.Get(in.view.volumetricResult)
+    return resources.Get(raw) && resources.Get(in.core.Res().Texture(resname::VOLUMETRIC_RESULT))
         && resources.Get(volDC.srvInputs[srv::DEPTH]);
 }
 
@@ -217,7 +217,7 @@ void ApplyAirLight(const VolumetricLightPass::Inputs& in, const AirLightApply& t
         applyDC.pipelineState = targets.additivePSO;
         applyDC.vertexCount   = 3;
         // TEX_GBUFFER0: CopyColor の入力スロット
-        applyDC.textures[srv::POST_COLOR]   = in.view.volumetricResult;
+        applyDC.textures[srv::POST_COLOR]   = in.core.Res().Texture(resname::VOLUMETRIC_RESULT);
         // 加算の描画を GPU に送る。
         r.Submit(applyDC, resources);
     }
@@ -253,7 +253,7 @@ void VolumetricLightPass::Run(PassResources&, const Inputs& in, RenderPassOutput
     const bool waterLight = kinds.water;
 
     // どちらの光も無い、または必要なシェーダーやテクスチャが無いときは何もしない。
-    if ((!airLight && !waterLight) || !post.volumetricShader.IsValid() || !view.volumetricResult.IsValid()
+    if ((!airLight && !waterLight) || !post.volumetricShader.IsValid() || !in.core.Res().Texture(resname::VOLUMETRIC_RESULT).IsValid()
         || !raw.IsValid() || in.layout.width == 0u || in.layout.height == 0u) {
         return;
     }
@@ -314,7 +314,7 @@ void VolumetricLightPass::Run(PassResources&, const Inputs& in, RenderPassOutput
     upsampleDC.constantBuffers[cb::CAMERA] = common.frameCB;
     upsampleDC.srvInputs[srv::VOLUMETRIC_RAW] = raw;
     upsampleDC.srvInputs[srv::DEPTH] = resources.RenderTargets().GetDepthTexture(in.core.Res().Target(resname::HDR));
-    upsampleDC.uavOutputs[uav::VOLUMETRIC] = view.volumetricResult;
+    upsampleDC.uavOutputs[uav::VOLUMETRIC] = in.core.Res().Texture(resname::VOLUMETRIC_RESULT);
     upsampleDC.dispatchX = (in.layout.width + 7u) / 8u;
     upsampleDC.dispatchY = (in.layout.height + 7u) / 8u;
     upsampleDC.dispatchZ = 1;

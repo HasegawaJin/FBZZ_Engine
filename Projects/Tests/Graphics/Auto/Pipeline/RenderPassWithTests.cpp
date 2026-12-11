@@ -12,6 +12,8 @@
 #include <Graphics/Frame/Passes/ViewCore.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/Features/Pipeline/View/ViewPreparation.hpp>
+#include <memory>
 #include <cstddef>
 #include <cstring>
 #include <type_traits>
@@ -144,6 +146,15 @@ protected:
     r::RenderViewInputs context; ///< 検証に使う入力。
     r::RenderPassOutputs outputs; ///< Run の書き込み先。
 };
+
+TEST_F(RenderPassWithTest, ViewResourcesAreAvailableBeforeLightingAndCustomPostExtraction)
+{
+    auto view = std::make_unique<r::RenderViewResources>();
+    r::PrepareViewPassContext(context, *view);
+
+    EXPECT_EQ(context.viewResources, view.get());
+    EXPECT_EQ(&r::ReadPart<r::RenderViewResources>(context), view.get());
+}
 
 TEST_F(RenderPassWithTest, PlanAndInputsPointAtTheSubobjectsOfTheContext)
 {

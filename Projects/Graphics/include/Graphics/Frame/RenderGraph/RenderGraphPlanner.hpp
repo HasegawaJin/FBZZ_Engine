@@ -1,5 +1,5 @@
 /// @file    RenderGraphPlanner.hpp
-/// @brief   グラフの計画: 依存解析・不要パスの除外・実行順の決定・資源寿命とエイリアスの解析・検査・計画の文字列化。
+/// @brief   グラフの計画: 依存解析・不要パスの除外・実行順の決定・資源寿命とヒープ配置の解析・検査・計画の文字列化。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 /// @note 実行順は «申告された依存» から導く。登録順は 2 つの役目しか持たない。
@@ -37,6 +37,11 @@ public:
     /// @brief 現在の実行順の方針。
     [[nodiscard]] RenderGraphScheduleMode GetScheduleMode() const { return m_mode; }
 
+    /// @brief 資源が置く大きさ・位置の単位・ヒープの種類を答える関数を設定する。次の Plan から効く。
+    /// @param[in] fn 資源の形から答える関数。空なら GPU を使わない見積もり (EstimateAllocation) に戻る。
+    /// @note 実デバイスのテクスチャは GetResourceAllocationInfo の結果でなければ置けないため、描画器が問い合わせる関数を渡す。
+    void SetAllocationFn(RenderGraphAllocationFn fn) { m_allocation = std::move(fn); }
+
     /// @brief Plan 失敗時にどのリソース依存が壊れているかを報告するフックを設定する。
     /// @param[in] fn 診断文字列を受け取る関数。空なら報告しない。
     void SetDebugLogHook(DebugLogFn fn) { m_debugLog = std::move(fn); }
@@ -58,7 +63,7 @@ public:
     /// @param[in] declaration 計画の元になった宣言 (パス名の解決に使う)。
     /// @param[in] report Plan の結果。
     /// @return policy・実行順・除外・資源寿命の各行。計測値は入れない (毎フレーム変わり差分が意味を失う)。
-    /// @note 実行順やエイリアスの割り当てが変わったことは絵を見ても分からない。パスを作り替える改修で «絵は同じだが順序が変わった» を捕まえる手掛かり。
+    /// @note 実行順やヒープ配置が変わったことは絵を見ても分からない。パスを作り替える改修で «絵は同じだが順序が変わった» を捕まえる手掛かり。
     [[nodiscard]] FBZZ_GRAPHICS_API std::string Describe(const RenderGraphDeclaration& declaration,
                                                          const RenderGraphExecutionReport& report) const;
 
@@ -118,13 +123,17 @@ private:
     /// @note ブラックボードのキーは資源名 "bb:<キー名>" で依存解析へ載る。GPU 資源ではないので寿命解析からは外す。
     [[nodiscard]] static bool IsBlackboardName(const std::string& name);
 
-    [[nodiscard]] static std::vector<RenderGraphResourceLifetime> AnalyzeLifetimes(
+    /// @note 寿命の解析 (CollectLifetimes) と、ヒープ上の置き場所の決定 (PlaceLifetimes) を続けて行う。
+    [[nodiscard]] std::vector<RenderGraphResourceLifetime> AnalyzeLifetimes(
+        const RenderGraphDeclaration& declaration, const std::vector<size_t>& order,
+        std::vector<RenderGraphHeapLayout>& heaps) const;
+    [[nodiscard]] static std::vector<RenderGraphResourceLifetime> CollectLifetimes(
         const RenderGraphDeclaration& declaration, const std::vector<size_t>& order);
 
-    /// @note 貸し回してよいのは «実体の作られ方が完全に同じ» ときだけ。
-    /// @note 1 項目でも違えば別グループにする (寸法だけ見ていた頃の取りこぼしを塞ぐ)。
-    [[nodiscard]] static bool CanAlias(const RenderGraphResourceDesc& a, const RenderGraphResourceDesc& b);
+    /// @note 置く資源の大きさを問い合わせ、寿命が重ならない資源どうしが領域を共有するよう位置を決める (RenderGraphPacking.hpp)。
+    void PlaceLifetimes(std::vector<RenderGraphResourceLifetime>& lifetimes, std::vector<RenderGraphHeapLayout>& heaps) const;
 
+    RenderGraphAllocationFn m_allocation; ///< 資源の置く大きさの問い合わせ。空なら EstimateAllocation の見積もり。
     DebugLogFn m_debugLog; ///< 実行計画を作れない場合に診断を受け取るフック。
     RenderGraphScheduleMode m_mode = RenderGraphScheduleMode::RegistrationOrder; ///< 依存条件を満たす候補から次のパスを選ぶ方針。
 };

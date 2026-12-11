@@ -43,7 +43,7 @@ bool RenderGraphPlanner::Plan(const RenderGraphDeclaration& declaration,
 
     // 決まった実行順と、その順で各リソースがどのパスからどのパスまで要るかを記録する。
     report.executionOrder = order;
-    report.lifetimes      = AnalyzeLifetimes(declaration, order);
+    report.lifetimes      = AnalyzeLifetimes(declaration, order, report.heaps);
     return true;
 }
 

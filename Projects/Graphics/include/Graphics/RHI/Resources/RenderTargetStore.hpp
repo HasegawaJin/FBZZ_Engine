@@ -9,11 +9,14 @@
 #include <Graphics/Api.hpp>
 #include <Graphics/RHI/Resources/Format.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
+#include <Graphics/RHI/Resources/ResourceHeap.hpp>
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
 #include <cstdint>
+#include <memory>
 
 namespace fbzz::renderer {
 
+class IRenderTarget;
 class ResourceManager;
 class ResourceRegistry;
 
@@ -69,7 +72,36 @@ public:
                                                                       Where where = Where::current());
     /// @}
 
+    /// @name ヒープと配置リソース (寿命の重ならない一時資源がメモリを使い回す)
+    /// @{
+    /// @brief 資源を置くヒープを作る。ヒープは呼び出し側 (レンダーグラフの一時資源の持ち主) が所有し、置いた資源より後に手放す。
+    /// @return 作れたヒープ。ヒープを持たないバックエンドでも、大きさだけ覚える NullResourceHeap が返る。
+    [[nodiscard]] FBZZ_GRAPHICS_API std::unique_ptr<IResourceHeap> CreateHeap(const ResourceHeapDesc& desc);
+    /// @brief ヒープを手放す。置いた資源を先に返してから呼ぶこと。解放は描画スレッドで行う (DX12 のヒープは遅延解放の列へ載るため)。
+    /// @param[in,out] heap 手放すヒープ。空にする。
+    FBZZ_GRAPHICS_API void ReleaseHeap(std::unique_ptr<IResourceHeap>& heap);
+    /// @brief ヒープの offset へ描画先を置く。登録簿への載せ方・色と深度の SRV は Create と同じ。メモリはヒープ側で数えるので、診断の使用量には足さない。
+    /// @note 作った直後は未活性。最初に使うパスの前に IRenderContext::ActivatePlacedRenderTarget が要る。
+    FBZZ_GRAPHICS_API ResourceHandle<RenderTargetTag> CreatePlaced(uint32_t width, uint32_t height,
+                                                                   const RenderTargetDesc& desc, IResourceHeap& heap,
+                                                                   uint64_t offset, Where where = Where::current());
+    /// @brief ヒープの offset へ GPU が書く 2D テクスチャを置く。作った直後は未活性 (IRenderContext::ActivatePlacedTexture)。
+    FBZZ_GRAPHICS_API ResourceHandle<TextureTag> CreatePlacedComputeTexture(uint32_t width, uint32_t height,
+                                                                            IResourceHeap& heap, uint64_t offset,
+                                                                            Where where = Where::current());
+    /// @brief 描画先をヒープへ置くのに要る大きさ・位置の単位・ヒープの種類を、デバイスへ問い合わせる。sizeBytes が 0 なら答えられない。
+    [[nodiscard]] FBZZ_GRAPHICS_API PlacedAllocationInfo QueryRenderTargetAllocation(uint32_t width, uint32_t height,
+                                                                                     const RenderTargetDesc& desc) const;
+    /// @brief GPU が書く 2D テクスチャをヒープへ置くのに要る大きさ・位置の単位・ヒープの種類を問い合わせる。
+    [[nodiscard]] FBZZ_GRAPHICS_API PlacedAllocationInfo QueryComputeTextureAllocation(uint32_t width, uint32_t height) const;
+    /// @}
+
 private:
+    /// @brief 作れた描画先の色・深度の SRV を作って登録簿へ載せ、ハンドルを返す。Create と CreatePlaced の共通の後半。
+    /// @param[in] countsMemory true なら色・深度の使用量を診断に数える。ヒープへ置いたものは false (ヒープ側で数える)。
+    ResourceHandle<RenderTargetTag> Register(std::unique_ptr<IRenderTarget> rt, const RenderTargetDesc& desc,
+                                             bool countsMemory, Where where);
+
     ResourceRegistry& m_registry; ///< 描画先とテクスチャのプール・色と深度の表・renderer を持つ登録簿。
 };
 

@@ -7,6 +7,7 @@
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
+#include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/Frame/Culling/GpuHiZ.hpp>
 #include <Graphics/RHI/Diagnostics/RenderDebugOverlay.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
@@ -26,10 +27,13 @@ void PublishRenderDebugView(const RenderViewInputs& context, const RenderPassOut
     FBZZ_PROFILE_SCOPE("RenderSystem::DebugSnapshot");
     // スナップショット (ある瞬間の状態の写し) を作り、描画先テクスチャ・画面サイズ・描画計画の説明を入れる。
     RenderDebugOverlay::Snapshot dbgSnap;
-    dbgSnap.hdrRT           = view.hdr;
-    dbgSnap.ldrRT           = view.ldr;
-    dbgSnap.selectionMaskRT = view.selectionMask;
-    dbgSnap.outlineRT       = view.outline;
+    // HDR・LDR・選択マスク・輪郭はグラフが所有する一時資源。実体を持っていれば (計画後なら) 論理名で引く。
+    // 他の資源とメモリを共有するので、グラフの実行後の中身は保証されない。
+    const auto& transients = pipeline.Transients();
+    dbgSnap.hdrRT           = transients.FindTarget(resname::HDR);
+    dbgSnap.ldrRT           = transients.FindTarget(resname::LDR);
+    dbgSnap.selectionMaskRT = transients.FindTarget(resname::SELECTION_MASK);
+    dbgSnap.outlineRT       = transients.FindTarget(resname::OUTLINE);
     dbgSnap.gbufferRT       = view.gbuffer;
     dbgSnap.width           = view.width;
     dbgSnap.height          = view.height;

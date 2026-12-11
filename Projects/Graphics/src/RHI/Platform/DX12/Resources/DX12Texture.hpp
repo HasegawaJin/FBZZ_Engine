@@ -52,6 +52,18 @@ public:
     FBZZ_GRAPHICS_API bool InitCubeFromResource(DX12Context* context, ID3D12Resource* resource, DXGI_FORMAT srvFormat,
                               uint32_t size, uint32_t mipCount);
     FBZZ_GRAPHICS_API bool InitForCompute(DX12Context* context, DX12StateTracker* tracker, uint32_t width, uint32_t height);
+    /// @brief InitForCompute のヒープへ置く版。作った直後は未活性 (最初に使う前に DX12StateTracker::ActivateAliased が要る)。
+    /// @param[in] heap 置き先のヒープ。
+    /// @param[in] offset ヒープ先頭からの位置 [byte]。QueryComputeAllocation の alignment の倍数。
+    FBZZ_GRAPHICS_API bool InitForComputePlaced(DX12Context* context, DX12StateTracker* tracker, uint32_t width,
+                                                uint32_t height, ID3D12Heap* heap, uint64_t offset);
+    /// @brief GPU が書く 2D テクスチャをヒープへ置くのに要る大きさと位置の単位を、デバイスへ問い合わせる。
+    /// @param[out] sizeBytes 要る大きさ [byte]。
+    /// @param[out] alignment 置く位置の単位 [byte]。
+    /// @return 形式が決まり問い合わせられたら true。
+    /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12device-getresourceallocationinfo ID3D12Device::GetResourceAllocationInfo
+    FBZZ_GRAPHICS_API static bool QueryComputeAllocation(const DX12Context* context, uint32_t width, uint32_t height,
+                                                         uint64_t& sizeBytes, uint64_t& alignment);
     /// @note RGBA16F の 3D テクスチャを SRV + UAV 両用で作る (フロクセルボリューム用)。
     FBZZ_GRAPHICS_API bool InitForCompute3D(DX12Context* context, DX12StateTracker* tracker,
                           uint32_t width, uint32_t height, uint32_t depth);
@@ -122,7 +134,11 @@ private:
     /// @param[in] currentState 呼び出し時点のリソース状態。
     /// @return 作成・送信に成功したら true。
     bool SubmitRegionCopyStandalone(const DX12TextureRegion& region, DX12TextureRegionUpload& upload, D3D12_RESOURCE_STATES currentState);
+    /// @brief InitForCompute と InitForComputePlaced の共通部分。heap が nullptr なら通常の確保。
+    bool InitComputeCommon(DX12Context* context, DX12StateTracker* tracker, uint32_t width, uint32_t height,
+                           ID3D12Heap* heap, uint64_t offset);
     Microsoft::WRL::ComPtr<ID3D12Resource> m_resource;  ///< GPU 側のテクスチャ資源。
+    Microsoft::WRL::ComPtr<ID3D12Heap> m_heapRef;  ///< ヒープへ置いたときの置き先への参照。資源より先にヒープの実体が消えないよう、解放も同じフェンスまで遅らせる。
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_srvHeap;  ///< SRV 用ディスクリプタヒープ。
     DX12StateTracker* m_tracker = nullptr;  ///< 所有しないリソース状態トラッカー。
     DX12Context* m_context = nullptr;  ///< 所有しない DX12 コンテキスト。

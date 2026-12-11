@@ -173,7 +173,6 @@ void ExecuteCustomPostProcessPass(const RenderViewInputs& ctx, uint32_t customIn
     // 読むもの: 直前のポストプロセス結果 (ブラックボードの POST_PROCESS_INPUT) と、効果が宣言した追加入力。書くもの: 中間の作業用テクスチャ、またはチェーンの出力。
     // 呼ばれる時期: ポストプロセスのチェーンの中で、設定された順に 1 つずつ。outputIndex が 0・1 なら中間の 2 枚を交互に使い、それ以外は最終出力へ書く。
     const auto& post = ReadPart<PostProcessResources>(ctx);
-    const auto& view = ReadPart<RenderViewResources>(ctx);
     const auto& common = ReadPart<CommonRenderResources>(ctx);
     const auto& pp = ReadPart<PostProcessSettings>(ctx);
     if (customIndex >= pp.customEffects.size()) {
@@ -208,14 +207,17 @@ void ExecuteCustomPostProcessPass(const RenderViewInputs& ctx, uint32_t customIn
 
     // 中間の作業用テクスチャへ書く場合は、それが用意されているか確かめる。
     const bool needsIntermediate = outputIndex < 2;
-    if (needsIntermediate && !view.customPostProcess[outputIndex].IsValid()) {
+    // 中間の作業用ターゲット (CustomPostProcess0/1) は、グラフの一時資源として論理名から引く。
+    const auto intermediate = needsIntermediate ? ctx.Res().Target(resname::CUSTOM_POST_TARGETS[outputIndex])
+                                                : renderer::ResourceHandle<renderer::RenderTargetTag>{};
+    if (needsIntermediate && !intermediate.IsValid()) {
         return;
     }
 
     auto& r = ctx.commands;
     auto& resources = ctx.resources;
     // 描画先を切り替える。中間なら作業用テクスチャ、最終ならチェーンの出力。
-    r.SetRenderTarget(needsIntermediate ? view.customPostProcess[outputIndex] : ctx.chainOutputRT, resources);
+    r.SetRenderTarget(needsIntermediate ? intermediate : ctx.chainOutputRT, resources);
 
     // 縮小も反復もこの段では効かない (理由はファイル冒頭を参照)。uvScale は常に 1。
     // 設定値から定数を作って書き込む。
@@ -238,7 +240,7 @@ void ExecuteCustomPostProcessPass(const RenderViewInputs& ctx, uint32_t customIn
 
     // 中間に書いた場合は、それを次の効果の入力として公開する。
     if (needsIntermediate) {
-        const auto latest = resources.RenderTargets().GetColorTexture(view.customPostProcess[outputIndex], 0);
+        const auto latest = resources.RenderTargets().GetColorTexture(intermediate, 0);
         ctx.Res().Blackboard(bbkey::POST_PROCESS_INPUT) = latest;
         ctx.Res().Blackboard(bbkey::FXAA_INPUT) = latest;
     }
@@ -389,7 +391,6 @@ void ExecuteCustomHdrPass(const RenderViewInputs& ctx, uint32_t customIndex)
     // 読むもの: HDR 画像、効果が宣言した追加入力。書くもの: HDR 画像。
     // 3 つの流れがある: (1) 加算: 入力を読まずに 1 パスで足す、(2) 置き換え: 今の HDR を作業用へ退避してから描き戻す、(3) 縮小: 小さくして反復し、実寸へ拡大合成する。
     const auto& post = ReadPart<PostProcessResources>(ctx);
-    const auto& view = ReadPart<RenderViewResources>(ctx);
     const auto& common = ReadPart<CommonRenderResources>(ctx);
     const auto& pp = ReadPart<PostProcessSettings>(ctx);
     if (customIndex >= pp.customEffects.size() || !ctx.Res().Target(resname::HDR).IsValid()) {
@@ -412,8 +413,8 @@ void ExecuteCustomHdrPass(const RenderViewInputs& ctx, uint32_t customIndex)
     // RGBA16F (`DX11RenderTarget::Init`) で LDR チェーン用の枠がそのまま HDR の受け皿に
     // なり、あちらの使用は Composite より後で毎回全画面を書き直すため踏んだ中身が誰にも
     // 読まれないから。専用に 2 枚持つと使わないプロジェクトでも全解像度分の VRAM を払う。
-    const auto scratchA = view.customPostProcess[0];
-    const auto scratchB = view.customPostProcess[1];
+    const auto scratchA = ctx.Res().Target(resname::CUSTOM_POST_TARGETS[0]);
+    const auto scratchB = ctx.Res().Target(resname::CUSTOM_POST_TARGETS[1]);
     const bool needsScratch = replaces || reduced;
     if (needsScratch && (!scratchA.IsValid() || !common.copyColorShader.IsValid())) {
         return;

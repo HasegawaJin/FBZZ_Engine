@@ -173,8 +173,8 @@ TEST_F(RenderGraphPlannerTest, DependencyCycleFails)
     EXPECT_FALSE(planner.Validate(declaration));
 }
 
-/// @brief 寿命が重ならない同型の一時資源は同じ alias group になる。
-TEST_F(RenderGraphPlannerTest, AliasesTransientResourcesWithDisjointLifetimes)
+/// @brief 寿命が重ならない同型の一時資源はヒープの同じ位置に置かれる。
+TEST_F(RenderGraphPlannerTest, PlacesTransientResourcesWithDisjointLifetimesAtTheSameOffset)
 {
     RenderGraphDeclaration declaration;
     declaration.DeclareResource("T0", TransientRT());
@@ -189,18 +189,26 @@ TEST_F(RenderGraphPlannerTest, AliasesTransientResourcesWithDisjointLifetimes)
     RenderGraphExecutionReport report;
     ASSERT_TRUE(planner.Plan(declaration, report));
 
-    int groupT0 = -2;
-    int groupT1 = -3;
+    int heapT0 = -2;
+    int heapT1 = -3;
+    uint64_t offsetT0 = 1;
+    uint64_t offsetT1 = 2;
     for (const auto& lifetime : report.lifetimes) {
         if (lifetime.name == "T0") {
-            groupT0 = lifetime.aliasGroup;
+            heapT0 = lifetime.heapIndex;
+            offsetT0 = lifetime.heapOffset;
         }
         if (lifetime.name == "T1") {
-            groupT1 = lifetime.aliasGroup;
+            heapT1 = lifetime.heapIndex;
+            offsetT1 = lifetime.heapOffset;
         }
     }
-    EXPECT_GE(groupT0, 0);
-    EXPECT_EQ(groupT0, groupT1);
+    EXPECT_GE(heapT0, 0);
+    EXPECT_EQ(heapT0, heapT1);
+    EXPECT_EQ(offsetT0, offsetT1);
+    // ヒープは 1 資源ぶんの大きさで足りる。
+    ASSERT_EQ(report.heaps.size(), 1u);
+    EXPECT_EQ(report.heaps[0].resourceCount, 2u);
 }
 
 /// @brief ブラックボードのキーは依存の順序には載るが、資源寿命には載らない。

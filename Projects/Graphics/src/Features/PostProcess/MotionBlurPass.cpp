@@ -38,7 +38,7 @@ void MotionBlurPass::Run(PassResources& res, const Inputs& in, RenderPassOutputs
     const auto& view = in.view;
 
     // シェーダー・結果の書き込み先が無いときは何もしない。
-    if (!post.motionBlurShader.IsValid() || !view.motionBlurResult.IsValid()) {
+    if (!post.motionBlurShader.IsValid() || !res.Texture(resname::MOTION_BLUR_RESULT).IsValid()) {
         return;
     }
 
@@ -67,7 +67,7 @@ void MotionBlurPass::Run(PassResources& res, const Inputs& in, RenderPassOutputs
     }
     // u5: UAV_MOTION_BLUR
     // 結果の書き込み先。dispatch の数は、画面全体を 16x16 のタイルで覆う切り上げ割り算 (n + 15) / 16 で求める。
-    mbDC.uavOutputs[uav::MOTION_BLUR]      = view.motionBlurResult;
+    mbDC.uavOutputs[uav::MOTION_BLUR]      = res.Texture(resname::MOTION_BLUR_RESULT);
     mbDC.dispatchX          = (in.layout.width  + MOTION_BLUR_TILE_SIZE - 1) / MOTION_BLUR_TILE_SIZE;
     mbDC.dispatchY          = (in.layout.height + MOTION_BLUR_TILE_SIZE - 1) / MOTION_BLUR_TILE_SIZE;
     mbDC.dispatchZ          = 1;

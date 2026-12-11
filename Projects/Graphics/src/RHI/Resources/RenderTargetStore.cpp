@@ -36,13 +36,19 @@ ResourceHandle<RenderTargetTag> RenderTargetStore::Create(uint32_t width, uint32
                                                                     const RenderTargetDesc& desc,
                                                                     Where where)
 {
-    const uint32_t colorCount = desc.colorCount;
     // 描画 API に、描画先の実体 (GPU メモリ上の画像) を作らせる。失敗したらここで終わる。
     auto rt = m_registry.m_renderer.CreateNativeRenderTarget(width, height, desc);
     if (!rt) {
         return ResourceHandle<RenderTargetTag>::Null();
     }
+    return Register(std::move(rt), desc, true, where);
+}
 
+// 作れた描画先の色・深度の SRV を作って登録簿へ載せる。Create と CreatePlaced が共有する。
+ResourceHandle<RenderTargetTag> RenderTargetStore::Register(std::unique_ptr<IRenderTarget> rt,
+                                                            const RenderTargetDesc& desc, bool countsMemory, Where where)
+{
+    const uint32_t colorCount = desc.colorCount;
     // 色ごとに、後続のパスがシェーダーから読めるテクスチャ (SRV: シェーダーが読む用の見え方) を作って登録する。
     std::vector<ResourceHandle<TextureTag>> colors;
     colors.reserve(colorCount);
@@ -52,7 +58,7 @@ ResourceHandle<RenderTargetTag> RenderTargetStore::Create(uint32_t width, uint32
             i,
             RenderTargetTextureKind::Color);
         // メモリ使用量を見積もって登録する。これは診断用の集計で、実際の確保には影響しない。
-        const std::size_t colorBytes = colorTexture ? TextureStore::EstimateBytes(*colorTexture) : 0;
+        const std::size_t colorBytes = (colorTexture && countsMemory) ? TextureStore::EstimateBytes(*colorTexture) : 0;
         colors.push_back(m_registry.m_textures.Insert(std::move(colorTexture), colorBytes,
                                            "RenderTargetColorTexture", where.file_name(), static_cast<int>(where.line())));
     }
@@ -66,7 +72,7 @@ ResourceHandle<RenderTargetTag> RenderTargetStore::Create(uint32_t width, uint32
             *rt,
             0,
             RenderTargetTextureKind::Depth);
-        const std::size_t depthBytes = depthTexture ? TextureStore::EstimateBytes(*depthTexture) : 0;
+        const std::size_t depthBytes = (depthTexture && countsMemory) ? TextureStore::EstimateBytes(*depthTexture) : 0;
         depth = m_registry.m_textures.Insert(std::move(depthTexture), depthBytes,
                                   "RenderTargetDepthTexture", where.file_name(), static_cast<int>(where.line()));
     }
@@ -81,6 +87,58 @@ ResourceHandle<RenderTargetTag> RenderTargetStore::Create(uint32_t width, uint32
     m_registry.m_renderTargetColors[key] = std::move(colors);
     m_registry.m_renderTargetDepths[key] = depth;
     return handle;
+}
+
+// 資源を置くヒープを作る。
+std::unique_ptr<IResourceHeap> RenderTargetStore::CreateHeap(const ResourceHeapDesc& desc)
+{
+    return m_registry.m_renderer.CreateNativeResourceHeap(desc);
+}
+
+// ヒープを手放す。実体の解放が描画スレッドの遅延解放の列へ触れるので、同期して描画スレッドで行う。
+void RenderTargetStore::ReleaseHeap(std::unique_ptr<IResourceHeap>& heap)
+{
+    if (!heap) {
+        return;
+    }
+    m_registry.m_renderer.ExecuteResourceOperation([&heap] { heap.reset(); });
+}
+
+// ヒープの offset へ描画先を置く。色・深度の SRV や登録簿への載せ方は Create と同じ。
+ResourceHandle<RenderTargetTag> RenderTargetStore::CreatePlaced(uint32_t width, uint32_t height,
+                                                                const RenderTargetDesc& desc, IResourceHeap& heap,
+                                                                uint64_t offset, Where where)
+{
+    auto rt = m_registry.m_renderer.CreateNativePlacedRenderTarget(width, height, desc, heap, offset);
+    if (!rt) {
+        return ResourceHandle<RenderTargetTag>::Null();
+    }
+    // ヒープを持たないバックエンドは通常の確保に倒れる。そのときだけ診断の使用量へ数える (実体が本当に確保されるため)。
+    return Register(std::move(rt), desc, !heap.BacksMemory(), where);
+}
+
+// ヒープの offset へ GPU が書く 2D テクスチャを置く。
+ResourceHandle<TextureTag> RenderTargetStore::CreatePlacedComputeTexture(uint32_t width, uint32_t height,
+                                                                         IResourceHeap& heap, uint64_t offset, Where where)
+{
+    auto texture = m_registry.m_renderer.CreateNativePlacedComputeTexture(width, height, heap, offset);
+    // ヒープへ置いたものはメモリをヒープ側で数える。ヒープを持たないバックエンドの通常の確保だけ、診断へ RGBA16F 相当を数える。
+    const std::size_t bytes = heap.BacksMemory() ? 0 : static_cast<std::size_t>(width) * height * 8u;
+    return m_registry.m_textures.Insert(std::move(texture), bytes, "PlacedComputeTexture", where.file_name(),
+                                        static_cast<int>(where.line()));
+}
+
+// 描画先をヒープへ置くのに要る大きさ・位置の単位を問い合わせる。
+PlacedAllocationInfo RenderTargetStore::QueryRenderTargetAllocation(uint32_t width, uint32_t height,
+                                                                    const RenderTargetDesc& desc) const
+{
+    return m_registry.m_renderer.QueryNativeRenderTargetAllocation(width, height, desc);
+}
+
+// GPU が書く 2D テクスチャをヒープへ置くのに要る大きさ・位置の単位を問い合わせる。
+PlacedAllocationInfo RenderTargetStore::QueryComputeTextureAllocation(uint32_t width, uint32_t height) const
+{
+    return m_registry.m_renderer.QueryNativeComputeTextureAllocation(width, height);
 }
 
 // キューブマップ (立方体の 6 面を持つ画像。空の反射などに使う) を描画先として作る。

@@ -137,44 +137,19 @@ struct RenderViewResources {
     uint32_t nativeHeight = 0;  ///< スケール前の描画解像度の高さ [px]。
     bool needsUpscale = false;  ///< 出力先へ拡大する必要があるか。
     ResourceHandle<RenderTargetTag> output;  ///< このビューの出力先。
-    renderer::ResourceHandle<renderer::RenderTargetTag> hdr;  ///< HDR のシーンカラー。
-    renderer::ResourceHandle<renderer::RenderTargetTag> ldr;  ///< LDR のシーンカラー。
-    renderer::ResourceHandle<renderer::RenderTargetTag> selectionMask;  ///< 選択マスク。
-    renderer::ResourceHandle<renderer::RenderTargetTag> outline;  ///< 選択アウトライン。
-    /// @note ランタイム輪郭のシルエット (RGB=色 / A=太さ)。エディタ選択のマスクとは別物。
-    renderer::ResourceHandle<renderer::RenderTargetTag> objectMask;
-    renderer::ResourceHandle<renderer::RenderTargetTag> customPostProcess[2];  ///< カスタムポストプロセス用の ping-pong 描画先。
+    /// @note HDR・LDR・マスク・速度・デカール・ブルーム・AO・SSR・モーションブラー・体積光・カスタムポストの中間資源は持たない。
+    /// @note これらはレンダーグラフが所有する一時資源で、論理名 (resname) からパスが引く。形は DeclareViewTransients が決める。
+    bool hdrStencil = false; ///< HDR にステンシル面が要るか。一度要ると、解像度が変わるまで外さない (ステンシルライトの出入りで作り直さないため)。
+    uint32_t ldrColorCount = 1; ///< LDR の色面の数。確率照明と TAA の併用時だけ 2 (露出済み HDR の面を追加)。
     /// @note カスタムポストプロセスのシェーダー。効果 (設定の customEffects) と同じ添字で並ぶ。PrepareCustomPostProcessing が毎フレーム読み込み直し、Engine の抽出も読む。
     std::vector<ResourceHandle<ShaderTag>> customPostProcessShaders;
     /// @note ポストプロセスチェーンの終着点。描画スケールが等倍でないフレームだけ持ち、
     /// @note UpscalePass がここから出力先の実寸へ解像する。等倍なら確保しない。
     renderer::ResourceHandle<renderer::RenderTargetTag> upscaleSrc;
     renderer::ResourceHandle<renderer::RenderTargetTag> gbuffer;  ///< G-Buffer。
-    /// @note モーションベクター (RG=速度, B=書き込み済みフラグ)。TAA / MotionBlur が有効な
-    /// @note フレームだけ描く。深度は自前で持つので、本描画の深度バッファとは共有しない。
-    renderer::ResourceHandle<renderer::RenderTargetTag> velocity;
     SizedRenderTarget occluderDepth;  ///< オクルージョン用の深度。
-    renderer::ResourceHandle<renderer::RenderTargetTag> decalDepth;  ///< デカール用の深度コピー。
-    renderer::ResourceHandle<renderer::RenderTargetTag> decalMask;  ///< デカールのマスク。
-    /// @note Bloom のミップ連鎖。bloomChain[0] が半解像度で、以降 1/2 ずつ。
-    /// @note bloomHalf は bloomChain[0] の別名 (Composite 側の参照名)。
-    /// @note 1 枚のミップ付きにしないのは CreateComputeTexture がミップを持たないため。
-    renderer::ResourceHandle<renderer::TextureTag> bloomChain[kBloomMipCount];
-    renderer::ResourceHandle<renderer::TextureTag> bloomUpChain[kBloomMipCount];  ///< ブルームの足し戻し用ミップ連鎖。
-    renderer::ResourceHandle<renderer::TextureTag> bloomHalf;  ///< 半解像度のブルーム。
-    renderer::ResourceHandle<renderer::TextureTag> bloomFull;  ///< フル解像度のブルーム。
-    renderer::ResourceHandle<renderer::TextureTag> ssaoRaw;  ///< ノイズ除去前の SSAO。
-    renderer::ResourceHandle<renderer::TextureTag> ssaoBlur;  ///< ぼかし後の SSAO。
-    /// @note Advanced Graphics (解像度依存・ビュー単位)
     /// @note 解像度非依存の LUT 等は機能ごとの持ち主 (ShadowResources など) が保持する。
-    renderer::ResourceHandle<renderer::TextureTag>        ssrResult;           ///< SSR CS 出力
-    renderer::ResourceHandle<renderer::TextureTag>        volumetricRaw;       ///< 半解像度の散乱 RGB / 正規化した視空間深度 A (空は -1)
-    renderer::ResourceHandle<renderer::TextureTag>        volumetricResult;    ///< Volumetric CS 出力
     TaaHistoryResources taa; ///< このビューだけが所有する色・深度と位相別の履歴。
-    renderer::ResourceHandle<renderer::TextureTag>        motionBlurResult;    ///< Motion Blur CS 出力
-    renderer::ResourceHandle<renderer::TextureTag>        gtaoRaw;             ///< GTAO RAW CS 出力
-    renderer::ResourceHandle<renderer::TextureTag>        gtaoBlur;            ///< GTAO Blur CS 出力
-    renderer::ResourceHandle<renderer::TextureTag>        contactShadowResult; ///< Contact Shadow CS 出力
     /// @note ビュー別定数バッファ / 再投影行列
     /// @note static で共有すると SceneView と GameView が互いのカメラ行列を引き、
     /// @note MotionBlur / TAA の再投影が常に壊れる。

@@ -422,7 +422,22 @@ void DX12FrameSync::DeferRelease(Microsoft::WRL::ComPtr<ID3D12Resource>& resourc
     }
     // フレーム記録中は次に Signal される Fence まで GPU 参照が残る。
     // フレーム外では最後に Signal 済みの Fence を待てば安全に解放できる。
-    m_deferredResources.push_back({std::move(resource), GetRetirementFenceValue()});
+    Microsoft::WRL::ComPtr<ID3D12Pageable> pageable;
+    resource.As(&pageable);
+    resource.Reset();
+    m_deferredResources.push_back({std::move(pageable), GetRetirementFenceValue()});
+}
+
+void DX12FrameSync::DeferRelease(Microsoft::WRL::ComPtr<ID3D12Heap>& heap)
+{
+    // ヒープも資源と同じ規則で、GPU が使い終わるまで解放を遅らせる。置いた資源の遅延解放と同じフェンス値で回収される。
+    if (!heap) {
+        return;
+    }
+    Microsoft::WRL::ComPtr<ID3D12Pageable> pageable;
+    heap.As(&pageable);
+    heap.Reset();
+    m_deferredResources.push_back({std::move(pageable), GetRetirementFenceValue()});
 }
 
 void DX12FrameSync::CollectDeferredReleases()

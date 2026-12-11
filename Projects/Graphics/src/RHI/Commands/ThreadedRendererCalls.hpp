@@ -61,6 +61,8 @@ enum class RendererInterface : uint8_t {
     X(SetVSync, RECORD, FRAME_CONTROL) \
     X(ClearDepth, RECORD, RENDER_CONTEXT) \
     X(ClearDepthRegion, RECORD, RENDER_CONTEXT) \
+    X(ActivatePlacedRenderTarget, RECORD, RENDER_CONTEXT) \
+    X(ActivatePlacedTexture, RECORD, RENDER_CONTEXT) \
     X(SetViewport, RECORD, RENDER_CONTEXT) \
     X(SetRenderTargetFace, RECORD, RENDER_CONTEXT) \
     X(GpuProfBeginFrame, RECORD, GPU_PROFILER) \
@@ -108,6 +110,11 @@ enum class RendererInterface : uint8_t {
     X(CreateNativeCubeTextureFromRenderTarget, SYNC, TEXTURE_FACTORY) \
     X(CreateNativeComputeTexture, SYNC, TEXTURE_FACTORY) \
     X(CreateNativeComputeTexture3D, SYNC, TEXTURE_FACTORY) \
+    X(CreateNativeResourceHeap, SYNC, RENDER_TARGET_FACTORY) \
+    X(CreateNativePlacedRenderTarget, SYNC, RENDER_TARGET_FACTORY) \
+    X(QueryNativeRenderTargetAllocation, SYNC, RENDER_TARGET_FACTORY) \
+    X(CreateNativePlacedComputeTexture, SYNC, TEXTURE_FACTORY) \
+    X(QueryNativeComputeTextureAllocation, SYNC, TEXTURE_FACTORY) \
     X(CreateNativeDynamicTexture, SYNC, TEXTURE_FACTORY) \
     X(CreateNativeStructuredBuffer, SYNC, BUFFER_FACTORY) \
     X(CreateNativeGpuLocalStructuredBuffer, SYNC, BUFFER_FACTORY) \

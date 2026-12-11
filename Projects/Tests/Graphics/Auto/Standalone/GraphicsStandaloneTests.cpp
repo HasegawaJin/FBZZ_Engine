@@ -883,7 +883,7 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
         ASSERT_NE(resources.Get(viewA.gbuffer), nullptr);
         EXPECT_EQ(resources.Get(viewA.gbuffer)->GetColorCount(), renderer::GBUFFER_COLOR_COUNT);
         EXPECT_TRUE(resources.RenderTargets().GetColorTexture(viewA.gbuffer, 2).IsValid());
-        EXPECT_NE(viewA.hdr, viewB.hdr);
+        EXPECT_NE(viewA.gbuffer, viewB.gbuffer);
         EXPECT_NE(viewA.exposureResult, viewB.exposureResult);
         EXPECT_NE(viewA.advancedGraphicsCB, viewB.advancedGraphicsCB);
         EXPECT_EQ(rendering.FindView(99), nullptr);
@@ -906,8 +906,8 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
         EXPECT_EQ(planB.requestedMode, renderer::RenderMode::RASTER);
         EXPECT_EQ(viewA.renderPlan.requestedMode, renderer::RenderMode::RASTER);
         EXPECT_EQ(settings.modeRequest.mode, renderer::RenderMode::RASTER);
-        const auto oldHdrA = viewA.hdr;
-        const auto hdrB = viewB.hdr;
+        const auto oldGbufferA = viewA.gbuffer;
+        const auto gbufferB = viewB.gbuffer;
         const auto exposureA = viewA.exposureResult;
         const auto cbA = viewA.advancedGraphicsCB;
         viewA.taa.valid = true;
@@ -919,9 +919,9 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
         ASSERT_TRUE(rendering.PrepareView(viewA, device, outputB, resizeSettings));
         EXPECT_FALSE(viewA.renderPlan.IsValid());
         EXPECT_EQ(viewB.renderPlan.requestedMode, renderer::RenderMode::RASTER);
-        EXPECT_EQ(resources.Get(oldHdrA), nullptr);
-        EXPECT_NE(viewA.hdr, oldHdrA);
-        EXPECT_EQ(viewB.hdr, hdrB);
+        EXPECT_EQ(resources.Get(oldGbufferA), nullptr);
+        EXPECT_NE(viewA.gbuffer, oldGbufferA);
+        EXPECT_EQ(viewB.gbuffer, gbufferB);
         EXPECT_EQ(viewA.exposureResult, exposureA);
         EXPECT_EQ(viewA.advancedGraphicsCB, cbA);
         EXPECT_EQ(viewA.exposureResetGeneration, 7u);
@@ -1038,22 +1038,22 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
         ASSERT_TRUE(renderer::PrepareViewRenderPlan(resources, device, settings, viewA, {shared}).IsValid());
         resources.Release(scaledOutput);
 
-        const auto releasedHdr = viewA.hdr;
+        const auto releasedGbuffer = viewA.gbuffer;
         resources.Lifetime().AcquireOwnedSystem<renderer::RenderResources>().ReleaseView(1);
-        EXPECT_EQ(resources.Get(releasedHdr), nullptr);
+        EXPECT_EQ(resources.Get(releasedGbuffer), nullptr);
         EXPECT_EQ(resources.Get(exposureA), nullptr);
         EXPECT_EQ(resources.Get(cbA), nullptr);
-        EXPECT_NE(resources.Get(hdrB), nullptr);
+        EXPECT_NE(resources.Get(gbufferB), nullptr);
         resources.Release(outputB);
-        EXPECT_EQ(resources.Get(hdrB), nullptr);
-        EXPECT_FALSE(rendering.View(2).hdr.IsValid());
+        EXPECT_EQ(resources.Get(gbufferB), nullptr);
+        EXPECT_FALSE(rendering.View(2).gbuffer.IsValid());
 
         renderer::ResourceManager otherResources(device);
         EXPECT_NE(&resources.Lifetime().AcquireOwnedSystem<renderer::RenderResources>(), &otherResources.Lifetime().AcquireOwnedSystem<renderer::RenderResources>());
         resources.Lifetime().AcquireOwnedSystem<renderer::RenderResources>().View(3).taa.valid = true;
         resources.Lifetime().Reset();
         EXPECT_FALSE(resources.Lifetime().AcquireOwnedSystem<renderer::RenderResources>().View(3).taa.valid);
-        EXPECT_FALSE(resources.Lifetime().AcquireOwnedSystem<renderer::RenderResources>().View(3).hdr.IsValid());
+        EXPECT_FALSE(resources.Lifetime().AcquireOwnedSystem<renderer::RenderResources>().View(3).gbuffer.IsValid());
     }
     bundle.imguiRenderer.reset();
     device.Shutdown();

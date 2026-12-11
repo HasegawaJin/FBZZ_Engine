@@ -50,7 +50,28 @@ std::string RenderGraphPlanner::Describe(const RenderGraphDeclaration& declarati
         out += '\n';
     }
 
-    // リソースごとの寿命 (最初と最後に使うパスの実行順位置)、メモリを共有する群の番号、種類・大きさ・形式・各種フラグ。
+    // ヒープごとの大きさ (ピークのメモリ)・同時に生きている量の下限・置いた資源の数。
+    uint64_t totalHeapBytes = 0;
+    for (size_t index = 0; index < report.heaps.size(); ++index) {
+        const RenderGraphHeapLayout& heap = report.heaps[index];
+        out += "heap ";
+        out += std::to_string(index);
+        out += " class=";
+        out += std::to_string(heap.heapClass);
+        out += " size=";
+        out += std::to_string(heap.sizeBytes);
+        out += " liveMin=";
+        out += std::to_string(heap.liveLowerBoundBytes);
+        out += " count=";
+        out += std::to_string(heap.resourceCount);
+        out += '\n';
+        totalHeapBytes += heap.sizeBytes;
+    }
+    out += "peak=";
+    out += std::to_string(totalHeapBytes);
+    out += '\n';
+
+    // リソースごとの寿命 (最初と最後に使うパスの実行順位置)、ヒープ上の置き場所、種類・大きさ・形式・各種フラグ。
     for (const auto& lifetime : report.lifetimes) {
         out += "res ";
         out += lifetime.name;
@@ -58,8 +79,18 @@ std::string RenderGraphPlanner::Describe(const RenderGraphDeclaration& declarati
         out += std::to_string(lifetime.firstPass);
         out += " last=";
         out += std::to_string(lifetime.lastPass);
-        out += " alias=";
-        out += std::to_string(lifetime.aliasGroup);
+        if (lifetime.heapIndex >= 0) {
+            // ヒープに置く資源は、置いたヒープの番号・先頭からの位置・置く大きさを出す。領域を共有するなら shared も付ける。
+            out += " heap=";
+            out += std::to_string(lifetime.heapIndex);
+            out += " offset=";
+            out += std::to_string(lifetime.heapOffset);
+            out += " placed=";
+            out += std::to_string(lifetime.placedBytes);
+            if (lifetime.sharesMemory) {
+                out += " shared";
+            }
+        }
         out += " kind=";
         out += DescribeKind(lifetime.desc.kind);
         out += " size=";

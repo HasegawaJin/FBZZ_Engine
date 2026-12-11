@@ -104,6 +104,15 @@ public:
     /// @pre GraphicsCapabilities::depthRegionClear が有効で、矩形が現在の深度ターゲット内に収まること。
     virtual void ClearDepthRegion(uint32_t, uint32_t, uint32_t, uint32_t) {}
 
+    /// @brief ヒープへ置いた描画先を «使える状態» にする。同じ領域を使っていた別の資源から切り替わる (aliasing barrier)。
+    /// @note 配置リソースは作った直後と、同じ領域の別の資源に使われたあとは中身が未定義。この呼び出しのあと、中身は未定義のまま (捨てた扱い) で描画先として使える。
+    /// @note 前の中身を読んではならない。最初のパスは全面を書くか、クリアすること。
+    /// @note 通常の (ヒープに置かない) 描画先に呼んでも何もしない。
+    /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d12/memory-aliasing-and-data-inheritance Memory Aliasing and Data Inheritance
+    virtual void ActivatePlacedRenderTarget(ResourceHandle<RenderTargetTag>, ResourceManager&) {}
+    /// @brief ヒープへ置いたテクスチャ (GPU が書く) を «使える状態» にする。ActivatePlacedRenderTarget のテクスチャ版。
+    virtual void ActivatePlacedTexture(ResourceHandle<TextureTag>, ResourceManager&) {}
+
     /// @note SetViewport — 現在の描画先の一部矩形だけへ描くようビューポートを絞る。
     /// @note カスケードシャドウはシャドウマップを 2x2 タイルに分け、カスケードごとに描き込む
     /// @note       (アトラス)。深度テクスチャは 1 本のまま SRV 1 本で全カスケードを引ける。

@@ -23,6 +23,7 @@
 #include <Math/Scalar/MathUtils.hpp>
 #include "../../PostProcess/PostProcessGraphPasses.hpp"
 #include "../RayGraphDeclarations.hpp"
+#include "../../Pipeline/View/ViewTransients.hpp"
 #include <algorithm>
 #include <bit>
 #include <limits>
@@ -319,7 +320,7 @@ RenderGraphResourceDesc MakePathImageDesc(const RenderViewInputs& context)
     return image;
 }
 
-/// 出力・アップスケール元・HDR のレンダーターゲットをグラフへ宣言する。
+/// 出力・アップスケール元をグラフへ宣言し、HDR・ブルームなどの中間資源を一時資源として宣言する。
 void DeclarePathTargets(RenderPipeline& pipeline, const RenderViewInputs& context, const RenderViewResources& view, bool upscale)
 {
     using Kind = RenderGraphResourceKind;
@@ -329,8 +330,8 @@ void DeclarePathTargets(RenderPipeline& pipeline, const RenderViewInputs& contex
         pipeline.DeclareTarget(resname::UPSCALE_SRC, view.upscaleSrc,
             {Kind::RenderTarget, context.width, context.height, Format::RGBA16F, 1, false, false, false});
     }
-    pipeline.DeclareTarget(resname::HDR, view.hdr,
-        {Kind::RenderTarget, context.width, context.height, Format::RGBA16F, 1, true, false, false});
+    // HDR・ブルームなどはグラフが所有する一時資源。通常経路と同じ宣言を使い、この経路のパスが触るものだけが確保される。
+    view_pipeline_detail::DeclareViewTransients(pipeline, context, view, false);
 }
 
 /// Game の輸送・表面・履歴・モーション表を取り込み資源としてグラフへ宣言する。
@@ -537,7 +538,6 @@ void BuildRayPathViewPipeline(RenderPipeline& pipeline, RenderViewInputs& contex
     }
     AddPathColorPasses(pipeline, context, state, shared, rayShared);
     if (context.settings.postProcess.bloom.enabled) {
-        pipeline.DeclareTexture(resname::BLOOM, view.bloomFull, image);
         pipeline.AddPass<BloomPass>();
     }
     pipeline.AddPass<AutoExposurePass>();

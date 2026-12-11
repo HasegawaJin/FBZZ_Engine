@@ -80,10 +80,11 @@ bool RenderDecalReceiverLayers(const GeometryDrawParts& parts, uint32_t markMask
     auto& resources = parts.visibility.core.Resources();
     const auto& common = parts.visibility.core.Owner<CommonRenderResources>();
     const auto& decal = parts.visibility.core.Owner<DecalResources>();
-    const auto& view = parts.view;
+    // マスクの描画先はグラフの一時資源 (DECAL_MASK)。DecalPass がこの間だけ使う。
+    const auto decalMask = parts.visibility.core.Res().Target(resname::DECAL_MASK);
 
     // マスク用の描画先・シェーダー・PSO (描画設定の一式)・定数バッファーがそろっていなければ描けないので false。
-    if (!view.decalMask.IsValid() || !decal.decalMaskShader.IsValid() ||
+    if (!decalMask.IsValid() || !decal.decalMaskShader.IsValid() ||
         !decal.decalMaskPso.IsValid() || !decal.decalReceiverCB.IsValid()) {
         return false;
     }
@@ -95,7 +96,7 @@ bool RenderDecalReceiverLayers(const GeometryDrawParts& parts, uint32_t markMask
     }
 
     // 描画先をマスクのテクスチャに切り替え、0 でクリアする (レイヤー無し)。
-    r.SetRenderTarget(view.decalMask, resources);
+    r.SetRenderTarget(decalMask, resources);
     r.Clear({ 0.0f, 0.0f, 0.0f, 0.0f });
 
     const auto& input = SceneInput(parts.visibility.core.PassInputs());
@@ -140,7 +141,6 @@ void ExecuteDecalPass(const GeometryDrawParts& parts, RenderPassOutputs& out) {
     auto& resources = parts.visibility.core.Resources();
     const auto& common = parts.visibility.core.Owner<CommonRenderResources>();
     const auto& decal = parts.visibility.core.Owner<DecalResources>();
-    const auto& view = parts.view;
     r.SetRenderTarget(parts.visibility.core.Res().Target(resname::HDR), resources);
     // 必要な資源がそろっていなければ戻る。
     if (!parts.visibility.core.PassInputs().renderInputs || !decal.decalShader.IsValid() || !decal.decalPSO.IsValid() || !decal.decalCB.IsValid() || !decal.decalMaterialCB.IsValid()) {
@@ -195,7 +195,7 @@ void ExecuteDecalPass(const GeometryDrawParts& parts, RenderPassOutputs& out) {
         drawCall.constantBuffers[cb::DECAL] = decal.decalCB;
         drawCall.textures[srv::DEPTH] = depthTex;
         if (filtered) {
-            drawCall.textures[srv::DECAL_MASK] = resources.RenderTargets().GetColorTexture(view.decalMask, 0);
+            drawCall.textures[srv::DECAL_MASK] = resources.RenderTargets().GetColorTexture(parts.visibility.core.Res().Target(resname::DECAL_MASK), 0);
         }
         // 組み込みのデカールシェーダーなら、組み込み用の材質定数を書く。.mat のシェーダーなら、そのパラメーターを書く。
         if (!input->customMaterial) {
@@ -243,7 +243,8 @@ FBZZ_DEFINE_PASS_WITH(DecalDepthCopyPass, FBZZ_GRAPHICS_API);
 void DecalPass::Setup(PassBuilder& builder) const
 {
     // デカールのパスが、デカール用の深度を読み、HDR バッファーを読み書き (重ねて描く) することを宣言する。
-    builder.Read(resname::DECAL_DEPTH).ReadWrite(resname::HDR);
+    // 受けるレイヤーを絞るデカール用のマスク (DECAL_MASK) は、このパスの中で描いて、このパスの中で読む一時資源。
+    builder.Read(resname::DECAL_DEPTH).Write(resname::DECAL_MASK).ReadWrite(resname::HDR);
 }
 
 void DecalPass::Run(PassResources&, const Inputs& in, RenderPassOutputs& out)

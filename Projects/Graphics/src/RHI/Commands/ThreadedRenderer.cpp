@@ -379,6 +379,18 @@ void ThreadedRenderer::ClearDepthRegion(uint32_t x, uint32_t y, uint32_t width, 
     RecordCall<RendererCall::ClearDepthRegion>([=, this] { m_native->ClearDepthRegion(x, y, width, height); });
 }
 
+// ヒープへ置いた描画先を使える状態にする命令 (領域の切り替え) を積む。
+void ThreadedRenderer::ActivatePlacedRenderTarget(ResourceHandle<RenderTargetTag> target, ResourceManager& resources)
+{
+    RecordCall<RendererCall::ActivatePlacedRenderTarget>([this, target, &resources] { m_native->ActivatePlacedRenderTarget(target, resources); });
+}
+
+// ヒープへ置いたテクスチャを使える状態にする命令 (領域の切り替え) を積む。
+void ThreadedRenderer::ActivatePlacedTexture(ResourceHandle<TextureTag> texture, ResourceManager& resources)
+{
+    RecordCall<RendererCall::ActivatePlacedTexture>([this, texture, &resources] { m_native->ActivatePlacedTexture(texture, resources); });
+}
+
 // 描画する画面上の矩形 (ビューポート) を設定する命令を積む。
 void ThreadedRenderer::SetViewport(uint32_t x, uint32_t y, uint32_t width, uint32_t height)
 {

@@ -31,6 +31,7 @@
 #include <Graphics/Frame/Constants/DecalConstantsCB.hpp>
 #include <Graphics/Frame/Constants/ObjectConstantsCB.hpp>
 #include <Graphics/Frame/Constants/SelectionConstantsCB.hpp>
+#include <Graphics/Frame/View/OpaqueRenderPlan.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
@@ -113,26 +114,12 @@ struct ResizeSurvivors {
     }
 };
 
-/// 画面サイズに依存する描画先 (HDR・LDR・マスク・GBuffer・速度・ブルーム・AO・SSR・体積光など) を、有効なものだけ 1 つずつ解放する。IsValid は「まだ作られている」の確認。
+/// 画面サイズに依存する、ビューが所有する描画先 (GBuffer・遮蔽深度・アップスケール元) を、有効なものだけ解放する。IsValid は「まだ作られている」の確認。
+/// HDR・LDR・マスク・ブルーム・AO などの中間資源はレンダーグラフが所有するので、ここには無い (pipeline.ReleaseViewResources が返す)。
 void ReleaseScreenSizedTargets(RenderViewResources& targets, renderer::ResourceManager& resources)
 {
-    ReleaseIfValid(resources, targets.hdr, targets.ldr, targets.selectionMask, targets.outline, targets.objectMask);
-    ReleaseIfValid(resources, targets.customPostProcess[0], targets.customPostProcess[1], targets.upscaleSrc);
-    ReleaseIfValid(resources, targets.gbuffer, targets.velocity);
+    ReleaseIfValid(resources, targets.gbuffer, targets.upscaleSrc);
     targets.occluderDepth.Release(resources);
-    ReleaseIfValid(resources, targets.decalDepth, targets.decalMask);
-    // bloomHalf は bloomChain[0] の別名なので、ここでは解放しない (二重解放になる)。
-    // ブルームのミップ連鎖 (縮小したテクスチャの列) を、ダウンサンプル用・足し戻し用の 2 系統とも解放する。
-    for (auto& mip : targets.bloomChain) {
-        ReleaseIfValid(resources, mip);
-    }
-    for (auto& mip : targets.bloomUpChain) {
-        ReleaseIfValid(resources, mip);
-    }
-    targets.bloomHalf = {};
-    ReleaseIfValid(resources, targets.bloomFull, targets.ssaoRaw, targets.ssaoBlur, targets.ssrResult);
-    ReleaseIfValid(resources, targets.volumetricRaw, targets.volumetricResult, targets.motionBlurResult);
-    ReleaseIfValid(resources, targets.gtaoRaw, targets.gtaoBlur, targets.contactShadowResult);
 }
 
 /// @note Resize 前のネイティブリソースを ResourceManager から確実に解放する。
@@ -196,139 +183,57 @@ void EnsureViewBuffers(RenderViewResources& view, renderer::ResourceManager& res
     }
 }
 
-/// ブルームのミップ連鎖を作る。段ごとに幅と高さが 1/2, 1/4, ... になる (最小 1)。
-/// ダウンサンプル用と足し戻し用の 2 系統。足し戻しは「1 段小さいぼけ + 自分の段の元」を読んで書くので、読みながら書けない以上は書き先を分ける必要がある。
-void CreateBloomChains(RenderViewResources& view, renderer::ResourceManager& resources, uint32_t curW, uint32_t curH)
-{
-    for (uint32_t i = 0; i < kBloomMipCount; ++i) {
-        // 段 i の大きさは 1/2, 1/4, 1/8, 1/16, 1/32 (最小 1)。式は Bloom パスと共有する。
-        const uint32_t mw = BloomMipExtent(curW, i);
-        const uint32_t mh = BloomMipExtent(curH, i);
-        view.bloomChain[i]   = resources.RenderTargets().CreateComputeTexture(mw, mh);
-        view.bloomUpChain[i] = resources.RenderTargets().CreateComputeTexture(mw, mh);
-    }
-    view.bloomHalf = view.bloomChain[0];
-    view.bloomFull = resources.RenderTargets().CreateComputeTexture(curW, curH);
-}
-
-/// 古い描画先をすべて返して、内部解像度 curW x curH で作り直す。
+/// 古い描画先をすべて返して、内部解像度 curW x curH に切り替える。
+/// ここで作る描画先は無い。中間資源 (HDR・LDR・AO など) はレンダーグラフが計画の結果として確保し、GBuffer は EnsureGBuffer が必要なときだけ作る。
 void RecreateScreenSizedTargets(RenderViewResources& view, renderer::ResourceManager& resources,
     uint32_t curW, uint32_t curH, bool needsStencil)
 {
-    // 全画面ポストの中継先。深度テストも深度書き込みもしないので深度を持たない。
-    // 深度が要るのは «ジオメトリを描く RT» と «深度を SRV で読まれる RT» の 2 つだけで、
-    // 中継先はどちらでもない。1080p で 1 枚 8MB、ビューごとに 7 枚ぶん浮く。
-    // 全画面ポストの中継先の形式。RGBA16F は 16 ビット浮動小数の 4 成分で、HDR の明るさを保てる。深度は不要 (描くのは全画面の 1 枚だけ) なので持たない。
-    constexpr renderer::RenderTargetDesc kPostChainRT{
-        1, renderer::Format::RGBA16F, false };
-    // カメラ視点の深度を持つ RT は Reversed-Z。GPU へ渡す射影 (Camera::GetGpuProjectionMatrix) と対。
-    const auto cameraDepthRT = renderer::CameraDepthTargetDesc;
-
-    // いったん古い描画先をすべて返して、新しいサイズで作り直す。
+    // いったん古い描画先をすべて返して、新しいサイズへ切り替える。
     ReleaseRenderViewResources(view, resources);
-    // HDR の描画先。カメラ視点の深度を持ち、必要ならステンシル (描画範囲の印を書ける面) も持つ。
-    auto hdrDescription = cameraDepthRT(1);
-    hdrDescription.withStencil = needsStencil;
-    view.hdr = resources.RenderTargets().Create(curW, curH, hdrDescription);
-    // 選択マスクと輪郭マスクはジオメトリを描き、深度も読まれる。
-    // 選択マスク・輪郭・物体マスク・カスタムポストプロセスの中継・GBuffer・速度・デカール (地面に貼る絵) の描画先を作る。
-    view.selectionMask = resources.RenderTargets().Create(curW, curH, cameraDepthRT(1));
-    view.outline       = resources.RenderTargets().Create(curW, curH, kPostChainRT);
-    view.objectMask    = resources.RenderTargets().Create(curW, curH, cameraDepthRT(1));
-    view.customPostProcess[0] = resources.RenderTargets().Create(curW, curH, kPostChainRT);
-    view.customPostProcess[1] = resources.RenderTargets().Create(curW, curH, kPostChainRT);
-    view.gbuffer       = resources.RenderTargets().Create(curW, curH, cameraDepthRT(GBUFFER_COLOR_COUNT));
-    view.velocity      = resources.RenderTargets().Create(curW, curH, cameraDepthRT(1));
-    view.decalDepth    = resources.RenderTargets().Create(curW, curH, cameraDepthRT(0));
-    view.decalMask     = resources.RenderTargets().Create(curW, curH, 1);
-    CreateBloomChains(view, resources, curW, curH);
-
-    // スクリーン空間の反射とモーションブラーは描画解像度で出力する。
-    // SSR とモーションブラーの結果は、描画解像度の Compute 用テクスチャ (UAV で書けるテクスチャ) にする。
-    view.ssrResult        = resources.RenderTargets().CreateComputeTexture(curW, curH);
-    view.motionBlurResult = resources.RenderTargets().CreateComputeTexture(curW, curH);
-
-    // AO と接触影は半解像度で確保し、描画解像度のパスで線形補間する。
-    // AO と接触影は、縦横半分の解像度で作る (計算量を 1/4 にするため)。
-    constexpr uint32_t AO_RESOLUTION_DIVISOR = 2;
-    const uint32_t halfWidth = (std::max)(1u, curW / AO_RESOLUTION_DIVISOR);
-    const uint32_t halfHeight = (std::max)(1u, curH / AO_RESOLUTION_DIVISOR);
-    view.ssaoRaw             = resources.RenderTargets().CreateComputeTexture(halfWidth, halfHeight);
-    view.ssaoBlur            = resources.RenderTargets().CreateComputeTexture(halfWidth, halfHeight);
-    view.gtaoRaw             = resources.RenderTargets().CreateComputeTexture(halfWidth, halfHeight);
-    view.gtaoBlur            = resources.RenderTargets().CreateComputeTexture(halfWidth, halfHeight);
-    view.contactShadowResult = resources.RenderTargets().CreateComputeTexture(halfWidth, halfHeight);
-
+    // HDR のステンシルは、ここで決めた状態から始める。
+    view.hdrStencil = needsStencil;
     view.width = curW;
     view.height = curH;
 }
 
-/// 同じ解像度で点光源を有効にした場合は HDR だけを昇格し、他の履歴を保つ。
-/// すでに HDR があるが、ステンシルが必要になった場合は、HDR だけを作り直して差し替える。作り直せなければ false。
-bool EnsureHdrStencil(RenderViewResources& view, renderer::ResourceManager& resources, uint32_t curW, uint32_t curH, bool needsStencil)
+/// このビューが GBuffer を持つ必要があるかを、設定から決める。
+/// 使える資源がすべてそろっているものとして不透明描画の経路を解き、GBuffer か深度・法線の事前パスを使う経路になるか、レイ追跡のモード (GBuffer を読む) なら要る。
+bool NeedsGBuffer(const RenderSettings& settings)
 {
-    const auto* hdrTarget = resources.Get(view.hdr);
-    if (!needsStencil || !hdrTarget || hdrTarget->HasStencil()) {
-        return true;
-    }
-    auto description = CameraDepthTargetDesc(1);
-    description.withStencil = true;
-    const auto replacement = resources.RenderTargets().Create(curW, curH, description);
-    if (!replacement.IsValid()) {
-        return false;
-    }
-    resources.Release(view.hdr);
-    view.hdr = replacement;
-    return true;
+    const auto plan = ResolveOpaqueRenderPlan(settings, {true, true, true});
+    return plan.HasScreenSpaceInputs() || settings.modeRequest.mode != RenderMode::RASTER;
 }
 
-/// ライトが多数ある確率的な照明 (サンプリング) と TAA を併用するときだけ、LDR に追加の色面 (露出済み HDR) を持たせる。色面の数が変わったら LDR を作り直す。
-void EnsureCompositeTarget(RenderViewResources& view, renderer::ResourceManager& resources, const RenderSettings& settings,
+/// GBuffer を必要なときだけ持つ。要らなくなったら返し、要るのに無ければ内部解像度 curW x curH で作る。
+/// GBuffer はグラフの外 (デバッグ表示・レイ反射の再構成・パストレース) からも読まれ、計画より前に有無が必要なので、レンダーグラフの一時資源にはせずビューが所有する。
+void EnsureGBuffer(RenderViewResources& view, renderer::ResourceManager& resources, const RenderSettings& settings,
     uint32_t curW, uint32_t curH)
+{
+    if (!NeedsGBuffer(settings)) {
+        ReleaseIfValid(resources, view.gbuffer);
+        view.gbuffer = {};
+        return;
+    }
+    if (resources.Get(view.gbuffer)) {
+        return;
+    }
+    // カメラ視点の深度を持つ RT は Reversed-Z。GPU へ渡す射影 (Camera::GetGpuProjectionMatrix) と対。
+    view.gbuffer = resources.RenderTargets().Create(curW, curH, renderer::CameraDepthTargetDesc(GBUFFER_COLOR_COUNT));
+}
+
+/// ライトが多数ある確率的な照明 (サンプリング) と TAA を併用するときだけ、LDR に追加の色面 (露出済み HDR) を持たせる。色面の数が変わったら TAA の履歴を捨てる。
+/// LDR の実体はレンダーグラフが持つ。ここでは色面の数だけを決める。
+void UpdateCompositeColorCount(RenderViewResources& view, const RenderSettings& settings)
 {
     const bool sampledTaa = settings.IsTaaActive() && settings.UsesClusteredLighting()
         && settings.clustered.manyLights && !settings.clustered.forceAllLights;
     const uint32_t compositeColorCount = sampledTaa ? 2u : 1u;
-    const auto* compositeTarget = resources.Get(view.ldr);
-    if (compositeTarget && compositeTarget->GetColorCount() == compositeColorCount) {
+    if (view.ldrColorCount == compositeColorCount) {
         return;
     }
-    ReleaseIfValid(resources, view.ldr);
     // 確率照明の TAA だけ露出済み HDR 面を追加し、通常描画には追加面を持たせない。
-    view.ldr = resources.RenderTargets().Create(curW, curH,
-        {compositeColorCount, renderer::Format::RGBA16F, false});
+    view.ldrColorCount = compositeColorCount;
     view.taa.Invalidate();
-}
-
-/// 大きさが合わない Compute 用テクスチャを解放して、width x height で作り直す。合っていれば何もしない。
-template <typename Handle>
-void EnsureComputeTextureSize(renderer::ResourceManager& resources, Handle& handle, uint32_t width, uint32_t height)
-{
-    const auto* texture = resources.Get(handle);
-    if (texture && texture->GetWidth() == width && texture->GetHeight() == height) {
-        return;
-    }
-    ReleaseIfValid(resources, handle);
-    handle = resources.RenderTargets().CreateComputeTexture(width, height);
-}
-
-/// 体積光が有効なときだけ、積分用と結果用の Compute 用テクスチャを確保する。無効なら解放する。
-/// 積分は画面より小さな解像度で行う (多数ライトのときは 1/4、通常は 1/2)。無効時は積分・再構成用 UAV を確保しない。同寸法での切替でも前回の結果を失効させる。
-void EnsureVolumetricTargets(RenderViewResources& view, renderer::ResourceManager& resources, const RenderSettings& settings,
-    uint32_t curW, uint32_t curH)
-{
-    if (!settings.IsVolumetricLightActive()) {
-        ReleaseIfValid(resources, view.volumetricRaw, view.volumetricResult);
-        view.volumetricRaw = {};
-        view.volumetricResult = {};
-        return;
-    }
-    const uint32_t volumeDivisor = settings.UsesClusteredLighting() && settings.clustered.manyLights
-        && !settings.clustered.forceAllLights ? 4u : 2u;
-    const uint32_t volumeWidth = (curW + volumeDivisor - 1u) / volumeDivisor;
-    const uint32_t volumeHeight = (curH + volumeDivisor - 1u) / volumeDivisor;
-    EnsureComputeTextureSize(resources, view.volumetricRaw, volumeWidth, volumeHeight);
-    EnsureComputeTextureSize(resources, view.volumetricResult, curW, curH);
 }
 
 /// 内部解像度と出力の大きさが違うとき (描画スケールが 1 でないとき) だけ、アップスケール用の入力テクスチャを持つ。等倍なら 1 枚まるごと無駄なので解放する。
@@ -452,9 +357,9 @@ RenderViewResources& RenderResources::View(uint32_t key)
 bool RenderResources::PrepareView(RenderViewResources& view, const IRendererInfo& info,
     ResourceHandle<RenderTargetTag> outputRT, const RenderSettings& settings, bool needsStencil)
 {
-    // ビューの描画に必要な資源 (HDR・LDR・GBuffer・ブルーム・AO・SSR・体積光・アップスケール元・フロクセル霧など) を、画面サイズと設定に合わせて作る・作り直す。
+    // ビューの描画に必要な資源 (GBuffer・TAA の履歴・アップスケール元・フロクセル霧など) を、画面サイズと設定に合わせて作る・作り直す。HDR・LDR・ブルーム・AO などの中間資源はレンダーグラフが確保する。
     // 呼ばれる時期: ビューを描く前、フレームごと。サイズが変わっていないときは、ほとんど何もしない。
-    // 戻り値: 描画できる状態 (HDR と LDR が有効) なら true。
+    // 戻り値: 描画できる状態 (内部解像度が決まっている) なら true。
     // 今フレームの出力先を記録し、描画計画をリセットする。
     view.output = outputRT;
     view.renderPlan = {};
@@ -489,15 +394,14 @@ bool RenderResources::PrepareView(RenderViewResources& view, const IRendererInfo
         if (curW == 0 || curH == 0) {
             return false;
         }
-        // HDR が無い、または内部解像度が変わったときだけ、描画先をすべて作り直す。
-        if (!view.hdr.IsValid() || view.width != curW || view.height != curH) {
+        // 内部解像度が変わったときだけ、描画先をすべて作り直す。
+        if (view.width != curW || view.height != curH) {
             RecreateScreenSizedTargets(view, resources, curW, curH, needsStencil);
         }
-        if (!EnsureHdrStencil(view, resources, curW, curH, needsStencil)) {
-            return false;
-        }
-        EnsureCompositeTarget(view, resources, settings, curW, curH);
-        EnsureVolumetricTargets(view, resources, settings, curW, curH);
+        // ステンシルが要るようになったら HDR の形が変わる。実体を持つレンダーグラフが、次の計画で作り直す。
+        view.hdrStencil = view.hdrStencil || needsStencil;
+        UpdateCompositeColorCount(view, settings);
+        EnsureGBuffer(view, resources, settings, curW, curH);
         // FXAA や AA 無効時は TAA の色・深度履歴を持たない。切替時は未初期化履歴を採用しない。
         // TAA が有効なときだけ履歴を用意し、無効なら捨てる (古い履歴を誤って使わないため)。
         if (settings.IsTaaActive()) {
@@ -509,8 +413,8 @@ bool RenderResources::PrepareView(RenderViewResources& view, const IRendererInfo
         EnsureFroxelVolumes(view, resources, settings);
     }
 
-    // 最低限、HDR と LDR が作れていれば、描ける状態として true を返す。
-    return view.hdr.IsValid() && view.ldr.IsValid();
+    // 内部解像度が決まっていれば、描ける状態として true を返す。
+    return view.width != 0 && view.height != 0;
 }
 void RenderResources::ReleaseView(uint32_t key)
 {

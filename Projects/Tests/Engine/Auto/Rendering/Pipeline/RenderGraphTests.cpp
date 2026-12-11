@@ -549,9 +549,10 @@ TEST_F(RenderGraphTest, DescribesExecutionOrderCulledPassesAndLifetimes)
     EXPECT_NE(described.find("pass 0 Geometry"), std::string::npos);
     EXPECT_NE(described.find("pass 1 Present"), std::string::npos);
     EXPECT_NE(described.find("culled Orphan"), std::string::npos);
-    EXPECT_NE(described.find("res HDR first=0 last=1 alias=0 kind=RenderTarget size=1920x1080"),
+    EXPECT_NE(described.find("res HDR first=0 last=1 heap=0 offset=0"),
               std::string::npos);
-    EXPECT_NE(described.find("res Output first=1 last=1 alias=-1"), std::string::npos);
+    EXPECT_NE(described.find("kind=RenderTarget size=1920x1080"), std::string::npos);
+    EXPECT_NE(described.find("res Output first=1 last=1 kind="), std::string::npos);
 }
 
 /// @brief Omits timing from the description so diffs stay stable.

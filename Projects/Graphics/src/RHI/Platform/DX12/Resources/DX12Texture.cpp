@@ -71,6 +71,7 @@ DX12Texture::~DX12Texture()
         m_context->GetDescriptors().FreeBindlessSlot(m_bindlessIndex);
         m_context->GetDescriptors().FreeBindlessSlot(m_bindlessUavIndex);
         m_context->GetFrameSync().DeferRelease(m_resource);
+        m_context->GetFrameSync().DeferRelease(m_heapRef);
     }
 }
 
@@ -411,46 +412,101 @@ void DX12Texture::RegisterState(DX12StateTracker* tracker, D3D12_RESOURCE_STATES
     }
 }
 
-// コンピュートシェーダー (GPU 上の汎用計算) が書き込む 2D テクスチャを作る。書き込み用の UAV と、読み取り用の SRV の両方を持つ。
-bool DX12Texture::InitForCompute(
-    DX12Context* context, DX12StateTracker* tracker, uint32_t width, uint32_t height)
+namespace {
+
+// コンピュート用テクスチャの形式を決める。Typed UAV Store は機種依存のため、Debug Layer で拒否される形式を事前に避ける。
+// 16 ビット浮動小数の RGBA で十分な精度があり、32 ビットより帯域が半分で済むので第一候補にする。非対応の GPU では 32 ビットに切り替える。
+bool PickComputeFormat(ID3D12Device* device, DXGI_FORMAT& format)
 {
-    if (!context || !tracker || width == 0 || height == 0) {
-        return false;
+    format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+    D3D12_FEATURE_DATA_FORMAT_SUPPORT formatSupport{format};
+    if (FAILED(device->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &formatSupport, sizeof(formatSupport)))
+        || (formatSupport.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE) == 0) {
+        // 第一候補が使えない場合の代わりの形式。
+        format = DXGI_FORMAT_R32G32B32A32_FLOAT;
+        D3D12_FEATURE_DATA_FORMAT_SUPPORT fallbackSupport{format};
+        if (FAILED(device->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &fallbackSupport, sizeof(fallbackSupport)))
+            || (fallbackSupport.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE) == 0) {
+            FBZZ_LOG_ERROR("DX12Texture: no format supports typed UAV stores for compute");
+            return false;
+        }
     }
-    m_context = context;
-    // GPU 専用メモリに置く。
-    D3D12_HEAP_PROPERTIES heap = HeapProps(D3D12_HEAP_TYPE_DEFAULT);
+    return true;
+}
+
+// コンピュート用 2D テクスチャの資源の記述を作る。通常の確保・配置・大きさの問い合わせが同じ記述を使う。
+D3D12_RESOURCE_DESC MakeComputeDesc(uint32_t width, uint32_t height, DXGI_FORMAT format)
+{
     D3D12_RESOURCE_DESC desc{};
     desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
     desc.Width = width;
     desc.Height = height;
     desc.DepthOrArraySize = 1;
     desc.MipLevels = 1;
-    // Typed UAV Store は機種依存のため、Debug Layer で拒否される形式を事前に避ける。
-    // 16 ビット浮動小数の RGBA で十分な精度があり、32 ビットより帯域が半分で済むので第一候補にする。非対応の GPU では 32 ビットに切り替える。
-    m_format = DXGI_FORMAT_R16G16B16A16_FLOAT;
-    D3D12_FEATURE_DATA_FORMAT_SUPPORT formatSupport{m_format};
-    if (FAILED(context->GetDevice()->CheckFeatureSupport(
-            D3D12_FEATURE_FORMAT_SUPPORT, &formatSupport, sizeof(formatSupport)))
-        || (formatSupport.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE) == 0) {
-        // 第一候補が使えない場合の代わりの形式。
-        m_format = DXGI_FORMAT_R32G32B32A32_FLOAT;
-        D3D12_FEATURE_DATA_FORMAT_SUPPORT fallbackSupport{m_format};
-        if (FAILED(context->GetDevice()->CheckFeatureSupport(
-                D3D12_FEATURE_FORMAT_SUPPORT, &fallbackSupport, sizeof(fallbackSupport)))
-            || (fallbackSupport.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE) == 0) {
-            FBZZ_LOG_ERROR("DX12Texture: no format supports typed UAV stores for compute");
-            return false;
-        }
-    }
-    desc.Format = m_format;
+    desc.Format = format;
     desc.SampleDesc.Count = 1;
     // このテクスチャへシェーダーから書き込む (UAV) ことを許可するフラグ。
     desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-    if (FAILED(context->GetDevice()->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
-            D3D12_RESOURCE_STATE_UNORDERED_ACCESS, nullptr, IID_PPV_ARGS(&m_resource)))) {
+    return desc;
+}
+
+} // namespace
+
+// コンピュートシェーダー (GPU 上の汎用計算) が書き込む 2D テクスチャを作る。書き込み用の UAV と、読み取り用の SRV の両方を持つ。
+bool DX12Texture::InitForCompute(
+    DX12Context* context, DX12StateTracker* tracker, uint32_t width, uint32_t height)
+{
+    return InitComputeCommon(context, tracker, width, height, nullptr, 0);
+}
+
+// InitForCompute のヒープへ置く版。作った直後は未活性で、最初に使う前に aliasing barrier が要る。
+bool DX12Texture::InitForComputePlaced(DX12Context* context, DX12StateTracker* tracker, uint32_t width,
+                                       uint32_t height, ID3D12Heap* heap, uint64_t offset)
+{
+    return heap && InitComputeCommon(context, tracker, width, height, heap, offset);
+}
+
+// GPU が書く 2D テクスチャをヒープへ置くのに要る大きさと位置の単位を問い合わせる。
+bool DX12Texture::QueryComputeAllocation(const DX12Context* context, uint32_t width, uint32_t height,
+                                         uint64_t& sizeBytes, uint64_t& alignment)
+{
+    DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
+    if (!context || width == 0 || height == 0 || !PickComputeFormat(context->GetDevice(), format)) {
         return false;
+    }
+    const D3D12_RESOURCE_DESC desc = MakeComputeDesc(width, height, format);
+    const D3D12_RESOURCE_ALLOCATION_INFO info = context->GetDevice()->GetResourceAllocationInfo(0, 1, &desc);
+    sizeBytes = info.SizeInBytes;
+    alignment = info.Alignment;
+    return true;
+}
+
+// InitForCompute と InitForComputePlaced の共通部分。heap が nullptr なら通常の確保 (初期状態は UAV)。
+// heap があれば、その offset へ置く (初期状態は COMMON。最初の使用前の活性化で状態を整える)。
+bool DX12Texture::InitComputeCommon(DX12Context* context, DX12StateTracker* tracker, uint32_t width, uint32_t height,
+                                    ID3D12Heap* placedHeap, uint64_t offset)
+{
+    if (!context || !tracker || width == 0 || height == 0) {
+        return false;
+    }
+    m_context = context;
+    if (!PickComputeFormat(context->GetDevice(), m_format)) {
+        return false;
+    }
+    const D3D12_RESOURCE_DESC desc = MakeComputeDesc(width, height, m_format);
+    if (placedHeap) {
+        m_heapRef = placedHeap;
+        if (FAILED(context->GetDevice()->CreatePlacedResource(placedHeap, offset, &desc, D3D12_RESOURCE_STATE_COMMON,
+                                                              nullptr, IID_PPV_ARGS(&m_resource)))) {
+            return false;
+        }
+    } else {
+        // GPU 専用メモリに置く。
+        D3D12_HEAP_PROPERTIES heap = HeapProps(D3D12_HEAP_TYPE_DEFAULT);
+        if (FAILED(context->GetDevice()->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
+                D3D12_RESOURCE_STATE_UNORDERED_ACCESS, nullptr, IID_PPV_ARGS(&m_resource)))) {
+            return false;
+        }
     }
     if (!CreateSrvHeap(context->GetDevice(), 2, m_srvHeap)) {
         return false;
@@ -473,6 +529,13 @@ bool DX12Texture::InitForCompute(
         m_resource.Get(), nullptr, nullptr, GetUavCpu());
     m_width = width;
     m_height = height;
+    if (placedHeap) {
+        // 置いた資源は未活性で追跡へ載せる。状態の初期値は COMMON (活性化のあと、使う側が必要な状態へ遷移させる)。
+        m_tracker = tracker;
+        tracker->RegisterPlaced(m_resource.Get(), placedHeap, offset,
+                                context->GetDevice()->GetResourceAllocationInfo(0, 1, &desc).SizeInBytes);
+        return true;
+    }
     RegisterState(tracker, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
     return true;
 }

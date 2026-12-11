@@ -66,6 +66,14 @@ public:
     {
         m_hits.Hit(RendererCall::SetRenderTargetFace);
     }
+    void ActivatePlacedRenderTarget(renderer::ResourceHandle<renderer::RenderTargetTag>, renderer::ResourceManager&) override
+    {
+        m_hits.Hit(RendererCall::ActivatePlacedRenderTarget);
+    }
+    void ActivatePlacedTexture(renderer::ResourceHandle<renderer::TextureTag>, renderer::ResourceManager&) override
+    {
+        m_hits.Hit(RendererCall::ActivatePlacedTexture);
+    }
     void GpuProfBeginFrame() override { m_hits.Hit(RendererCall::GpuProfBeginFrame); }
     void GpuProfEndFrame() override { m_hits.Hit(RendererCall::GpuProfEndFrame); }
     void GpuProfBeginPass(const char*) override { m_hits.Hit(RendererCall::GpuProfBeginPass); }
@@ -165,6 +173,8 @@ std::vector<CallProbe> MakeProbes()
         {RendererCall::ClearDepthRegion, RECORD, [](R& r, M&) { r.ClearDepthRegion(0, 0, 1, 1); }},
         {RendererCall::SetViewport, RECORD, [](R& r, M&) { r.SetViewport(0, 0, 1, 1); }},
         {RendererCall::SetRenderTargetFace, RECORD, [](R& r, M& m) { r.SetRenderTargetFace({}, 0, 0, m); }},
+        {RendererCall::ActivatePlacedRenderTarget, RECORD, [](R& r, M& m) { r.ActivatePlacedRenderTarget({}, m); }},
+        {RendererCall::ActivatePlacedTexture, RECORD, [](R& r, M& m) { r.ActivatePlacedTexture({}, m); }},
         {RendererCall::GpuProfBeginFrame, RECORD, [](R& r, M&) { r.GpuProfBeginFrame(); }},
         {RendererCall::GpuProfEndFrame, RECORD, [](R& r, M&) { r.GpuProfEndFrame(); }},
         {RendererCall::GpuProfBeginPass, RECORD, [](R& r, M&) { r.GpuProfBeginPass("Probe"); }},

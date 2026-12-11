@@ -62,9 +62,23 @@ struct RenderGraphResourceDesc {
     uint64_t byteSize = 0; ///< Buffer または加速構造の容量 [byte]。
     /// @note Buffer の頂点・要素幅 [byte]。raw / index Buffer と AS では 0。
     uint32_t stride = 0; ///< Buffer の要素幅 [byte]。raw Buffer、インデックス、加速構造は 0。
-    /// @note false の資源と AS は transient でも alias 対象にしない。
-    bool allowAliasing = true; ///< 寿命が重ならず、形式が等しい一時資源との共有を許可するかどうか。
+    /// @note false の資源は transient でも他の資源と領域を共有せず、ヒープの中で専用の位置に置く (非同期コンピュートで使う資源など)。AS は常に置かない。
+    bool allowAliasing = true; ///< 寿命が重ならない一時資源との領域の共有を許可するかどうか。
+    bool withStencil = false; ///< RenderTarget の深度面にステンシルも持たせるか。
+    bool reversedZ = false; ///< RenderTarget の深度を near = 1、far = 0 で扱うか。
+    /// @note true の資源は、計画が配置を決めて、グラフが実体 (ヒープ上の placed resource) を作る。false は呼び出し側が実体を持つ (インポート)。
+    bool owned = true; ///< グラフが実体を確保して持つか。
 };
+
+/// @brief 資源 1 つをヒープへ置くときの大きさ・位置の単位・置ける場所の種類。確保の実体を知るデバイスへ問い合わせた結果。
+struct RenderGraphAllocationInfo {
+    uint64_t sizeBytes = 0; ///< 置くのに要る大きさ [byte]。alignment の倍数。描画先は色と深度の各面を並べた合計。
+    uint64_t alignment = 0; ///< ヒープ上の位置を揃える単位 [byte]。D3D12 は 64 KiB (MSAA は 4 MiB)。
+    uint32_t heapClass = 0; ///< 同じヒープへ置ける種類の番号。Resource Heap Tier 2 は全部 0、Tier 1 は描画先・テクスチャ・バッファで分かれる。
+};
+
+/// @brief 資源の形から確保の大きさを求める関数。デバイスへの問い合わせ、または GPU を使わない見積もり。
+using RenderGraphAllocationFn = std::function<RenderGraphAllocationInfo(const RenderGraphResourceDesc&)>;
 
 /// @brief グラフへ登録した 1 つのパス。
 struct RenderGraphPass {
@@ -85,8 +99,21 @@ struct RenderGraphResourceLifetime {
     std::string name; ///< 診断に使う登録名。
     int firstPass = -1; ///< 資源を最初に使うパスの実行順内の位置。未使用は -1。
     int lastPass = -1; ///< 資源を最後に使うパスの実行順内の位置。
-    int aliasGroup = -1; ///< 物理資源を共有できる論理資源のグループ番号。共有対象外は -1。
+    int heapIndex = -1; ///< 置き先のヒープの番号 (RenderGraphExecutionReport::heaps の添字)。ヒープへ置かない (外部・永続・インポート・加速構造) は -1。
+    uint64_t heapOffset = 0; ///< ヒープの先頭からの位置 [byte]。heapIndex が -1 のときは使わない。
+    uint64_t placedBytes = 0; ///< ヒープ上で占める大きさ [byte]。
+    uint64_t placedAlignment = 0; ///< heapOffset を揃えた単位 [byte]。
+    bool sharesMemory = false; ///< ヒープ上の領域が、寿命の重ならない別の資源と重なっているか。true の資源は、最初の使用の前に領域の切り替え (aliasing barrier と初期化) が要る。
+    bool firstTouchReads = false; ///< 最初に触るパスがこの資源を読みもするか (書き手より先に読むと、前に領域を使った資源のごみを読む)。デバッグ検査用。
     RenderGraphResourceDesc desc; ///< 対象となる論理資源の宣言。
+};
+
+/// @brief 同じ種類の資源を置く 1 つのヒープの計画。
+struct RenderGraphHeapLayout {
+    uint32_t heapClass = 0; ///< このヒープへ置ける種類の番号 (RenderGraphAllocationInfo::heapClass)。
+    uint64_t sizeBytes = 0; ///< ヒープの大きさ [byte]。置いた資源の末尾の最大値。
+    uint64_t liveLowerBoundBytes = 0; ///< どのパスでも同時に生きている資源の合計の最大値。どんな置き方でもこれより小さくはできない。
+    uint32_t resourceCount = 0; ///< このヒープへ置く資源の数。
 };
 
 /// @brief パス 1 つの計測結果。
@@ -101,7 +128,8 @@ struct RenderGraphPassProfile {
 struct RenderGraphExecutionReport {
     std::vector<size_t> executionOrder; ///< 登録したパスの添字を実行順に並べた列。
     std::vector<size_t> culledPasses; ///< 出力への依存がなく除外した登録パスの添字列。
-    std::vector<RenderGraphResourceLifetime> lifetimes; ///< 実行計画から求めた論理資源の寿命と共有可否。
+    std::vector<RenderGraphResourceLifetime> lifetimes; ///< 実行計画から求めた論理資源の寿命とヒープ上の配置。
+    std::vector<RenderGraphHeapLayout> heaps; ///< ヒープの種類ごとの大きさ。lifetimes の heapIndex が指す。
     std::vector<RenderGraphPassProfile> profiles; ///< パスごとの CPU と GPU の計測結果。
 };
 

@@ -175,7 +175,7 @@ LightingReflectionState ResolveLightingReflection(const DeferredLightingInputs& 
     const bool reflectionResolveActive = screenSpace.externalReflectionResolvePlanned && !reflectionSource;
     state.ssrResult = screenSpace.IsScreenFirstReflectionPlanned() && !reflectionSource && res.Blackboard(bbkey::SSR_DISPATCH_RECORDED)
         ? res.Texture(resname::SSR_RESULT) : ResourceHandle<TextureTag>{};
-    state.ssrActive = state.ssrResult == in.view.ssrResult && in.core.Resources().Get(state.ssrResult);
+    state.ssrActive = in.core.Resources().Get(state.ssrResult) != nullptr;
     state.resolveStage = static_cast<float>(reflectionSource
         ? ReflectionResolveStage::SOURCE : (reflectionResolveActive
             ? ReflectionResolveStage::FINAL : ReflectionResolveStage::LEGACY));

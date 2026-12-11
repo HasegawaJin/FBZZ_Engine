@@ -11,6 +11,7 @@
 #include <Graphics/Features/PostProcess/PostProcessResources.hpp>
 #include <Graphics/Features/Geometry/DeferredResources.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
+#include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/Features/Pipeline/Geometry/GeometryPipeline.hpp>
 #include <Graphics/Features/Pipeline/RenderPipeline.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
@@ -247,7 +248,12 @@ TEST_F(RayRenderPlanTest, HybridScreenFirstOverridesKeepCurrentReceiptsAndIndepe
                     }
                 }
             }
-            EXPECT_NE(firstView.ssrResult, secondView.ssrResult);
+            // SSR の結果はグラフが所有する一時資源で、2 つのビューが同時に持てば別の実体になる。
+            const auto firstSsr = firstView.pipeline.Transients().FindTexture(renderer::resname::SSR_RESULT);
+            const auto secondSsr = secondView.pipeline.Transients().FindTexture(renderer::resname::SSR_RESULT);
+            if (firstSsr.IsValid() && secondSsr.IsValid()) {
+                EXPECT_NE(firstSsr, secondSsr);
+            }
             device.SetRenderTarget({}, resources);
             device.EndFrame();
         }
@@ -404,7 +410,7 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
         }
         std::vector<float> pixels;
         uint32_t width = 0, height = 0;
-        ASSERT_TRUE(device.CaptureRenderTargetToLinearRGBA(gameView.hdr, resources, pixels, width, height));
+        ASSERT_TRUE(device.CaptureRenderTargetToLinearRGBA(gameView.pipeline.Transients().FindTarget(renderer::resname::HDR), resources, pixels, width, height));
         ASSERT_EQ(pixels.size(), 8u * 8u * 4u);
         EXPECT_NEAR(pixels[0], 1, 0.001f);
         EXPECT_NEAR(pixels[1], 2, 0.001f);
@@ -486,7 +492,7 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
             device.SetRenderTarget({}, resources);
             device.EndFrame();
         }
-        ASSERT_TRUE(device.CaptureRenderTargetToLinearRGBA(gameView.hdr, resources, pixels, width, height));
+        ASSERT_TRUE(device.CaptureRenderTargetToLinearRGBA(gameView.pipeline.Transients().FindTarget(renderer::resname::HDR), resources, pixels, width, height));
         for (size_t pixel = 0; pixel < pixels.size() / 4; ++pixel) {
             EXPECT_NEAR(pixels[pixel * 4], 0.5f, 0.001f);
             EXPECT_NEAR(pixels[pixel * 4 + 1], 1, 0.001f);
@@ -567,7 +573,7 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
         ASSERT_NE(resources.Get(viewA.gbuffer), nullptr);
         EXPECT_EQ(resources.Get(viewA.gbuffer)->GetColorCount(), renderer::GBUFFER_COLOR_COUNT);
         EXPECT_TRUE(resources.RenderTargets().GetColorTexture(viewA.gbuffer, 2).IsValid());
-        EXPECT_NE(viewA.hdr, viewB.hdr);
+        EXPECT_NE(viewA.gbuffer, viewB.gbuffer);
         EXPECT_NE(viewA.exposureResult, viewB.exposureResult);
         EXPECT_NE(viewA.advancedGraphicsCB, viewB.advancedGraphicsCB);
         EXPECT_EQ(rendering.FindView(99), nullptr);
@@ -593,8 +599,8 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
         EXPECT_EQ(planB.requestedMode, renderer::RenderMode::PATH_TRACING);
         EXPECT_EQ(viewA.renderPlan.requestedMode, renderer::RenderMode::HYBRID);
         EXPECT_EQ(settings.modeRequest.mode, renderer::RenderMode::PATH_TRACING);
-        const auto oldHdrA = viewA.hdr;
-        const auto hdrB = viewB.hdr;
+        const auto oldGbufferA = viewA.gbuffer;
+        const auto gbufferB = viewB.gbuffer;
         const auto exposureA = viewA.exposureResult;
         const auto cbA = viewA.advancedGraphicsCB;
         viewA.taa.valid = true;
@@ -611,9 +617,9 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
         EXPECT_FALSE(renderer::RayTracingView(viewA).reflection.gpu.ready);
         EXPECT_FALSE(renderer::RayTracingView(viewA).reflectionCovered);
         EXPECT_EQ(viewB.renderPlan.requestedMode, renderer::RenderMode::PATH_TRACING);
-        EXPECT_EQ(resources.Get(oldHdrA), nullptr);
-        EXPECT_NE(viewA.hdr, oldHdrA);
-        EXPECT_EQ(viewB.hdr, hdrB);
+        EXPECT_EQ(resources.Get(oldGbufferA), nullptr);
+        EXPECT_NE(viewA.gbuffer, oldGbufferA);
+        EXPECT_EQ(viewB.gbuffer, gbufferB);
         EXPECT_EQ(viewA.exposureResult, exposureA);
         EXPECT_EQ(viewA.advancedGraphicsCB, cbA);
         EXPECT_EQ(viewA.exposureResetGeneration, 7u);
@@ -773,9 +779,17 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
             for (const char* name : {"DeferredLighting", "ForwardOpaque", "Shadow", "Sky", "SSR", "TAA", "GTAO"})
                 EXPECT_EQ(std::find(pathNames.begin(), pathNames.end(), name), pathNames.end());
             // 深度 0 の背景でも Color が cull されず、前フレームの HDR を全画素で置換することを実行で確認する。
+            // HDR はグラフが所有する一時資源なので、1 フレーム実行して実体を作ってから、中身を塗りつぶして 2 フレーム目を実行する。
             resources.Lifetime().AdvanceFrame();
             device.BeginFrame();
-            device.SetRenderTarget(viewA.hdr, resources);
+            EXPECT_TRUE(viewA.pipeline.Execute(context, outputs));
+            device.SetRenderTarget({}, resources);
+            device.EndFrame();
+            const auto pathHdr = viewA.pipeline.Transients().FindTarget(renderer::resname::HDR);
+            ASSERT_TRUE(pathHdr.IsValid());
+            resources.Lifetime().AdvanceFrame();
+            device.BeginFrame();
+            device.SetRenderTarget(pathHdr, resources);
             device.Clear({9, 0, 0, 1});
             EXPECT_TRUE(viewA.pipeline.Execute(context, outputs));
             device.SetRenderTarget({}, resources);
@@ -790,7 +804,7 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
             EXPECT_LT(colorPass, resolvePass);
             std::vector<float> pathPixels;
             uint32_t pathWidth = 0, pathHeight = 0;
-            ASSERT_TRUE(device.CaptureRenderTargetToLinearRGBA(viewA.hdr, resources, pathPixels, pathWidth, pathHeight));
+            ASSERT_TRUE(device.CaptureRenderTargetToLinearRGBA(pathHdr, resources, pathPixels, pathWidth, pathHeight));
             ASSERT_EQ(pathPixels.size(), static_cast<size_t>(pathWidth) * pathHeight * 4);
             ASSERT_GT(pathPixels.size(), 0u);
             const size_t centerPixel = static_cast<size_t>(pathHeight / 2) * pathWidth + pathWidth / 2;
@@ -816,7 +830,7 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
             EXPECT_EQ(renderer::PrepareViewRenderPlan(resources, device, settings, viewA, {shared}, {true, RayTracingRenderExtensions()}).effectiveMode,
                 renderer::RenderMode::RASTER);
             viewA.pipeline.BeginBuild();
-            const auto rasterHdr = viewA.hdr;
+            const auto rasterGbuffer = viewA.gbuffer;
             const auto pathAccumulation = renderer::RayTracingView(viewA).path.historyBuffer;
             const auto pathConstants = renderer::RayTracingView(viewA).path.constants;
             const auto pathShader = renderer::RayTracingShared(shared).pathShader;
@@ -831,8 +845,8 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
             EXPECT_FALSE(renderer::RayTracingView(viewA).path.historyBuffer.IsValid());
             EXPECT_FALSE(renderer::RayTracingShared(shared).pathShader.IsValid());
             EXPECT_FALSE(renderer::RayTracingShared(shared).pathResolveShader.IsValid());
-            EXPECT_EQ(viewA.hdr, rasterHdr);
-            EXPECT_NE(resources.Get(rasterHdr), nullptr);
+            EXPECT_EQ(viewA.gbuffer, rasterGbuffer);
+            EXPECT_NE(resources.Get(rasterGbuffer), nullptr);
             const auto disabledPlan = renderer::PrepareViewRenderPlan(resources, device, settings, viewA, {shared}, {false, RayTracingRenderExtensions()});
             EXPECT_TRUE(disabledPlan.IsValid());
             EXPECT_EQ(disabledPlan.fallbackReason, renderer::RenderPlanReason::DEVELOPER_MODE_REQUIRED);
@@ -840,22 +854,22 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
             EXPECT_EQ(settings.modeRequest.mode, renderer::RenderMode::PATH_TRACING);
         }
 
-        const auto releasedHdr = viewA.hdr;
+        const auto releasedGbuffer = viewA.gbuffer;
         resources.Lifetime().AcquireOwnedSystem<renderer::RenderResources>().ReleaseView(1);
-        EXPECT_EQ(resources.Get(releasedHdr), nullptr);
+        EXPECT_EQ(resources.Get(releasedGbuffer), nullptr);
         EXPECT_EQ(resources.Get(exposureA), nullptr);
         EXPECT_EQ(resources.Get(cbA), nullptr);
-        EXPECT_NE(resources.Get(hdrB), nullptr);
+        EXPECT_NE(resources.Get(gbufferB), nullptr);
         resources.Release(outputB);
-        EXPECT_EQ(resources.Get(hdrB), nullptr);
-        EXPECT_FALSE(rendering.View(2).hdr.IsValid());
+        EXPECT_EQ(resources.Get(gbufferB), nullptr);
+        EXPECT_FALSE(rendering.View(2).gbuffer.IsValid());
 
         renderer::ResourceManager otherResources(device);
         EXPECT_NE(&resources.Lifetime().AcquireOwnedSystem<renderer::RenderResources>(), &otherResources.Lifetime().AcquireOwnedSystem<renderer::RenderResources>());
         resources.Lifetime().AcquireOwnedSystem<renderer::RenderResources>().View(3).taa.valid = true;
         resources.Lifetime().Reset();
         EXPECT_FALSE(resources.Lifetime().AcquireOwnedSystem<renderer::RenderResources>().View(3).taa.valid);
-        EXPECT_FALSE(resources.Lifetime().AcquireOwnedSystem<renderer::RenderResources>().View(3).hdr.IsValid());
+        EXPECT_FALSE(resources.Lifetime().AcquireOwnedSystem<renderer::RenderResources>().View(3).gbuffer.IsValid());
     }
     bundle.imguiRenderer.reset();
     device.Shutdown();

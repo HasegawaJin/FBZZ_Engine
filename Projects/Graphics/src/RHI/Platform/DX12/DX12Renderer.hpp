@@ -59,6 +59,8 @@ public:
     void Clear(const math::Vector4& color) override { m_targets.Clear(color); }
     void ClearDepth() override { m_targets.ClearDepth(); }
     void ClearDepthRegion(uint32_t x, uint32_t y, uint32_t width, uint32_t height) override { m_targets.ClearDepthRegion(x, y, width, height); }
+    FBZZ_GRAPHICS_API void ActivatePlacedRenderTarget(ResourceHandle<RenderTargetTag> target, ResourceManager& resources) override;
+    FBZZ_GRAPHICS_API void ActivatePlacedTexture(ResourceHandle<TextureTag> texture, ResourceManager& resources) override;
     void Submit(const DrawCall& call, ResourceManager& resources) override { (void)m_draw.TrySubmit(call, resources); }
     FBZZ_GRAPHICS_API bool RenderDebugPreview(const DrawCall& call, ResourceHandle<RenderTargetTag> target,
                             ResourceManager& resources) override;
@@ -137,6 +139,13 @@ private:
     FBZZ_GRAPHICS_API std::unique_ptr<ITexture> CreateNativeCubeTextureFromRenderTarget(IRenderTarget&) override;
     FBZZ_GRAPHICS_API std::unique_ptr<ITexture> CreateNativeComputeTexture(uint32_t, uint32_t) override;
     FBZZ_GRAPHICS_API std::unique_ptr<ITexture> CreateNativeComputeTexture3D(uint32_t, uint32_t, uint32_t) override;
+    FBZZ_GRAPHICS_API std::unique_ptr<IResourceHeap> CreateNativeResourceHeap(const ResourceHeapDesc&) override;
+    FBZZ_GRAPHICS_API std::unique_ptr<IRenderTarget> CreateNativePlacedRenderTarget(uint32_t, uint32_t, const RenderTargetDesc&,
+                                                                  IResourceHeap&, uint64_t) override;
+    [[nodiscard]] FBZZ_GRAPHICS_API PlacedAllocationInfo QueryNativeRenderTargetAllocation(uint32_t, uint32_t,
+                                                                         const RenderTargetDesc&) const override;
+    FBZZ_GRAPHICS_API std::unique_ptr<ITexture> CreateNativePlacedComputeTexture(uint32_t, uint32_t, IResourceHeap&, uint64_t) override;
+    [[nodiscard]] FBZZ_GRAPHICS_API PlacedAllocationInfo QueryNativeComputeTextureAllocation(uint32_t, uint32_t) const override;
     FBZZ_GRAPHICS_API std::unique_ptr<ITexture> CreateNativeDynamicTexture(uint32_t width, uint32_t height,
                                                          DynamicTextureFormat format) override;
     FBZZ_GRAPHICS_API std::unique_ptr<IStructuredBuffer> CreateNativeStructuredBuffer(const void*, uint32_t, uint32_t) override;

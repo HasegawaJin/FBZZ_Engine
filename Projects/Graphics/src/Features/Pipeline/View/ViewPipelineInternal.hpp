@@ -11,9 +11,6 @@
 
 namespace fbzz::renderer::view_pipeline_detail {
 
-/// @brief カスタムポストプロセスが交互に使う中間ターゲットの資源名。
-inline constexpr std::array<std::string_view, 2> CUSTOM_POST_TARGETS{"CustomPostProcess0", "CustomPostProcess1"};
-
 /// @brief AddPostProcessPasses が、ポストプロセスの連なりの出力先と TAA の履歴の状態を受け取るための束。
 struct PostProcessChainTarget {
     std::string_view output; ///< ポストプロセスの最終出力の資源名。

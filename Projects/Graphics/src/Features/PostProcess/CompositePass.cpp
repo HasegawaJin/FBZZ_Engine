@@ -36,13 +36,20 @@ namespace {
 /// @brief 一定水深の矩形水域を特殊化して合成するシェーダー。Execute と PSO の要求が同じパスを引く。
 constexpr const char* WATER_RECTANGLE_COMPOSITE_SHADER = "Assets/Shaders/PostProcess/Color/CompositeWaterRectangle.hlsl";
 
+bool MotionBlurResultWritten(const CompositePass::Inputs& in)
+{
+    // モーションブラーが今フレーム実際に書く構成か。Setup (読むと申告する) と Run (結果を束縛する) が同じ条件を使うよう 1 か所にまとめる。
+    // 条件は MotionBlurPass::Run の早期 return と同じにする。シェーダーが読めずパスが走らなかったフレームに結果テクスチャを読むと、未初期化の絵が出る。
+    return !in.layout.dedicatedViewActive && in.motionBlur.enabled && in.postProcessResources.motionBlurShader.IsValid();
+}
+
 bool ReadsVolumetricResult(const CompositePass::Inputs& in, bool sceneHasOpticalWater, bool sharedWaterOptics)
 {
     // 合成が「体積光 (霧の中を通る光の筋)」の結果テクスチャを読むかどうかを判定する。
     // 読むと申告したのに実際は書かれていない、またはその逆、になるとレンダーグラフの順序がずれるため、条件を 1 か所にまとめている。
     // 呼ばれる時期: Setup (レンダーグラフへの申告) のとき。
-    // 体積光が無効、または結果のテクスチャが無いなら読まない。
-    if (!IsVolumetricLightActive(in.volumetricLight, in.graph) || !in.access.resourceRegistry.Texture(resname::VOLUMETRIC_RESULT).IsValid()) {
+    // 体積光が無効なら読まない (結果のテクスチャは、有効なときだけ DeclareViewTransients が申告する)。
+    if (!IsVolumetricLightActive(in.volumetricLight, in.graph)) {
         return false;
     }
     // 光学的な水 (水の透過・散乱を計算する水域) がある場面では、水域の共有合成が有効なときだけ体積光を読む。
@@ -120,6 +127,10 @@ void CompositePass::Setup(PassBuilder& builder, const Inputs& in) const
            .ReadBlackboardIfWritten(bbkey::UNDERWATER_LIGHT_ACTIVE);
     if (in.postProcess.bloom.enabled) {
         builder.Read(resname::BLOOM);
+    }
+    // モーションブラーの結果は一時資源。読むと申告しないと、書いたパスの直後にメモリを他へ譲ってしまう。
+    if (MotionBlurResultWritten(in)) {
+        builder.Read(resname::MOTION_BLUR_RESULT);
     }
     // レイトレーシング経路のビューは、以降の水域・体積光・反射の読み込みを使わない。
     if (in.layout.dedicatedViewActive) {
@@ -334,8 +345,7 @@ void FillWaterConstants(PostProcCB& postData, const CompositePass::Inputs& in, C
         && UsesOpticalUnderwater(underwater);
     water.underwaterLightWritten = IsVolumetricLightActive(in.volumetricLight, in.graph)
         && (water.sharedWaterOptics || legacyWaterOptics) && in.core.Res().Blackboard(bbkey::UNDERWATER_LIGHT_ACTIVE)
-        && in.view.volumetricResult.IsValid()
-        && in.core.Resources().Get(in.view.volumetricResult);
+        && in.core.Resources().Get(in.core.Res().Texture(resname::VOLUMETRIC_RESULT));
     postData.underwaterLightReady = water.underwaterLightWritten ? 1.0f : 0.0f;
     if (water.sharedWaterOptics && !water.underwaterLightWritten
         && std::any_of(in.water.waterOpticalDryTiles.begin(), in.water.waterOpticalDryTiles.end(),
@@ -417,14 +427,14 @@ void BindCompositeTextures(renderer::DrawCall& compositeDC, const CompositePass:
     // MotionBlur が有効なら CS が生成した blurred HDR を hdrRT の代わりに t5 へ束縛する。
     // MotionBlurPass が motionBlurResult に完全なブラー済み HDR を書くため、Composite
     // はそれを HDR ソースとして読むだけで良く、Composite.hlsl の変更は不要。
-    // 条件は MotionBlurPass::Run の早期 return と同じにする。シェーダーが読めずパスが走らなかった
-    // フレームに結果テクスチャを読むと、前のフレーム (または未初期化) の絵が出る。
+    // 条件は MotionBlurPass::Run の早期 return と同じにする (MotionBlurResultWritten)。
     // モーションブラーが今フレーム実際に書いたかを判定する。
-    const bool motionBlurWritten = !in.layout.dedicatedViewActive && in.motionBlur.enabled
-        && post.motionBlurShader.IsValid() && view.motionBlurResult.IsValid();
+    const bool motionBlurWritten = MotionBlurResultWritten(in);
+    const auto motionBlurResult = motionBlurWritten ? in.core.Res().Texture(resname::MOTION_BLUR_RESULT)
+                                                    : renderer::ResourceHandle<renderer::TextureTag>{};
     // 合成の元になる画像。モーションブラー結果があればそれ、なければ HDR の色。
     compositeDC.textures[srv::POST_COLOR] = motionBlurWritten
-        ? view.motionBlurResult
+        ? motionBlurResult
         : resources.RenderTargets().GetColorTexture(in.core.Res().Target(resname::HDR), 0);
     // 深度 (被写界深度・フォグ・水中表現で距離が要る)。
     compositeDC.textures[srv::DEPTH] = resources.RenderTargets().GetDepthTexture(in.core.Res().Target(resname::HDR));

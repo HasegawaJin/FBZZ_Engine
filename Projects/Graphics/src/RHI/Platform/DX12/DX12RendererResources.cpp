@@ -18,6 +18,7 @@
 #include "Baking/DX12IblBaker.hpp"
 #include "Baking/DX12HdriBaker.hpp"
 #include "Resources/DX12RenderTarget.hpp"
+#include "Resources/DX12ResourceHeap.hpp"
 #include "Resources/DX12StructuredBuffer.hpp"
 #include <Graphics/RHI/Resources/BindlessIndices.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
@@ -338,6 +339,99 @@ std::unique_ptr<ITexture> DX12Renderer::CreateNativeComputeTexture(uint32_t widt
         return nullptr;
     }
     return texture;
+}
+
+namespace {
+
+// Resource Heap Tier 1 は、描画先・深度のテクスチャと、それ以外のテクスチャを同じヒープに置けない。Tier 2 は 1 つにまとめられる。
+// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_resource_heap_tier D3D12_RESOURCE_HEAP_TIER
+ResourceHeapKind PlacedHeapKind(const DX12Context& context, bool isRenderTargetOrDepth)
+{
+    if (context.GetFeatures().GetResourceHeapTier() != D3D12_RESOURCE_HEAP_TIER_1) {
+        return ResourceHeapKind::ALL;
+    }
+    return isRenderTargetOrDepth ? ResourceHeapKind::RT_DS_TEXTURES : ResourceHeapKind::NON_RT_DS_TEXTURES;
+}
+
+} // namespace
+
+std::unique_ptr<IResourceHeap> DX12Renderer::CreateNativeResourceHeap(const ResourceHeapDesc& desc)
+{
+    // 配置リソースの置き場になるヒープを作る。
+    auto heap = std::make_unique<DX12ResourceHeap>();
+    if (!heap->Init(&m_context, desc)) {
+        return nullptr;
+    }
+    return heap;
+}
+
+std::unique_ptr<IRenderTarget> DX12Renderer::CreateNativePlacedRenderTarget(
+    uint32_t width, uint32_t height, const RenderTargetDesc& desc, IResourceHeap& heap, uint64_t offset)
+{
+    // ヒープの offset へ描画先を置く。置いた直後は未活性。
+    auto* const dxHeap = heap.BacksMemory() ? static_cast<DX12ResourceHeap*>(&heap) : nullptr;
+    auto target = std::make_unique<DX12RenderTarget>();
+    if (!dxHeap || !target->InitPlaced(&m_context, &m_stateTracker, width, height, desc, dxHeap->GetHeap(), offset)) {
+        return nullptr;
+    }
+    return target;
+}
+
+PlacedAllocationInfo DX12Renderer::QueryNativeRenderTargetAllocation(
+    uint32_t width, uint32_t height, const RenderTargetDesc& desc) const
+{
+    // 描画先 (色の面と深度) をヒープへ置くのに要る大きさを、デバイスへ問い合わせる。
+    PlacedAllocationInfo info;
+    if (!DX12RenderTarget::QueryAllocation(&m_context, width, height, desc, info.sizeBytes, info.alignment)) {
+        return {};
+    }
+    info.kind = PlacedHeapKind(m_context, true);
+    return info;
+}
+
+std::unique_ptr<ITexture> DX12Renderer::CreateNativePlacedComputeTexture(
+    uint32_t width, uint32_t height, IResourceHeap& heap, uint64_t offset)
+{
+    // ヒープの offset へコンピュート用テクスチャを置く。置いた直後は未活性。
+    auto* const dxHeap = heap.BacksMemory() ? static_cast<DX12ResourceHeap*>(&heap) : nullptr;
+    auto texture = std::make_unique<DX12Texture>();
+    if (!dxHeap || !texture->InitForComputePlaced(&m_context, &m_stateTracker, width, height, dxHeap->GetHeap(), offset)) {
+        return nullptr;
+    }
+    return texture;
+}
+
+PlacedAllocationInfo DX12Renderer::QueryNativeComputeTextureAllocation(uint32_t width, uint32_t height) const
+{
+    // コンピュート用テクスチャをヒープへ置くのに要る大きさを、デバイスへ問い合わせる。
+    PlacedAllocationInfo info;
+    if (!DX12Texture::QueryComputeAllocation(&m_context, width, height, info.sizeBytes, info.alignment)) {
+        return {};
+    }
+    info.kind = PlacedHeapKind(m_context, false);
+    return info;
+}
+
+void DX12Renderer::ActivatePlacedRenderTarget(ResourceHandle<RenderTargetTag> target, ResourceManager& resources)
+{
+    // ヒープへ置いた描画先を使える状態にする。フレームの記録中だけ意味がある。
+    if (!m_context.GetFrameSync().IsFrameOpen()) {
+        return;
+    }
+    if (auto* const rt = static_cast<DX12RenderTarget*>(resources.Get(target))) {
+        rt->ActivatePlaced(m_context.GetFrameSync().GetCommandList());
+    }
+}
+
+void DX12Renderer::ActivatePlacedTexture(ResourceHandle<TextureTag> texture, ResourceManager& resources)
+{
+    // ヒープへ置いたテクスチャ (GPU が書く) を使える状態にする。中身を初期化する決まりは無いので、aliasing barrier だけ出す。
+    if (!m_context.GetFrameSync().IsFrameOpen()) {
+        return;
+    }
+    if (auto* const tex = static_cast<DX12Texture*>(resources.Get(texture))) {
+        m_stateTracker.ActivateAliased(m_context.GetFrameSync().GetCommandList(), tex->GetResource());
+    }
 }
 
 std::unique_ptr<ITexture> DX12Renderer::CreateNativeComputeTexture3D(

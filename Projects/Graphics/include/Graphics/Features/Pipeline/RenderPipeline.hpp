@@ -17,6 +17,7 @@
 #include <Graphics/RHI/Diagnostics/GpuProfiler.hpp>
 #include <Graphics/RHI/IGpuProfiler.hpp>
 #include <Graphics/Frame/RenderGraph/RenderGraph.hpp>
+#include <Graphics/Frame/Resources/TransientResources.hpp>
 #include <Graphics/Frame/View/RenderSettings.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
@@ -215,6 +216,22 @@ public:
                         renderer::ResourceHandle<renderer::TextureTag> handle,
                         renderer::RenderGraphResourceDesc desc);
 
+    /// @brief グラフが所有する一時の描画先を宣言する。実体は持たない。計画が決めた置き場所へ、グラフが作る。
+    /// @param[in] name 論理名。パスは PassResources::Target(name) で実体を引く。
+    /// @param[in] desc 形 (寸法・形式・色の数・深度)。kind と owned はこの関数が決める。
+    /// @note 宣言しただけでは確保しない。実行されるパスが触る資源だけが、計画の結果として確保される (使わない効果のぶんは確保しない)。
+    /// @note 実体を呼び出し側が持つ資源 (履歴・出力先) は DeclareTarget を使う。
+    FBZZ_GRAPHICS_API void DeclareTransientTarget(std::string_view name, renderer::RenderGraphResourceDesc desc);
+    /// @brief グラフが所有する一時の Compute 用テクスチャ (UAV で書ける 2D) を宣言する。DeclareTransientTarget のテクスチャ版。
+    FBZZ_GRAPHICS_API void DeclareTransientTexture(std::string_view name, renderer::RenderGraphResourceDesc desc);
+
+    /// @brief 実行計画のあと、パスが走る前に呼ぶ関数を設定する。BeginBuild で消える。
+    /// @note 計画後に実体が決まるもの (一時資源) を、パスの入力 (RenderViewInputs) へ配るために使う。
+    void SetAfterPlanHook(std::function<void(RenderViewInputs&)> hook) { m_afterPlanHook = std::move(hook); }
+
+    /// @brief このグラフが所有する一時資源。計画の結果の配置を実体にしたもの。
+    [[nodiscard]] const renderer::TransientResources& Transients() const { return m_transients; }
+
     /// @note 実体の所有権は呼び出し側に残る。stride は頂点幅 [byte]、raw / index Buffer では 0。
     FBZZ_GRAPHICS_API void DeclareBuffer(std::string_view name,
                        renderer::ResourceHandle<renderer::BufferTag> handle,
@@ -307,7 +324,8 @@ private:
     FBZZ_GRAPHICS_API void BuildGraph(const std::vector<size_t>& enabled);
 
     /// @note 構成が変わったときだけグラフを作り直して Plan する。失敗したら有効パスをログに出して false。
-    FBZZ_GRAPHICS_API bool PlanGraphIfChanged(const std::vector<size_t>& enabled, uint64_t fingerprint, bool topologyChanged);
+    FBZZ_GRAPHICS_API bool PlanGraphIfChanged(const std::vector<size_t>& enabled, uint64_t fingerprint, bool topologyChanged,
+                                              renderer::ResourceManager& resources);
 
     /// @note 今フレームの実行順から、深度を作るパスを調べて遮蔽の準備 (PrepareViewOcclusion) まで行う。
     FBZZ_GRAPHICS_API void PrepareOcclusionForPlan(RenderViewInputs& ctx, const std::vector<size_t>& enabled);
@@ -357,13 +375,9 @@ private:
     /// @brief 位置 index の Setup を呼び、上書きを反映して確定値にする。HasPlanSnapshot のパスは申告の指紋も記録する。
     void RunPassSetup(RenderViewInputs& ctx, size_t index);
 
-    /// @note ここには «aliasGroup ごとに物理リソースを確保して貸し回す» プールがあった。
-    /// @note 貸出先が 1 つも無いまま alias グループの数だけ実体を確保しており、実測では
-    /// @note トランジェント 7 個が 7 グループに分かれて «1 枚も共有できていない» まま
-    /// @note 7 枚ぶんの VRAM (1 ビュー約 34MB) を握っていたため削除した。使う当てが
-    /// @note できるまで確保しない。寿命とエイリアスグループの解析自体は
-    /// @note RenderGraphPlanner::AnalyzeLifetimes に残る (構成テキストの alias= がそれ)。パスが
-    /// @note 増えて寿命が分かれたら、まず構成テキストで «何枚浮くか» を測ってから作り直す。
+    /// @note 一時資源の実体は m_transients が持つ。計画の置き場所 (RenderGraphPlanner の lifetimes) に従ってヒープへ置き、
+    /// @note 寿命の重ならない資源どうしが同じ領域を使い回す。計画が変わったときだけ作り直し、毎フレームの確保は無い。
+    /// @note 確保する資源は «実行されるパスが触るもの» だけで、領域の共有は計画が決める。
 
     /// @note 1 つの論理リソースについて «申告» と «実体» を同じ行に持つ。
     /// @note 各ハンドルのうち宣言した型だけが有効になる。StructuredBuffer は Buffer 種別。
@@ -379,6 +393,8 @@ private:
 
     std::vector<Entry> m_entries; ///< 登録順に保持したフレームの描画パス本体。
     std::vector<ResourceEntry> m_resources; ///< 論理資源ごとの宣言と実体の参照を保持する登録列。
+    renderer::TransientResources m_transients; ///< このグラフが所有する一時資源の実体とヒープ。計画が変わったときだけ作り直す。
+    std::function<void(RenderViewInputs&)> m_afterPlanHook; ///< 計画のあと・パスの前に呼ぶ関数 (一時資源の実体を入力へ配る)。
     std::vector<std::string> m_outputs; ///< 依存解決時にグラフの最終出力として残す論理資源名。
     std::vector<renderer::RenderPassOverride> m_overrides; ///< フレームをまたいで適用するパス単位の上書き設定。
     renderer::RenderGraphSchedulePolicy m_policy = renderer::RenderGraphSchedulePolicy::RegistrationOrder; ///< 複数の実行順が有効な場合に選択するグラフの方針。

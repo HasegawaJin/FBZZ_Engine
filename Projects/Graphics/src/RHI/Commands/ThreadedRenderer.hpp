@@ -95,6 +95,8 @@ public:
     void SetVSync(bool enabled) override;
     void ClearDepth() override;
     void ClearDepthRegion(uint32_t x, uint32_t y, uint32_t width, uint32_t height) override;
+    void ActivatePlacedRenderTarget(ResourceHandle<RenderTargetTag> target, ResourceManager& resources) override;
+    void ActivatePlacedTexture(ResourceHandle<TextureTag> texture, ResourceManager& resources) override;
     void SetViewport(uint32_t x, uint32_t y, uint32_t width, uint32_t height) override;
     void SetRenderTargetFace(ResourceHandle<RenderTargetTag> target, uint32_t face, uint32_t mip, ResourceManager& resources) override;
     void GpuProfBeginFrame() override;

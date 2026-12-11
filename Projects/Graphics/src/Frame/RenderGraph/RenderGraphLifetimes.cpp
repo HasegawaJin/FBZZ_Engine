@@ -1,18 +1,31 @@
 /// @file    RenderGraphLifetimes.cpp
-/// @brief   レンダーグラフの資源の寿命 (最初に書くパス〜最後に読むパス) の解析と、メモリを共有 (エイリアス) できる組の判定。
+/// @brief   レンダーグラフの資源の寿命 (最初に書くパス〜最後に読むパス) の解析と、ヒープ上の置き場所 (オフセット) の決定。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include <Graphics/Frame/RenderGraph/RenderGraphPlanner.hpp>
 
 #include <Graphics/Frame/RenderGraph/RenderBlackboard.hpp>
+#include <Graphics/Frame/RenderGraph/RenderGraphPacking.hpp>
 
 #include <algorithm>
-#include <limits>
+#include <cassert>
 #include <unordered_map>
 #include <utility>
 
-
 namespace fbzz::renderer {
+namespace {
+
+/// ヒープに置く資源か。外部 (取り込み) のもの・一時でないもの・グラフが所有しないもの・加速構造・形の分からないものは置かない。
+bool IsPlaceable(const RenderGraphResourceDesc& desc)
+{
+    if (desc.external || !desc.transient || !desc.owned) {
+        return false;
+    }
+    return desc.kind == RenderGraphResourceKind::RenderTarget || desc.kind == RenderGraphResourceKind::Texture ||
+           desc.kind == RenderGraphResourceKind::Buffer;
+}
+
+} // namespace
 
 bool RenderGraphPlanner::IsBlackboardName(const std::string& name)
 {
@@ -21,21 +34,20 @@ bool RenderGraphPlanner::IsBlackboardName(const std::string& name)
     return name.starts_with(BLACKBOARD_RESOURCE_PREFIX);
 }
 
-std::vector<RenderGraphResourceLifetime> RenderGraphPlanner::AnalyzeLifetimes(
+std::vector<RenderGraphResourceLifetime> RenderGraphPlanner::CollectLifetimes(
     const RenderGraphDeclaration& declaration, const std::vector<size_t>& order)
 {
-    // 実行順が決まったあとに、各リソースが「何番目のパスから何番目のパスまで」使われるか (寿命) を求め、
-    // 寿命が重ならず同じ形のリソース同士を 1 つのメモリに重ねて使えるようにグループ分け (エイリアシング) する。
-    // 中間テクスチャのメモリ使用量を減らすための計算。
-
-    // 読み書き一覧とリソース宣言を取り出す。
+    // 実行順が決まったあとに、各リソースが「何番目のパスから何番目のパスまで」使われるか (寿命) を求める。
+    // 使い始めの早い順 (同じなら名前順) に並べて返す。この順に処理すれば、置き場所が毎回同じ結果になる。
     const auto infos = BuildPassInfos(declaration.Passes());
     const auto& resources = declaration.Resources();
     std::unordered_map<std::string, RenderGraphResourceLifetime> byName;
     for (size_t orderIndex = 0; orderIndex < order.size(); ++orderIndex) {
         const size_t passIndex = order[orderIndex];
+        const PassInfo& info = infos[passIndex];
         // リソースを「このパスで使った」と記録する。初めてなら開始位置を、毎回終了位置を更新する。
-        auto touch = [&](const std::string& name) {
+        // 初めて触るパスが「読むだけ」なら、中身が未初期化のものを読む疑いとして覚える。
+        auto touch = [&](const std::string& name, bool readsOnly) {
             if (IsBlackboardName(name)) {
                 return;
             }
@@ -43,24 +55,26 @@ std::vector<RenderGraphResourceLifetime> RenderGraphPlanner::AnalyzeLifetimes(
             lt.name = name;
             if (lt.firstPass < 0) {
                 lt.firstPass = static_cast<int>(orderIndex);
+                lt.firstTouchReads = readsOnly;
             }
             lt.lastPass = static_cast<int>(orderIndex);
             if (auto desc = resources.find(name); desc != resources.end()) {
                 lt.desc = desc->second;
             }
         };
+        const auto writesOf = [&info](const std::string& name) {
+            return std::find(info.writes.begin(), info.writes.end(), name) != info.writes.end();
+        };
 
         // 読むリソースも書くリソースも「使った」扱いにする。
-        for (const auto& read : infos[passIndex].reads) {
-            touch(read);
+        for (const auto& read : info.reads) {
+            touch(read, !writesOf(read));
         }
-        for (const auto& write : infos[passIndex].writes) {
-            touch(write);
+        for (const auto& write : info.writes) {
+            touch(write, false);
         }
     }
 
-    // 辞書から配列に移し、使い始めの早い順 (同じなら名前順) に並べる。
-    // この順に処理すると、グループ割り当てが毎回同じ結果になる。
     std::vector<RenderGraphResourceLifetime> lifetimes;
     lifetimes.reserve(byName.size());
     for (auto& [_, lifetime] : byName) {
@@ -73,57 +87,57 @@ std::vector<RenderGraphResourceLifetime> RenderGraphPlanner::AnalyzeLifetimes(
             }
             return a.name < b.name;
         });
-
-    struct AliasGroupState {
-        int lastPass = (std::numeric_limits<int>::min)();  ///< エイリアス群で最後に使うパスの番号。
-        RenderGraphResourceDesc desc;  ///< エイリアス群のリソース記述。
-    };
-    // 既存のグループのうち、最後の利用が終わっていて同じ形のものがあれば、そこへ相乗りする。無ければ新しいグループを作る。
-    std::vector<AliasGroupState> groups;
-    for (auto& lifetime : lifetimes) {
-        if (lifetime.desc.external || !lifetime.desc.transient || !lifetime.desc.allowAliasing ||
-            lifetime.desc.kind == RenderGraphResourceKind::AccelerationStructure) {
-            // 外部のもの・一時でないもの・共有禁止のもの・加速構造は、メモリを共有しない (-1)。
-            lifetime.aliasGroup = -1;
-            continue;
-        }
-
-        int chosen = -1;
-        for (size_t group = 0; group < groups.size(); ++group) {
-            if (groups[group].lastPass < lifetime.firstPass &&
-                CanAlias(groups[group].desc, lifetime.desc)) {
-                chosen = static_cast<int>(group);
-                break;
-            }
-        }
-
-        if (chosen < 0) {
-            chosen = static_cast<int>(groups.size());
-            groups.push_back({ (std::numeric_limits<int>::min)(), lifetime.desc });
-        }
-
-        lifetime.aliasGroup = chosen;
-        groups[static_cast<size_t>(chosen)].lastPass = lifetime.lastPass;
-    }
-
     return lifetimes;
 }
 
-bool RenderGraphPlanner::CanAlias(const RenderGraphResourceDesc& a, const RenderGraphResourceDesc& b)
+void RenderGraphPlanner::PlaceLifetimes(std::vector<RenderGraphResourceLifetime>& lifetimes,
+                                        std::vector<RenderGraphHeapLayout>& heaps) const
 {
-    // 2 つのリソースが同じメモリを使い回せるか。種類・大きさ・形式・出力数・深度・バッファの寸法がすべて同じで、共有が許可されていること。
-    // 形が違うとメモリの大きさや使い方が合わず、貸し回した先で壊れるため厳密に比べる。
-    return a.allowAliasing && b.allowAliasing &&
-           a.kind != RenderGraphResourceKind::AccelerationStructure &&
-           b.kind != RenderGraphResourceKind::AccelerationStructure &&
-           a.kind == b.kind &&
-           a.width == b.width &&
-           a.height == b.height &&
-           a.format == b.format &&
-           a.colorCount == b.colorCount &&
-           a.withDepth == b.withDepth &&
-           a.byteSize == b.byteSize &&
-           a.stride == b.stride;
+    // ヒープに置ける資源だけを集め、大きさを問い合わせて、寿命の重ならないものどうしが領域を共有するように位置を決める。
+    std::vector<TransientPackItem> items;
+    std::vector<size_t> itemOwner; // items の添字 → lifetimes の添字。
+    for (size_t index = 0; index < lifetimes.size(); ++index) {
+        const RenderGraphResourceLifetime& lifetime = lifetimes[index];
+        if (!IsPlaceable(lifetime.desc)) {
+            continue;
+        }
+        const RenderGraphAllocationInfo info = m_allocation ? m_allocation(lifetime.desc) : EstimateAllocation(lifetime.desc);
+        if (info.sizeBytes == 0) {
+            continue;
+        }
+        TransientPackItem item;
+        item.firstPass = lifetime.firstPass;
+        item.lastPass = lifetime.lastPass;
+        item.sizeBytes = info.sizeBytes;
+        item.alignment = info.alignment;
+        item.heapClass = info.heapClass;
+        item.exclusive = !lifetime.desc.allowAliasing;
+        items.push_back(item);
+        itemOwner.push_back(index);
+    }
+
+    const TransientPackResult packed = PackTransientItems(items);
+    // 同じ位置に置いた資源の寿命が重なっていないことを、デバッグビルドで必ず確かめる。
+    assert(VerifyTransientPacking(items, packed));
+    for (size_t index = 0; index < items.size(); ++index) {
+        RenderGraphResourceLifetime& lifetime = lifetimes[itemOwner[index]];
+        lifetime.heapIndex = static_cast<int>(packed.placements[index].heap);
+        lifetime.heapOffset = packed.placements[index].offset;
+        lifetime.placedBytes = items[index].sizeBytes;
+        lifetime.placedAlignment = items[index].alignment;
+        lifetime.sharesMemory = packed.placements[index].sharesMemory;
+    }
+    heaps = packed.heaps;
+}
+
+std::vector<RenderGraphResourceLifetime> RenderGraphPlanner::AnalyzeLifetimes(
+    const RenderGraphDeclaration& declaration, const std::vector<size_t>& order,
+    std::vector<RenderGraphHeapLayout>& heaps) const
+{
+    // 寿命を求め、そこからヒープ上の置き場所を決める。
+    auto lifetimes = CollectLifetimes(declaration, order);
+    PlaceLifetimes(lifetimes, heaps);
+    return lifetimes;
 }
 
 } // namespace fbzz::renderer

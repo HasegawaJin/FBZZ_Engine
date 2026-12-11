@@ -4,6 +4,7 @@
 /// @date    2026-09-21
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 #include "ViewPipelineInternal.hpp"
+#include "ViewTransients.hpp"
 #include <Graphics/Frame/Capture/RenderPassCapture.hpp>
 #include <Graphics/Frame/Constants/PostProcessConstantsCB.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
@@ -53,7 +54,7 @@ namespace {
 
 using view_pipeline_detail::AddCustomHdrPasses;
 using view_pipeline_detail::AddPostProcessPasses;
-using view_pipeline_detail::CUSTOM_POST_TARGETS;
+using view_pipeline_detail::DeclareViewTransients;
 using view_pipeline_detail::PostProcessChainTarget;
 
 bool HasDisabledPassOverride(const RenderSettings& settings, std::string_view name)
@@ -79,21 +80,6 @@ void DeclareViewTarget(RenderPipeline& pipeline, ResourceManager& resources, std
         desc.allowAliasing = false;
     }
     pipeline.DeclareTarget(name, handle, desc);
-}
-
-void DeclareViewComputeTexture(RenderPipeline& pipeline, ResourceManager& resources, std::string_view name,
-    ResourceHandle<TextureTag> handle)
-{
-    // Compute 用のテクスチャ (UAV で書けるテクスチャ) を、名前をつけてレンダーグラフへ申告する。形式は RGBA16F。まだ作られていなくても、名前は先に登録する。
-    // CreateComputeTexture で生成する 2D UAV は RGBA16F。未確保でも論理名は残す。
-    RenderGraphResourceDesc desc{.kind = RenderGraphResourceKind::Texture, .format = Format::RGBA16F};
-    if (const auto* texture = resources.Get(handle)) {
-        desc.width = texture->GetWidth();
-        desc.height = texture->GetHeight();
-    } else {
-        desc.allowAliasing = false;
-    }
-    pipeline.DeclareTexture(name, handle, desc);
 }
 
 void DeclareGpuOcclusionResources(RenderPipeline& pipeline, const RenderViewInputs& context, RenderViewResources& view)
@@ -170,28 +156,14 @@ bool DeclareRasterViewResources(RenderPipeline& pipeline, const RenderViewInputs
     }
     DeclareViewTarget(pipeline, resources, resname::LIGHT_COOKIE_ATLAS, shadowTarget(&ShadowResources::lightCookieRT), {.transient = false});
 
-    // ビュー固有の描画先 (HDR・遮蔽深度・LDR・選択マスク・輪郭・物体マスク・速度・カスタム効果の中間) を申告する。
-    DeclareViewTarget(pipeline, resources, resname::HDR, view.hdr);
+    // ビュー固有の中間資源 (HDR・LDR・マスク・速度・デカール・ブルーム・SSR・モーションブラー・体積光・AO・接触影・カスタム効果の中間) は、
+    // グラフが所有する一時資源として申告する。確保は計画のあとで、実行されるパスが触るものだけ。
+    DeclareViewTransients(pipeline, context, view, screenSpaceReady);
     DeclareGpuOcclusionResources(pipeline, context, view);
-    DeclareViewTarget(pipeline, resources, resname::LDR, view.ldr);
-    DeclareViewTarget(pipeline, resources, resname::SELECTION_MASK, view.selectionMask);
-    DeclareViewTarget(pipeline, resources, resname::OUTLINE, view.outline);
-    DeclareViewTarget(pipeline, resources, resname::OBJECT_MASK, view.objectMask);
-    DeclareViewTarget(pipeline, resources, resname::VELOCITY, view.velocity);
-    for (size_t slot = 0; slot < CUSTOM_POST_TARGETS.size(); ++slot) {
-        DeclareViewTarget(pipeline, resources, CUSTOM_POST_TARGETS[slot], view.customPostProcess[slot]);
-    }
     const bool phaseHistoryRegistered = DeclareTaaPhaseHistory(pipeline, context);
     if (upscaleActive) {
         DeclareViewTarget(pipeline, resources, resname::UPSCALE_SRC, view.upscaleSrc);
     }
-
-    // Compute 用のテクスチャ (ブルーム・SSR・モーションブラー・体積光) を申告する。
-    DeclareViewComputeTexture(pipeline, resources, resname::BLOOM, view.bloomFull);
-    DeclareViewComputeTexture(pipeline, resources, resname::SSR_RESULT, view.ssrResult);
-    DeclareViewComputeTexture(pipeline, resources, resname::MOTION_BLUR_RESULT, view.motionBlurResult);
-    DeclareViewComputeTexture(pipeline, resources, resname::VOLUMETRIC_RESULT, view.volumetricResult);
-    DeclareViewComputeTexture(pipeline, resources, resname::VOLUMETRIC_RAW, view.volumetricRaw);
 
     // 水の媒質と界面の資源は、使う予定のときだけ申告する。
     if (context.waterMediumPlanned && view.waterMediumAtlasRT.IsValid()) {
@@ -204,21 +176,23 @@ bool DeclareRasterViewResources(RenderPipeline& pipeline, const RenderViewInputs
     if (screenSpaceReady) {
         DeclareViewTarget(pipeline, resources, resname::GBUFFER, view.gbuffer, {.transient = false});
     }
-    DeclareViewComputeTexture(pipeline, resources, resname::LENS_FLARE_SOURCE, view.bloomHalf);
-    if (context.ssaoEnabled) {
-        DeclareViewComputeTexture(pipeline, resources, resname::SSAO, view.ssaoBlur);
-    }
-    if (screenSpaceReady && context.settings.IsGtaoActive()) {
-        DeclareViewComputeTexture(pipeline, resources, resname::GTAO_RESULT, view.gtaoBlur);
-    }
-    if (screenSpaceReady && context.settings.contactShadow.enabled) {
-        DeclareViewComputeTexture(pipeline, resources, resname::CONTACT_SHADOW_RESULT, view.contactShadowResult);
-    }
     // グラフの最終出力は OUTPUT。ここへ繋がらないパスは、実行されない (カリングされる)。
     pipeline.SetOutputs({resname::OUTPUT});
     return phaseHistoryRegistered;
 }
 
+
+void ResolveScreenSpaceTextures(RenderViewInputs& context)
+{
+    // 計画のあと、AO と接触影の論理名を実体のハンドルへ引き当てる。前方描画がこれをマテリアルへ束縛する。
+    // 実体はグラフの一時資源で、計画が変わるまで同じ。計画のあとでなければ決まらないので、ここで引く。
+    if (!context.screenAoResource.empty()) {
+        context.screenAoTexture = context.resourceRegistry.Texture(context.screenAoResource);
+    }
+    if (!context.screenContactShadowResource.empty()) {
+        context.screenContactShadowTexture = context.resourceRegistry.Texture(context.screenContactShadowResource);
+    }
+}
 
 void ResetPerBuildPassFlags(RenderViewInputs& context, const RenderExtensionList& renderExtensions)
 {
@@ -352,19 +326,17 @@ bool IsSsrPlanned(const RenderViewInputs& context, const RenderViewResources& vi
         : settings.IsPassEnabled("SSRResolve") && resources.Get(ssrResolveShader)
             && resources.Get(ReadPart<CommonRenderResources>(context).causticsPSO);
     return readsReflection && resources.Get(ssrShader)
-        && resources.Get(view.ssrResult) && resources.Get(view.gbuffer) && resources.Get(view.hdr);
+        && view.width != 0 && resources.Get(view.gbuffer);
 }
 
-void AddTransparentPasses(RenderPipeline& pipeline, const RenderViewInputs& context, RenderViewResources& view,
-    const OpaqueRenderPlan& opaquePlan)
+void AddTransparentPasses(RenderPipeline& pipeline, const OpaqueRenderPlan& opaquePlan)
 {
     // 半透明物と、その後に重ねる効果のパスを登録する。順序: 半透明 -> 水の合成 -> デカール (地面や壁に貼る絵) -> トレイル (軌跡) -> フロクセル霧 -> パーティクル -> パーティクルの可視化と TAA の反応マスク。
     // デカールには、不透明と水面を合成した後の深度を渡す。
     BuildGeometryTransparency(pipeline, opaquePlan);
     BuildWaterComposition(pipeline);
 
-    // デカールには不透明と水面の合成後の深度を渡す。
-    DeclareViewTarget(pipeline, context.resources, resname::DECAL_DEPTH, view.decalDepth);
+    // デカールには不透明と水面の合成後の深度を渡す。深度のコピーは一時資源 (DeclareViewTransients が申告済み) に書く。
     pipeline.AddPass<DecalDepthCopyPass>();
     pipeline.AddPass<DecalPass>();
 
@@ -558,6 +530,7 @@ void BuildViewPipeline(RenderPipeline& pipeline, RenderViewInputs& passCtx,
     const bool upscaleActive = viewTargets.needsUpscale && viewTargets.upscaleSrc.IsValid();
     const bool taaPhaseHistoryRegistered =
         DeclareRasterViewResources(pipeline, passCtx, viewTargets, opaquePlan.HasScreenSpaceInputs(), upscaleActive);
+    pipeline.SetAfterPlanHook(&ResolveScreenSpaceTextures);
 
     // IBL BRDF LUT 焼き付け。512x512 の積分テーブルはシーンにも設定にも依存しない定数なので、
     // 毎フレーム呼ぶが実処理は世代追跡で初回のみ走る。
@@ -599,7 +572,7 @@ void BuildViewPipeline(RenderPipeline& pipeline, RenderViewInputs& passCtx,
     AddCustomHdrPasses(pipeline, passCtx, "CustomAfterOpaque", options.customAfterOpaqueIndices);
 
     // 半透明・水・デカール・パーティクルなどを登録する。
-    AddTransparentPasses(pipeline, passCtx, viewTargets, opaquePlan);
+    AddTransparentPasses(pipeline, opaquePlan);
 
     if (extensions.userPasses) {
         extensions.userPasses(UserRenderPassInjectionPoint::AfterTransparent);

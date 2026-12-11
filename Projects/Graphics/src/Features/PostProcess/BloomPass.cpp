@@ -82,16 +82,12 @@ void BloomStep(const BloomPass::Inputs& in,
 }
 
 /// @brief ミップ連鎖のうち、実際に使える段数を数える。
-/// @param[in] view ブルームのミップ連鎖を持つビュー専用資源。
 /// @param[in] layout ビューの内部解像度。
 /// @return 使える段数。解像度が小さいと下の段が 1px に潰れるので、潰れた段は積まない。
-uint32_t CountUsableBloomMips(const RenderViewResources& view, const RenderViewLayout& layout)
+uint32_t CountUsableBloomMips(const RenderViewLayout& layout)
 {
     uint32_t mips = 0;
     for (uint32_t i = 0; i < kBloomMipCount; ++i) {
-        if (!view.bloomChain[i].IsValid() || !view.bloomUpChain[i].IsValid()) {
-            break;
-        }
         if (i > 0 && BloomMipExtent(layout.width, i) <= 1 && BloomMipExtent(layout.height, i) <= 1) {
             break;
         }
@@ -113,7 +109,6 @@ void BloomPass::Run(PassResources& res, const Inputs& in, RenderPassOutputs&)
     // post: ポストプロセスのシェーダー、view: ビュー専用のブルーム連鎖、layout: ビューの内部解像度。
     // 設定の有効・無効は、このパスをグラフへ載せるかどうかで決まる (登録する側が見る)。
     const auto& post = in.postProcessResources;
-    const auto& view = in.view;
     const auto& layout = in.layout;
 
     // シェーダーや結果テクスチャが無いときは何もしない。
@@ -123,15 +118,19 @@ void BloomPass::Run(PassResources& res, const Inputs& in, RenderPassOutputs&)
     }
 
     // 使える段数 mips を数える。ダウンサンプル用とアップサンプル用の両方のテクスチャが有効な段まで進む。
-    const uint32_t mips = CountUsableBloomMips(view, layout);
+    const uint32_t mips = CountUsableBloomMips(layout);
     // 1 段も使えないなら何もしない。
     if (mips == 0) {
         return;
     }
 
     // ダウンサンプルの連鎖の i 段目を、テクスチャと寸法の組として返す。
-    const auto bloomLevel = [&view, &layout](uint32_t i) {
-        return BloomImage{view.bloomChain[i], BloomMipExtent(layout.width, i), BloomMipExtent(layout.height, i)};
+    // 連鎖のテクスチャはグラフの一時資源なので、段の番号から論理名を作って引く。
+    const auto chainTexture = [&res](std::string_view prefix, uint32_t i) {
+        return res.Texture(IndexedResourceName(prefix, i));
+    };
+    const auto bloomLevel = [&](uint32_t i) {
+        return BloomImage{chainTexture(resname::BLOOM_CHAIN_PREFIX, i), BloomMipExtent(layout.width, i), BloomMipExtent(layout.height, i)};
     };
 
     // ダウンサンプル = 画像を縮小すること。縮めるたびに 1 画素が広い範囲を代表するので、後で拡大すると広くにじむ。
@@ -153,16 +152,16 @@ void BloomPass::Run(PassResources& res, const Inputs& in, RenderPassOutputs&)
     // 読むのは up[i+1] と chain[i]、書くのは up[i] で、すべて別のテクスチャ。
     uint32_t srcIdx = mips - 1;
     // 最小段はダウンサンプル結果そのもの
-    auto     srcTex = view.bloomChain[mips - 1];
+    auto     srcTex = chainTexture(resname::BLOOM_CHAIN_PREFIX, mips - 1);
     // 最小段の 1 つ上から最大段 (添字 0) まで順に拡大・加算する。
     for (int i = static_cast<int>(mips) - 2; i >= 0; --i) {
         const uint32_t u = static_cast<uint32_t>(i);
         BloomStep(in, post.bloomUpShader,
                   {srcTex, BloomMipExtent(layout.width, srcIdx), BloomMipExtent(layout.height, srcIdx)},
-                  {view.bloomUpChain[u], BloomMipExtent(layout.width, u), BloomMipExtent(layout.height, u)},
-                  false, /*add=*/view.bloomChain[u]);
+                  {chainTexture(resname::BLOOM_UP_CHAIN_PREFIX, u), BloomMipExtent(layout.width, u), BloomMipExtent(layout.height, u)},
+                  false, /*add=*/chainTexture(resname::BLOOM_CHAIN_PREFIX, u));
         // 今書いた段を、次のループで読み込む元にする。
-        srcTex = view.bloomUpChain[u];
+        srcTex = chainTexture(resname::BLOOM_UP_CHAIN_PREFIX, u);
         srcIdx = u;
     }
 
@@ -180,7 +179,12 @@ void BloomPass::Run(PassResources& res, const Inputs& in, RenderPassOutputs&)
 void BloomPass::Setup(PassBuilder& builder) const
 {
     // レンダーグラフ (パスの読み書きから実行順を決める仕組み) への申告: HDR を読み、BLOOM へ書く。
+    // ミップ連鎖 (ダウンサンプル用と足し戻し用) も一時資源で、このパスの間だけ生きる。
     builder.Read(resname::HDR).Write(resname::BLOOM);
+    for (uint32_t i = 0; i < kBloomMipCount; ++i) {
+        builder.Write(IndexedResourceName(resname::BLOOM_CHAIN_PREFIX, i));
+        builder.Write(IndexedResourceName(resname::BLOOM_UP_CHAIN_PREFIX, i));
+    }
 }
 
 FBZZ_DEFINE_PASS_WITH(BloomPass, FBZZ_GRAPHICS_API);
