@@ -3,7 +3,6 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-30
 #include <Graphics/Features/RayTracing/Scene/RayGeometryCache.hpp>
-#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/Features/RayTracing/RayResourceNames.hpp>
 #include <algorithm>
@@ -161,8 +160,8 @@ bool IsTableReady(ResourceManager& resources, ResourceHandle<StructuredBufferTag
 /// Prepare の 1 回分が共有する作業状態。段階ごとの関数へ値を渡すためにまとめる。
 struct RayGeometryCache::PrepareState {
     const RayScene& scene; ///< 抽出済みの対象集合。
-    RenderViewInputs& context; ///< 資源と DIRECT キューを借用する描画文脈。
-    ResourceManager& resources; ///< context が持つ資源管理。
+    const RaySceneDevice& device; ///< 加速構造の構築の窓口と、構築のグラフを実行する窓口。
+    ResourceManager& resources; ///< device が持つ資源管理。
     RaySceneUse use; ///< TLAS・表の用途。
     uint64_t frameStamp = 0; ///< 今回の描画フレーム番号。
     RaySceneGpu result; ///< 公開する GPU 結果。
@@ -251,7 +250,7 @@ bool RayGeometryCache::PrepareBottomLevels(PrepareState& state)
             m_preparation.AddRawPass("Build" + bottomName, std::move(accesses),
                 [&state, bottomName](PassResources& inputs) {
                     if (state.buildSucceeded) {
-                        state.buildSucceeded = state.context.rayTracing.BuildAccelerationStructure(
+                        state.buildSucceeded = state.device.rayTracing.BuildAccelerationStructure(
                             inputs.AccelerationStructure(bottomName), state.resources);
                     }
                 });
@@ -337,7 +336,6 @@ bool RayGeometryCache::BuildTopLevel(PrepareState& state)
     using Usage = RenderResourceUsage;
     using Purpose = RenderResourceAccessPurpose;
     auto& resources = state.resources;
-    auto& context = state.context;
     if (state.reuseTopLevel) {
         state.result.topLevel = state.existing->gpu.topLevel;
         return true;
@@ -359,21 +357,15 @@ bool RayGeometryCache::BuildTopLevel(PrepareState& state)
     }
     m_preparation.AddRawPass("BuildRayTLAS", std::move(topAccesses), [&state](PassResources& inputs) {
         if (state.buildSucceeded) {
-            state.buildSucceeded = state.context.rayTracing.BuildAccelerationStructure(
+            state.buildSucceeded = state.device.rayTracing.BuildAccelerationStructure(
                 inputs.AccelerationStructure(resname::RAY_TLAS), state.resources);
         }
     });
     // ビュー graph の import は準備 graph の生存判定に伝わらないため出力を明示する。
     m_preparation.SetOutputs({resname::RAY_TLAS});
-    if (state.use == RaySceneUse::PROJECT) {
-        m_preparation.SetGpuProfilerHooks(context.gpuScopes.begin, context.gpuScopes.end);
-    }
-    auto savedRegistry = std::move(context.resourceRegistry);
-    // 準備グラフの統計は主ビューの統計へ足さないので、使い捨ての出力へ書く。
-    RenderPassOutputs preparationOutputs;
-    const bool executed = m_preparation.Execute(context, preparationOutputs);
-    context.resourceRegistry = std::move(savedRegistry);
-    m_preparation.SetGpuProfilerHooks({}, {});
+    // 構築のグラフを今すぐ DIRECT キューで実行する。プロジェクトの照会用だけは、ビューの GPU 計測の区間で囲む。
+    const bool measureGpu = state.use == RaySceneUse::PROJECT;
+    const bool executed = state.device.runBuildGraph(m_preparation, measureGpu);
     if (!executed || !state.buildSucceeded) {
         return false;
     }
@@ -405,15 +397,14 @@ void RayGeometryCache::PublishScene(PrepareState& state)
     }
 }
 
-RaySceneGpu RayGeometryCache::Prepare(const RayScene& scene, RenderViewInputs& context, RaySceneUse use)
+RaySceneGpu RayGeometryCache::Prepare(const RayScene& scene, const RaySceneDevice& device, RaySceneUse use)
 {
     RaySceneGpu result;
-    auto& resources = context.resources;
-    if (!context.experimentalFeaturesEnabled
-        || !context.info.GetCapabilities().inlineRayQuery || !scene.sceneGeneration) {
+    auto& resources = device.resources;
+    if (!device.experimentalFeaturesEnabled || !device.capabilities.inlineRayQuery || !scene.sceneGeneration) {
         return result;
     }
-    const auto frameStamp = context.frameStamp;
+    const auto frameStamp = device.frameStamp;
     Prune(resources, frameStamp);
     if (scene.instances.empty()) {
         result.ready = true;
@@ -425,7 +416,7 @@ RaySceneGpu RayGeometryCache::Prepare(const RayScene& scene, RenderViewInputs& c
     }
 
     m_preparation.BeginBuild();
-    PrepareState state{scene, context, resources, use, frameStamp};
+    PrepareState state{scene, device, resources, use, frameStamp};
     // 各段階は失敗したら false を返し、ここで今回の確保分だけを退役して空の結果を返す。
     if (!PrepareBottomLevels(state) || !BuildInstanceRecords(state) || !PrepareTables(state)
         || !BuildTopLevel(state)) {

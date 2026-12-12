@@ -4,6 +4,7 @@
 /// @date    2026-06-18
 #include "Graphics/Features/Pipeline/RenderPipeline.hpp"
 #include <Graphics/Frame/Capture/RenderPassCapture.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Frame/Culling/GpuHiZ.hpp>
 #include <Graphics/Frame/RenderGraph/RenderGraphPacking.hpp>
 #include <Graphics/Frame/View/RenderPassNames.hpp>
@@ -759,6 +760,22 @@ bool RenderPipeline::Execute(RenderViewInputs& ctx, RenderPassOutputs& out, Rend
     graph.Executor().SetGpuProfilerHooks({}, {});
 
     return ok;
+}
+
+bool RenderPipeline::ExecuteNested(RenderViewInputs& ctx, bool measureGpu)
+{
+    // ビューの描画を組み立てている途中で、別のグラフ (加速構造の構築など) を先に実行する。
+    // Execute は資源の登録簿を空にして自分の資源を登録するので、ビューの登録簿を預かっておき、実行後に戻す。
+    if (measureGpu) {
+        SetGpuProfilerHooks(ctx.gpuScopes.begin, ctx.gpuScopes.end);
+    }
+    auto viewRegistry = std::move(ctx.resourceRegistry);
+    // 入れ子のグラフの統計はビューの統計へ足さないので、使い捨ての出力へ書く。
+    RenderPassOutputs nestedOutputs;
+    const bool executed = Execute(ctx, nestedOutputs);
+    ctx.resourceRegistry = std::move(viewRegistry);
+    SetGpuProfilerHooks({}, {});
+    return executed;
 }
 
 } // namespace fbzz::renderer

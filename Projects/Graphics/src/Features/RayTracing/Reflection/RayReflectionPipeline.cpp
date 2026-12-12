@@ -1,28 +1,26 @@
-/// @file    RayTracingPipeline.cpp
-/// @brief   交差診断の能力ゲート (デバッグ表示・反射) と資源登録。プロジェクトのレイクエリ資源は RayProjectScene.cpp。
+/// @file    RayReflectionPipeline.cpp
+/// @brief   Hybrid のレイ反射のビューの計画 (被覆の判定・光源表・出力・解像度の準備) と、反射のパスのグラフへの登録。
 /// @author  Hasegawa Jin
-/// @date    2026-09-30
-#include <Graphics/Features/RayTracing/RayTracingPipeline.hpp>
+/// @date    2026-12-12
+#include <Graphics/Features/RayTracing/Reflection/RayReflectionPipeline.hpp>
+#include <Graphics/Features/RayTracing/RayDebugPipeline.hpp>
 #include <Graphics/Features/RayTracing/RayRenderPayloads.hpp>
 #include <Graphics/Features/RayTracing/RayTracingExtensionState.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
-#include <Graphics/RHI/Commands/ComputeCall.hpp>
 #include <Graphics/Features/RayTracing/Passes/RayDebugPass.hpp>
 #include <Graphics/Features/RayTracing/Passes/RayReflectionPass.hpp>
 #include <Graphics/Features/RayTracing/Passes/RayReflectionReconstructionPass.hpp>
 #include <Graphics/Frame/View/OpaqueRenderPlan.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
-#include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/Resources/Buffers/IStructuredBuffer.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/Features/RayTracing/RayResourceNames.hpp>
 #include <Graphics/Frame/View/RenderPassNames.hpp>
+#include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
 #include <algorithm>
 #include <cmath>
-#include "RayGraphDeclarations.hpp"
-#include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
-#include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include "../RayGraphDeclarations.hpp"
 
 namespace fbzz::renderer {
 namespace {
@@ -49,9 +47,14 @@ bool IsProbeVolumeTransformValid(const Volume& volume)
 }
 
 /// 有効な強度を持つプローブボリューム 1 つについて、SH テクスチャが格子に合って束縛できるかを返す。
-bool IsProbeVolumeReady(const RenderViewInputs& context, const RenderViewResources& view, size_t slot)
+/// @param[in] resources テクスチャを引く資源の管理器。
+/// @param[in] environment このフレームのライトプローブの SH テクスチャを持つ環境の状態。
+/// @param[in] view プローブボリュームの写し (advancedGraphicsSnapshot) を持つビューの資源。
+/// @param[in] slot 調べるプローブボリュームの番号 (0 か 1)。
+/// @return 強度が 0 なら true (使わない)。使うなら、SH テクスチャが格子と一致して束縛できるときだけ true。
+bool IsProbeVolumeReady(ResourceManager& resources, const RenderEnvironmentState& environment,
+    const RenderViewResources& view, size_t slot)
 {
-    auto& resources = context.resources;
     const auto& volume = view.advancedGraphicsSnapshot.probeVolumes[slot];
     if (!std::isfinite(volume.intensity)) {
         return false;
@@ -59,7 +62,7 @@ bool IsProbeVolumeReady(const RenderViewInputs& context, const RenderViewResourc
     if (volume.intensity <= 0) {
         return true;
     }
-    const auto* texture = resources.Get(context.lightProbeSH[slot]);
+    const auto* texture = resources.Get(environment.lightProbeSH[slot]);
     if (!texture || texture->GetBindlessIndex() == INVALID_BINDLESS_INDEX) {
         return false;
     }
@@ -78,103 +81,60 @@ bool IsProbeVolumeReady(const RenderViewInputs& context, const RenderViewResourc
 
 } // namespace
 
-bool IsRayDiffuseIndirectReady(const RenderViewInputs& context, const RenderViewResources& view)
+bool IsRayDiffuseIndirectReady(ResourceManager& resources, const RenderEnvironmentState& environment,
+    const RenderViewResources& view)
 {
-    auto& resources = context.resources;
-    const auto* irradiance = resources.Get(context.iblIrradiance);
+    // 反射先の拡散の間接光は、IBL の放射照度とライトプローブから読む。どれかが欠けたら使わない。
+    const auto* irradiance = resources.Get(environment.iblIrradiance);
     const auto& data = view.advancedGraphicsSnapshot;
-    if (!view.advancedGraphicsSnapshotValid || !resources.Get(ReadPart<RenderViewResources>(context).advancedGraphicsCB)
+    if (!view.advancedGraphicsSnapshotValid || !resources.Get(view.advancedGraphicsCB)
         || !irradiance || irradiance->GetBindlessIndex() == INVALID_BINDLESS_INDEX
         || !std::isfinite(data.iblIntensity) || data.iblIntensity <= 0
         || !std::isfinite(data.iblDiffuseScale) || data.iblDiffuseScale < 0) {
         return false;
     }
     for (size_t slot = 0; slot < 2; ++slot) {
-        if (!IsProbeVolumeReady(context, view, slot)) {
+        if (!IsProbeVolumeReady(resources, environment, view, slot)) {
             return false;
         }
     }
     return true;
 }
 
-bool IsRayDebugView(ViewMode mode)
-{
-    return mode == ViewMode::RayHitDistance || mode == ViewMode::RayGeometricNormal
-        || mode == ViewMode::RayInstanceId;
-}
-
-bool PrepareRayDebugView(RenderViewInputs& context, RenderViewResources& view, CommonRenderResources& shared)
-{
-    auto& rayView = RayTracingView(view);
-    auto& rayShared = RayTracingShared(shared);
-    auto& state = rayView.debug;
-    state.gpu = {};
-    state.scene = {};
-    if (!context.experimentalFeaturesEnabled) {
-        return false;
-    }
-    rayShared.geometry.Trim(context.resources, context.frameStamp);
-    if (!IsRayDebugView(context.settings.plan.viewMode) || !context.info.GetCapabilities().inlineRayQuery
-        || !context.renderInputs || !context.width || !context.height) {
-        return false;
-    }
-    RayDebugConstants cameraConstants{};
-    if (!MakeRayDebugCameraConstants(context.camera, cameraConstants)) {
-        return false;
-    }
-    if (!context.resources.Get(rayShared.debugShader)) {
-        rayShared.debugShader = context.resources.Shaders().Load("Assets/Shaders/RayTracing/RayDebug.cs.hlsl");
-    }
-    if (!context.resources.Get(rayShared.debugShader) || !context.resources.Get(shared.copyColorShader)
-        || !context.resources.Get(shared.postprocPSO)) {
-        return false;
-    }
-    if (!context.resources.Get(state.output) || state.width != context.width || state.height != context.height) {
-        context.resources.Release(state.output);
-        state.output = context.resources.RenderTargets().CreateComputeTexture(context.width, context.height);
-        state.width = context.width;
-        state.height = context.height;
-    }
-    if (!context.resources.Get(state.constants)) {
-        state.constants = context.resources.Buffers().CreateConstant(sizeof(RayDebugConstants));
-    }
-    if (!context.resources.Get(state.output) || !context.resources.Get(state.constants)
-        || context.resources.Get(state.output)->GetBindlessIndex() == INVALID_BINDLESS_INDEX
-        || context.resources.Get(state.output)->GetBindlessUavIndex() == INVALID_BINDLESS_INDEX) {
-        return false;
-    }
-    state.scene = BuildRayScene(*context.renderInputs, {context.cullingMask});
-    state.gpu = rayShared.geometry.Prepare(state.scene, context);
-    return state.gpu.ready;
-}
-
 namespace {
 
 /// このビューが Hybrid の反射を要求し、必要な機能と描画入力が揃っているかを返す。
-bool IsRayReflectionRequested(const RenderViewInputs& context)
+bool IsRayReflectionRequested(const RayViewParts& parts)
 {
-    const auto& request = context.settings.modeRequest;
-    const auto capabilities = context.info.GetCapabilities();
-    return context.experimentalFeaturesEnabled && request.mode == RenderMode::HYBRID && request.rayReflection
-        && capabilities.inlineRayQuery && capabilities.bindless && context.renderInputs
-        && context.width && context.height;
+    const auto& request = parts.modeRequest;
+    const auto& frame = parts.core.PassInputs();
+    const auto& layout = parts.core.Layout();
+    const auto capabilities = parts.core.Info().GetCapabilities();
+    return frame.experimentalFeaturesEnabled && request.mode == RenderMode::HYBRID && request.rayReflection
+        && capabilities.inlineRayQuery && capabilities.bindless && frame.renderInputs
+        && layout.width && layout.height;
 }
 
 /// 反射の被覆条件のうち、シーン・ライティング・ポストエフェクト・パス上書きに関する部分を返す。
-bool IsReflectionSceneCovered(RenderViewInputs& context, const RayReflectionViewResources& state,
-    const OpaqueRenderPlan& opaquePlan)
+/// @param[in] parts 効果の計画が読む部品 (照明・環境・表示モード・霧と体積光の設定・パスの上書き)。
+/// @param[in] scene 反射の対象集合。集めるときに見つかった未対応の入力 (診断) を読む。
+/// @param[in] opaquePlan 不透明の描き方。反射の結果はディファード照明が読むので、ディファードでだけ被覆できる。
+/// @return すべての条件を満たせば true。
+bool IsReflectionSceneCovered(const RayViewParts& parts, const RayScene& scene, const OpaqueRenderPlan& opaquePlan)
 {
-    const bool covered = state.scene.diagnostics.empty() && state.scene.surfaceDiagnostics.empty()
-        && opaquePlan.UsesDeferredLighting() && !context.settings.IsUnlit() && !context.settings.IsWireframe()
-        && !IsRayDebugView(context.settings.plan.viewMode) && !context.weatherAltersSurfaces
-        && RayLightingOf(context.Lighting()).complete && context.Lighting().cloudShadowStrength == 0.0f
-        && !context.settings.postProcess.fog.enabled && !context.settings.froxelFog.enabled
-        && !context.settings.volumetricLight.enabled
-        && !context.Environment().underwater.enabled && !context.Environment().cloudEnabled;
+    const auto& frame = parts.core.PassInputs();
+    const bool covered = scene.diagnostics.empty() && scene.surfaceDiagnostics.empty()
+        && opaquePlan.UsesDeferredLighting() && !parts.plan.IsUnlit() && !parts.plan.IsWireframe()
+        && !IsRayDebugView(parts.plan.viewMode) && !parts.environment.weatherAltersSurfaces
+        && RayLightingOf(frame.Lighting()).complete && frame.Lighting().cloudShadowStrength == 0.0f
+        && !parts.postProcess.fog.enabled && !parts.froxelFog.enabled
+        && !parts.volumetricLight.enabled
+        && !frame.Environment().underwater.enabled && !frame.Environment().cloudEnabled;
     if (!covered) {
         return false;
     }
-    for (const auto& override : context.settings.graph.passOverrides) {
+    // 反射とその入力 (GBuffer) のパスが、パス単位の上書きで無効にされていたら被覆できない。
+    for (const auto& override : parts.graph.passOverrides) {
         if (!override.enabled && (override.name == passname::RAY_REFLECTION || override.name == passname::DEFERRED_GBUFFER)) {
             return false;
         }
@@ -183,25 +143,27 @@ bool IsReflectionSceneCovered(RenderViewInputs& context, const RayReflectionView
 }
 
 /// インスタンスを走査してガラスの有無を調べ、未対応の誘電体や頂点形式があれば被覆を外す。
-/// @param[in] context 描画文脈。
-/// @param[in,out] state 反射のビュー別資源。未対応の表面を診断へ足す。
+/// @param[in] source レイシーンを集めた元の描画入力。インスタンスの元の描画項目とオブジェクトを引く。
+/// @param[in,out] scene 反射の対象集合。未対応の表面を診断へ足す。
 /// @param[in,out] covered 被覆できるか。条件を満たさなければ false にする。
 /// @return シーンにガラス (透過のある表面) があるか。
-bool ScanReflectionInstances(const RenderViewInputs& context, RayReflectionViewResources& state, bool& covered)
+bool ScanReflectionInstances(const RenderInputs& source, RayScene& scene, bool& covered)
 {
     bool hasGlass = false;
-    for (const auto& instance : state.scene.instances) {
+    for (const auto& instance : scene.instances) {
+        // 透過のある表面はガラス。Hybrid が扱えない誘電体なら、診断に残して反射全体を従来の経路へ戻す。
         hasGlass |= instance.surface.dielectric.transmission != 0.0f;
         if (instance.surface.dielectric.transmission != 0.0f
             && !IsHybridRayDielectricSupported(instance.surface)) {
-            state.scene.surfaceDiagnostics.push_back({instance.objectId, instance.sourceItem,
+            scene.surfaceDiagnostics.push_back({instance.objectId, instance.sourceItem,
                 SurfaceMaterialIssue::SOLID_DIELECTRIC_UNSUPPORTED});
             covered = false;
         }
-        const auto& key = state.scene.geometries[instance.geometryIndex].key;
-        const auto& item = context.renderInputs->items[instance.sourceItem];
+        // シェーダーは標準の頂点形式の位置を読む。カメラに依らず LOD を選ぶオブジェクトはレイと見た目が食い違うので外す。
+        const auto& key = scene.geometries[instance.geometryIndex].key;
+        const auto& item = source.items[instance.sourceItem];
         if (key.vertexStride != sizeof(Vertex) || key.positionOffset != offsetof(Vertex, position)
-            || context.renderInputs->Objects()[item.Geometry().objectIndex].lodSelectionCameraIndependent) {
+            || source.Objects()[item.Geometry().objectIndex].lodSelectionCameraIndependent) {
             covered = false;
         }
     }
@@ -209,27 +171,28 @@ bool ScanReflectionInstances(const RenderViewInputs& context, RayReflectionViewR
 }
 
 /// 反射用の光源・環境の入力を組み立てる。定数環境も解決して state へ書く。
-/// @param[in] context 描画文脈。
+/// @param[in] core ビューの共通部分 (照明・環境の入力・カメラ・資源)。
 /// @param[in,out] state 反射のビュー別資源。定数環境を書く。
 /// @param[in] environment 環境の入力。
 /// @param[in] covered シーンが被覆できているか。
 /// @return パスシーンの構築に渡す照明。
-RayPathLighting MakeReflectionLighting(RenderViewInputs& context, RayReflectionViewResources& state,
+RayPathLighting MakeReflectionLighting(const ViewCore& core, RayReflectionViewResources& state,
     const RayEnvironmentInput& environment, bool covered)
 {
+    const auto& frame = core.PassInputs();
     RayPathLighting lighting;
     lighting.useSceneLights = true;
-    lighting.lights = RayLightingOf(context.Lighting()).lights;
+    lighting.lights = RayLightingOf(frame.Lighting()).lights;
     lighting.supported = covered;
     state.constantEnvironmentRadiance = {};
-    state.constantEnvironmentKnown = ResolveRayConstantEnvironment(context.Environment(), context.camera,
+    state.constantEnvironmentKnown = ResolveRayConstantEnvironment(frame.Environment(), core.GetCamera(),
         state.constantEnvironmentRadiance);
     if (state.constantEnvironmentKnown) {
         lighting.environmentRadiance = state.constantEnvironmentRadiance;
     }
     if (environment.requested) {
         lighting.supported = lighting.supported && environment.ready && environment.pixels
-            && context.resources.Get(environment.rawTexture) && std::isfinite(environment.intensity)
+            && core.Resources().Get(environment.rawTexture) && std::isfinite(environment.intensity)
             && environment.intensity >= 0 && std::isfinite(environment.rotationRadians);
         if (environment.pixels) {
             lighting.environmentContentVersion = environment.pixels->contentVersion;
@@ -241,24 +204,31 @@ RayPathLighting MakeReflectionLighting(RenderViewInputs& context, RayReflectionV
 }
 
 /// カメラ原点が中実媒質の外 (空気中) にあることを、ガラスがあるときだけ検証して state へ書く。
-void ProveReflectionCameraOrigin(RenderViewInputs& context, RayReflectionViewResources& state,
+/// @param[in,out] resources 媒質の判定で形状を読む資源の管理器。
+/// @param[in,out] state 反射のビュー別資源。証明した原点と結果を書く。
+/// @param[in] camera 現在のカメラの基底。
+/// @param[in] hasGlass 対象集合にガラスがあるか。無ければ証明しない。
+void ProveReflectionCameraOrigin(ResourceManager& resources, RayReflectionViewResources& state,
     const RayDebugConstants& camera, bool hasGlass)
 {
     state.provenAirOrigin = {camera.cameraPosition.x, camera.cameraPosition.y, camera.cameraPosition.z};
     const bool needsOriginAirProof = hasGlass && !camera.orthographic;
     if (needsOriginAirProof) {
-        state.mediumCache.BindResources(context.resources);
+        state.mediumCache.BindResources(resources);
         state.mediumCache.BeginScene(state.scene);
     }
     state.cameraOriginProvenAir = needsOriginAirProof
-        && state.mediumCache.IsOriginProvenAir(state.scene, context.resources, state.provenAirOrigin);
+        && state.mediumCache.IsOriginProvenAir(state.scene, resources, state.provenAirOrigin);
 }
 
 /// 光源の表と環境の分布表を更新し、シェーダーから読める状態かを返す。
-bool PrepareReflectionLightTables(RenderViewInputs& context, RayReflectionViewResources& state,
+/// @param[in,out] resources 表を作り直す資源の管理器。
+/// @param[in,out] state 反射のビュー別資源。光源の表・環境の分布表を持つ。
+/// @param[in] environment 環境の入力 (環境光を使うか)。
+/// @return 必要な表がすべて bindless で読めるなら true。
+bool PrepareReflectionLightTables(ResourceManager& resources, RayReflectionViewResources& state,
     const RayEnvironmentInput& environment)
 {
-    auto& resources = context.resources;
     if (state.pathScene.emitters.size() > UINT32_MAX || state.pathScene.deltaLights.size() > UINT32_MAX
         || state.pathScene.shapes.size() > UINT32_MAX) {
         return false;
@@ -278,42 +248,48 @@ bool PrepareReflectionLightTables(RenderViewInputs& context, RayReflectionViewRe
 }
 
 /// 反射のシェーダー・出力テクスチャ・定数バッファを用意し、すべて束縛できるかを返す。
-bool PrepareReflectionOutput(RenderViewInputs& context, RayReflectionViewResources& state,
+/// @param[in,out] resources 資源の管理器。
+/// @param[in] layout ビューの内部解像度。出力テクスチャの大きさ。
+/// @param[in,out] state 反射のビュー別資源。出力と定数バッファを持つ。
+/// @param[in,out] rayShared RT の共有状態。反射のシェーダーを一度だけ読み込んで持つ。
+/// @return すべて bindless で束縛できるなら true。
+bool PrepareReflectionOutput(ResourceManager& resources, const RenderViewLayout& layout, RayReflectionViewResources& state,
     RayTracingSharedState& rayShared)
 {
-    if (!context.resources.Get(rayShared.reflectionShader)) {
-        rayShared.reflectionShader = context.resources.Shaders().Load("Assets/Shaders/RayTracing/RayReflection.cs.hlsl");
+    if (!resources.Get(rayShared.reflectionShader)) {
+        rayShared.reflectionShader = resources.Shaders().Load("Assets/Shaders/RayTracing/RayReflection.cs.hlsl");
     }
-    if (!context.resources.Get(state.output) || state.width != context.width || state.height != context.height) {
-        context.resources.Release(state.output);
-        state.output = context.resources.RenderTargets().CreateComputeTexture(context.width, context.height);
-        state.width = context.width;
-        state.height = context.height;
+    // 解像度が変わったら出力テクスチャを作り直す。
+    if (!resources.Get(state.output) || state.width != layout.width || state.height != layout.height) {
+        resources.Release(state.output);
+        state.output = resources.RenderTargets().CreateComputeTexture(layout.width, layout.height);
+        state.width = layout.width;
+        state.height = layout.height;
     }
-    if (!context.resources.Get(state.constants)) {
-        state.constants = context.resources.Buffers().CreateConstant(sizeof(RayReflectionConstants));
+    if (!resources.Get(state.constants)) {
+        state.constants = resources.Buffers().CreateConstant(sizeof(RayReflectionConstants));
     }
-    const auto* output = context.resources.Get(state.output);
-    return !(!context.resources.Get(rayShared.reflectionShader) || !context.resources.Get(state.constants)
+    const auto* output = resources.Get(state.output);
+    return !(!resources.Get(rayShared.reflectionShader) || !resources.Get(state.constants)
         || !output || output->GetBindlessIndex() == INVALID_BINDLESS_INDEX
         || output->GetBindlessUavIndex() == INVALID_BINDLESS_INDEX);
 }
 
 /// 反射のトレースを全解像度へ戻し、半解像度のテクスチャと履歴を捨てる。
-void RestoreReflectionFullResolution(RenderViewInputs& context, RayReflectionViewResources& state)
+void RestoreReflectionFullResolution(ResourceManager& resources, const RenderViewLayout& layout,
+    RayReflectionViewResources& state)
 {
-    context.resources.Release(state.halfRaw);
+    resources.Release(state.halfRaw);
     state.halfRaw = {};
     state.resolutionDivisor = 1;
-    state.traceWidth = context.width;
-    state.traceHeight = context.height;
+    state.traceWidth = layout.width;
+    state.traceHeight = layout.height;
     state.reconstruction.historyValid = false;
 }
 
 /// 半解像度の生反射テクスチャを必要なら作り直し、束縛できるかを返す。
-bool EnsureHalfRawTexture(RenderViewInputs& context, RayReflectionViewResources& state)
+bool EnsureHalfRawTexture(ResourceManager& resources, RayReflectionViewResources& state)
 {
-    auto& resources = context.resources;
     const auto* current = resources.Get(state.halfRaw);
     if (!current || current->GetWidth() != state.traceWidth || current->GetHeight() != state.traceHeight) {
         resources.Release(state.halfRaw);
@@ -326,95 +302,108 @@ bool EnsureHalfRawTexture(RenderViewInputs& context, RayReflectionViewResources&
 }
 
 /// 品質設定から反射トレースの解像度を決め、再構成資源と半解像度資源を整える。
-/// @param[in,out] context 描画文脈。
+/// @param[in] parts 効果の計画が読む部品 (解像度・Hybrid の品質)。
+/// @param[in,out] screenSpace 計画値の書き込み先。再構成を準備できたか (externalReflectionReconstructionPrepared) を書く。
 /// @param[in,out] view ビュー資源。
 /// @param[in,out] shared 共有資源。
-void PrepareReflectionResolution(RenderViewInputs& context, RenderViewResources& view, CommonRenderResources& shared)
+void PrepareReflectionResolution(const RayViewParts& parts, RenderScreenSpaceState& screenSpace, RenderViewResources& view,
+    CommonRenderResources& shared)
 {
     auto& state = RayTracingView(view).reflection;
-    auto& resources = context.resources;
-    const auto& quality = context.settings.hybridQuality;
+    auto& resources = parts.core.Resources();
+    const auto& layout = parts.core.Layout();
+    const auto& quality = parts.hybridQuality;
     if (IsHybridQualityValid(quality) && quality.reflectionResolutionDivisor == 2
-        && (context.width > 1 || context.height > 1)) {
+        && (layout.width > 1 || layout.height > 1)) {
         state.resolutionDivisor = 2;
-        state.traceWidth = context.width / 2 + context.width % 2;
-        state.traceHeight = context.height / 2 + context.height % 2;
+        state.traceWidth = layout.width / 2 + layout.width % 2;
+        state.traceHeight = layout.height / 2 + layout.height % 2;
     }
     if (state.resolutionDivisor == 1) {
         resources.Release(state.halfRaw);
         state.halfRaw = {};
     }
-    if (!PrepareRayReflectionReconstruction(context, view, shared)) {
-        RestoreReflectionFullResolution(context, state);
+    if (!PrepareRayReflectionReconstruction(parts, screenSpace, view, shared)) {
+        RestoreReflectionFullResolution(resources, layout, state);
     }
-    else if (state.resolutionDivisor == 2 && !EnsureHalfRawTexture(context, state)) {
+    else if (state.resolutionDivisor == 2 && !EnsureHalfRawTexture(resources, state)) {
         // A failed mixed allocation restores full RAW transport and only keeps reconstruction if its smaller working set is ready.
-        RestoreReflectionFullResolution(context, state);
-        (void)PrepareRayReflectionReconstruction(context, view, shared);
+        RestoreReflectionFullResolution(resources, layout, state);
+        (void)PrepareRayReflectionReconstruction(parts, screenSpace, view, shared);
     }
 }
 
 } // namespace
 
-bool PrepareRayReflectionView(RenderViewInputs& context, RenderViewResources& view,
-    CommonRenderResources& shared, const OpaqueRenderPlan& opaquePlan)
+bool PrepareRayReflectionView(const RayViewParts& parts, const RaySceneDevice& device, RenderScreenSpaceState& screenSpace,
+    RenderViewResources& view, CommonRenderResources& shared, const OpaqueRenderPlan& opaquePlan)
 {
+    // ビューの準備の段で、このビューが Hybrid のレイ反射を記録できるかを決め、そのための資源を揃える。
+    // 被覆 (シーン・照明・設定がレイで正しく描ける範囲か) を確かめてから、加速構造・光源表・出力を準備する。
+    // 1 つでも欠けたら false を返し、ディファード照明は従来の反射 (SSR・IBL) で描く。
     auto& rayView = RayTracingView(view);
     auto& rayShared = RayTracingShared(shared);
     auto& state = rayView.reflection;
+    auto& resources = parts.core.Resources();
+    const auto& layout = parts.core.Layout();
     state.scene = {};
     state.gpu = {};
     state.sceneLighting = false;
     state.diffuseIndirectEnabled = false;
     state.cameraOriginProvenAir = false;
     state.resolutionDivisor = 1;
-    state.traceWidth = context.width;
-    state.traceHeight = context.height;
+    state.traceWidth = layout.width;
+    state.traceHeight = layout.height;
     rayView.reflectionCovered = false;
-    context.externalReflectionPlanned = false;
-    context.externalReflectionReconstructionPrepared = false;
+    screenSpace.externalReflectionPlanned = false;
+    screenSpace.externalReflectionReconstructionPrepared = false;
     state.reconstruction.prepared = state.reconstruction.rawSucceeded = state.reconstruction.temporalSucceeded = false;
     const auto reject = [&]() {
         state.reconstruction.historyValid = false;
         state.cameraOriginProvenAir = false;
         return false;
     };
-    if (!IsRayReflectionRequested(context)) {
+    if (!IsRayReflectionRequested(parts)) {
         return reject();
     }
     RayDebugConstants camera{};
-    if (!MakeRayDebugCameraConstants(context.camera, camera)) {
+    if (!MakeRayDebugCameraConstants(parts.core.GetCamera(), camera)) {
         return reject();
     }
-    state.scene = BuildRayScene(*context.renderInputs, {context.cullingMask, true});
-    rayView.reflectionCovered = IsReflectionSceneCovered(context, state, opaquePlan);
-    const bool hasGlass = ScanReflectionInstances(context, state, rayView.reflectionCovered);
+
+    // 描画を許すレイヤーの物をレイの対象集合に集め、被覆を確かめる。
+    const auto& source = *parts.core.PassInputs().renderInputs;
+    state.scene = BuildRayScene(source, {parts.core.CullingMask(), true});
+    rayView.reflectionCovered = IsReflectionSceneCovered(parts, state.scene, opaquePlan);
+    const bool hasGlass = ScanReflectionInstances(source, state.scene, rayView.reflectionCovered);
     // Glass-free scenes retain authored instance culling and their existing unsupported-backface fallback.
     if (hasGlass && rayView.reflectionCovered) {
-        state.scene = BuildRayScene(*context.renderInputs, {context.cullingMask, true, true});
+        state.scene = BuildRayScene(source, {parts.core.CullingMask(), true, true});
     }
-    const auto& environment = RayEnvironmentOf(context.Environment());
-    const auto lighting = MakeReflectionLighting(context, state, environment, rayView.reflectionCovered);
-    state.pathScene = state.sceneBuilder.Build(state.scene, context.resources, lighting, true);
+    const auto& environment = RayEnvironmentOf(parts.core.PassInputs().Environment());
+    const auto lighting = MakeReflectionLighting(parts.core, state, environment, rayView.reflectionCovered);
+    state.pathScene = state.sceneBuilder.Build(state.scene, resources, lighting, true);
     rayView.reflectionCovered = rayView.reflectionCovered && state.pathScene.coverageComplete;
     if (!rayView.reflectionCovered) {
         return reject();
     }
-    state.gpu = rayShared.geometry.Prepare(state.scene, context);
+
+    // シーン単位の加速構造 (BLAS・TLAS) と表を準備し、ビューの光源表・出力を揃える。
+    state.gpu = rayShared.geometry.Prepare(state.scene, device);
     if (!state.gpu.ready) {
         return reject();
     }
-    ProveReflectionCameraOrigin(context, state, camera, hasGlass);
-    if (!PrepareReflectionLightTables(context, state, environment)) {
+    ProveReflectionCameraOrigin(resources, state, camera, hasGlass);
+    if (!PrepareReflectionLightTables(resources, state, environment)) {
         return reject();
     }
     state.sceneLighting = true;
-    state.diffuseIndirectEnabled = IsRayDiffuseIndirectReady(context, view);
-    if (!PrepareReflectionOutput(context, state, rayShared)) {
+    state.diffuseIndirectEnabled = IsRayDiffuseIndirectReady(resources, parts.environment, view);
+    if (!PrepareReflectionOutput(resources, layout, state, rayShared)) {
         return reject();
     }
-    context.externalReflectionPlanned = true;
-    PrepareReflectionResolution(context, view, shared);
+    screenSpace.externalReflectionPlanned = true;
+    PrepareReflectionResolution(parts, screenSpace, view, shared);
     return true;
 }
 
@@ -454,39 +443,47 @@ void DeclareReflectionResults(RenderPipeline& pipeline, const RayReflectionViewR
 }
 
 /// IBL・ライトプローブのテクスチャを取り込み資源としてグラフへ宣言する。
-void DeclareReflectionLightingTextures(RenderPipeline& pipeline, const RenderViewResources& view,
-    const RenderViewInputs& context, const RayReflectionViewResources& state)
+/// @param[in,out] pipeline 宣言先のグラフ。
+/// @param[in] parts 資源の管理器・IBL とライトプローブのテクスチャ (環境の状態)・空の持ち主 (BRDF の表)。
+/// @param[in] view プローブボリュームの強度 (使うプローブだけ宣言する)。
+/// @param[in] state 反射のビュー別資源。拡散の間接光を使うか。
+void DeclareReflectionLightingTextures(RenderPipeline& pipeline, const RayViewParts& parts, const RenderViewResources& view,
+    const RayReflectionViewResources& state)
 {
+    const auto& environment = parts.environment;
     const auto imported = MakeImportedDesc();
     const auto declareLightingTexture = [&](std::string_view name, ResourceHandle<TextureTag> handle) {
         auto description = imported;
-        if (const auto* source = context.resources.Get(handle)) {
+        if (const auto* source = parts.core.Resources().Get(handle)) {
             description.width = source->GetWidth();
             description.height = source->GetHeight();
         }
         pipeline.DeclareTexture(std::string(name), handle, description);
     };
-    declareLightingTexture(resname::RAY_REFLECTION_IRRADIANCE, context.iblIrradiance);
-    declareLightingTexture(resname::RAY_REFLECTION_PREFILTER, context.iblPrefilter);
-    declareLightingTexture(resname::RAY_REFLECTION_BRDF_LUT, ReadPart<SkyResources>(context).iblBrdfLut);
+    declareLightingTexture(resname::RAY_REFLECTION_IRRADIANCE, environment.iblIrradiance);
+    declareLightingTexture(resname::RAY_REFLECTION_PREFILTER, environment.iblPrefilter);
+    declareLightingTexture(resname::RAY_REFLECTION_BRDF_LUT, parts.core.Owner<SkyResources>().iblBrdfLut);
     for (size_t slot = 0; slot < 2; ++slot) {
         declareLightingTexture(IndexedResourceName(resname::RAY_REFLECTION_LIGHT_PROBE_PREFIX, slot),
             state.diffuseIndirectEnabled && view.advancedGraphicsSnapshot.probeVolumes[slot].intensity > 0
-                ? context.lightProbeSH[slot] : ResourceHandle<TextureTag>{});
+                ? environment.lightProbeSH[slot] : ResourceHandle<TextureTag>{});
     }
     for (size_t slot = 0; slot < 2; ++slot) {
         declareLightingTexture(IndexedResourceName(resname::RAY_REFLECTION_PROBE_VISIBILITY_PREFIX, slot),
             state.diffuseIndirectEnabled && view.advancedGraphicsSnapshot.probeVolumes[slot].intensity > 0
-                ? context.lightProbeVisibility[slot] : ResourceHandle<TextureTag>{});
+                ? environment.lightProbeVisibility[slot] : ResourceHandle<TextureTag>{});
     }
 }
 
 /// 環境キューブと、TLAS・ヒット表・読み取り資源をグラフへ宣言する。
-void DeclareReflectionSceneResources(RenderPipeline& pipeline, const RenderViewInputs& context,
+/// @param[in,out] pipeline 宣言先のグラフ。
+/// @param[in,out] resources テクスチャの寸法を引く資源の管理器。
+/// @param[in] state 反射のビュー別資源。環境キューブとレイシーンの GPU 公開結果を持つ。
+void DeclareReflectionSceneResources(RenderPipeline& pipeline, ResourceManager& resources,
     const RayReflectionViewResources& state)
 {
     auto externalTexture = MakeImportedDesc();
-    if (const auto* raw = context.resources.Get(state.environment)) {
+    if (const auto* raw = resources.Get(state.environment)) {
         externalTexture.width = raw->GetWidth();
         externalTexture.height = raw->GetHeight();
     }
@@ -494,13 +491,13 @@ void DeclareReflectionSceneResources(RenderPipeline& pipeline, const RenderViewI
     if (!state.gpu.instanceCount) {
         return;
     }
-    DeclareRaySceneBuffers(pipeline, context.resources, state.gpu, {resname::RAY_SCENE_TLAS, resname::RAY_HIT_RECORDS,
+    DeclareRaySceneBuffers(pipeline, resources, state.gpu, {resname::RAY_SCENE_TLAS, resname::RAY_HIT_RECORDS,
         resname::RAY_SURFACE_MATERIALS, resname::RAY_READ_BUFFER_PREFIX});
     for (size_t i = 0; i < state.gpu.readTextures.size(); ++i) {
         RenderGraphResourceDesc materialTexture = externalTexture;
         materialTexture.width = materialTexture.height = 0;
         materialTexture.format = Format::RGBA8;
-        if (const auto* source = context.resources.Get(state.gpu.readTextures[i])) {
+        if (const auto* source = resources.Get(state.gpu.readTextures[i])) {
             materialTexture.width = source->GetWidth();
             materialTexture.height = source->GetHeight();
         }
@@ -509,7 +506,10 @@ void DeclareReflectionSceneResources(RenderPipeline& pipeline, const RenderViewI
 }
 
 /// 反射パスへ渡す光源・環境・ガラス・空気中の証明の資源をまとめる。
-RayReflectionLightingResources MakeReflectionLightingResources(const RenderViewInputs& context,
+/// @param[in] environment このフレームの環境の入力。環境光の強さと回転を読む。
+/// @param[in] state 反射のビュー別資源。
+/// @return 反射パスの照明の入力。
+RayReflectionLightingResources MakeReflectionLightingResources(const RenderEnvironmentInput& environment,
     const RayReflectionViewResources& state)
 {
     RayReflectionLightingResources lighting;
@@ -531,57 +531,37 @@ RayReflectionLightingResources MakeReflectionLightingResources(const RenderViewI
     lighting.shapeCount = static_cast<uint32_t>(state.pathScene.shapes.size());
     lighting.environmentTableCount = static_cast<uint32_t>(state.environmentDistribution.records.size());
     lighting.environmentFaceSize = state.environmentDistribution.faceSize;
-    lighting.environmentIntensity = RayEnvironmentOf(context.Environment()).intensity;
-    lighting.environmentRotation = RayEnvironmentOf(context.Environment()).rotationRadians;
+    lighting.environmentIntensity = RayEnvironmentOf(environment).intensity;
+    lighting.environmentRotation = RayEnvironmentOf(environment).rotationRadians;
     return lighting;
 }
 
 } // namespace
 
-void BuildRayReflectionPipeline(RenderPipeline& pipeline, RenderViewResources& view,
-    CommonRenderResources& shared, const RenderViewInputs& context)
+void BuildRayReflectionPipeline(RenderPipeline& pipeline, const RayViewParts& parts, const RenderScreenSpaceState& screenSpace,
+    RenderViewResources& view, CommonRenderResources& shared)
 {
+    // GBuffer の後・ディファード照明の前に、レイ反射の資源をグラフへ宣言し、反射と再構成のパスを登録する。
     auto& rayView = RayTracingView(view);
     auto& rayShared = RayTracingShared(shared);
     auto& state = rayView.reflection;
     auto& reconstruction = state.reconstruction;
     DeclareReflectionResults(pipeline, state);
-    DeclareReflectionLightingTextures(pipeline, view, context, state);
+    DeclareReflectionLightingTextures(pipeline, parts, view, state);
     DeclareRayPathLightBuffers(pipeline, state, {resname::RAY_REFLECTION_EMITTERS, resname::RAY_REFLECTION_DELTA_LIGHTS,
         resname::RAY_REFLECTION_SHAPES, resname::RAY_REFLECTION_ENVIRONMENT_TABLE});
-    DeclareReflectionSceneResources(pipeline, context, state);
-    const auto lighting = MakeReflectionLightingResources(context, state);
+    DeclareReflectionSceneResources(pipeline, parts.core.Resources(), state);
+    const auto lighting = MakeReflectionLightingResources(parts.core.PassInputs().Environment(), state);
+    const auto& probeVisibility = parts.environment.lightProbeVisibility;
     pipeline.AddPass<RayReflectionPass>(RayReflectionPassInputs{
         .scene = state.gpu, .constants = state.constants, .shader = rayShared.reflectionShader, .lighting = lighting,
         .reconstruction = reconstruction.prepared ? &reconstruction : nullptr, .halfRaw = state.halfRaw,
-        .screenFirstReflection = context.IsScreenFirstReflectionPlanned(),
-        .probeVisibility = {context.lightProbeVisibility[0].IsValid(), context.lightProbeVisibility[1].IsValid()}});
+        .screenFirstReflection = screenSpace.IsScreenFirstReflectionPlanned(),
+        .probeVisibility = {probeVisibility[0].IsValid(), probeVisibility[1].IsValid()}});
     if (reconstruction.prepared) {
         pipeline.AddPass<RayReflectionReconstructionPass>(state, rayShared.reflectionReconstructionShader, false);
         pipeline.AddPass<RayReflectionReconstructionPass>(state, rayShared.reflectionReconstructionShader, true);
     }
 }
 
-void BuildRayDebugPipeline(RenderPipeline& pipeline, RenderViewResources& view,
-    CommonRenderResources& shared, ResourceManager& resources, std::string_view outputName)
-{
-    auto& rayView = RayTracingView(view);
-    auto& rayShared = RayTracingShared(shared);
-    auto& state = rayView.debug;
-    using Kind = RenderGraphResourceKind;
-    RenderGraphResourceDesc texture;
-    texture.kind = Kind::Texture;
-    texture.width = state.width;
-    texture.height = state.height;
-    texture.external = false;
-    texture.transient = false;
-    texture.allowAliasing = false;
-    pipeline.DeclareTexture(resname::RAY_DEBUG_RESULT, state.output, texture);
-    if (state.gpu.instanceCount) {
-        DeclareRaySceneBuffers(pipeline, resources, state.gpu, {resname::RAY_SCENE_TLAS, resname::RAY_HIT_RECORDS, {},
-            resname::RAY_READ_BUFFER_PREFIX});
-    }
-    pipeline.AddPass<RayDebugPass>(state.gpu, state.constants, rayShared.debugShader, !state.scene.diagnostics.empty());
-    pipeline.AddPass<RayDebugCopyPass>(std::string(outputName), shared.copyColorShader, shared.postprocPSO);
-}
 } // namespace fbzz::renderer

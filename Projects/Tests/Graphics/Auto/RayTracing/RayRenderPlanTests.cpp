@@ -7,6 +7,7 @@
 #include <TestKit/TestKit.hpp>
 #include "../../Fixtures/RayTracingViewExtensions.hpp"
 #include "../../Fixtures/EmptyOwnerFixture.hpp"
+#include "../../Fixtures/RaySceneDeviceFixture.hpp"
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 #include <Graphics/Features/PostProcess/PostProcessResources.hpp>
 #include <Graphics/Features/Geometry/DeferredResources.hpp>
@@ -21,6 +22,9 @@
 #include <Graphics/Features/Pipeline/View/ViewPreparation.hpp>
 #include <Graphics/Features/RayTracing/RayRenderPayloads.hpp>
 #include <Graphics/Features/RayTracing/RayTracingExtensionState.hpp>
+#include <Graphics/Features/RayTracing/PathTracing/PathTracingPipeline.hpp>
+#include <Graphics/Features/RayTracing/Reflection/RayReflectionPipeline.hpp>
+#include <Graphics/Features/RayTracing/Reflection/RayReflectionReconstructionResources.hpp>
 #include <Graphics/Frame/View/OpaqueRenderPlan.hpp>
 #include <Graphics/RHI/Resources/AccelerationStructure.hpp>
 #include <Graphics/RHI/RendererFactory.hpp>
@@ -420,13 +424,13 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
         settings.modeRequest.mode = renderer::RenderMode::HYBRID;
         settings.modeRequest.rayReflection = true;
         renderer::PrepareAdvancedConstants(context, gameView, input);
-        ASSERT_TRUE(renderer::PrepareRayReflectionView(context, gameView, shared,
+        ASSERT_TRUE(renderer::PrepareRayReflectionView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RaySceneDeviceFor(context), context, gameView, shared,
             {renderer::OpaqueRenderPath::DEFERRED}));
         EXPECT_TRUE(context.externalReflectionPlanned);
         renderer::PrepareAdvancedConstants(context, gameView, input, [](renderer::AdvancedGraphicsCB& data) {
             data.probeVolumes[0].intensity = 1;
         });
-        EXPECT_TRUE(renderer::PrepareRayReflectionView(context, gameView, shared,
+        EXPECT_TRUE(renderer::PrepareRayReflectionView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RaySceneDeviceFor(context), context, gameView, shared,
             {renderer::OpaqueRenderPath::DEFERRED}));
         EXPECT_TRUE(renderer::RayTracingView(gameView).reflectionCovered);
 
@@ -437,7 +441,7 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
             context.Lighting().lightData.pointLightCount = condition == 2 ? 1 : 0;
             renderer::EditRayLighting(context.Lighting()).complete = condition != 2;
             renderer::PrepareAdvancedConstants(context, gameView, input);
-            EXPECT_FALSE(renderer::PrepareRayPathView(context, gameView, shared));
+            EXPECT_FALSE(renderer::PrepareRayPathView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RaySceneDeviceFor(context), gameView, shared));
             EXPECT_FALSE(renderer::RayTracingView(gameView).pathPrepared);
             const auto fallback = renderer::PrepareViewRenderPlan(resources, device, settings, gameView, {shared}, {true, RayTracingRenderExtensions()});
             EXPECT_EQ(fallback.effectiveMode, renderer::RenderMode::RASTER);
@@ -447,7 +451,7 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
         context.Lighting().lightData.pointLightCount = 0;
         renderer::EditRayLighting(context.Lighting()).complete = true;
         renderer::PrepareAdvancedConstants(context, gameView, input);
-        EXPECT_TRUE(renderer::PrepareRayPathView(context, gameView, shared));
+        EXPECT_TRUE(renderer::PrepareRayPathView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RaySceneDeviceFor(context), gameView, shared));
         EXPECT_EQ(renderer::RayTracingView(gameView).path.history.GetSampleCount(), 0u);
         EXPECT_EQ(renderer::RayTracingView(gameView).path.constantsData.resetHistory, 1u);
         // 完全な Ray テーブルが切り詰められたラスタ入力を置き換え、本番グラフ経由で t3 と t5 を転送する。
@@ -500,9 +504,9 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
         }
         EXPECT_EQ(renderer::RayTracingView(sceneView).path.history.GetSampleCount(), 0u);
         renderer::EditRayLighting(context.Lighting()).lights[1].unsupportedFlags = renderer::RAY_LIGHT_UNSUPPORTED_COOKIE;
-        EXPECT_FALSE(renderer::PrepareRayPathView(context, gameView, shared));
+        EXPECT_FALSE(renderer::PrepareRayPathView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RaySceneDeviceFor(context), gameView, shared));
         renderer::EditRayLighting(context.Lighting()).lights[1].unsupportedFlags = 0;
-        EXPECT_TRUE(renderer::PrepareRayPathView(context, gameView, shared));
+        EXPECT_TRUE(renderer::PrepareRayPathView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RaySceneDeviceFor(context), gameView, shared));
         const auto advancedConstants = gameView.advancedGraphicsCB;
         gameView.advancedGraphicsCB = {};
         input.weatherWetness = 0.5f;
@@ -725,15 +729,15 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
             settings.volumetricLight.enabled = false;
             settings.modeRequest.pathProfile = renderer::PathTracingProfile::REFERENCE;
             settings.plan.viewMode = renderer::ViewMode::RayHitDistance;
-            EXPECT_FALSE(renderer::PrepareRayDebugView(context, viewA, shared));
+            EXPECT_FALSE(renderer::PrepareRayDebugView(renderer::ViewCore{context}, context.settings.plan, renderer_test::RaySceneDeviceFor(context), viewA, shared));
             settings.plan.viewMode = renderer::ViewMode::Lit;
             settings.modeRequest.mode = renderer::RenderMode::HYBRID;
             settings.modeRequest.rayReflection = true;
-            EXPECT_FALSE(renderer::PrepareRayReflectionView(context, viewA, shared,
+            EXPECT_FALSE(renderer::PrepareRayReflectionView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RaySceneDeviceFor(context), context, viewA, shared,
                 {renderer::OpaqueRenderPath::DEFERRED}));
-            EXPECT_FALSE(renderer::PrepareRayReflectionReconstruction(context, viewA, shared));
+            EXPECT_FALSE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, viewA, shared));
             settings.modeRequest.mode = renderer::RenderMode::PATH_TRACING;
-            EXPECT_FALSE(renderer::PrepareRayPathView(context, viewA, shared));
+            EXPECT_FALSE(renderer::PrepareRayPathView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RaySceneDeviceFor(context), viewA, shared));
             EXPECT_EQ(renderer::RayTracingShared(shared).geometry.BottomLevelCount(), 0u);
             EXPECT_FALSE(renderer::RayTracingView(viewA).debug.output.IsValid());
             EXPECT_FALSE(renderer::RayTracingView(viewA).debug.constants.IsValid());
@@ -817,11 +821,11 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
             ASSERT_TRUE(renderer::RayTracingView(viewA).path.history.Commit(1));
             pathScene->snapshotSerial += 1;
             settings.postProcess.exposure += 1.0f;
-            ASSERT_TRUE(renderer::PrepareRayPathView(context, viewA, shared));
+            ASSERT_TRUE(renderer::PrepareRayPathView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RaySceneDeviceFor(context), viewA, shared));
             EXPECT_EQ(renderer::RayTracingView(viewA).path.history.GetSampleCount(), 2u);
             EXPECT_EQ(renderer::RayTracingView(viewA).path.constantsData.resetHistory, 0u);
             camera.m_position.x += 1.0f;
-            ASSERT_TRUE(renderer::PrepareRayPathView(context, viewA, shared));
+            ASSERT_TRUE(renderer::PrepareRayPathView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RaySceneDeviceFor(context), viewA, shared));
             EXPECT_EQ(renderer::RayTracingView(viewA).path.history.GetSampleCount(), 0u);
             EXPECT_EQ(renderer::RayTracingView(viewA).path.constantsData.resetHistory, 1u);
             ASSERT_TRUE(rendering.PrepareView(viewA, device, outputA, settings));

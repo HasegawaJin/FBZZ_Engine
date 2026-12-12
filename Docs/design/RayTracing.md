@@ -68,6 +68,7 @@ RayTracing / PathTracing は開発保留中の実験機能である。削除は�
 - 登録: `scene::RegisterRayTracingRenderExtensions()` を、ホストが起動時に呼ぶ (EditorLauncher の main、`StandaloneProjectModule::OnInit`)。テストは RT を使うものだけが登録する (`Tests/Graphics/Fixtures/RayTracingViewExtensions.hpp`、`Tests/Engine/Fixtures/RayTracingRenderExtensions.hpp`)。登録の有無の振る舞いは `GraphicsQualityLifetimeTests`・`RayRenderPlanTests`・`RaySkinningTests` が確かめる。
 - 通常パスへの結果: 合成などが読むのは、ブラックボードのキー (`RayTracingBlackboardKeys.hpp`) と、RT の名前を持たない汎用の計画値 `externalReflectionResolvePlanned` (旧 `hybridReflectionResolveActive`) だけにする。RT 専用の計画値は RT の名前を持たない中立名へ改名済み (`externalReflectionPlanned` `externalReflectionReconstructionPrepared` は RenderScreenSpaceState、`dedicatedViewActive` は RenderViewLayout。旧 `rayReflectionPlanned` `rayReflectionReconstructionPrepared` `rayPathViewActive`)。残っていた `RenderRayTracingState` は無くした (`RenderViewInputs` の基底ではない)。`rayPathLightingSupported` は天候の事実として `RenderEnvironmentState::weatherAltersSurfaces` (濡れ・水たまりがあれば true。向きが逆) に、`rayPathPlanned` は `RayTracingViewState::pathPrepared` と同じ値の二重管理だったので消し、`rayHitLightingSupported` は読み手が無かったので計算ごと消した。RT のパス (`RayReflectionPass` `RayReflectionReconstructionPass` `RayPathTracePass` `RayGameReconstructionPass` `RayDebugPass`) は `RenderPassWith` で書き、読む部品は各パスの `Inputs` に型で宣言する。
 - RT のデバイス機能 (加速構造の生成・構築) は `IRayTracingDevice` に切り出した。
+- 入力全体 (`RenderViewInputs&`) を受けるのはフック (`RayTracingRenderExtension.cpp`) だけ。フックは入力からシーン単位の準備の窓口 (`RaySceneDevice`) と効果の計画の部品 (`RayViewParts`) を取り出して渡す。層の分け方は `Docs/design/graphics-library.md` の 8.11。
 - 形は `Docs/design/graphics-library.md` の「拡張点 (IRenderExtension)」に従う。
 
 ## 現在の実装と設計の接続点
@@ -1340,7 +1341,11 @@ Projects/Graphics/include/Graphics/
   Pipeline/ViewResolutionPlan.hpp
   Pipeline/ScalabilityController.hpp
   Pipeline/SceneReconstruction.hpp
-  Features/RayTracing/RayTracingPipeline.hpp
+  Features/RayTracing/RayViewParts.hpp
+  Features/RayTracing/RayDebugPipeline.hpp
+  Features/RayTracing/RayProjectScene.hpp
+  Features/RayTracing/Reflection/RayReflectionPipeline.hpp
+  Features/RayTracing/PathTracing/PathTracingPipeline.hpp
 Projects/Graphics/src/
   Features/RayTracing/RaySceneBuilder.cpp
   Features/RayTracing/Scene/RayGeometryCache.cpp
@@ -1348,7 +1353,10 @@ Projects/Graphics/src/
   Pipeline/ViewResolutionPlan.cpp
   Pipeline/ScalabilityController.cpp
   Pipeline/SceneReconstruction.cpp
-  Features/RayTracing/RayTracingPipeline.cpp
+  Features/RayTracing/RayDebugPipeline.cpp
+  Features/RayTracing/Reflection/RayReflectionPipeline.cpp
+  Features/RayTracing/PathTracing/PathTracingPipeline.cpp
+  Features/RayTracing/Passes/RayPathOutputPasses.cpp
   Passes/RayTracing/AccelerationStructureBuildPass.cpp
   Features/RayTracing/Passes/RayDebugPass.cpp
   Passes/RayTracing/RayShadowPass.cpp

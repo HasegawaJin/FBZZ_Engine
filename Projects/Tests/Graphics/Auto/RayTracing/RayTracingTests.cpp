@@ -13,7 +13,9 @@
 #include <Graphics/RHI/Shaders/ShaderPathResolver.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
-#include <Graphics/Features/RayTracing/RayTracingPipeline.hpp>
+#include <Graphics/Features/RayTracing/RayDebugPipeline.hpp>
+#include <Graphics/Features/RayTracing/RayProjectScene.hpp>
+#include <Graphics/Features/RayTracing/Reflection/RayReflectionPipeline.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
@@ -36,6 +38,7 @@
 #include <vector>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
+#include "../../Fixtures/RaySceneDeviceFixture.hpp"
 
 namespace fbzz::tests {
 namespace {
@@ -413,19 +416,19 @@ TEST_F(RayTracingTest, ReusesGeometryAcrossSnapshotsViewsAndSceneGenerations)
     renderer::RenderViewInputs context{{}, {device, resources, camera, settings, {}, ~0u}};
     renderer::RayGeometryCache cache;
     BeginFrame();
-    const auto disabled = cache.Prepare(scene, context);
+    const auto disabled = cache.Prepare(scene, renderer_test::RaySceneDeviceFor(context));
     EXPECT_FALSE(disabled.ready);
     EXPECT_FALSE(disabled.topLevel.IsValid());
     EXPECT_FALSE(disabled.hitRecords.IsValid());
     EXPECT_FALSE(disabled.surfaceMaterials.IsValid());
     EXPECT_EQ(cache.BottomLevelCount(), 0u);
     context.experimentalFeaturesEnabled = true;
-    const auto first = cache.Prepare(scene, context);
+    const auto first = cache.Prepare(scene, renderer_test::RaySceneDeviceFor(context));
     ASSERT_TRUE(first.ready);
     EXPECT_EQ(first.builtBottomLevels, 1u);
     EXPECT_TRUE(first.builtTopLevel);
     ++scene.snapshotSerial;
-    const auto reused = cache.Prepare(scene, context);
+    const auto reused = cache.Prepare(scene, renderer_test::RaySceneDeviceFor(context));
     EXPECT_EQ(reused.topLevel, first.topLevel);
     EXPECT_EQ(reused.hitRecords, first.hitRecords);
     EXPECT_EQ(reused.surfaceMaterials, first.surfaceMaterials);
@@ -433,7 +436,7 @@ TEST_F(RayTracingTest, ReusesGeometryAcrossSnapshotsViewsAndSceneGenerations)
     EXPECT_FALSE(reused.builtTopLevel);
     scene.instances[0].surface.standardSurfaceSupported = true;
     scene.instances[0].surface.emission = {3, 2, 1};
-    const auto materialChanged = cache.Prepare(scene, context);
+    const auto materialChanged = cache.Prepare(scene, renderer_test::RaySceneDeviceFor(context));
     ASSERT_TRUE(materialChanged.ready);
     EXPECT_EQ(materialChanged.topLevel, first.topLevel);
     EXPECT_EQ(materialChanged.hitRecords, first.hitRecords);
@@ -441,26 +444,26 @@ TEST_F(RayTracingTest, ReusesGeometryAcrossSnapshotsViewsAndSceneGenerations)
     EXPECT_EQ(materialChanged.builtBottomLevels, 0u);
     EXPECT_FALSE(materialChanged.builtTopLevel);
     scene.layerMask = 1;
-    const auto otherView = cache.Prepare(scene, context);
+    const auto otherView = cache.Prepare(scene, renderer_test::RaySceneDeviceFor(context));
     ASSERT_TRUE(otherView.ready);
     EXPECT_NE(otherView.topLevel, first.topLevel);
     EXPECT_EQ(otherView.builtBottomLevels, 0u);
     scene.sceneGeneration = 43;
     scene.instances[0].objectId.sceneGeneration = 43;
-    const auto otherScene = cache.Prepare(scene, context);
+    const auto otherScene = cache.Prepare(scene, renderer_test::RaySceneDeviceFor(context));
     ASSERT_TRUE(otherScene.ready);
     EXPECT_NE(otherScene.topLevel, otherView.topLevel);
     EXPECT_EQ(cache.BottomLevelCount(), 1u);
     scene.instances[0].world.m[2][3] = 2;
-    const auto moved = cache.Prepare(scene, context);
+    const auto moved = cache.Prepare(scene, renderer_test::RaySceneDeviceFor(context));
     EXPECT_TRUE(moved.ready && moved.builtTopLevel);
     EXPECT_EQ(moved.builtBottomLevels, 0u);
     EXPECT_EQ(moved.hitRecords, otherScene.hitRecords);
     EXPECT_EQ(moved.surfaceMaterials, otherScene.surfaceMaterials);
     resources.Update(buffer, vertices, sizeof(vertices));
-    EXPECT_FALSE(cache.Prepare(scene, context).ready);
+    EXPECT_FALSE(cache.Prepare(scene, renderer_test::RaySceneDeviceFor(context)).ready);
     geometry.key.vertexContentVersion = resources.Get(buffer)->GetContentVersion();
-    const auto updated = cache.Prepare(scene, context);
+    const auto updated = cache.Prepare(scene, renderer_test::RaySceneDeviceFor(context));
     ASSERT_TRUE(updated.ready);
     EXPECT_EQ(updated.builtBottomLevels, 1u);
     EXPECT_NE(updated.hitRecords, moved.hitRecords);
@@ -487,17 +490,17 @@ TEST_F(RayTracingTest, ReusesImmutableTablesIndependentlyAcrossRigidMotionAndOwn
     context.experimentalFeaturesEnabled = true;
     renderer::RayGeometryCache cache;
     BeginFrame();
-    const auto first = cache.Prepare(scene, context);
+    const auto first = cache.Prepare(scene, renderer_test::RaySceneDeviceFor(context));
     ASSERT_TRUE(first.ready);
     scene.instances[0].world.m[0][3] = 1;
-    const auto moved = cache.Prepare(scene, context);
+    const auto moved = cache.Prepare(scene, renderer_test::RaySceneDeviceFor(context));
     ASSERT_TRUE(moved.ready && moved.builtTopLevel);
     EXPECT_EQ(moved.builtBottomLevels, 0u);
     EXPECT_EQ(moved.hitRecords, first.hitRecords);
     EXPECT_EQ(moved.surfaceMaterials, first.surfaceMaterials);
     EXPECT_EQ(resources.Get(first.topLevel), nullptr);
     ++scene.instances[0].objectId.generation;
-    const auto identity = cache.Prepare(scene, context);
+    const auto identity = cache.Prepare(scene, renderer_test::RaySceneDeviceFor(context));
     ASSERT_TRUE(identity.ready);
     EXPECT_FALSE(identity.builtTopLevel);
     EXPECT_EQ(identity.topLevel, moved.topLevel);
@@ -505,7 +508,7 @@ TEST_F(RayTracingTest, ReusesImmutableTablesIndependentlyAcrossRigidMotionAndOwn
     EXPECT_EQ(identity.surfaceMaterials, moved.surfaceMaterials);
     EXPECT_EQ(resources.Get(moved.hitRecords), nullptr);
     scene.instances[0].surface.baseColor.x = 0.25f;
-    const auto material = cache.Prepare(scene, context);
+    const auto material = cache.Prepare(scene, renderer_test::RaySceneDeviceFor(context));
     ASSERT_TRUE(material.ready);
     EXPECT_FALSE(material.builtTopLevel);
     EXPECT_EQ(material.topLevel, identity.topLevel);
@@ -514,13 +517,13 @@ TEST_F(RayTracingTest, ReusesImmutableTablesIndependentlyAcrossRigidMotionAndOwn
     EXPECT_EQ(resources.Get(identity.surfaceMaterials), nullptr);
     scene.instances[0].world.m[1][3] = 1;
     scene.instances[0].surface.baseColor.y = 0.5f;
-    const auto movedMaterial = cache.Prepare(scene, context);
+    const auto movedMaterial = cache.Prepare(scene, renderer_test::RaySceneDeviceFor(context));
     ASSERT_TRUE(movedMaterial.ready && movedMaterial.builtTopLevel);
     EXPECT_EQ(movedMaterial.hitRecords, material.hitRecords);
     EXPECT_NE(movedMaterial.surfaceMaterials, material.surfaceMaterials);
     scene.instances[0].world.m[2][3] = 1;
     ++scene.instances[0].objectId.generation;
-    const auto movedIdentity = cache.Prepare(scene, context);
+    const auto movedIdentity = cache.Prepare(scene, renderer_test::RaySceneDeviceFor(context));
     ASSERT_TRUE(movedIdentity.ready && movedIdentity.builtTopLevel);
     EXPECT_NE(movedIdentity.hitRecords, movedMaterial.hitRecords);
     EXPECT_EQ(movedIdentity.surfaceMaterials, movedMaterial.surfaceMaterials);
@@ -543,34 +546,34 @@ TEST_F(RayTracingTest, ReleasedTablesAndManagerResetCannotReuseStaleHandlesAcros
     context.experimentalFeaturesEnabled = true;
     renderer::RayGeometryCache cache;
     BeginFrame();
-    const auto viewA = cache.Prepare(scene, context);
+    const auto viewA = cache.Prepare(scene, renderer_test::RaySceneDeviceFor(context));
     ASSERT_TRUE(viewA.ready);
     scene.layerMask = 2;
-    const auto viewB = cache.Prepare(scene, context);
+    const auto viewB = cache.Prepare(scene, renderer_test::RaySceneDeviceFor(context));
     ASSERT_TRUE(viewB.ready);
     EXPECT_NE(viewA.topLevel, viewB.topLevel);
     scene.layerMask = 1;
     resources.Release(viewA.hitRecords);
-    const auto newHit = cache.Prepare(scene, context);
+    const auto newHit = cache.Prepare(scene, renderer_test::RaySceneDeviceFor(context));
     ASSERT_TRUE(newHit.ready);
     EXPECT_FALSE(newHit.builtTopLevel);
     EXPECT_EQ(newHit.topLevel, viewA.topLevel);
     EXPECT_NE(newHit.hitRecords, viewA.hitRecords);
     EXPECT_EQ(newHit.surfaceMaterials, viewA.surfaceMaterials);
     resources.Release(newHit.surfaceMaterials);
-    const auto newSurface = cache.Prepare(scene, context);
+    const auto newSurface = cache.Prepare(scene, renderer_test::RaySceneDeviceFor(context));
     ASSERT_TRUE(newSurface.ready);
     EXPECT_FALSE(newSurface.builtTopLevel);
     EXPECT_EQ(newSurface.topLevel, newHit.topLevel);
     EXPECT_EQ(newSurface.hitRecords, newHit.hitRecords);
     EXPECT_NE(newSurface.surfaceMaterials, newHit.surfaceMaterials);
     resources.Release(newSurface.topLevel);
-    const auto newTop = cache.Prepare(scene, context);
+    const auto newTop = cache.Prepare(scene, renderer_test::RaySceneDeviceFor(context));
     ASSERT_TRUE(newTop.ready && newTop.builtTopLevel);
     EXPECT_EQ(newTop.hitRecords, newSurface.hitRecords);
     EXPECT_EQ(newTop.surfaceMaterials, newSurface.surfaceMaterials);
     scene.layerMask = 2;
-    const auto otherView = cache.Prepare(scene, context);
+    const auto otherView = cache.Prepare(scene, renderer_test::RaySceneDeviceFor(context));
     ASSERT_TRUE(otherView.ready);
     EXPECT_FALSE(otherView.builtTopLevel);
     EXPECT_EQ(otherView.topLevel, viewB.topLevel);
@@ -583,11 +586,11 @@ TEST_F(RayTracingTest, ReleasedTablesAndManagerResetCannotReuseStaleHandlesAcros
     const auto replacement = resources.Buffers().CreateVertex(vertices, sizeof(vertices), sizeof(math::Vector3));
     ASSERT_TRUE(replacement);
     BeginFrame();
-    const auto stale = cache.Prepare(scene, context);
+    const auto stale = cache.Prepare(scene, renderer_test::RaySceneDeviceFor(context));
     EXPECT_FALSE(stale.ready);
     EXPECT_FALSE(stale.topLevel || stale.hitRecords || stale.surfaceMaterials);
     scene = MakeCacheScene(replacement);
-    const auto reset = cache.Prepare(scene, context);
+    const auto reset = cache.Prepare(scene, renderer_test::RaySceneDeviceFor(context));
     ASSERT_TRUE(reset.ready && reset.builtTopLevel);
     EXPECT_EQ(reset.builtBottomLevels, 1u);
     EXPECT_NE(reset.topLevel, newTop.topLevel);
@@ -612,7 +615,7 @@ TEST_F(RayTracingTest, FailedTlasRebuildDoesNotRetireReusedImmutableTablesOrPubl
     context.experimentalFeaturesEnabled = true;
     renderer::RayGeometryCache cache;
     BeginFrame();
-    const auto first = cache.Prepare(scene, context);
+    const auto first = cache.Prepare(scene, renderer_test::RaySceneDeviceFor(context));
     ASSERT_TRUE(first.ready);
     scene.instances[0].world.m[0][3] = 1;
     const auto collectLiveResources = [&]() {
@@ -632,7 +635,7 @@ TEST_F(RayTracingTest, FailedTlasRebuildDoesNotRetireReusedImmutableTablesOrPubl
         scene.instances[0].objectId.generation = 7 + (changeHit ? 1u : 0u);
         scene.instances[0].surface.baseColor.x = changeHit ? 1.0f : 0.25f;
         device.BeginComputeBatch();
-        const auto failed = cache.Prepare(scene, context);
+        const auto failed = cache.Prepare(scene, renderer_test::RaySceneDeviceFor(context));
         device.EndComputeBatch();
         EXPECT_FALSE(failed.ready);
         EXPECT_FALSE(failed.topLevel || failed.hitRecords || failed.surfaceMaterials);
@@ -641,7 +644,7 @@ TEST_F(RayTracingTest, FailedTlasRebuildDoesNotRetireReusedImmutableTablesOrPubl
         EXPECT_NE(resources.Get(first.hitRecords), nullptr);
         EXPECT_NE(resources.Get(first.surfaceMaterials), nullptr);
     }
-    const auto recovered = cache.Prepare(scene, context);
+    const auto recovered = cache.Prepare(scene, renderer_test::RaySceneDeviceFor(context));
     ASSERT_TRUE(recovered.ready && recovered.builtTopLevel);
     EXPECT_NE(recovered.topLevel, first.topLevel);
     EXPECT_NE(recovered.hitRecords, first.hitRecords);
@@ -725,7 +728,7 @@ TEST_F(RayTracingTest, SameHandleTextureReplacementRejectsStaleContentAndUpdates
         return result;
     };
     BeginFrame();
-    const auto first = cache.Prepare(scene, context);
+    const auto first = cache.Prepare(scene, renderer_test::RaySceneDeviceFor(context));
     ASSERT_TRUE(first.ready);
     EXPECT_EQ(first.readTextures, (std::vector{texture}));
     const auto before = readSurface(first);
@@ -738,10 +741,10 @@ TEST_F(RayTracingTest, SameHandleTextureReplacementRejectsStaleContentAndUpdates
     EXPECT_EQ(resources.Get(replacement), nullptr);
     EXPECT_GT(resources.Get(texture)->GetContentVersion(), firstVersion);
     BeginFrame();
-    EXPECT_FALSE(cache.Prepare(scene, context).ready);
+    EXPECT_FALSE(cache.Prepare(scene, renderer_test::RaySceneDeviceFor(context)).ready);
     EXPECT_NE(resources.Get(first.topLevel), nullptr);
     material.textures[0].contentVersion = resources.Get(texture)->GetContentVersion();
-    const auto updated = cache.Prepare(scene, context);
+    const auto updated = cache.Prepare(scene, renderer_test::RaySceneDeviceFor(context));
     ASSERT_TRUE(updated.ready);
     EXPECT_EQ(updated.topLevel, first.topLevel);
     EXPECT_EQ(updated.hitRecords, first.hitRecords);
@@ -816,7 +819,7 @@ TEST_F(RayTracingTest, DisplaysCameraIntersectionsAndReadsActualTransformedTrian
     context.frameStamp = 1;
     const auto render = [&]() {
         BeginFrame();
-        EXPECT_TRUE(renderer::PrepareRayDebugView(context, view, shared));
+        EXPECT_TRUE(renderer::PrepareRayDebugView(renderer::ViewCore{context}, context.settings.plan, renderer_test::RaySceneDeviceFor(context), view, shared));
         renderer::RenderPipeline pipeline;
         renderer::RenderGraphResourceDesc output;
         output.external = true;
@@ -927,7 +930,7 @@ TEST_F(RayTracingTest, BuildsCurrentGpuDeformationAndRejectsStaleContentAcrossFr
     item.EditGeometry().deformedContentVersion = resources.Get(output)->GetContentVersion();
     EXPECT_EQ(item.Geometry().deformedContentVersion, 1u);
     const auto initialScene = renderer::BuildRayScene(source);
-    const auto initial = cache.Prepare(initialScene, context);
+    const auto initial = cache.Prepare(initialScene, renderer_test::RaySceneDeviceFor(context));
     ASSERT_TRUE(initial.ready);
     const auto descriptor = resources.Get(output)->GetBindlessSrvIndex();
     const auto firstHit = Trace(initial.topLevel, {{{0, 0, 0}}});
@@ -936,11 +939,11 @@ TEST_F(RayTracingTest, BuildsCurrentGpuDeformationAndRejectsStaleContentAcrossFr
     BeginFrame();
     context.frameStamp = 2;
     deform(math::Matrix4::Translate({0, 0, 2}));
-    EXPECT_FALSE(cache.Prepare(initialScene, context).ready);
+    EXPECT_FALSE(cache.Prepare(initialScene, renderer_test::RaySceneDeviceFor(context)).ready);
     item.EditGeometry().deformedContentVersion = resources.Get(output)->GetContentVersion();
     EXPECT_EQ(item.Geometry().deformedContentVersion, 2u);
     EXPECT_EQ(resources.Get(output)->GetBindlessSrvIndex(), descriptor);
-    const auto changed = cache.Prepare(renderer::BuildRayScene(source), context);
+    const auto changed = cache.Prepare(renderer::BuildRayScene(source), renderer_test::RaySceneDeviceFor(context));
     ASSERT_TRUE(changed.ready);
     EXPECT_NE(changed.topLevel, initial.topLevel);
     EXPECT_EQ(changed.builtBottomLevels, 1u);
@@ -990,7 +993,7 @@ TEST_F(RayTracingTest, ReflectionPreparationRejectsIncompleteSurfaceLightingAndR
     renderer::EditRayLighting(context.Lighting()).complete = true;
     const renderer::OpaqueRenderPlan deferred{renderer::OpaqueRenderPath::DEFERRED};
     BeginFrame();
-    const auto prepare = [&]() { return renderer::PrepareRayReflectionView(context, view, shared, deferred); };
+    const auto prepare = [&]() { return renderer::PrepareRayReflectionView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RaySceneDeviceFor(context), context, view, shared, deferred); };
     ASSERT_TRUE(prepare());
     EXPECT_TRUE(context.externalReflectionPlanned && renderer::RayTracingView(view).reflectionCovered);
     const auto originalTop = renderer::RayTracingView(view).reflection.gpu.topLevel;
@@ -1024,7 +1027,7 @@ TEST_F(RayTracingTest, ReflectionPreparationRejectsIncompleteSurfaceLightingAndR
     settings.froxelFog.enabled = true;
     EXPECT_FALSE(prepare());
     settings.froxelFog.enabled = false;
-    EXPECT_FALSE(renderer::PrepareRayReflectionView(context, view, shared,
+    EXPECT_FALSE(renderer::PrepareRayReflectionView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RaySceneDeviceFor(context), context, view, shared,
         {renderer::OpaqueRenderPath::FORWARD_DEPTH_NORMAL}));
     ASSERT_TRUE(prepare());
     EXPECT_EQ(renderer::RayTracingView(view).reflection.gpu.topLevel, originalTop);
@@ -1059,10 +1062,10 @@ TEST_F(RayTracingTest, DisabledAndEmptyDebugViewsDoNotBuildAccelerationStructure
     context.renderInputs = source;
     context.width = context.height = 1;
     BeginFrame();
-    EXPECT_FALSE(renderer::PrepareRayDebugView(context, view, shared));
+    EXPECT_FALSE(renderer::PrepareRayDebugView(renderer::ViewCore{context}, context.settings.plan, renderer_test::RaySceneDeviceFor(context), view, shared));
     EXPECT_FALSE(renderer::RayTracingShared(shared).debugShader.IsValid());
     EXPECT_EQ(renderer::RayTracingShared(shared).geometry.BottomLevelCount(), 0u);
-    const auto empty = renderer::RayTracingShared(shared).geometry.Prepare(renderer::BuildRayScene(*source), context);
+    const auto empty = renderer::RayTracingShared(shared).geometry.Prepare(renderer::BuildRayScene(*source), renderer_test::RaySceneDeviceFor(context));
     EXPECT_TRUE(empty.ready);
     EXPECT_EQ(empty.instanceCount, 0u);
     EXPECT_FALSE(empty.topLevel.IsValid());
@@ -1085,14 +1088,23 @@ TEST_F(RayTracingTest, ProjectQueryDistinguishesNotRequestedDisabledAndEmpty)
     BeginFrame();
 
     using Status = renderer::ProjectRayQueryStatus;
-    EXPECT_EQ(renderer::PrepareProjectRayQueryScene(context, shared, false).status, Status::NOT_REQUESTED);
-    EXPECT_EQ(renderer::PrepareProjectRayQueryScene(context, shared, true).status, Status::DISABLED);
+    // プロジェクトの照会はシーン単位の準備なので、ビューの入力からはシーン入力とレイヤーだけを渡す。
+    const auto prepareProjectScene = [&](bool requested) {
+        return renderer::PrepareProjectRayQueryScene(renderer_test::RaySceneDeviceFor(context),
+            renderer::RayTracingShared(shared).geometry, context.renderInputs.get(), context.cullingMask, requested);
+    };
+    const auto needsRaySceneInputs = [&]() {
+        return renderer::NeedsRaySceneInputs(context.experimentalFeaturesEnabled, settings.modeRequest, settings.plan,
+            context.info.GetCapabilities());
+    };
+    EXPECT_EQ(prepareProjectScene(false).status, Status::NOT_REQUESTED);
+    EXPECT_EQ(prepareProjectScene(true).status, Status::DISABLED);
 
     context.experimentalFeaturesEnabled = true;
-    EXPECT_FALSE(renderer::NeedsRaySceneInputs(context));
+    EXPECT_FALSE(needsRaySceneInputs());
     settings.plan.projectRayQueryInputs = true;
-    EXPECT_TRUE(renderer::NeedsRaySceneInputs(context));
-    const auto empty = renderer::PrepareProjectRayQueryScene(context, shared, true);
+    EXPECT_TRUE(needsRaySceneInputs());
+    const auto empty = prepareProjectScene(true);
     EXPECT_EQ(empty.status, Status::READY);
     EXPECT_EQ(empty.gpu.instanceCount, 0u);
     EXPECT_FALSE(empty.gpu.topLevel.IsValid());
@@ -1166,7 +1178,8 @@ TEST_F(RayTracingTest, ProjectQueryReadsOffscreenSurfaceAndRejectsCutoutCandidat
     context.renderInputs = source;
     BeginFrame();
 
-    const auto scene = renderer::PrepareProjectRayQueryScene(context, shared, true);
+    const auto scene = renderer::PrepareProjectRayQueryScene(renderer_test::RaySceneDeviceFor(context),
+        renderer::RayTracingShared(shared).geometry, context.renderInputs.get(), context.cullingMask, true);
     ASSERT_EQ(scene.status, renderer::ProjectRayQueryStatus::READY);
     ASSERT_EQ(scene.gpu.instanceCount, objectIds.size());
     ASSERT_TRUE(scene.coverageComplete);

@@ -49,8 +49,7 @@ const FEATURES_VIEW_INPUTS_ALLOWED = [
     { prefix: 'Projects/Graphics/include/Graphics/Features/Pipeline/View/', reason: '組み立て側の宣言 (BuildViewPipeline・ViewPreparation・IRenderExtension のフック)。' },
     { prefix: 'Projects/Graphics/src/Features/Pipeline/RenderPipeline.cpp', reason: 'パスの登録と実行。IRenderPass の契約 (Setup・IsEnabled・Execute) を入力全体で呼び、計画の省略を判断し、資源の登録簿を埋める。' },
     { prefix: 'Projects/Graphics/include/Graphics/Features/Pipeline/RenderPipeline.hpp', reason: 'RenderPipeline と、IRenderPass の契約で入力を受ける LambdaPass の宣言。' },
-    { prefix: 'Projects/Graphics/src/Features/RayTracing/', reason: '開発保留中のレイトレーシング。拡張 (RayTracingRenderExtension) として隔離し、部品への移行は段 6 で行う。' },
-    { prefix: 'Projects/Graphics/include/Graphics/Features/RayTracing/', reason: '開発保留中のレイトレーシングの宣言。段 6 で部品へ移す。' },
+    { prefix: 'Projects/Graphics/src/Features/RayTracing/RayTracingRenderExtension.cpp', reason: 'RayTracing の IRenderExtension のフック (組み立て側)。入力全体から効果の計画の部品 (RayViewParts) とシーン単位の準備の窓口 (RaySceneDevice) を取り出し、計画値を書き、専用ビューの中間資源を申告する。部品を受ける関数はこのファイルの外に置く。' },
 ];
 
 /**
@@ -59,8 +58,8 @@ const FEATURES_VIEW_INPUTS_ALLOWED = [
  * @note テスト (Projects/Tests/) は観測用のパスを手早く足すために使ってよいので、規則の対象外。
  */
 const RAW_PASS_ALLOWED = [
-    { prefix: 'Projects/Graphics/include/Graphics/Features/Pipeline/RenderPipeline.hpp', reason: 'LambdaPass と AddRawPass の定義そのもの (テストと移行待ちの RayTracing が使う)。' },
-    { prefix: 'Projects/Graphics/src/Features/RayTracing/', reason: '開発保留中のレイトレーシング (パストレースの色と解決、BLAS・TLAS の構築)。段 6 で型付きのパスへ移し、移したらこの行を消す。' },
+    { prefix: 'Projects/Graphics/include/Graphics/Features/Pipeline/RenderPipeline.hpp', reason: 'LambdaPass と AddRawPass の定義そのもの (テストと、RT-1 までの BLAS・TLAS の構築が使う)。' },
+    { prefix: 'Projects/Graphics/src/Features/RayTracing/Scene/RayGeometryCache.cpp', reason: 'BLAS・TLAS の構築の 2 か所 (準備グラフ)。RT-1 で構築を描画グラフのパスに置き換えるので、それまで残す。置き換えたらこの行を消す。' },
 ];
 
 const INCLUDE_PATTERN = /^[ \t]*#[ \t]*include[ \t]+[<"]([^>"]*RenderViewInputs\.hpp)[>"]/;
@@ -172,7 +171,7 @@ export function LintGraphicsPassInputs(repoPath, source) {
     }
     for (const v of FindFeaturesViewInputsReferences(repoPath, source)) {
         findings.push(Finding('error', 'features-view-inputs-param', v,
-            'A Features function must not take the whole RenderViewInputs. Take the parts it reads (ViewCore, a base part such as RenderWaterState, a settings section, an owner) or a bundle (ViewVisibility, GeometryDrawParts). Callers with the whole input pass ViewCore{ctx}, ReadPart<T>(ctx) or PartReader{ctx}. Only the assembly (Pipeline/View, RenderPipeline) and RayTracing are listed in graphicsPassInputs.mjs'));
+            'A Features function must not take the whole RenderViewInputs. Take the parts it reads (ViewCore, a base part such as RenderWaterState, a settings section, an owner) or a bundle (ViewVisibility, GeometryDrawParts). Callers with the whole input pass ViewCore{ctx}, ReadPart<T>(ctx) or PartReader{ctx}. Only the assembly (Pipeline/View, RenderPipeline) and the RayTracing extension hooks are listed in graphicsPassInputs.mjs'));
     }
     for (const v of FindDirectRenderPasses(repoPath, source)) {
         findings.push(Finding('error', 'pass-direct-irenderpass', v,

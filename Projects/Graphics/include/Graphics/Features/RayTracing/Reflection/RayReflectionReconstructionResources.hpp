@@ -12,7 +12,8 @@
 #include <vector>
 
 namespace fbzz::renderer {
-struct RenderViewInputs;
+struct RayViewParts;
+struct RenderScreenSpaceState;
 struct RenderViewResources;
 struct CommonRenderResources;
 
@@ -106,8 +107,13 @@ struct RayReflectionReconstructionViewResources {
     bool temporalSucceeded = false; ///< 現在フレームの時間再構成が成功したか。
 };
 
+/// @brief 反射の時間・空間の再構成に使う面・履歴・出力と定数を準備し、履歴を使い回せるかを決める。
+/// @param[in] parts 効果の計画が読む部品 (解像度・カメラ・ジッター・照明と環境・Hybrid の品質・パスの上書き)。
+/// @param[in,out] screenSpace 計画値の書き込み先。再構成を準備できたか (externalReflectionReconstructionPrepared) を書く。
+/// @param[in,out] view このビューの資源。RT のビュー別の状態と、拡張グラフィックスの定数バッファ (b8) とその写しを読む。
+/// @param[in,out] shared 共有資源。再構成のシェーダーを一度だけ読み込んで持つ。
 /// @return false は再構成だけを無効化し、同フレームの生 Reflection を維持する。
 /// @note 実験 RT のセッション許可なしでは専用 shader / GPU 資源を生成せず false。
-[[nodiscard]] FBZZ_GRAPHICS_API bool PrepareRayReflectionReconstruction(RenderViewInputs& context,
-    RenderViewResources& view, CommonRenderResources& shared);
+[[nodiscard]] FBZZ_GRAPHICS_API bool PrepareRayReflectionReconstruction(const RayViewParts& parts,
+    RenderScreenSpaceState& screenSpace, RenderViewResources& view, CommonRenderResources& shared);
 } // namespace fbzz::renderer

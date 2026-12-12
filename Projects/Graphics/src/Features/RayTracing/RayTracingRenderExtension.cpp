@@ -11,7 +11,12 @@
 #include <Graphics/Features/RayTracing/RayRenderPlanResolver.hpp>
 #include <Graphics/Features/RayTracing/RayTracingExtensionId.hpp>
 #include <Graphics/Features/RayTracing/RayTracingExtensionState.hpp>
-#include <Graphics/Features/RayTracing/RayTracingPipeline.hpp>
+#include <Graphics/Features/RayTracing/RayDebugPipeline.hpp>
+#include <Graphics/Features/RayTracing/RayViewParts.hpp>
+#include <Graphics/Features/RayTracing/PathTracing/PathTracingPipeline.hpp>
+#include <Graphics/Features/RayTracing/Reflection/RayReflectionPipeline.hpp>
+#include <Graphics/Frame/Passes/PartReader.hpp>
+#include "../Pipeline/View/ViewTransients.hpp"
 #include <Graphics/Frame/View/RenderMode.hpp>
 #include <Graphics/Frame/View/RenderSettings.hpp>
 
@@ -39,9 +44,14 @@ public:
 
     void PrepareView(RenderViewInputs& context, RenderViewResources& view, CommonRenderResources& shared) override
     {
-        m_build.debugReady = PrepareRayDebugView(context, view, shared);
-        m_build.reflectionReady = PrepareRayReflectionView(context, view, shared, view.renderPlan.rasterPlan);
-        m_build.pathReady = PrepareRayPathView(context, view, shared);
+        // 効果の計画が読む部品と、シーン単位の準備 (加速構造の構築) の窓口を、入力全体から 1 回だけ取り出す。
+        // 構築のグラフは、まだこのビューの記録の途中で入れ子に実行する (RT-1 で描画グラフのパスへ移す)。
+        const RayViewParts parts{PartReader{context}};
+        const RaySceneDevice device{ViewCore{context},
+            [&context](RenderPipeline& graph, bool measureGpu) { return graph.ExecuteNested(context, measureGpu); }};
+        m_build.debugReady = PrepareRayDebugView(parts.core, parts.plan, device, view, shared);
+        m_build.reflectionReady = PrepareRayReflectionView(parts, device, context, view, shared, view.renderPlan.rasterPlan);
+        m_build.pathReady = PrepareRayPathView(parts, device, view, shared);
     }
 
     [[nodiscard]] bool ResolveRenderMode(const RenderPlanInputs& inputs, const RenderModeRequest& request,
@@ -77,7 +87,11 @@ public:
         CommonRenderResources& shared, const ViewPipelineExtensions& extensions) override
     {
         if (m_build.pathReady && view.renderPlan.effectiveMode == RenderMode::PATH_TRACING) {
-            BuildRayPathViewPipeline(pipeline, context, view, shared, extensions);
+            // パストレースの専用ビューを組む。中間資源 (HDR・ブルームなど) の申告は、通常経路と同じ関数を使う。
+            const RayViewParts parts{PartReader{context}};
+            const bool upscale = BeginRayPathView(pipeline, parts, context, context, view, extensions);
+            view_pipeline_detail::DeclareViewTransients(pipeline, context, view, false);
+            BuildRayPathViewPipeline(pipeline, parts, view, shared, extensions, upscale);
             return true;
         }
 
@@ -90,7 +104,7 @@ public:
         CommonRenderResources& shared) override
     {
         if (context.externalReflectionPlanned) {
-            BuildRayReflectionPipeline(pipeline, view, shared, context);
+            BuildRayReflectionPipeline(pipeline, RayViewParts{PartReader{context}}, context, view, shared);
         }
     }
 

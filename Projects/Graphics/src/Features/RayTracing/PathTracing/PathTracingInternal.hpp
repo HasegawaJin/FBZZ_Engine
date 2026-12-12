@@ -31,6 +31,11 @@
 
 namespace fbzz::renderer::path_tracing_detail {
 
-bool PrepareGameResources(const RenderViewInputs& context, RenderViewResources& view, CommonRenderResources& shared);
+/// @brief Game プロファイルの再構成の資源を揃え、履歴を使い回せるかを決める。
+/// @param[in] core ビューの共通部分 (資源・カメラ・解像度・シーン入力・フレーム番号)。
+/// @param[in,out] view このビューの資源。RT のビュー別の状態と GBuffer を持つ。
+/// @param[in,out] shared 共有資源。再構成のシェーダーを一度だけ読み込んで持つ。
+/// @return 再構成の資源がすべて束縛できるなら true。
+bool PrepareGameResources(const ViewCore& core, RenderViewResources& view, CommonRenderResources& shared);
 
 } // namespace fbzz::renderer::path_tracing_detail

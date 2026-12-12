@@ -20,7 +20,7 @@
 #include <Engine/Application.hpp>
 #include <Engine/Core/Platform/DeveloperMode.hpp>
 #include <Engine/Rendering/DebugViewSettings.hpp>
-#include <Graphics/Features/RayTracing/RayTracingPipeline.hpp>
+#include <Graphics/Features/RayTracing/RayDebugPipeline.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/Frame/View/RenderSettings.hpp>
 #include <Engine/Scene/Scene.hpp>

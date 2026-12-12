@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-01
 #include <Graphics/Features/RayTracing/Reflection/RayReflectionReconstructionResources.hpp>
+#include <Graphics/Features/RayTracing/RayViewParts.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Features/RayTracing/RayTracingExtensionState.hpp>
@@ -13,7 +14,6 @@
 #include <bit>
 #include <limits>
 #include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
-#include <Graphics/Frame/Passes/PassPartSource.hpp>
 
 namespace fbzz::renderer {
 namespace {
@@ -63,11 +63,11 @@ struct ReconstructionConstantsInput {
     bool cameraMotion = false; ///< カメラの姿勢が前フレームから変わったか。
 };
 /// 再構成の通し (時間・空間) をユーザー設定が無効にしているかを返す。
-/// @param[in] context 描画文脈。
+/// @param[in] graph パス単位の上書き。
 /// @return どちらかのパスが無効化されていれば true。
-bool IsReconstructionPassDisabled(const RenderViewInputs& context)
+bool IsReconstructionPassDisabled(const RenderGraphSettings& graph)
 {
-    for (const auto& override : context.settings.graph.passOverrides) {
+    for (const auto& override : graph.passOverrides) {
         if (!override.enabled && (override.name == passname::RAY_REFLECTION_TEMPORAL || override.name == passname::RAY_REFLECTION_SPATIAL)) {
             return true;
         }
@@ -75,15 +75,15 @@ bool IsReconstructionPassDisabled(const RenderViewInputs& context)
     return false;
 }
 /// 生の反射トレースの解像度を求める。
-/// @param[in] context 描画文脈。
+/// @param[in] layout ビューの内部解像度。
 /// @param[in] resolutionDivisor 反射トレースの解像度の除数。
 /// @return 解像度まわりの値。
-ReconstructionExtent MakeReconstructionExtent(const RenderViewInputs& context, uint32_t resolutionDivisor)
+ReconstructionExtent MakeReconstructionExtent(const RenderViewLayout& layout, uint32_t resolutionDivisor)
 {
     ReconstructionExtent extent;
     extent.halfResolution = resolutionDivisor == 2;
-    extent.traceWidth = extent.halfResolution ? context.width / 2 + context.width % 2 : context.width;
-    extent.traceHeight = extent.halfResolution ? context.height / 2 + context.height % 2 : context.height;
+    extent.traceWidth = extent.halfResolution ? layout.width / 2 + layout.width % 2 : layout.width;
+    extent.traceHeight = extent.halfResolution ? layout.height / 2 + layout.height % 2 : layout.height;
     extent.tracePixelCount = static_cast<uint64_t>(extent.traceWidth) * extent.traceHeight;
     return extent;
 }
@@ -127,12 +127,13 @@ bool IsReconstructionStorageReady(ResourceManager& resources, const RayReflectio
         && resources.Get(state.output);
 }
 /// 解像度が変わったか資源が欠けたときに、面・履歴・出力を作り直す。
-/// @param[in,out] context 描画文脈。
+/// @param[in,out] resources 資源の管理器。
+/// @param[in] layout ビューの内部解像度。
 /// @param[in,out] state 再構成のビュー別資源。
 /// @param[in] pixelCount シーン解像度の画素数。
-void RecreateReconstructionStorage(RenderViewInputs& context, RayReflectionReconstructionViewResources& state, uint64_t pixelCount)
+void RecreateReconstructionStorage(ResourceManager& resources, const RenderViewLayout& layout,
+    RayReflectionReconstructionViewResources& state, uint64_t pixelCount)
 {
-    auto& resources = context.resources;
     ReleaseReconstructionStorage(resources, state);
     state.historyValid = false;
     state.surfaceReadIndex = 0;
@@ -144,9 +145,9 @@ void RecreateReconstructionStorage(RenderViewInputs& context, RayReflectionRecon
     for (auto& history : state.histories) {
         history = resources.Buffers().CreateRWStructured(nullptr, count, sizeof(RayReflectionHistoryRecord));
     }
-    state.output = resources.RenderTargets().CreateComputeTexture(context.width, context.height);
-    state.width = context.width;
-    state.height = context.height;
+    state.output = resources.RenderTargets().CreateComputeTexture(layout.width, layout.height);
+    state.width = layout.width;
+    state.height = layout.height;
 }
 /// 面・履歴・出力・定数バッファがシェーダーから読み書きできる状態かを返す。
 bool IsReconstructionStorageBound(ResourceManager& resources, const RayReflectionReconstructionViewResources& state, uint64_t pixelCount)
@@ -161,21 +162,23 @@ bool IsReconstructionStorageBound(ResourceManager& resources, const RayReflectio
 }
 /// 内容キーの先頭部分 (シーン版・カメラ・品質・解像度) を足す。
 /// @param[in,out] key 内容キー。
-/// @param[in] context 描画文脈。
+/// @param[in] parts 効果の計画が読む部品 (資源・カメラ・解像度・描画を許すレイヤー・Hybrid の品質)。
 /// @param[in] reflection 反射のビュー別資源。
 /// @param[in] extent 解像度まわりの値。
-void AppendSceneAndQualityKey(std::vector<uint32_t>& key, const RenderViewInputs& context,
+void AppendSceneAndQualityKey(std::vector<uint32_t>& key, const RayViewParts& parts,
     const RayReflectionViewResources& reflection, const ReconstructionExtent& extent)
 {
-    const auto& quality = context.settings.hybridQuality;
-    const auto& camera = context.camera;
+    const auto& quality = parts.hybridQuality;
+    const auto& camera = parts.core.GetCamera();
+    const auto& layout = parts.core.Layout();
+    auto& resources = parts.core.Resources();
     AppendVersion(key, reflection.scene.sceneGeneration);
     AppendVersion(key, reflection.pathScene.contentRevision);
-    AppendVersion(key, context.resources.Shaders().Version());
-    AppendEpoch(key, context.resources.Lifetime().CurrentEpoch());
-    key.push_back(context.width);
-    key.push_back(context.height);
-    key.push_back(context.cullingMask);
+    AppendVersion(key, resources.Shaders().Version());
+    AppendEpoch(key, resources.Lifetime().CurrentEpoch());
+    key.push_back(layout.width);
+    key.push_back(layout.height);
+    key.push_back(parts.core.CullingMask());
     for (float value : {camera.m_fovY, camera.m_aspect, camera.m_near, camera.m_far, camera.m_orthoHeight}) {
         AppendFloat(key, value);
     }
@@ -205,20 +208,22 @@ std::vector<uint32_t> MakeCameraPoseKey(const Camera& camera)
 }
 /// 環境 (キューブ・IBL・定数環境) の内容をキーへ足し、版が分からない入力があれば knownContent を下ろす。
 /// @param[in,out] key 内容キー。
-/// @param[in,out] context 描画文脈。IBL の公開記録を参照する。
-/// @param[in] view ビュー資源。
+/// @param[in] parts 効果の計画が読む部品 (資源・IBL とその公開記録・空の持ち主の BRDF の表・環境光の色)。
+/// @param[in] view ビュー資源。拡張グラフィックスの定数バッファ (b8) とその写し。
 /// @param[in] reflection 反射のビュー別資源。
 /// @param[in,out] knownContent 内容が検証できなければ false にする。
-void AppendEnvironmentKey(std::vector<uint32_t>& key, RenderViewInputs& context, const RenderViewResources& view,
+void AppendEnvironmentKey(std::vector<uint32_t>& key, const RayViewParts& parts, const RenderViewResources& view,
     const RayReflectionViewResources& reflection, bool& knownContent)
 {
-    auto& resources = context.resources;
+    auto& resources = parts.core.Resources();
+    const auto& environment = parts.environment;
+    const auto iblBrdfLut = parts.core.Owner<SkyResources>().iblBrdfLut;
     AppendTexture(key, reflection.environment, resources, knownContent);
     const bool rasterEnvironmentUsed = !reflection.environment.IsValid()
         && !reflection.constantEnvironmentKnown;
-    const bool iblBound = resources.Get(ReadPart<RenderViewResources>(context).advancedGraphicsCB)
-        && resources.Get(context.iblIrradiance) && resources.Get(context.iblPrefilter)
-        && resources.Get(ReadPart<SkyResources>(context).iblBrdfLut);
+    const bool iblBound = resources.Get(view.advancedGraphicsCB)
+        && resources.Get(environment.iblIrradiance) && resources.Get(environment.iblPrefilter)
+        && resources.Get(iblBrdfLut);
     if (rasterEnvironmentUsed && iblBound && !view.advancedGraphicsSnapshotValid) {
         knownContent = false;
     }
@@ -227,17 +232,17 @@ void AppendEnvironmentKey(std::vector<uint32_t>& key, RenderViewInputs& context,
     key.push_back(rasterEnvironmentUsed ? 1u : 0u);
     key.push_back(iblUsed ? 1u : 0u);
     if (iblUsed) {
-        AppendTexture(key, context.iblIrradiance, resources, knownContent, &context.iblIrradiancePublication);
-        AppendTexture(key, context.iblPrefilter, resources, knownContent, &context.iblPrefilterPublication);
-        AppendTexture(key, ReadPart<SkyResources>(context).iblBrdfLut, resources, knownContent);
+        AppendTexture(key, environment.iblIrradiance, resources, knownContent, &environment.iblIrradiancePublication);
+        AppendTexture(key, environment.iblPrefilter, resources, knownContent, &environment.iblPrefilterPublication);
+        AppendTexture(key, iblBrdfLut, resources, knownContent);
         for (float value : {view.advancedGraphicsSnapshot.iblIntensity, view.advancedGraphicsSnapshot.iblDiffuseScale,
             view.advancedGraphicsSnapshot.iblSpecularScale}) {
             AppendFloat(key, value);
         }
         key.push_back(static_cast<uint32_t>(view.advancedGraphicsSnapshot.iblMaxMipLevel));
     } else if (rasterEnvironmentUsed) {
-        for (float value : {context.Lighting().lightData.ambientColor.x, context.Lighting().lightData.ambientColor.y,
-            context.Lighting().lightData.ambientColor.z}) {
+        const auto& ambient = parts.core.PassInputs().Lighting().lightData.ambientColor;
+        for (float value : {ambient.x, ambient.y, ambient.z}) {
             AppendFloat(key, value);
         }
     }
@@ -249,24 +254,25 @@ void AppendEnvironmentKey(std::vector<uint32_t>& key, RenderViewInputs& context,
 }
 /// 拡散間接光 (放射照度・ライトプローブ) の内容をキーへ足し、版が分からない入力があれば knownContent を下ろす。
 /// @param[in,out] key 内容キー。
-/// @param[in,out] context 描画文脈。
-/// @param[in] view ビュー資源。
+/// @param[in] parts 効果の計画が読む部品 (資源・IBL の放射照度とその公開記録・ライトプローブ)。
+/// @param[in] view ビュー資源。拡張グラフィックスの定数バッファ (b8) とその写し。
 /// @param[in] reflection 反射のビュー別資源。
 /// @param[in,out] knownContent 内容が検証できなければ false にする。
-void AppendDiffuseIndirectKey(std::vector<uint32_t>& key, RenderViewInputs& context, const RenderViewResources& view,
+void AppendDiffuseIndirectKey(std::vector<uint32_t>& key, const RayViewParts& parts, const RenderViewResources& view,
     const RayReflectionViewResources& reflection, bool& knownContent)
 {
-    auto& resources = context.resources;
+    auto& resources = parts.core.Resources();
+    const auto& environment = parts.environment;
     const bool diffuseIndirect = reflection.diffuseIndirectEnabled;
     key.push_back(diffuseIndirect ? 1u : 0u);
     if (!diffuseIndirect) {
         return;
     }
-    if (!view.advancedGraphicsSnapshotValid || !resources.Get(ReadPart<RenderViewResources>(context).advancedGraphicsCB)
-        || !resources.Get(context.iblIrradiance)) {
+    if (!view.advancedGraphicsSnapshotValid || !resources.Get(view.advancedGraphicsCB)
+        || !resources.Get(environment.iblIrradiance)) {
         knownContent = false;
     }
-    AppendTexture(key, context.iblIrradiance, resources, knownContent, &context.iblIrradiancePublication);
+    AppendTexture(key, environment.iblIrradiance, resources, knownContent, &environment.iblIrradiancePublication);
     AppendFloat(key, view.advancedGraphicsSnapshot.iblIntensity);
     AppendFloat(key, view.advancedGraphicsSnapshot.iblDiffuseScale);
     for (uint32_t slot = 0; slot < 2; ++slot) {
@@ -276,10 +282,10 @@ void AppendDiffuseIndirectKey(std::vector<uint32_t>& key, RenderViewInputs& cont
         if (!active) {
             continue;
         }
-        if (!resources.Get(context.lightProbeSH[slot])) {
+        if (!resources.Get(environment.lightProbeSH[slot])) {
             knownContent = false;
         }
-        AppendTexture(key, context.lightProbeSH[slot], resources, knownContent);
+        AppendTexture(key, environment.lightProbeSH[slot], resources, knownContent);
         for (float value : {probe.boxMin.x, probe.boxMin.y, probe.boxMin.z, probe.intensity,
             probe.invSize.x, probe.invSize.y, probe.invSize.z, probe.fade, probe.normalBias}) {
             AppendFloat(key, value);
@@ -291,14 +297,16 @@ void AppendDiffuseIndirectKey(std::vector<uint32_t>& key, RenderViewInputs& cont
 }
 /// CPU 側の再構成定数を現在のカメラ・品質・履歴判定から埋める。
 /// @param[in,out] state 再構成のビュー別資源。constantsData へ書く。
-/// @param[in] context 描画文脈。
+/// @param[in] parts 効果の計画が読む部品 (解像度・ジッター・カメラの近面と遠面・Hybrid の品質)。
 /// @param[in] reflection 反射のビュー別資源。
 /// @param[in] input カメラ基底・解像度・履歴判定の結果。
 /// @param[in] hasGBuffer 現フレームの GBuffer が使えるか。
-void FillReconstructionConstants(RayReflectionReconstructionViewResources& state, const RenderViewInputs& context,
+void FillReconstructionConstants(RayReflectionReconstructionViewResources& state, const RayViewParts& parts,
     const RayReflectionViewResources& reflection, const ReconstructionConstantsInput& input, bool hasGBuffer)
 {
-    const auto& quality = context.settings.hybridQuality;
+    const auto& quality = parts.hybridQuality;
+    const auto& layout = parts.core.Layout();
+    const auto& camera = parts.core.GetCamera();
     const auto& basis = input.basis;
     auto& constants = state.constantsData;
     constants = {};
@@ -307,8 +315,8 @@ void FillReconstructionConstants(RayReflectionReconstructionViewResources& state
     constants.cameraRight = basis.cameraRight;
     constants.cameraUp = basis.cameraUp;
     constants.cameraForward = basis.cameraForward;
-    constants.width = context.width;
-    constants.height = context.height;
+    constants.width = layout.width;
+    constants.height = layout.height;
     constants.traceWidth = input.extent.traceWidth;
     constants.traceHeight = input.extent.traceHeight;
     constants.resolutionDivisor = reflection.resolutionDivisor;
@@ -323,13 +331,13 @@ void FillReconstructionConstants(RayReflectionReconstructionViewResources& state
     constants.constantEnvironmentRadiance = {reflection.constantEnvironmentRadiance.x,
         reflection.constantEnvironmentRadiance.y, reflection.constantEnvironmentRadiance.z,
         reflection.constantEnvironmentKnown ? 1.0f : 0.0f};
-    constants.nearDistance = context.camera.m_near;
-    constants.farDistance = context.camera.m_far;
+    constants.nearDistance = camera.m_near;
+    constants.farDistance = camera.m_far;
     constants.cameraMotion = input.cameraMotion ? 1u : 0u;
     constants.previousJitterX = state.previousJitterX;
     constants.previousJitterY = state.previousJitterY;
-    constants.currentJitterX = context.taaJitterNdcX;
-    constants.currentJitterY = context.taaJitterNdcY;
+    constants.currentJitterX = layout.taaJitterNdcX;
+    constants.currentJitterY = layout.taaJitterNdcY;
     constants.hasGBuffer = hasGBuffer ? 1u : 0u;
 }
 /// 再構成の作業領域 (面・履歴・半解像度) の大きさが品質設定の上限に収まるかを返す。
@@ -350,25 +358,29 @@ bool EnsureReconstructionShader(ResourceManager& resources, RayTracingSharedStat
 }
 } /// @note anonymous namespace
 
-bool PrepareRayReflectionReconstruction(RenderViewInputs& context, RenderViewResources& view,
-    CommonRenderResources& shared)
+bool PrepareRayReflectionReconstruction(const RayViewParts& parts, RenderScreenSpaceState& screenSpace,
+    RenderViewResources& view, CommonRenderResources& shared)
 {
+    // 反射の生の結果を、時間方向 (前フレームの履歴) と空間方向 (近傍) でならす再構成の準備。
+    // 内容キーが前フレームと同じで、フレームが連続しているときだけ履歴を使い、それ以外は履歴を捨てて始め直す。
     auto& rayView = RayTracingView(view);
     auto& rayShared = RayTracingShared(shared);
     auto& state = rayView.reflection.reconstruction;
-    auto& resources = context.resources;
+    auto& resources = parts.core.Resources();
+    const auto& layout = parts.core.Layout();
+    const auto& frame = parts.core.PassInputs();
     state.prepared = state.rawSucceeded = state.temporalSucceeded = false;
-    context.externalReflectionReconstructionPrepared = false;
+    screenSpace.externalReflectionReconstructionPrepared = false;
     const auto reject = [&]() { state.historyValid = false; return false; };
-    if (!context.experimentalFeaturesEnabled || IsReconstructionPassDisabled(context)) {
+    if (!frame.experimentalFeaturesEnabled || IsReconstructionPassDisabled(parts.graph)) {
         return reject();
     }
-    const uint64_t pixelCount = static_cast<uint64_t>(context.width) * context.height;
+    const uint64_t pixelCount = static_cast<uint64_t>(layout.width) * layout.height;
     if (!pixelCount || pixelCount > std::numeric_limits<uint32_t>::max()) {
         return reject();
     }
-    const auto& quality = context.settings.hybridQuality;
-    const auto extent = MakeReconstructionExtent(context, rayView.reflection.resolutionDivisor);
+    const auto& quality = parts.hybridQuality;
+    const auto extent = MakeReconstructionExtent(layout, rayView.reflection.resolutionDivisor);
     if (!IsWorkingSetWithinBudget(quality, pixelCount, extent)) {
         ReleaseReconstructionStorage(resources, state);
         state.width = state.height = state.surfaceReadIndex = 0;
@@ -381,9 +393,9 @@ bool PrepareRayReflectionReconstruction(RenderViewInputs& context, RenderViewRes
     if (!EnsureReconstructionShader(resources, rayShared)) {
         return reject();
     }
-    const bool resize = state.width != context.width || state.height != context.height;
+    const bool resize = state.width != layout.width || state.height != layout.height;
     if (resize || !IsReconstructionStorageReady(resources, state, pixelCount)) {
-        RecreateReconstructionStorage(context, state, pixelCount);
+        RecreateReconstructionStorage(resources, layout, state, pixelCount);
     }
     const auto* currentConstants = resources.Get(state.constants);
     if (!currentConstants || currentConstants->GetSize() < sizeof(RayReflectionReconstructionConstants)) {
@@ -394,19 +406,19 @@ bool PrepareRayReflectionReconstruction(RenderViewInputs& context, RenderViewRes
         return reject();
     }
     ReconstructionConstantsInput input;
-    if (!MakeRayDebugCameraConstants(context.camera, input.basis)) {
+    if (!MakeRayDebugCameraConstants(parts.core.GetCamera(), input.basis)) {
         return reject();
     }
     input.extent = extent;
     std::vector<uint32_t> key;
-    AppendSceneAndQualityKey(key, context, rayView.reflection, extent);
-    std::vector<uint32_t> cameraKey = MakeCameraPoseKey(context.camera);
+    AppendSceneAndQualityKey(key, parts, rayView.reflection, extent);
+    std::vector<uint32_t> cameraKey = MakeCameraPoseKey(parts.core.GetCamera());
     // Object/geometry/light/optical changes remain exact whole-history resets; camera pose alone may use proven terminal correspondence.
     bool knownContent = true;
-    AppendEnvironmentKey(key, context, view, rayView.reflection, knownContent);
-    AppendDiffuseIndirectKey(key, context, view, rayView.reflection, knownContent);
+    AppendEnvironmentKey(key, parts, view, rayView.reflection, knownContent);
+    AppendDiffuseIndirectKey(key, parts, view, rayView.reflection, knownContent);
     // GI consumes irradiance/probes independently of the actual environment; unversioned writable providers reject history unless an immutable publication proves their content.
-    const bool uninterrupted = context.frameStamp > state.lastFrameStamp && context.frameStamp - state.lastFrameStamp == 1;
+    const bool uninterrupted = frame.frameStamp > state.lastFrameStamp && frame.frameStamp - state.lastFrameStamp == 1;
     input.cameraMotion = state.cameraKey != cameraKey;
     const bool cameraCut = state.historyValid && input.cameraMotion
         && math::Vector3::Dot(input.basis.cameraForward.XYZ(), state.committedCamera.cameraForward.XYZ()) <= 0;
@@ -414,9 +426,9 @@ bool PrepareRayReflectionReconstruction(RenderViewInputs& context, RenderViewRes
     input.knownContent = knownContent;
     state.contentKey = std::move(key);
     state.cameraKey = std::move(cameraKey);
-    FillReconstructionConstants(state, context, rayView.reflection, input, resources.Get(view.gbuffer) != nullptr);
+    FillReconstructionConstants(state, parts, rayView.reflection, input, resources.Get(view.gbuffer) != nullptr);
     state.prepared = true;
-    context.externalReflectionReconstructionPrepared = true;
+    screenSpace.externalReflectionReconstructionPrepared = true;
     return true;
 }
 } // namespace fbzz::renderer

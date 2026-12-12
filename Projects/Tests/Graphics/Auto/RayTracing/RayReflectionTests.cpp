@@ -7,7 +7,8 @@
 #include <TestKit/TestKit.hpp>
 #include <Graphics/Features/RayTracing/RayRenderPayloads.hpp>
 #include <Graphics/Features/RayTracing/RayTracingExtensionState.hpp>
-#include <Graphics/Features/RayTracing/RayTracingPipeline.hpp>
+#include <Graphics/Features/RayTracing/Reflection/RayReflectionPipeline.hpp>
+#include <Graphics/Features/RayTracing/Reflection/RayReflectionReconstructionResources.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Graphics/RHI/Resources/Buffers/IBuffer.hpp>
@@ -488,7 +489,7 @@ protected:
             context.renderInputs = std::move(inputs);
         }
         if (testCase.reconstructionEnabled) {
-            const bool prepared = renderer::PrepareRayReflectionReconstruction(context, view, shared);
+            const bool prepared = renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared);
             EXPECT_TRUE(prepared);
             if (!prepared) {
                 return {};
@@ -573,7 +574,7 @@ protected:
             screenDescription.transient = screenDescription.allowAliasing = false;
             pipeline.DeclareTexture("SSRResult", resources.RenderTargets().GetColorTexture(screenReflection, 0), screenDescription);
         }
-        renderer::BuildRayReflectionPipeline(pipeline, view, shared, context);
+        renderer::BuildRayReflectionPipeline(pipeline, renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared);
         pipeline.Blackboard().Set(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED, testCase.reflectionSsrEnabled);
         pipeline.SetOutputs({"RayReflectionResult"});
         EXPECT_TRUE(pipeline.Execute(context, outputs));
@@ -754,7 +755,7 @@ struct Surface {
             if (testCase.rejectedDispatch != RejectedDispatch::CLOSED_FRAME) {
                 pipeline.BeginBuild();
                 pipeline.DeclareTarget("GBuffer", gbuffer, imported);
-                renderer::BuildRayReflectionPipeline(pipeline, view, shared, context);
+                renderer::BuildRayReflectionPipeline(pipeline, renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared);
                 pipeline.SetOutputs({"RayReflectionResult"});
                 EXPECT_TRUE(pipeline.Execute(context, outputs));
                 EXPECT_FALSE(pipeline.Blackboard().Value(fbzz::renderer::bbkey::RAY_REFLECTION_DISPATCHED));

@@ -9,7 +9,7 @@
 #include <Graphics/Api.hpp>
 #include <Graphics/Features/RayTracing/PathTracing/RayPathTraceResources.hpp>
 #include <Graphics/Features/RayTracing/RayTracingExtensionId.hpp>
-#include <Graphics/Features/RayTracing/RayTracingPipeline.hpp>
+#include <Graphics/Features/RayTracing/RayDebugPipeline.hpp>
 #include <Graphics/Features/RayTracing/Reflection/RayReflectionResources.hpp>
 #include <Graphics/Features/RayTracing/Scene/RayGeometryCache.hpp>
 

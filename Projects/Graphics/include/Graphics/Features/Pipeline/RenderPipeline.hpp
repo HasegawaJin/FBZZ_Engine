@@ -271,6 +271,13 @@ public:
     FBZZ_GRAPHICS_API bool Execute(RenderViewInputs& ctx, RenderPassOutputs& out, RenderPassCapture* capture = nullptr,
                  const GpuViewRecording* gpuView = nullptr);
 
+    /// @brief 記録中のビューの途中で、このグラフを入れ子で実行する。ビューの資源の登録簿と統計は汚さない。
+    /// @param[in,out] ctx 記録中のビューの入力。登録簿 (resourceRegistry) は実行の前の中身へ戻す。
+    /// @param[in] measureGpu true ならビューの GPU 計測の区間 (ctx.gpuScopes) で各パスを囲む。
+    /// @return Execute が成功したら true。
+    /// @note 使うのは加速構造の構築 (RayGeometryCache) だけ。構築を描画グラフのパスへ移したら (RT-1) 消す。
+    FBZZ_GRAPHICS_API bool ExecuteNested(RenderViewInputs& ctx, bool measureGpu);
+
     const GpuProfilerViewMetadata& LastGpuProfilerView() const { return m_lastGpuProfilerView; }
 
     /// @brief パス間で受け渡す値のブラックボード。BeginBuild で空になり、Execute の間にパスが読み書きする。

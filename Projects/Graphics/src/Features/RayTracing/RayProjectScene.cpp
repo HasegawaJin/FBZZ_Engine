@@ -2,24 +2,16 @@
 /// @brief   プロジェクト (ゲーム側) が使うレイクエリ用のシーン資源の準備・登録・コンピュート呼び出しへの束縛。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
-#include <Graphics/Features/RayTracing/RayTracingPipeline.hpp>
-#include <Graphics/Features/RayTracing/RayRenderPayloads.hpp>
-#include <Graphics/Features/RayTracing/RayTracingExtensionState.hpp>
-#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
-#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
+#include <Graphics/Features/RayTracing/RayProjectScene.hpp>
+#include <Graphics/Features/RayTracing/RayDebugPipeline.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
-#include <Graphics/Features/RayTracing/Passes/RayDebugPass.hpp>
-#include <Graphics/Features/RayTracing/Passes/RayReflectionPass.hpp>
-#include <Graphics/Features/RayTracing/Passes/RayReflectionReconstructionPass.hpp>
-#include <Graphics/Frame/View/OpaqueRenderPlan.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
-#include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/Resources/Buffers/IStructuredBuffer.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
-#include <Graphics/Features/RayTracing/RayResourceNames.hpp>
-#include <Graphics/Frame/View/RenderPassNames.hpp>
 #include <algorithm>
-#include <cmath>
+#include <cstddef>
+#include <string>
 #include "RayGraphDeclarations.hpp"
 
 namespace fbzz::renderer {
@@ -32,51 +24,56 @@ constexpr auto PROJECT_BUFFER_PREFIX = "ProjectRayBuffer";
 constexpr auto PROJECT_TEXTURE_PREFIX = "ProjectRayTexture";
 }
 
-bool NeedsRaySceneInputs(const RenderViewInputs& context)
+bool NeedsRaySceneInputs(bool experimentalFeaturesEnabled, const RenderModeRequest& modeRequest,
+    const RenderPlanSettings& plan, const GraphicsCapabilities& capabilities)
 {
-    if (!context.experimentalFeaturesEnabled) {
+    // 実験機能の許可が無いセッションでは、レイ用の入力を一切集めない。
+    if (!experimentalFeaturesEnabled) {
         return false;
     }
-    if (context.settings.modeRequest.mode != RenderMode::RASTER || IsRayDebugView(context.settings.plan.viewMode)) {
+    // RASTER 以外の描画方式と交差診断の表示は、レイがシーンを読むので必ず集める。
+    if (modeRequest.mode != RenderMode::RASTER || IsRayDebugView(plan.viewMode)) {
         return true;
     }
-    if (!context.settings.plan.projectRayQueryInputs) {
+    // プロジェクトのレイ照会は、要求があり、RayQuery と bindless が使えるデバイスでだけ集める。
+    if (!plan.projectRayQueryInputs) {
         return false;
     }
-    const auto capabilities = context.info.GetCapabilities();
     return capabilities.inlineRayQuery && capabilities.bindless;
 }
 
-ProjectRayQueryScene PrepareProjectRayQueryScene(RenderViewInputs& context, CommonRenderResources& shared, bool requested)
+ProjectRayQueryScene PrepareProjectRayQueryScene(const RaySceneDevice& device, RayGeometryCache& geometry,
+    const RenderInputs* scene, uint32_t layerMask, bool requested)
 {
+    // プロジェクト (ゲーム側) のパスがレイ照会に使う TLAS と表を準備する。ビューのカメラや寸法は読まない。
     ProjectRayQueryScene result;
     if (!requested) {
         return result;
     }
-    const auto capabilities = context.info.GetCapabilities();
-    if (!capabilities.inlineRayQuery || !capabilities.bindless) {
+    if (!device.capabilities.inlineRayQuery || !device.capabilities.bindless) {
         result.status = ProjectRayQueryStatus::UNSUPPORTED;
         return result;
     }
-    if (!context.experimentalFeaturesEnabled) {
+    if (!device.experimentalFeaturesEnabled) {
         result.status = ProjectRayQueryStatus::DISABLED;
         return result;
     }
     result.status = ProjectRayQueryStatus::PREPARATION_FAILED;
-    if (!context.renderInputs) {
+    if (!scene) {
         return result;
     }
 
     // レイヤーだけで対象を絞り、主カメラの視錐台や遮蔽による絞り込みは適用しない。
-    const auto scene = BuildRayScene(*context.renderInputs, {context.cullingMask, true});
-    result.gpu = RayTracingShared(shared).geometry.Prepare(scene, context, RaySceneUse::PROJECT);
+    const auto rayScene = BuildRayScene(*scene, {layerMask, true});
+    result.gpu = geometry.Prepare(rayScene, device, RaySceneUse::PROJECT);
     if (result.gpu.ready) {
         result.status = ProjectRayQueryStatus::READY;
-        const bool readableVertices = std::all_of(scene.geometries.begin(), scene.geometries.end(),
+        // シェーダーは頂点の位置を標準の頂点形式の位置で読むので、それ以外の頂点形式は被覆に数えない。
+        const bool readableVertices = std::all_of(rayScene.geometries.begin(), rayScene.geometries.end(),
             [](const RaySceneGeometry& geometry) {
                 return geometry.key.vertexStride == sizeof(Vertex) && geometry.key.positionOffset == offsetof(Vertex, position);
             });
-        result.coverageComplete = scene.diagnostics.empty() && scene.surfaceDiagnostics.empty() && readableVertices;
+        result.coverageComplete = rayScene.diagnostics.empty() && rayScene.surfaceDiagnostics.empty() && readableVertices;
     }
     return result;
 }

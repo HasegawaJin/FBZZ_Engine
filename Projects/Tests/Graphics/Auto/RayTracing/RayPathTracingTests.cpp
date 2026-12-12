@@ -28,6 +28,7 @@
 #include <memory>
 #include <vector>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
+#include "../../Fixtures/RaySceneDeviceFixture.hpp"
 
 namespace fbzz::tests {
 namespace {
@@ -287,7 +288,7 @@ protected:
         resources.Lifetime().AdvanceFrame();
         device.BeginFrame();
         m_frameOpen = true;
-        m_state.gpu = m_cache.Prepare(m_state.scene, context);
+        m_state.gpu = m_cache.Prepare(m_state.scene, renderer_test::RaySceneDeviceFor(context));
         EXPECT_TRUE(m_state.gpu.ready);
         renderer::RenderPipeline pipeline;
         renderer::RenderGraphResourceDesc imported;

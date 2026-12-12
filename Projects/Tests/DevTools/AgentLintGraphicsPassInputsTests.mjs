@@ -55,13 +55,17 @@ test('parts, comments, rvalue references and files outside Features are not repo
     assert.deepEqual(FindFeaturesViewInputsReferences('Projects/Tests/Graphics/Auto/Example.cpp', 'void Run(const RenderViewInputs& ctx);\n'), []);
 });
 
-test('the assembly and RayTracing may take the whole input', () => {
+test('the assembly and the RayTracing extension hooks may take the whole input', () => {
     const source = 'void Build(RenderViewInputs& ctx);\n';
     assert.deepEqual(FindFeaturesViewInputsReferences('Projects/Graphics/src/Features/Pipeline/View/ViewPipeline.cpp', source), []);
     assert.deepEqual(FindFeaturesViewInputsReferences('Projects/Graphics/include/Graphics/Features/Pipeline/View/IRenderExtension.hpp', source), []);
     assert.deepEqual(FindFeaturesViewInputsReferences('Projects/Graphics/src/Features/Pipeline/RenderPipeline.cpp', source), []);
     assert.deepEqual(FindFeaturesViewInputsReferences('Projects/Graphics/include/Graphics/Features/Pipeline/RenderPipeline.hpp', source), []);
-    assert.deepEqual(FindFeaturesViewInputsReferences('Projects/Graphics/src/Features/RayTracing/RayTracingPipeline.cpp', source), []);
+    assert.deepEqual(FindFeaturesViewInputsReferences('Projects/Graphics/src/Features/RayTracing/RayTracingRenderExtension.cpp', source), []);
+    assert.deepEqual(FindFeaturesViewInputsReferences('Projects/Graphics/src/Features/RayTracing/Reflection/RayReflectionPipeline.cpp', source).map(v => v.line), [1],
+        'RayTracing でも、IRenderExtension のフック以外は部品だけを受ける');
+    assert.deepEqual(FindFeaturesViewInputsReferences('Projects/Graphics/include/Graphics/Features/RayTracing/PathTracing/PathTracingPipeline.hpp', source).map(v => v.line), [1],
+        'RayTracing の宣言も部品だけを受ける');
     assert.deepEqual(FindFeaturesViewInputsReferences('Projects/Graphics/src/Features/Pipeline/Geometry/GeometryPipeline.cpp', source).map(v => v.line), [1],
         'Pipeline の下でも、組み立て (View) と RenderPipeline 以外は許可しない');
 });
@@ -97,10 +101,12 @@ test('a pass registered as a lambda is reported outside tests and the allowlist'
     assert.deepEqual(FindRawPassRegistrations(GRAPHICS_PASS, 'pipeline.AddPass<SelectionOutlinePass>(current, output);\n// AddRawPass(...) は使わない\n'), []);
 });
 
-test('tests, the LambdaPass definition and RayTracing may register lambdas', () => {
+test('tests, the LambdaPass definition and the BLAS/TLAS build may register lambdas', () => {
     const source = 'pipeline.AddRawPass("Observer", {}, {"Output"}, [] {});\n';
     assert.deepEqual(FindRawPassRegistrations('Projects/Tests/Graphics/Auto/Example.cpp', source), []);
-    assert.deepEqual(FindRawPassRegistrations('Projects/Graphics/src/Features/RayTracing/PathTracing/PathTracingPipeline.cpp', source), []);
+    assert.deepEqual(FindRawPassRegistrations('Projects/Graphics/src/Features/RayTracing/Scene/RayGeometryCache.cpp', source), []);
+    assert.deepEqual(FindRawPassRegistrations('Projects/Graphics/src/Features/RayTracing/PathTracing/PathTracingPipeline.cpp', source).map(v => v.line), [1],
+        'パストレースの色と解決は RenderPassWith のパスにしたので、ラムダの登録は許可しない');
     assert.deepEqual(FindRawPassRegistrations('Projects/Graphics/include/Graphics/Features/Pipeline/RenderPipeline.hpp',
         'm_entries.push_back(std::make_unique<LambdaPass>(name, std::move(accesses), fn, allowCulling));\n'), []);
     assert.deepEqual(FindRawPassRegistrations('Projects/Graphics/src/Features/Pipeline/RenderPipeline.cpp', source).map(v => v.line), [1],

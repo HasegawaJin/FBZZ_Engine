@@ -7,6 +7,9 @@
 #include <Graphics/Features/RayTracing/RayRenderPayloads.hpp>
 #include <Graphics/Features/RayTracing/RayTracingExtensionState.hpp>
 #include <Graphics/Features/RayTracing/Reflection/RayReflectionResources.hpp>
+#include <Graphics/Features/RayTracing/Reflection/RayReflectionPipeline.hpp>
+#include <Graphics/Features/RayTracing/Reflection/RayReflectionReconstructionResources.hpp>
+#include "../../Fixtures/RaySceneDeviceFixture.hpp"
 #include <Graphics/RHI/RendererFactory.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
@@ -674,7 +677,7 @@ TEST_F(RayReflectionReconstructionTest, HybridGlassSubsetPreparesTypedGraphAndRe
     const renderer::OpaqueRenderPlan deferred{renderer::OpaqueRenderPath::DEFERRED};
     Begin(Uniform({0, 0, 0, 0}));
     context.frameStamp = m_resources->Lifetime().FrameStamp();
-    ASSERT_TRUE(renderer::PrepareRayReflectionView(context, view, shared, deferred));
+    ASSERT_TRUE(renderer::PrepareRayReflectionView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RaySceneDeviceFor(context), context, view, shared, deferred));
     EXPECT_TRUE(renderer::RayTracingView(view).reflectionCovered);
     EXPECT_TRUE(context.externalReflectionPlanned);
     EXPECT_TRUE(renderer::RayTracingView(view).reflection.reconstruction.prepared);
@@ -687,7 +690,7 @@ TEST_F(RayReflectionReconstructionTest, HybridGlassSubsetPreparesTypedGraphAndRe
     imported.withDepth = imported.external = true;
     imported.transient = imported.allowAliasing = false;
     pipeline.DeclareTarget("GBuffer", gbuffer, imported);
-    renderer::BuildRayReflectionPipeline(pipeline, view, shared, context);
+    renderer::BuildRayReflectionPipeline(pipeline, renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared);
     pipeline.SetOutputs({"RayReflectionResult"});
     ASSERT_TRUE(pipeline.Execute(context, outputs));
     EXPECT_EQ(pipeline.LastReport().profiles.size(), 3u);
@@ -700,14 +703,14 @@ TEST_F(RayReflectionReconstructionTest, HybridGlassSubsetPreparesTypedGraphAndRe
     renderer::RayTracingView(view).reflection.reconstruction.historyValid = true;
     context.externalReflectionPlanned = true;
     m_settings.graph.passOverrides.push_back({"DeferredGBuffer", false});
-    EXPECT_FALSE(renderer::PrepareRayReflectionView(context, view, shared, deferred));
+    EXPECT_FALSE(renderer::PrepareRayReflectionView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RaySceneDeviceFor(context), context, view, shared, deferred));
     EXPECT_FALSE(renderer::RayTracingView(view).reflectionCovered);
     EXPECT_FALSE(context.externalReflectionPlanned);
     EXPECT_FALSE(context.externalReflectionReconstructionPrepared);
     EXPECT_FALSE(renderer::RayTracingView(view).reflection.reconstruction.historyValid);
     EXPECT_FALSE(renderer::RayTracingView(view).reflection.reconstruction.rawSucceeded);
     m_settings.graph.passOverrides.clear();
-    ASSERT_TRUE(renderer::PrepareRayReflectionView(context, view, shared, deferred));
+    ASSERT_TRUE(renderer::PrepareRayReflectionView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RaySceneDeviceFor(context), context, view, shared, deferred));
     EXPECT_TRUE(renderer::RayTracingView(view).reflectionCovered);
     EXPECT_TRUE(context.externalReflectionReconstructionPrepared);
     EXPECT_EQ(renderer::RayTracingView(view).reflection.reconstruction.constantsData.resetHistory, 1u);
@@ -720,7 +723,7 @@ TEST_F(RayReflectionReconstructionTest, HybridGlassSubsetPreparesTypedGraphAndRe
         surface.dielectric.attenuationColor = unsupported == 2 ? math::Vector3{0.5f, 1, 1} : math::Vector3{1, 1, 1};
         renderer::RayTracingView(view).reflection.reconstruction.historyValid = true;
         context.externalReflectionPlanned = true;
-        EXPECT_FALSE(renderer::PrepareRayReflectionView(context, view, shared, deferred));
+        EXPECT_FALSE(renderer::PrepareRayReflectionView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RaySceneDeviceFor(context), context, view, shared, deferred));
         EXPECT_FALSE(renderer::RayTracingView(view).reflectionCovered);
         EXPECT_FALSE(context.externalReflectionPlanned);
         EXPECT_FALSE(renderer::RayTracingView(view).reflection.reconstruction.historyValid);
@@ -1084,7 +1087,7 @@ TEST_F(RayReflectionReconstructionTest, PreparationReusesExactSizedSplitResource
     context.experimentalFeaturesEnabled = true;
     context.width = context.height = kExtent;
     context.frameStamp = 1;
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     auto& state = renderer::RayTracingView(view).reflection.reconstruction;
     const auto surfaces = state.surfaces;
     const auto history = state.histories;
@@ -1108,7 +1111,7 @@ TEST_F(RayReflectionReconstructionTest, PreparationReusesExactSizedSplitResource
     for (const auto& pixel : populated) ExpectColor(pixel, {64, 32, 16, 1});
     state.historyValid = true;
     state.lastFrameStamp = context.frameStamp++;
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     EXPECT_EQ(state.constantsData.resetHistory, 0u);
     EXPECT_EQ(state.surfaces, surfaces);
     EXPECT_EQ(state.histories, history);
@@ -1120,7 +1123,7 @@ TEST_F(RayReflectionReconstructionTest, PreparationReusesExactSizedSplitResource
     state.lastFrameStamp = context.frameStamp++;
     context.width = kExtent + 2;
     context.height = kExtent + 1;
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     EXPECT_FALSE(state.historyValid);
     EXPECT_EQ(state.constantsData.resetHistory, 1u);
     EXPECT_EQ(state.surfaceReadIndex, 0u);
@@ -1146,7 +1149,7 @@ TEST_F(RayReflectionReconstructionTest, PreparationReusesExactSizedSplitResource
     state.historyValid = true;
     state.surfaceReadIndex = 1;
     state.lastFrameStamp = context.frameStamp++;
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     EXPECT_FALSE(state.historyValid);
     EXPECT_EQ(state.constantsData.resetHistory, 1u);
     EXPECT_EQ(state.surfaceReadIndex, 0u);
@@ -1169,7 +1172,7 @@ TEST_F(RayReflectionReconstructionTest, PreparationReusesExactSizedSplitResource
         state.historyValid = true;
         state.surfaceReadIndex = 1;
         state.lastFrameStamp = context.frameStamp++;
-        ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+        ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
         EXPECT_FALSE(state.historyValid);
         EXPECT_EQ(state.constantsData.resetHistory, 1u);
         EXPECT_EQ(state.surfaceReadIndex, 0u);
@@ -1191,7 +1194,7 @@ TEST_F(RayReflectionReconstructionTest, PreparationReusesExactSizedSplitResource
     state.historyValid = true;
     state.lastFrameStamp = context.frameStamp++;
     context.width = context.height = kExtent;
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     EXPECT_FALSE(state.historyValid);
     EXPECT_EQ(state.constantsData.resetHistory, 1u);
     const auto resized = Reconstruct(renderer::RayTracingView(view).reflection, Uniform({16, 8, 4, 1}), Surfaces(0.045f));
@@ -1215,7 +1218,7 @@ TEST_F(RayReflectionReconstructionTest, PreparationRejectsChangedContentFrameGap
     context.experimentalFeaturesEnabled = true;
     context.width = context.height = kExtent;
     context.frameStamp = 1;
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     auto& state = renderer::RayTracingView(view).reflection.reconstruction;
     EXPECT_EQ(state.constantsData.resetHistory, 1u);
     EXPECT_EQ(state.constantsData.temporalAllowed, 1u);
@@ -1224,7 +1227,7 @@ TEST_F(RayReflectionReconstructionTest, PreparationRejectsChangedContentFrameGap
     state.committedCamera = state.constantsData;
     state.lastFrameStamp = 1;
     context.frameStamp = 2;
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     EXPECT_EQ(state.constantsData.resetHistory, 0u);
     for (uint32_t change = 0; change < 6; ++change) {
         state.historyValid = true;
@@ -1251,7 +1254,7 @@ TEST_F(RayReflectionReconstructionTest, PreparationRejectsChangedContentFrameGap
             break;
         }
         SCOPED_TRACE(change);
-        ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+        ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
         EXPECT_EQ(state.constantsData.resetHistory, change == 3 ? 0u : 1u);
         EXPECT_EQ(state.constantsData.cameraMotion, change == 3 ? 1u : 0u);
     }
@@ -1259,13 +1262,13 @@ TEST_F(RayReflectionReconstructionTest, PreparationRejectsChangedContentFrameGap
     state.lastFrameStamp = context.frameStamp++;
     context.taaJitterNdcX = 0.001f;
     context.taaJitterNdcY = -0.001f;
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     EXPECT_EQ(state.constantsData.resetHistory, 0u);
     EXPECT_FLOAT_EQ(state.constantsData.currentJitterX, context.taaJitterNdcX);
     state.historyValid = true;
     state.lastFrameStamp = context.frameStamp;
     context.frameStamp += 2;
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     EXPECT_EQ(state.constantsData.resetHistory, 1u);
     state.historyValid = true;
     state.lastFrameStamp = context.frameStamp++;
@@ -1273,7 +1276,7 @@ TEST_F(RayReflectionReconstructionTest, PreparationRejectsChangedContentFrameGap
     const auto root = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
     ASSERT_TRUE(m_resources->Shaders().Reload((root / "PostProcess/Color/CopyColor.hlsl").generic_string()));
     EXPECT_GT(m_resources->Shaders().Version(), shaderVersion);
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     EXPECT_EQ(state.constantsData.resetHistory, 1u);
     state.historyValid = true;
     state.lastFrameStamp = context.frameStamp++;
@@ -1285,10 +1288,11 @@ TEST_F(RayReflectionReconstructionTest, PreparationRejectsChangedContentFrameGap
     context.InheritLightingTextures(m_environment);
     m_resources->Lifetime().AcquireOwnedSystem<renderer::SkyResources>().iblBrdfLut = m_resources->RenderTargets().GetColorTexture(m_raw, 0);
     m_viewRes.advancedGraphicsCB = m_resources->Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
+    view.advancedGraphicsCB = m_viewRes.advancedGraphicsCB;
     view.advancedGraphicsSnapshotValid = true;
     view.advancedGraphicsSnapshot.iblIntensity = 1;
     renderer::RayTracingView(view).reflection.constantEnvironmentKnown = false;
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     EXPECT_EQ(state.constantsData.resetHistory, 1u);
     EXPECT_EQ(state.constantsData.temporalAllowed, 0u);
     const auto commitNextFrame = [&]() {
@@ -1297,11 +1301,11 @@ TEST_F(RayReflectionReconstructionTest, PreparationRejectsChangedContentFrameGap
     };
     commitNextFrame();
     renderer::RayTracingView(view).reflection.constantEnvironmentKnown = true;
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     EXPECT_EQ(state.constantsData.resetHistory, 1u);
     EXPECT_EQ(state.constantsData.temporalAllowed, 1u);
     commitNextFrame();
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     EXPECT_EQ(state.constantsData.resetHistory, 0u);
     EXPECT_EQ(state.constantsData.temporalAllowed, 1u);
     const auto unrelatedCube = m_resources->RenderTargets().CreateCubemap(4);
@@ -1328,23 +1332,23 @@ TEST_F(RayReflectionReconstructionTest, PreparationRejectsChangedContentFrameGap
             break;
         }
         SCOPED_TRACE(change);
-        ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+        ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
         EXPECT_EQ(state.constantsData.resetHistory, 0u);
         EXPECT_EQ(state.constantsData.temporalAllowed, 1u);
     }
     commitNextFrame();
     renderer::RayTracingView(view).reflection.constantEnvironmentRadiance = {1, 2, 3};
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     EXPECT_EQ(state.constantsData.resetHistory, 1u);
     EXPECT_EQ(state.constantsData.temporalAllowed, 1u);
     commitNextFrame();
     renderer::RayTracingView(view).reflection.constantEnvironmentKnown = false;
     view.advancedGraphicsSnapshotValid = true;
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     EXPECT_EQ(state.constantsData.resetHistory, 1u);
     EXPECT_EQ(state.constantsData.temporalAllowed, 0u);
     m_settings.graph.passOverrides.push_back({"RayReflectionTemporal", false});
-    EXPECT_FALSE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    EXPECT_FALSE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     EXPECT_FALSE(state.historyValid);
     EXPECT_FALSE(context.externalReflectionReconstructionPrepared);
 }
@@ -1474,7 +1478,7 @@ TEST_F(RayReflectionReconstructionTest, HistoryBudgetRetiresAnAllocatedGroupAndQ
     context.experimentalFeaturesEnabled = true;
     context.width = context.height = kExtent;
     context.frameStamp = 1;
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     auto& state = renderer::RayTracingView(view).reflection.reconstruction;
     const auto oldSurfaces = state.surfaces;
     const auto oldHistories = state.histories;
@@ -1485,13 +1489,13 @@ TEST_F(RayReflectionReconstructionTest, HistoryBudgetRetiresAnAllocatedGroupAndQ
     context.frameStamp = 2;
     m_settings.hybridQuality.historyLimit = 16;
     m_settings.hybridQuality.spatialRadius = 2;
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     EXPECT_EQ(state.constantsData.resetHistory, 1u);
     EXPECT_EQ(state.constantsData.historyLimit, 16u);
     EXPECT_EQ(state.constantsData.spatialRadius, 2u);
     m_settings.hybridQuality.maxHistoryMiB = 1;
     context.width = context.height = 128;
-    EXPECT_FALSE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    EXPECT_FALSE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     EXPECT_FALSE(state.historyValid);
     EXPECT_FALSE(state.prepared);
     EXPECT_FALSE(state.output);
@@ -1499,7 +1503,7 @@ TEST_F(RayReflectionReconstructionTest, HistoryBudgetRetiresAnAllocatedGroupAndQ
     for (auto handle : oldHistories) EXPECT_EQ(m_resources->Get(handle), nullptr);
     EXPECT_EQ(m_resources->Get(oldOutput), nullptr);
     context.width = context.height = kExtent;
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     EXPECT_EQ(state.constantsData.resetHistory, 1u);
 }
 
@@ -1517,6 +1521,7 @@ TEST_F(RayReflectionReconstructionTest, ConsumedGiRequiresLiveImmutablePublicati
     view.advancedGraphicsSnapshot.iblIntensity = 1;
     view.advancedGraphicsSnapshot.iblDiffuseScale = 1;
     m_viewRes.advancedGraphicsCB = m_resources->Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
+    view.advancedGraphicsCB = m_viewRes.advancedGraphicsCB;
     const auto cube = m_resources->RenderTargets().CreateCubemap(2);
     ASSERT_TRUE(cube && m_viewRes.advancedGraphicsCB);
     m_environment.iblIrradiance = m_resources->RenderTargets().GetCubemapTexture(cube);
@@ -1536,26 +1541,26 @@ TEST_F(RayReflectionReconstructionTest, ConsumedGiRequiresLiveImmutablePublicati
         state.lastFrameStamp = context.frameStamp++;
         state.committedCamera = state.constantsData;
     };
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     EXPECT_EQ(state.constantsData.temporalAllowed, 1u);
     next();
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     EXPECT_EQ(state.constantsData.resetHistory, 0u);
     next();
     view.advancedGraphicsSnapshot.iblDiffuseScale = 0.5f;
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     EXPECT_EQ(state.constantsData.resetHistory, 1u);
     EXPECT_EQ(state.constantsData.temporalAllowed, 1u);
     next();
     context.iblIrradiancePublication.owner = nullptr;
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     EXPECT_EQ(state.constantsData.temporalAllowed, 0u);
     context.iblIrradiancePublication.owner = m_resources.get();
     next();
     view.advancedGraphicsSnapshot.probeVolumes[0].intensity = 1;
     m_environment.lightProbeSH[0] = m_environment.iblIrradiance;
     context.InheritLightingTextures(m_environment);
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     // Writable SH is not made immutable by an unrelated cube publication, even under a known black environment.
     EXPECT_EQ(state.constantsData.temporalAllowed, 0u);
     next();
@@ -1564,15 +1569,15 @@ TEST_F(RayReflectionReconstructionTest, ConsumedGiRequiresLiveImmutablePublicati
     ASSERT_TRUE(immutableProbe);
     m_environment.lightProbeSH[0] = immutableProbe;
     context.InheritLightingTextures(m_environment);
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     EXPECT_EQ(state.constantsData.temporalAllowed, 1u);
     next();
     view.advancedGraphicsSnapshot.probeVolumes[0].normalBias += 0.01f;
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     EXPECT_EQ(state.constantsData.resetHistory, 1u);
     next();
     m_resources->Release(m_environment.iblIrradiance);
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     EXPECT_EQ(state.constantsData.resetHistory, 1u);
     EXPECT_EQ(state.constantsData.temporalAllowed, 0u);
 }

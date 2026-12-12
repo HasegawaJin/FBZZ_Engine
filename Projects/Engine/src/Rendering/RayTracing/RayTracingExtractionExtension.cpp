@@ -7,7 +7,7 @@
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Features/RayTracing/RayRenderPayloads.hpp>
 #include <Graphics/Features/RayTracing/RayTracingExtensionId.hpp>
-#include <Graphics/Features/RayTracing/RayTracingPipeline.hpp>
+#include <Graphics/Features/RayTracing/RayProjectScene.hpp>
 #include <Graphics/Features/RayTracing/RayTracingRenderExtension.hpp>
 #include <utility>
 
@@ -23,7 +23,8 @@ public:
 
     [[nodiscard]] bool NeedsSceneInputs(const renderer::RenderViewInputs& context) const override
     {
-        return renderer::NeedsRaySceneInputs(context);
+        return renderer::NeedsRaySceneInputs(context.experimentalFeaturesEnabled, context.settings.modeRequest,
+            context.settings.plan, context.info.GetCapabilities());
     }
 
     void ExtractMaterial(const MaterialExtractionSource& source, renderer::RenderMaterial& material) const override

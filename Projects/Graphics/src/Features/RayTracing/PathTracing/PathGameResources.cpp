@@ -102,15 +102,15 @@ void AppendGameSceneKey(std::vector<uint32_t>& content, ResourceManager& resourc
 /// インスタンス 1 つ分の内容キーを足し、前フレームとの対応を表すモーションレコードを追加する。
 /// @param[in,out] content 内容キー。
 /// @param[in,out] motion モーションレコードの列。
-/// @param[in] context 描画文脈。
+/// @param[in] frame このフレームのシーン入力 (インスタンスの元の描画項目とオブジェクト) とフレーム番号。
 /// @param[in] state Path のビュー別資源。
 /// @param[in] instance 対象のインスタンス。
 void AppendGameInstanceKey(std::vector<uint32_t>& content, std::vector<RayGameMotionRecord>& motion,
-    const RenderViewInputs& context, const RayPathViewResources& state, const RaySceneInstance& instance)
+    const RenderPassInputs& frame, const RayPathViewResources& state, const RaySceneInstance& instance)
 {
     const auto& game = state.game;
-    const auto& item = context.renderInputs->items[instance.sourceItem];
-    const auto& object = context.renderInputs->Objects()[item.Geometry().objectIndex];
+    const auto& item = frame.renderInputs->items[instance.sourceItem];
+    const auto& object = frame.renderInputs->Objects()[item.Geometry().objectIndex];
     const auto& geometry = state.scene.geometries[instance.geometryIndex].key;
     AppendGameWords(content, instance.objectId.sceneGeneration);
     AppendGameWords(content, instance.objectId.index);
@@ -141,23 +141,23 @@ void AppendGameInstanceKey(std::vector<uint32_t>& content, std::vector<RayGameMo
     record.currentWorldInverse = math::Matrix4::Inverse(object.world);
     record.previousWorld = instance.previousWorld;
     // previous palette は previous deformed positions の保証ではない。Skinned は時間履歴を拒否する。
-    record.temporalValid = !object.skinned && game.historyValid && context.frameStamp == game.lastFrameStamp + 1;
+    record.temporalValid = !object.skinned && game.historyValid && frame.frameStamp == game.lastFrameStamp + 1;
     motion.push_back(record);
 }
 
 /// 再構成用の定数 (前フレームのカメラ・解像度・履歴リセット) を埋める。
 /// @param[in,out] game Game プロファイルのビュー別資源。
-/// @param[in] context 描画文脈。
+/// @param[in] core ビューの共通部分 (現在のカメラ・解像度)。
 /// @param[in] reset 履歴を捨てるか。
 /// @return 前フレームのカメラ基底を作れなければ false。
-bool FillGameReconstructionData(RayGameViewResources& game, const RenderViewInputs& context, bool reset)
+bool FillGameReconstructionData(RayGameViewResources& game, const ViewCore& core, bool reset)
 {
     game.reconstructed = false;
     game.temporalSucceeded = false;
     game.traceData.frameSampleIndex = game.frameSampleIndex;
     game.reconstructionData = {};
     RayPathTraceConstants previous;
-    if (!MakeRayPathCameraConstants(reset ? context.camera : game.previousCamera, previous)) {
+    if (!MakeRayPathCameraConstants(reset ? core.GetCamera() : game.previousCamera, previous)) {
         return false;
     }
     game.reconstructionData.previousCameraPosition = previous.cameraPosition;
@@ -165,8 +165,8 @@ bool FillGameReconstructionData(RayGameViewResources& game, const RenderViewInpu
     game.reconstructionData.previousCameraUp = previous.cameraUp;
     game.reconstructionData.previousCameraForward = previous.cameraForward;
     game.reconstructionData.previousOrthographic = previous.orthographic;
-    game.reconstructionData.width = context.width;
-    game.reconstructionData.height = context.height;
+    game.reconstructionData.width = core.Layout().width;
+    game.reconstructionData.height = core.Layout().height;
     game.reconstructionData.resetHistory = reset;
     return true;
 }
@@ -189,15 +189,17 @@ bool IsGameReady(ResourceManager& resources, const RayGameViewResources& game, b
 } // namespace
 
 
-bool PrepareGameResources(const RenderViewInputs& context, RenderViewResources& view, CommonRenderResources& shared)
+bool PrepareGameResources(const ViewCore& core, RenderViewResources& view, CommonRenderResources& shared)
 {
+    // Game プロファイルの再構成 (時間方向の履歴) に使う資源を揃え、履歴を使い回せるかを内容キーで決める。
     auto& rayView = RayTracingView(view);
     auto& rayShared = RayTracingShared(shared);
     auto& state = rayView.path;
     auto& game = state.game;
     game.prepared = false;
-    auto& resources = context.resources;
-    const uint32_t count = context.width * context.height;
+    auto& resources = core.Resources();
+    const auto& frame = core.PassInputs();
+    const uint32_t count = core.Layout().width * core.Layout().height;
     if (!resources.Get(rayShared.gameReconstructionShader)) {
         rayShared.gameReconstructionShader = resources.Shaders().Load("Assets/Shaders/RayTracing/RayGameReconstruction.cs.hlsl");
     }
@@ -210,13 +212,13 @@ bool PrepareGameResources(const RenderViewInputs& context, RenderViewResources& 
     std::vector<uint32_t> content;
     AppendGameSceneKey(content, resources, state);
     for (const auto& instance : state.scene.instances) {
-        AppendGameInstanceKey(content, motion, context, state, instance);
+        AppendGameInstanceKey(content, motion, frame, state, instance);
     }
     const bool reset = !game.historyValid || content != game.contentKey
-        || IsRayGameCameraCut(game.previousCamera, context.camera)
-        || (game.historyValid && context.frameStamp != game.lastFrameStamp + 1);
+        || IsRayGameCameraCut(game.previousCamera, core.GetCamera())
+        || (game.historyValid && frame.frameStamp != game.lastFrameStamp + 1);
     game.contentKey = std::move(content);
-    if (!FillGameReconstructionData(game, context, reset)) {
+    if (!FillGameReconstructionData(game, core, reset)) {
         return false;
     }
     resources.Release(game.motionInstances);

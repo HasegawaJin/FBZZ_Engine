@@ -226,9 +226,6 @@ fbzz_install_legacy_headers(Graphics/Pipeline Graphics/Features/Pipeline/Resourc
 fbzz_install_legacy_headers(Graphics/Pipeline Graphics/Features/Pipeline/View
     ResolvedRenderPlan.hpp ViewPipeline.hpp ViewPreparation.hpp)
 
-fbzz_install_legacy_headers(Graphics/Pipeline Graphics/Features/RayTracing
-    RayTracingPipeline.hpp)
-
 fbzz_install_legacy_headers(Graphics/Passes/Geometry Graphics/Features/Geometry/Animation
     ComputedSkinningDemand.hpp)
 

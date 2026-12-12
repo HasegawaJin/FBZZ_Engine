@@ -6,6 +6,10 @@
 #include <Graphics/Api.hpp>
 #include <Graphics/Features/RayTracing/Scene/RayScene.hpp>
 #include <Graphics/Features/Pipeline/RenderPipeline.hpp>
+#include <Graphics/Frame/Passes/ViewCore.hpp>
+#include <Graphics/RHI/IRayTracingDevice.hpp>
+#include <Graphics/RHI/Platform/GraphicsCapabilities.hpp>
+#include <functional>
 
 namespace fbzz::renderer {
 
@@ -48,6 +52,30 @@ struct RaySceneGpu {
     bool hybridCandidatePolicy = false; ///< Hybrid 固有のレイ候補・裏面カリングの契約で公開したか。
 };
 
+/// @brief 加速構造の構築を記録したグラフを、このフレームの DIRECT キューで今すぐ実行する窓口。
+/// @note 引数は構築のグラフと、ビューの GPU 計測の区間で囲むか。戻り値は実行に成功したか。
+/// @note 構築はまだビューの準備の途中で走るので、実行に要るビューの入力は窓口を作る側 (拡張のフック) だけが持つ。RT-1 で構築を描画グラフのパスへ移したら消す。
+using RayBuildGraphRunner = std::function<bool(RenderPipeline& graph, bool measureGpu)>;
+
+/// @brief シーン単位の準備 (BLAS・TLAS・ヒット表・材質表・共有シェーダー) が使う、ビューに依存しない窓口と値の束。
+/// @note ビューの寸法・カメラ・設定を持たない。同じフレームのどのビューから作っても同じ値になる。
+/// @note 今はビューの準備の中で作る。RT-1 でフレーム単位の段から作る形へ移す。
+struct RaySceneDevice {
+    /// @param[in] core ビューの共通部分。資源の管理器・加速構造の窓口・能力・フレーム番号・実験機能の許可だけを写す。
+    /// @param[in] runBuildGraph 構築のグラフを実行する窓口。
+    RaySceneDevice(const ViewCore& core, RayBuildGraphRunner runBuildGraph)
+        : resources(core.Resources()), rayTracing(core.RayTracing()), capabilities(core.Info().GetCapabilities()),
+          frameStamp(core.PassInputs().frameStamp), experimentalFeaturesEnabled(core.PassInputs().experimentalFeaturesEnabled),
+          runBuildGraph(std::move(runBuildGraph)) {}
+
+    ResourceManager& resources; ///< GPU 資源を作成・解決する管理器。呼び出し元所有。
+    IRayTracingDevice& rayTracing; ///< BLAS・TLAS の構築を記録する窓口。呼び出し元所有。
+    GraphicsCapabilities capabilities; ///< RayQuery と bindless が使えるか。作ったときのデバイスの能力。
+    uint64_t frameStamp = 0; ///< 今回の資源フレーム番号。しばらく使われていない BLAS・TLAS を退役させる判定に使う。
+    bool experimentalFeaturesEnabled = false; ///< ホストがこのセッションで実験機能を許可したか。許可が無ければ何も作らない。
+    RayBuildGraphRunner runBuildGraph; ///< 構築のグラフを DIRECT キューで実行する窓口。
+};
+
 /// @note ResourceManager::Rendering の共有状態に置く。異なる Manager / device へ持ち越さない。
 /// @note 版の不一致は旧 TLAS へ復帰せず失敗する。静的 geometry は full key の等値で共有する。
 class RayGeometryCache {
@@ -56,9 +84,10 @@ public:
     /// @note 需要のあるビューだけが呼ぶ。新規 AS は共有準備 graph を実行してから公開する。
     /// @note TLAS inputs and each immutable table are compared independently; failed preparation never publishes prior handles as current.
     /// @param[in] scene 抽出済みの対象集合。
-    /// @param[in,out] context 資源と DIRECT キューを借用する描画文脈。
+    /// @param[in] device 資源の管理器・加速構造の窓口・能力・フレーム番号と、構築のグラフを実行する窓口。
     /// @param[in] use 同じグラフに共存する別の探索規則が TLAS・表を退役させないようにする用途。
-    [[nodiscard]] FBZZ_GRAPHICS_API RaySceneGpu Prepare(const RayScene& scene, RenderViewInputs& context,
+    /// @return 実験機能の許可・RayQuery の能力・シーンの世代のどれかが欠ければ空 (ready=false)。
+    [[nodiscard]] FBZZ_GRAPHICS_API RaySceneGpu Prepare(const RayScene& scene, const RaySceneDevice& device,
         RaySceneUse use = RaySceneUse::BUILT_IN);
     FBZZ_GRAPHICS_API void Release(ResourceManager& resources);
     void Trim(ResourceManager& resources, uint64_t frameStamp) { Prune(resources, frameStamp); }

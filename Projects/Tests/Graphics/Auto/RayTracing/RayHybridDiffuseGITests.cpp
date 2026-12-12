@@ -4,7 +4,8 @@
 /// @date    2026-10-02
 #include <TestKit/TestKit.hpp>
 #include <Graphics/Features/RayTracing/RayTracingExtensionState.hpp>
-#include <Graphics/Features/RayTracing/RayTracingPipeline.hpp>
+#include <Graphics/Features/RayTracing/Reflection/RayReflectionPipeline.hpp>
+#include <Graphics/Features/RayTracing/Reflection/RayReflectionReconstructionResources.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/RHI/RendererFactory.hpp>
@@ -215,6 +216,8 @@ protected:
     }
     void View(renderer::RenderViewResources& view) const
     {
+        // 拡張グラフィックスの定数バッファ (b8) とその写しは、同じビューの資源が持つ。
+        view.advancedGraphicsCB = m_viewRes.advancedGraphicsCB;
         view.advancedGraphicsSnapshotValid = true;
         view.advancedGraphicsSnapshot = m_data;
         renderer::RayTracingView(view).reflection.diffuseIndirectEnabled = true;
@@ -342,11 +345,11 @@ TEST_F(RayHybridDiffuseGITest, ReadinessRejectsMissingStaleWrongSizeAndNonfinite
     context.viewResources = &m_viewRes;
     context.InheritLightingTextures(m_environment);
     context.experimentalFeaturesEnabled = true;
-    EXPECT_TRUE(renderer::IsRayDiffuseIndirectReady(context, view));
+    EXPECT_TRUE(renderer::IsRayDiffuseIndirectReady(context.resources, context, view));
     ActiveVolume(0, {});
     context.InheritLightingTextures(m_environment);
     View(view);
-    EXPECT_FALSE(renderer::IsRayDiffuseIndirectReady(context, view));
+    EXPECT_FALSE(renderer::IsRayDiffuseIndirectReady(context.resources, context, view));
     ActiveVolume(0, ShVolume());
     context.InheritLightingTextures(m_environment);
     const auto* immutableVolume = m_resources->Get(m_environment.lightProbeSH[0]);
@@ -356,17 +359,17 @@ TEST_F(RayHybridDiffuseGITest, ReadinessRejectsMissingStaleWrongSizeAndNonfinite
     EXPECT_EQ(immutableVolume->GetDepth(), 7u);
     EXPECT_EQ(immutableVolume->GetContentVersion(), 1u);
     View(view);
-    EXPECT_TRUE(renderer::IsRayDiffuseIndirectReady(context, view));
+    EXPECT_TRUE(renderer::IsRayDiffuseIndirectReady(context.resources, context, view));
     view.advancedGraphicsSnapshot.probeVolumes[0].grid[2] = 2;
-    EXPECT_FALSE(renderer::IsRayDiffuseIndirectReady(context, view));
+    EXPECT_FALSE(renderer::IsRayDiffuseIndirectReady(context.resources, context, view));
     View(view);
     view.advancedGraphicsSnapshot.probeVolumes[0].normalBias = std::numeric_limits<float>::quiet_NaN();
-    EXPECT_FALSE(renderer::IsRayDiffuseIndirectReady(context, view));
+    EXPECT_FALSE(renderer::IsRayDiffuseIndirectReady(context.resources, context, view));
     View(view);
     m_resources->Release(m_environment.lightProbeSH[0]);
-    EXPECT_FALSE(renderer::IsRayDiffuseIndirectReady(context, view));
+    EXPECT_FALSE(renderer::IsRayDiffuseIndirectReady(context.resources, context, view));
     view.advancedGraphicsSnapshot.probeVolumes[0].intensity = 0;
-    EXPECT_TRUE(renderer::IsRayDiffuseIndirectReady(context, view));
+    EXPECT_TRUE(renderer::IsRayDiffuseIndirectReady(context.resources, context, view));
 }
 
 /// @brief Published irradiance history requires exact owner epoch handle and consumed values.
@@ -383,36 +386,36 @@ TEST_F(RayHybridDiffuseGITest, PublishedIrradianceHistoryRequiresExactOwnerEpoch
     context.width = context.height = 2;
     context.frameStamp = 1;
     auto& state = renderer::RayTracingView(view).reflection.reconstruction;
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     EXPECT_EQ(state.constantsData.temporalAllowed, 0u);
     // Arrange the same explicit immutable publication that a successful fresh bake supplies; this cube is not written again.
     context.iblIrradiancePublication = {m_environment.iblIrradiance, m_resources.get(), m_resources->Lifetime().CurrentEpoch()};
     const auto next = [&]() { state.historyValid = true; state.lastFrameStamp = context.frameStamp++; };
     next();
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     EXPECT_EQ(state.constantsData.temporalAllowed, 1u);
     next();
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     EXPECT_EQ(state.constantsData.resetHistory, 0u);
     view.advancedGraphicsSnapshot.iblDiffuseScale = 2;
     next();
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     EXPECT_EQ(state.constantsData.resetHistory, 1u);
     renderer::ResourceManager other(*m_bundle.renderer);
     context.iblIrradiancePublication.owner = &other;
     next();
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     EXPECT_EQ(state.constantsData.temporalAllowed, 0u);
     context.iblIrradiancePublication.owner = m_resources.get();
     context.iblIrradiancePublication.resourceEpoch = renderer::ResourceEpoch(
         m_resources->GetInstanceId(), m_resources->Lifetime().CurrentEpoch().GetGeneration() + 1);
     next();
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     EXPECT_EQ(state.constantsData.temporalAllowed, 0u);
     context.iblIrradiancePublication.resourceEpoch = m_resources->Lifetime().CurrentEpoch();
     ++context.iblIrradiancePublication.texture.gen;
     next();
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     EXPECT_EQ(state.constantsData.temporalAllowed, 0u);
 }
 
@@ -432,25 +435,25 @@ TEST_F(RayHybridDiffuseGITest, ShBindingsAndParametersInvalidateHistoryAndUnvers
     context.frameStamp = 1;
     context.iblIrradiancePublication = {m_environment.iblIrradiance, m_resources.get(), m_resources->Lifetime().CurrentEpoch()};
     auto& state = renderer::RayTracingView(view).reflection.reconstruction;
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     const auto next = [&]() { state.historyValid = true; state.lastFrameStamp = context.frameStamp++; };
     next();
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     EXPECT_EQ(state.constantsData.resetHistory, 0u);
     m_environment.lightProbeSH[0] = ShVolume(32, 32, 32);
     context.InheritLightingTextures(m_environment);
     next();
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     EXPECT_EQ(state.constantsData.resetHistory, 1u);
     view.advancedGraphicsSnapshot.probeVolumes[0].boxMin.x += 0.5f;
     next();
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     EXPECT_EQ(state.constantsData.resetHistory, 1u);
     m_environment.lightProbeSH[0] = m_resources->RenderTargets().CreateComputeTexture3D(1, 1, 7);
     context.InheritLightingTextures(m_environment);
     ASSERT_TRUE(m_environment.lightProbeSH[0]);
     next();
-    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
+    ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared));
     EXPECT_EQ(state.constantsData.temporalAllowed, 0u);
     EXPECT_EQ(state.constantsData.resetHistory, 1u);
 }
