@@ -2030,6 +2030,28 @@ TEST_F(EditorBusProfilerSnapshotTest, GpuVisibilityIsUnknownInsteadOfReportingCa
     EXPECT_DOUBLE_EQ(result->Find("gpuVisibilityUnknownObjects")->AsNumber(),100);
 }
 
+/// @brief GPU で判定した候補の見積もり数と、三角形数へ足さなかった間接描画の数をそのまま返す。
+TEST_F(EditorBusProfilerSnapshotTest, ReturnsEstimatedGpuCandidatesAndGpuDeterminedDraws)
+{
+    renderer::RenderDebugOverlay::Snapshot rendering;
+    rendering.renderStats.totalObjects=130;
+    rendering.renderStats.frustumCulled=40;
+    rendering.renderStats.gpuVisibilityEstimatedObjects=100;
+    rendering.renderStats.gpuDeterminedDrawCalls=3;
+    renderer::RenderDebugOverlay::UpdateSnapshot(rendering,false);
+    const auto response=Snapshot();
+    ASSERT_TRUE(IsOk(response)) << SerializeJson(response);
+    const auto* result = response.Find("result");
+    ASSERT_NE(result, nullptr);
+    ASSERT_NE(result->Find("gpuVisibilityEstimatedObjects"),nullptr);
+    EXPECT_DOUBLE_EQ(result->Find("gpuVisibilityEstimatedObjects")->AsNumber(),100);
+    ASSERT_NE(result->Find("gpuDeterminedDrawCalls"),nullptr);
+    EXPECT_DOUBLE_EQ(result->Find("gpuDeterminedDrawCalls")->AsNumber(),3);
+    // 見積もった候補は未確定ではないので、可視数は確定した値として返る。
+    ASSERT_NE(result->Find("visibleObjects"),nullptr);
+    EXPECT_DOUBLE_EQ(result->Find("visibleObjects")->AsNumber(),90);
+}
+
 /// @brief Preserves legacy fields and samples alongside complete capture diagnostics.
 TEST_F(EditorBusProfilerSnapshotTest, PreservesLegacyFieldsAndSamplesAlongsideCompleteCaptureDiagnostics)
 {
@@ -2050,7 +2072,8 @@ TEST_F(EditorBusProfilerSnapshotTest, PreservesLegacyFieldsAndSamplesAlongsideCo
             "skinningVertices", "skinningDispatches", "skinningPaletteUploadBytes", "skinningPaletteUploads",
             "totalObjects", "frustumCulled", "occlusionCulled", "shadowDrawCalls", "shadowTriangles",
             "instancedBatches", "instancedDrawsSaved", "visibleObjects", "knownVisibleObjects",
-            "gpuVisibilityUnknownObjects", "distanceCulled", "smallObjectCulled" }) {
+            "gpuVisibilityUnknownObjects", "gpuVisibilityEstimatedObjects", "gpuDeterminedDrawCalls",
+            "distanceCulled", "smallObjectCulled" }) {
         const JsonValue* value = result->Find(key);
         ASSERT_NE(value, nullptr) << key;
         EXPECT_TRUE(value->IsNumber()) << key;

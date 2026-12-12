@@ -2229,7 +2229,7 @@ void EditorApp::RenderSceneView(const renderer::Camera& gameCamera, fbzz::LayerM
                           .capture = m_renderPassViewerPanel ? m_renderPassViewerPanel->CaptureForView(false) : nullptr,
                           .frameGeometry = frameGeometry, .surfacePatchPlans = m_surfacePatchPlans,
                           .debugView = &sceneDebugView, .cullingCamera = cullingCamera,
-                          .gpuFrustumCulling = m_ctx.gpuFrustumCulling });
+                          .gpuFrustumCulling = m_ctx.gpuFrustumCulling, .cullingStatsRequested = m_ctx.showStats });
         PublishCaptureFrame(m_ctx, std::move(captureFrame));
         if (m_ctx.showStats && m_sceneViewportPanel) {
             m_sceneViewportPanel->CaptureStats();
@@ -2300,7 +2300,8 @@ void EditorApp::RenderGameView(const renderer::Camera& gameCamera, fbzz::LayerMa
                         { .ui = &uiOptions,
                           .capture = m_renderPassViewerPanel ? m_renderPassViewerPanel->CaptureForView(true) : nullptr,
                           .frameGeometry = frameGeometry, .surfacePatchPlans = m_surfacePatchPlans,
-                          .debugView = &gameDebugView, .gpuFrustumCulling = m_ctx.gpuFrustumCulling });
+                          .debugView = &gameDebugView, .gpuFrustumCulling = m_ctx.gpuFrustumCulling,
+                          .cullingStatsRequested = m_ctx.showStats });
     PublishCaptureFrame(m_ctx, std::move(captureFrame));
     if (m_ctx.showStats && m_gameViewportPanel) {
         m_gameViewportPanel->CaptureStats();

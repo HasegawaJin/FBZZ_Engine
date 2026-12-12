@@ -182,19 +182,6 @@ bool UsesGpuCulling(const ViewVisibility& view, const math::Frustum* frustum)
         && (mode == GeometryDrawMode::GPU_INDIRECT || mode == GeometryDrawMode::GPU_INSTANCE_INDIRECT);
 }
 
-/// @brief 描画 1 件ぶんの統計 (描画数・頂点数・三角形数) を加算する。影の描画は描画数と三角形数だけを別に数える。
-void AccumulateDrawStats(RenderPassOutputs& out, bool shadow, const renderer::DrawCall& call)
-{
-    if (shadow) {
-        ++out.statsShadowDrawCalls;
-        out.statsShadowTriangleCount += DrawCallTriangleCount(call);
-        return;
-    }
-    ++out.statsDrawCalls;
-    out.statsVertexCount += DrawCallVertexCount(call);
-    out.statsTriangleCount += DrawCallTriangleCount(call);
-}
-
 /// @brief 変形後の頂点バッファが描画に使える状態か (内容があり、bindless の SRV 番号を持つ)。
 bool IsDeformedBufferReady(ResourceManager& resources, ResourceHandle<BufferTag> handle)
 {

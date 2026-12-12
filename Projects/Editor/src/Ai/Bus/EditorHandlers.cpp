@@ -464,8 +464,10 @@ OpResult DoProfilerSnapshot(editor::EditorContext& ctx, const JsonValue& payload
     result.Set("frameMsSource", JsonValue(lockstep ? "lockstep" : "engine-delta-time"));
     result.Set("cpuProfiledMs", JsonValue(frameMs));
     result.Set("drawCalls", JsonValue(rendering.renderStats.drawCalls));
+    // triangles / vertices は、個数を GPU が決める間接描画を、Stats を表示している (CPU で個数を見積もる) フレームだけ含む。含まなかった描画の数を gpuDeterminedDrawCalls で返す。
     result.Set("triangles", JsonValue(rendering.renderStats.triangleCount));
     result.Set("vertices", JsonValue(rendering.renderStats.vertexCount));
+    result.Set("gpuDeterminedDrawCalls", JsonValue(rendering.renderStats.gpuDeterminedDrawCalls));
     result.Set("skinningVertices", JsonValue(
         static_cast<std::int64_t>(rendering.renderStats.skinningVertexCount)));
     // uint32_t は JsonValue の int/int64_t/double と暗黙変換が競合するため、JSON の整数表現へ明示的に昇格させる。
@@ -487,6 +489,8 @@ OpResult DoProfilerSnapshot(editor::EditorContext& ctx, const JsonValue& payload
     result.Set("distanceCulled", JsonValue(rendering.renderStats.distanceCulled));
     result.Set("smallObjectCulled", JsonValue(rendering.renderStats.smallObjectCulled));
     result.Set("gpuVisibilityUnknownObjects", JsonValue(rendering.renderStats.gpuVisibilityUnknownObjects));
+    // GPU で判定した候補のうち、除外数を CPU で同じ規則で見積もった数。0 より大きければ frustumCulled などに見積もりが含まれる。
+    result.Set("gpuVisibilityEstimatedObjects", JsonValue(rendering.renderStats.gpuVisibilityEstimatedObjects));
     // シャドウマップ描画はカメラ視点の統計と別枠。合計だけで「描画が軽い」と誤判断しないよう分けて返す。
     result.Set("shadowDrawCalls", JsonValue(rendering.renderStats.shadowDrawCalls));
     result.Set("shadowTriangles", JsonValue(rendering.renderStats.shadowTriangleCount));

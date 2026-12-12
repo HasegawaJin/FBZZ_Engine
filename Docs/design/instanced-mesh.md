@@ -79,7 +79,7 @@ GPU選別用バッファの確保後にUAV等の検証で拒否した場合は�
 
 カメラの通常色パスだけが有効個体を一度数える。Source 全体の視錐台・距離除外は有効個体数を一括加算し、CPU の個体選別は最初の除外理由を一件加算する。Shadow・Selection・Velocity・Capture と Forward の前段 GBuffer はカメラ統計を増やさない。
 
-GPU 個体選別の候補は `gpuVisibilityUnknownObjects` へ分ける。追加の CPU 全走査や GPU 読戻しは行わず、未確定候補を可視として数えない。Analysis は `Known visible` と未確定候補数を表示し、API は `knownVisibleObjects` を可視数の下限として返す。`visibleObjectsComplete` が false のフレームは `visibleObjects` を null とし、真のフレームだけ距離・極小を含む全除外理由を引いた値を返す。
+GPU 個体選別の候補は `gpuVisibilityUnknownObjects` へ分ける。GPU 読戻しは行わず、未確定候補を可視として数えない。Stats を要求しているフレームだけは、CPU の個体選別と同じ関数で数え直し、除外理由と LOD ごとの個数を見積もる ([view-culling.md §11](view-culling.md))。間接描画の三角形数・頂点数は配置の総数で掛けない。Analysis は `Known visible` と未確定候補数を表示し、API は `knownVisibleObjects` を可視数の下限として返す。`visibleObjectsComplete` が false のフレームは `visibleObjects` を null とし、真のフレームだけ距離・極小を含む全除外理由を引いた値を返す。
 
 ## 地形・森林の参照解決 (2026-11-06)
 

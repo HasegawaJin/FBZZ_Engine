@@ -14,7 +14,8 @@ public:
         , m_occlusionCulled(out.statsOcclusionCulled)
         , m_distanceCulled(out.statsDistanceCulled)
         , m_smallObjectCulled(out.statsSmallObjectCulled)
-        , m_gpuVisibilityUnknownObjects(out.statsGpuVisibilityUnknownObjects) {}
+        , m_gpuVisibilityUnknownObjects(out.statsGpuVisibilityUnknownObjects)
+        , m_gpuVisibilityEstimatedObjects(out.statsGpuVisibilityEstimatedObjects) {}
     ~CullStatsRollback()
     {
         m_out.statsTotalObjects      = m_totalObjects;
@@ -23,6 +24,7 @@ public:
         m_out.statsDistanceCulled    = m_distanceCulled;
         m_out.statsSmallObjectCulled = m_smallObjectCulled;
         m_out.statsGpuVisibilityUnknownObjects = m_gpuVisibilityUnknownObjects;
+        m_out.statsGpuVisibilityEstimatedObjects = m_gpuVisibilityEstimatedObjects;
     }
     CullStatsRollback(const CullStatsRollback&) = delete;
     CullStatsRollback& operator=(const CullStatsRollback&) = delete;
@@ -35,5 +37,6 @@ private:
     int m_distanceCulled;  ///< 開始時点の距離カリング数
     int m_smallObjectCulled;  ///< 開始時点の小物カリング数
     int m_gpuVisibilityUnknownObjects;  ///< 開始時点の GPU 可視性未確定数
+    int m_gpuVisibilityEstimatedObjects;  ///< 開始時点の、GPU が判定し CPU で見積もった候補数
 };
 }

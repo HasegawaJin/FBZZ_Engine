@@ -41,7 +41,6 @@ void InstanceSetSubmitter::Submit(const RenderInstanceInput& input,InstanceSourc
     // 配置物 1 セットの描画を送る関数。GPU カリングの結果があればそれを使い、無ければ CPU で見える配置を選ぶ。そのあと、部品ごとに描画命令を作って送る。
     const ViewVisibility& visibility = m_parts.visibility;
     const ViewCore& core = visibility.core;
-    RenderPassOutputs& out = m_out;
     const InstancePassPlan& plan = m_plan;
     const bool countStatistics = m_countStatistics;
     const auto pass = plan.pass;
@@ -57,14 +56,10 @@ void InstanceSetSubmitter::Submit(const RenderInstanceInput& input,InstanceSourc
         return;
     }
     const auto firstPossibleLod=std::min(sourceMinimumLod,input.lodCount-1u);
-    // GPU カリングの結果は GPU の中にあり、CPU は見える数を知らない。確定していない候補を、見える物として数えないよう、「可視かどうか不明な数」として別に数える。
-    /// @see Docs/design/instanced-mesh.md カリング統計の完全性。
+    // GPU カリングの結果は GPU の中にあり、CPU は見える数を知らない。主描画ビューの統計は、CountGpuSelection で数える (Stats を要求しているときだけ CPU で見積もる)。
+    std::optional<InstanceCpuSelector::LodCounts> estimated;
     if (gpu && countStatistics) {
-        const auto& candidates=selection->vegetation;
-        out.statsGpuVisibilityUnknownObjects+=static_cast<int>(candidates.partitioned ? candidates.active : source.activeCount);
-        out.statsFrustumCulled+=static_cast<int>(candidates.frustum);
-        out.statsDistanceCulled+=static_cast<int>(candidates.distance);
-        out.statsOcclusionCulled += static_cast<int>(candidates.occluded);
+        estimated=CountGpuSelection(input,source,view,*selection,occlusion);
     }
     InstanceCpuSelector::VisibleSlots visible;
     std::array<ResourceHandle<StructuredBufferTag>,4> cpuIds{};
@@ -81,11 +76,40 @@ void InstanceSetSubmitter::Submit(const RenderInstanceInput& input,InstanceSourc
             }
         }
     }
-    const SetDraw set{input,source,view,selection,visible,cpuIds,firstPossibleLod,cardWireframe};
+    const SetDraw set{input,source,view,selection,visible,estimated,cpuIds,firstPossibleLod,cardWireframe};
     // 部品ごとに描画を送る。
     for (uint32_t partIndex=0;partIndex<input.parts.size();++partIndex) {
         DrawPart(set,partIndex);
     }
+}
+
+std::optional<InstanceCpuSelector::LodCounts> InstanceSetSubmitter::CountGpuSelection(const RenderInstanceInput& input,
+    InstanceSource& source,const InstanceView& view,const InstanceSetSelection& selection,OcclusionCuller* occlusion) const
+{
+    // GPU が可視判定したセットの統計を数える関数。GPU の結果 (見えた数) は CPU へ読み戻さない方針なので、CPU は見える数を知らない。
+    // Stats を要求していないフレームは、区画でまとめて外した分だけを棄却数に足し、残りを「可視かどうか不明な数」として別に数える。見える物として数えない。
+    // @see Docs/design/instanced-mesh.md カリング統計の完全性。
+    RenderPassOutputs& out = m_out;
+    if (!m_parts.visibility.culling.cullingStatsRequested) {
+        const auto& candidates=selection.vegetation;
+        out.statsGpuVisibilityUnknownObjects+=static_cast<int>(candidates.partitioned ? candidates.active : source.activeCount);
+        out.statsFrustumCulled+=static_cast<int>(candidates.frustum);
+        out.statsDistanceCulled+=static_cast<int>(candidates.distance);
+        out.statsOcclusionCulled += static_cast<int>(candidates.occluded);
+        return std::nullopt;
+    }
+    // Stats を要求しているフレームは、描画の CPU 選別と同じ関数で数え直す。視錐台・距離・極小物・CPU 深度の遮蔽で外れた数が棄却数へ入る (区画や境界階層でまとめて外せる分はまとめて数える)。
+    // 通常のメッシュの GPU 視錐台判定 (view-culling.md §10) と同じく、棄却数の欄には CPU の見積もりが入る。
+    const InstanceCpuSelectorTarget target{input,source,view,m_frustum,occlusion,true,selection.occlusionOnGpuHiZ};
+    const auto counts=InstanceCpuSelector(out,target).Count();
+    out.statsGpuVisibilityEstimatedObjects+=static_cast<int>(source.activeCount);
+    // Hi-Z の遮蔽は GPU の深度で決まり、CPU では見積もれない。視錐台などを通った数は、隠れているかが未確定のまま残す。
+    if (selection.occlusionOnGpuHiZ) {
+        for (const uint32_t count : counts) {
+            out.statsGpuVisibilityUnknownObjects+=static_cast<int>(count);
+        }
+    }
+    return counts;
 }
 
 void InstanceSetSubmitter::DrawPart(const SetDraw& set,uint32_t partIndex) const
@@ -93,7 +117,6 @@ void InstanceSetSubmitter::DrawPart(const SetDraw& set,uint32_t partIndex) const
     // 部品 1 つ (1 つのメッシュの 1 つの LOD) の描画命令を組み立てて送る関数。インスタンス描画 (同じメッシュを 1 回の命令で多数描く) ができるなら、GPU 側の配置データを使う。できなければ、配置ごとに 1 回ずつ描く。
     const ViewVisibility& visibility = m_parts.visibility;
     const ViewCore& core = visibility.core;
-    RenderPassOutputs& out = m_out;
     const InstancePassPlan& plan = m_plan;
     const auto pass = plan.pass;
     const auto& part=set.input.parts[partIndex];
@@ -117,16 +140,31 @@ void InstanceSetSubmitter::DrawPart(const SetDraw& set,uint32_t partIndex) const
         SubmitIndividually(set,part,draw);
         return;
     }
-    if (pass==InstancePass::SHADOW) {
-        SubmitCountedShadow(core, out,draw);
-        return;
-    }
+    // インスタンス描画を送り、統計を数える。GPU の選別では、描く個数は GPU が決めるので、CountInstancedDraw が数え方を変える。
     if (plan.UsesForwardShader() && !part.mesh.material.shaderCapabilities.SupportsGBuffer()) {
         FBZZ_PROFILE_SCOPE("InstanceDraw::CustomResidentForward");
-        SubmitCounted(core, out,draw);
+        core.Commands().Submit(draw,core.Resources());
+        CountInstancedDraw(set,part,draw);
         return;
     }
-    SubmitCounted(core, out,draw);
+    core.Commands().Submit(draw,core.Resources());
+    CountInstancedDraw(set,part,draw);
+}
+
+void InstanceSetSubmitter::CountInstancedDraw(const SetDraw& set,const RenderInstancePart& part,const DrawCall& draw) const
+{
+    // CPU で選んだときは、描く個数 (instanceCount) が見えた配置の数そのものなので、そのまま数える。
+    const bool shadow=m_plan.pass==InstancePass::SHADOW;
+    if (!set.selection) {
+        AccumulateDrawStats(m_out,shadow,draw);
+        return;
+    }
+    // GPU で選んだときは、instanceCount は配置の総数 (GPU が書く個数の上限) なので掛けない。Stats のために CPU で数えた個数があれば、その LOD の個数で数える。
+    std::optional<uint32_t> known;
+    if (set.estimated) {
+        known=(*set.estimated)[part.lod];
+    }
+    AccumulateGpuSizedDrawStats(m_out,shadow,draw,known);
 }
 
 bool InstanceSetSubmitter::ShouldDrawPart(const SetDraw& set,const RenderInstancePart& part) const
@@ -280,7 +318,11 @@ bool InstanceSetSubmitter::TrySubmitClusterPart(const SetDraw& set,const RenderI
         const math::Matrix4 identity = math::Matrix4::Identity();
         const MeshletDrawRequest request{cullViewProjection, identity, meshPass, part.mesh, false, visibility.culling.frustumCullingEnabled,
             false, &clusterView, nullptr, &instances};
-        return TrySubmitInstancedClusterDraw(core, out, request, draw);
+        if (!TrySubmitInstancedClusterDraw(core, request, draw)) {
+            return false;
+        }
+        CountInstancedDraw(set, part, draw);
+        return true;
     }
     // インスタンス描画が使えない場合は、配置ごとに、物体の定数を書いて、クラスターのメッシュを 1 つずつ描く。クラスターで描けなかったら、通常の描画を送る。
     auto prototype = draw;

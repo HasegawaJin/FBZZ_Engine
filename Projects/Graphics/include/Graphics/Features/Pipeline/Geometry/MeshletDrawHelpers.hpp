@@ -88,11 +88,11 @@ struct RenderPassOutputs;
 FBZZ_GRAPHICS_API void SubmitMeshletDraw(const ViewCore& core, RenderPassOutputs& out, const DrawCall& draw, MeshletDrawPass pass);
 /// @brief 同じメッシュを多数並べたインスタンスを、クラスター単位で GPU が選別して描く。
 /// @param[in] core 描画パスの共通部分 (デバイス・資源管理器)。
-/// @param[out] out 描画統計の書き込み先。
 /// @param[in] request 描画の指定。clusterView と instances が必須。
 /// @param[in] indexedDraw 通常のインデックス描画の命令。メッシュシェーダー経路が使えないときの代替にもなる。
 /// @return 使えない条件なら false。呼び出し側が通常の描画を行う。
-[[nodiscard]] bool TrySubmitInstancedClusterDraw(const ViewCore& core, RenderPassOutputs& out, const MeshletDrawRequest& request,
+/// @note 描画統計は加算しない。インスタンス数を CPU が知らない (GPU の選別) ことがあるので、呼び出し側が個数に合わせて数える。
+[[nodiscard]] bool TrySubmitInstancedClusterDraw(const ViewCore& core, const MeshletDrawRequest& request,
     const DrawCall& indexedDraw);
 
 } // namespace fbzz::renderer

@@ -308,6 +308,7 @@ void FinishPassContext(RenderViewInputs& passCtx, const ViewEnv& env, const View
 {
     ApplyDistanceCulling(passCtx, resolvedCulling);
     passCtx.gpuFrustumCulling = env.call.options.gpuFrustumCulling;
+    passCtx.cullingStatsRequested = env.call.options.cullingStatsRequested;
     passCtx.uiOptions = env.call.options.ui;
     // 診断表示は値で複製する。呼び出し元の寿命に依らず、未指定なら DebugViewSettings の既定値で描く。
     if (env.call.options.debugView) {

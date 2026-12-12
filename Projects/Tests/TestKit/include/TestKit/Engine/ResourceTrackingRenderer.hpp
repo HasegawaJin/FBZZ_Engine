@@ -33,6 +33,8 @@ public:
     bool m_supportRenderTargetTextures = false; ///< 描画先の色・深度の SRV ラッパー (テクスチャ) を作る場合に true。既定では作らず、テクスチャの数え方を変えない。
     /// @note true の間は SupportsMeshShaders が true を返し、`.ms.hlsl` のシェーダーをメッシュシェーダーとして作る。メッシュレットの定数を記録するテストだけが使う。
     bool m_supportMeshShaders = false; ///< メッシュシェーダーに対応した描画器として振る舞う場合に true。
+    /// @note true の間は SupportsIndirectDraw が true を返し、配置物の GPU カリング (間接描画) の経路に入れる。Dispatch と描画は記録するだけで実行しない。
+    bool m_supportIndirectDraw = false; ///< 間接描画に対応した描画器として振る舞う場合に true。
     /// @brief 実描画器が確保するはずの描画先・Compute テクスチャ 1 枚の要求。m_measureAllocations が true の間だけ記録する。
     struct Allocation {
         enum class Kind { RENDER_TARGET, COMPUTE_TEXTURE_2D, COMPUTE_TEXTURE_3D }; ///< 確保した資源の種別。
@@ -84,6 +86,7 @@ public:
 
     void Shutdown() override {}
     bool SupportsMeshShaders() const override { return m_supportMeshShaders; }
+    bool SupportsIndirectDraw() const override { return m_supportIndirectDraw; }
     void BeginFrame() override {}
     void EndFrame() override {}
     void Clear(const math::Vector4&) override {}
@@ -102,6 +105,15 @@ public:
         if (m_recordBindings) {
             RecordDispatch(call, resources);
         }
+    }
+    /// @note 間接描画に対応した振る舞いの間だけ Dispatch を受け付けて記録する。そうでなければ既定どおり失敗を返し、呼び出し側は CPU の経路へ戻る。
+    bool TryDispatch(const renderer::ComputeCall& call, renderer::ResourceManager& resources) override
+    {
+        if (!m_supportIndirectDraw) {
+            return false;
+        }
+        Dispatch(call, resources);
+        return true;
     }
     void Resize(uint32_t, uint32_t) override {}
     uint32_t GetWidth() const override { return 1; }

@@ -69,6 +69,9 @@ struct RenderCullingState {
     /// @note 比較用。遮蔽の GPU 判定に回す通常メッシュは、視錐台の判定も同じコンピュートで行い、CPU では行わない。
     /// @note GPU の遮蔽判定が動かないビューやフレーム、候補に入らない物は、有効でも CPU で判定する。
     bool  gpuFrustumCulling       = false; ///< 遮蔽の GPU 判定に回す通常メッシュの視錐台判定を、GPU で行うかどうか。
+    /// @note 偽の間は、GPU で判定した配置物を CPU で数え直さない (CPU の追加の費用は 0)。棄却数の代わりに未確定の候補数を出す。
+    /// @see Docs/design/view-culling.md
+    bool  cullingStatsRequested   = false; ///< Stats の表示などが描画統計を読むフレームか。真なら GPU で判定した配置物も CPU で同じ規則で数え、棄却数と三角形数を見積もる。
     /// @note 全バウンディング球へ加算するワールド単位の余白 [m]。
     float cullingBoundsPadding    = 0.0f; ///< 境界球のカリング判定に加えるワールド余白 [m]。
     /// @note 距離カリング。値は解決済み (負値なし)。0 は「無効」。

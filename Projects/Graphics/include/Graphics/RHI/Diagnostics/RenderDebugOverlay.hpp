@@ -31,7 +31,7 @@ public:
     struct RenderStats {
         /// @note カリング前の描画候補オブジェクト数
         int totalObjects    = 0;
-        /// @note CPU のフラスタム除外数。一部の GPU バッチでは CPU 側の推定値を含む。
+        /// @note フラスタム除外数。GPU で判定した候補 (gpuVisibilityEstimatedObjects) は CPU で同じ規則で見積もった値を含む。
         int frustumCulled   = 0;
         /// @note CPU のオクルージョン除外数。GPU の判定結果は含まない。
         int occlusionCulled = 0;
@@ -41,6 +41,8 @@ public:
         int smallObjectCulled = 0;
         /// @note GPU で可視判定し、結果を CPU へ読み戻していない候補数。
         int gpuVisibilityUnknownObjects = 0;
+        /// @note GPU で可視判定し、統計のために CPU で同じ規則で見積もった候補数。0 より大きければ、除外数に見積もりが含まれる。
+        int gpuVisibilityEstimatedObjects = 0;
         /// @note GPU 未確定候補を除いた可視数。gpuVisibilityUnknownObjects > 0 なら全体の下限。
         [[nodiscard]] constexpr int64_t KnownVisibleObjects() const noexcept
         {
@@ -52,8 +54,10 @@ public:
         int drawCalls       = 0;
         /// @note 描画した総頂点数
         int vertexCount     = 0;
-        /// @note 描画した総三角形数 (indexCount / 3)
+        /// @note 描画した総三角形数 (indexCount / 3)。個数を GPU が決める間接描画は、CPU で個数を見積もったときだけ含む。
         int triangleCount   = 0;
+        /// @note 個数を GPU が決める間接描画のうち、三角形数・頂点数へ足さなかった描画の数。0 より大きければ、triangleCount と vertexCount は下限。
+        int gpuDeterminedDrawCalls = 0;
         /// @note SkinningComputePass の処理頂点数
         uint64_t skinningVertexCount = 0;
         /// @note SkinningComputePass の Dispatch 数
@@ -78,7 +82,6 @@ public:
         int instancedDrawsSaved = 0;  ///< インスタンシングで減ったドロー数。
         bool frustumCullingEnabled = false;  ///< 視錐台カリングが有効か。
         bool occlusionCullingEnabled = false;  ///< オクルージョンカリングが有効か。
-        bool gpuFrustumCulling = false;  ///< 遮蔽の GPU 判定に回す通常メッシュの視錐台判定を、GPU で行う設定か。
         /// @note 視錐台を CPU で判定すると候補集めに含まれ、GPU で判定するとコンピュートに含まれる。同じパスの CPU と GPU の時間を並べて比べる。
         double meshCullCpuMs = -1.0;  ///< メッシュ判定パス (CullOccludedMeshes) の CPU 時間 [ms]。パスが動かなかったフレームは負。
     };

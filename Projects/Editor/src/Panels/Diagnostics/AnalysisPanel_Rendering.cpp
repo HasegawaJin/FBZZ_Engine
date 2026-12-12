@@ -165,8 +165,10 @@ void DrawAnalysisRenderStats(const renderer::RenderDebugOverlay::RenderStats& st
 
     const Item geometry[] = {
         { "Draw calls",          count(stats.drawCalls),                                  false },
-        { "Triangles",           count(stats.triangleCount),                              false },
-        { "Vertices",            count(stats.vertexCount),                                false },
+        { stats.gpuDeterminedDrawCalls > 0 ? "Triangles (known)" : "Triangles", count(stats.triangleCount), false },
+        { stats.gpuDeterminedDrawCalls > 0 ? "Vertices (known)" : "Vertices", count(stats.vertexCount), false },
+        { "GPU-sized draws",     count(stats.gpuDeterminedDrawCalls),                     false, true,
+            "Indirect draws whose instance count is decided on the GPU and not counted in triangles. Show Stats to estimate them." },
         { "Skinning vertices",   static_cast<std::uint64_t>(stats.skinningVertexCount),   false },
         { "Skinning dispatches", static_cast<std::uint64_t>(stats.skinningDispatchCount), false },
         { "Skinning palette bytes", stats.skinningPaletteUploadBytes, false },
@@ -185,7 +187,9 @@ void DrawAnalysisRenderStats(const renderer::RenderDebugOverlay::RenderStats& st
         { "GPU visibility unknown", count(stats.gpuVisibilityUnknownObjects), false, true,
             "GPU culling results are not read back." },
         { "Frustum culled (CPU)", count(stats.frustumCulled), true, stats.frustumCullingEnabled,
-            "Includes CPU estimates for some GPU batches." },
+            "Includes CPU estimates for GPU-culled candidates (see GPU-culled, CPU est.)." },
+        { "GPU-culled, CPU est.", count(stats.gpuVisibilityEstimatedObjects), false, true,
+            "GPU-culled candidates counted again on the CPU with the same rules while Stats is shown." },
         { "Occlusion culled (CPU)", count(stats.occlusionCulled), true, stats.occlusionCullingEnabled },
         { "Distance culled",     count(stats.distanceCulled),    true  },
         { "Small object culled", count(stats.smallObjectCulled), true  },

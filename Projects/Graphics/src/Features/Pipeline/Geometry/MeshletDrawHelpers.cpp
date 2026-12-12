@@ -415,19 +415,6 @@ bool QueueCompactedMeshletDraw(const ViewCore& core, const DrawCall& draw, Meshl
     return true;
 }
 
-void CountMeshletDraw(const ViewCore& core, RenderPassOutputs& out, const DrawCall& draw, MeshletDrawPass pass)
-{
-    // 描画の統計 (描画命令数・頂点数・三角形数、または影用の数) を加算する。
-    if (pass == MeshletDrawPass::GBUFFER) {
-        ++out.statsDrawCalls;
-        out.statsVertexCount += DrawCallVertexCount(draw);
-        out.statsTriangleCount += DrawCallTriangleCount(draw);
-    } else {
-        ++out.statsShadowDrawCalls;
-        out.statsShadowTriangleCount += DrawCallTriangleCount(draw);
-    }
-}
-
 } // namespace
 
 ResourceHandle<ConstantBufferTag> MeshletWindFrame(const ViewCore& core)
@@ -451,7 +438,8 @@ void SubmitMeshletDraw(const ViewCore& core, RenderPassOutputs& out, const DrawC
 {
     // メッシュレットの描画を送る。GPU 側の選別が使えればそれを積み、使えなければ通常の描画として送る (GBuffer か影かで統計の数え方が異なる)。
     if (QueueCompactedMeshletDraw(core, draw, pass, draw, nullptr)) {
-        CountMeshletDraw(core, out, draw, pass);
+        // 描画の統計 (描画命令数・頂点数・三角形数、または影用の数) を加算する。
+        AccumulateDrawStats(out, pass != MeshletDrawPass::GBUFFER, draw);
     }
     else if (pass == MeshletDrawPass::GBUFFER) {
         SubmitCounted(core, out, draw);
@@ -461,7 +449,7 @@ void SubmitMeshletDraw(const ViewCore& core, RenderPassOutputs& out, const DrawC
     }
 }
 
-bool TrySubmitInstancedClusterDraw(const ViewCore& core, RenderPassOutputs& out, const MeshletDrawRequest& request, const DrawCall& indexedDraw)
+bool TrySubmitInstancedClusterDraw(const ViewCore& core, const MeshletDrawRequest& request, const DrawCall& indexedDraw)
 {
     const auto& item = request.item;
     const auto& instances = *request.instances;
@@ -477,11 +465,8 @@ bool TrySubmitInstancedClusterDraw(const ViewCore& core, RenderPassOutputs& out,
     if (!TryPrepareMeshletDraw(core.Resources(), core.Info(), core.ResourceOps(), request, draw)) {
         return false;
     }
-    if (!QueueCompactedMeshletDraw(core, draw, request.pass, indexedDraw, &instances)) {
-        return false;
-    }
-    CountMeshletDraw(core, out, indexedDraw, request.pass);
-    return true;
+    // 統計は数えない。インスタンス数を CPU が知っているか (CPU の選別) どうかで数え方が変わるので、呼び出し側が数える。
+    return QueueCompactedMeshletDraw(core, draw, request.pass, indexedDraw, &instances);
 }
 
 } // namespace fbzz::renderer

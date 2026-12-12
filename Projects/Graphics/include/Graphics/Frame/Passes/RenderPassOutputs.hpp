@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <optional>
 
 namespace fbzz::renderer {
 
@@ -73,32 +74,88 @@ inline void SeedStaticShadowKeys(const RenderViewInputs& in, RenderPassOutputs& 
     out.staticPunctualShadowCache.contentKeys = in.staticPunctualShadowCache.contentKeys;
 }
 
-/// @note DrawCall 1 件が描く三角形数。
+/// @brief DrawCall 1 件がインスタンス 1 つぶんで描く三角形数。
 /// @note indexCount=0 の非インデックス描画 (フルスクリーン三角形・SV_VertexID 生成ジオメトリ) は
 /// @note vertexCount を 3 で割る必要があり、加算側で毎回書き分けると数え間違いが起きる。
-[[nodiscard]] inline int DrawCallTriangleCount(const renderer::DrawCall& call)
+[[nodiscard]] inline uint32_t DrawCallTrianglesPerInstance(const renderer::DrawCall& call)
 {
-    uint32_t perInstance = 0;
     switch (call.topology) {
     case renderer::PrimitiveTopology::TRIANGLE_LIST:
-        perInstance = (call.indexCount > 0 ? call.indexCount : call.vertexCount) / 3u;
-        break;
+        return (call.indexCount > 0 ? call.indexCount : call.vertexCount) / 3u;
     case renderer::PrimitiveTopology::TRIANGLE_STRIP:
-        perInstance = call.indexCount > 0 ? call.stripTriangleCount : (std::max)(call.vertexCount, 2u) - 2u;
-        break;
+        return call.indexCount > 0 ? call.stripTriangleCount : (std::max)(call.vertexCount, 2u) - 2u;
     case renderer::PrimitiveTopology::LINE_LIST:
         break;
     }
-    return static_cast<int>(perInstance * (call.instanceCount > 0 ? call.instanceCount : 1u));
+    return 0;
 }
 
-/// @note DrawCall 1 件が描く頂点数 (インスタンシングを含む)。
+/// @brief DrawCall 1 件がインスタンス 1 つぶんで描く頂点数。
 /// @note インデックス描画では「メッシュのユニーク頂点数」を表示したいので vertexCount を
 /// @note 優先し、埋めていないパスのために indexCount へフォールバックする。
+[[nodiscard]] inline uint32_t DrawCallVerticesPerInstance(const renderer::DrawCall& call)
+{
+    return call.vertexCount > 0 ? call.vertexCount : call.indexCount;
+}
+
+/// @note DrawCall 1 件が描く三角形数 (インスタンシングを含む)。instanceCount が 0 なら 1 個として数える。
+[[nodiscard]] inline int DrawCallTriangleCount(const renderer::DrawCall& call)
+{
+    return static_cast<int>(DrawCallTrianglesPerInstance(call) * (call.instanceCount > 0 ? call.instanceCount : 1u));
+}
+
+/// @note DrawCall 1 件が描く頂点数 (インスタンシングを含む)。instanceCount が 0 なら 1 個として数える。
 [[nodiscard]] inline int DrawCallVertexCount(const renderer::DrawCall& call)
 {
-    const uint32_t perInstance = call.vertexCount > 0 ? call.vertexCount : call.indexCount;
-    return static_cast<int>(perInstance * (call.instanceCount > 0 ? call.instanceCount : 1u));
+    return static_cast<int>(DrawCallVerticesPerInstance(call) * (call.instanceCount > 0 ? call.instanceCount : 1u));
+}
+
+/// @brief 送った描画 1 件ぶんの統計 (描画数・頂点数・三角形数) を加算する。送信はしない。
+/// @param[in,out] out 統計の書き込み先。
+/// @param[in] shadow 影の描画なら true。光源視点の描画数と三角形数だけを別に数え、カメラ統計に混ぜない。
+/// @param[in] call 送った描画。三角形数・頂点数は call.instanceCount 倍で数える。
+inline void AccumulateDrawStats(RenderPassOutputs& out, bool shadow, const renderer::DrawCall& call)
+{
+    if (shadow) {
+        ++out.statsShadowDrawCalls;
+        out.statsShadowTriangleCount += DrawCallTriangleCount(call);
+        return;
+    }
+    ++out.statsDrawCalls;
+    out.statsVertexCount += DrawCallVertexCount(call);
+    out.statsTriangleCount += DrawCallTriangleCount(call);
+}
+
+/// @brief インスタンス数を GPU が決める間接描画 1 件ぶんの統計を加算する。送信はしない。
+/// @param[in,out] out 統計の書き込み先。
+/// @param[in] shadow 影の描画なら true。
+/// @param[in] call 送った間接描画。call.instanceCount は GPU が書く個数の上限 (配置の総数) なので、三角形数・頂点数には使わない。
+/// @param[in] knownInstances CPU で同じ規則で数えた、この描画のインスタンス数。nullopt なら三角形数・頂点数へ足さない。
+/// @note CPU は可視数を GPU から読み戻さない。見積もりの無いカメラ視点の描画は statsGpuDeterminedDrawCalls で数え、三角形数が一部の描画を含まないことを示す。
+/// @see Docs/design/instanced-mesh.md
+inline void AccumulateGpuSizedDrawStats(RenderPassOutputs& out, bool shadow, const renderer::DrawCall& call,
+    std::optional<uint32_t> knownInstances)
+{
+    // 見積もった個数があれば、その個数ぶんだけ数える。0 個なら描画数だけが増える。
+    if (knownInstances) {
+        const uint32_t triangles = DrawCallTrianglesPerInstance(call) * *knownInstances;
+        if (shadow) {
+            ++out.statsShadowDrawCalls;
+            out.statsShadowTriangleCount += static_cast<int>(triangles);
+            return;
+        }
+        ++out.statsDrawCalls;
+        out.statsVertexCount += static_cast<int>(DrawCallVerticesPerInstance(call) * *knownInstances);
+        out.statsTriangleCount += static_cast<int>(triangles);
+        return;
+    }
+    // 個数が分からない描画は、描画数だけを数える。
+    if (shadow) {
+        ++out.statsShadowDrawCalls;
+        return;
+    }
+    ++out.statsDrawCalls;
+    ++out.statsGpuDeterminedDrawCalls;
 }
 
 /// @note ジオメトリ系パス共通の Submit ラッパー。カメラ視点の描画統計を同時に加算する。
@@ -110,9 +167,7 @@ inline void SeedStaticShadowKeys(const RenderViewInputs& in, RenderPassOutputs& 
 inline void SubmitCounted(const ViewCore& core, RenderPassOutputs& out, const renderer::DrawCall& call)
 {
     core.Commands().Submit(call, core.Resources());
-    ++out.statsDrawCalls;
-    out.statsVertexCount   += DrawCallVertexCount(call);
-    out.statsTriangleCount += DrawCallTriangleCount(call);
+    AccumulateDrawStats(out, false, call);
 }
 
 /// @note シャドウマップ用 Submit ラッパー。光源視点の描画をカメラ統計と分けて集計する。
@@ -122,8 +177,7 @@ inline void SubmitCounted(const ViewCore& core, RenderPassOutputs& out, const re
 inline void SubmitCountedShadow(const ViewCore& core, RenderPassOutputs& out, const renderer::DrawCall& call)
 {
     core.Commands().Submit(call, core.Resources());
-    ++out.statsShadowDrawCalls;
-    out.statsShadowTriangleCount += DrawCallTriangleCount(call);
+    AccumulateDrawStats(out, true, call);
 }
 
 }

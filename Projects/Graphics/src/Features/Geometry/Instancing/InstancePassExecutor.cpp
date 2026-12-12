@@ -25,6 +25,11 @@
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 
 namespace fbzz::renderer::instancing {
+namespace {
+/// @brief 判定ビューに錐台が無いビューで、錐台の引数を埋める値。ビュー入力の視錐台判定 (counts[3]) が 0 なので、平面は CPU でも GPU でも読まれない。
+const math::Frustum NO_FRUSTUM_TEST{};
+} // namespace
+
 InstancePassExecutor::InstancePassExecutor(const GeometryDrawParts& parts, RenderPassOutputs& out, const InstancePassPlan& plan)
     : m_parts(parts), m_resources(parts.visibility.core.Resources()), m_out(out), m_plan(plan), m_pass(plan.pass),
       m_scene(parts.visibility.core.PassInputs().renderInputs)
@@ -64,13 +69,16 @@ void InstancePassExecutor::SubmitSet(const RenderInstanceInput& input,InstanceSo
 {
     // 配置物 1 セットの描画を提出する。GPU カリングの結果 (selection) があればそれを使って、無ければ CPU で選んで描く。
     const InstanceSetSubmitter submitter(m_parts,m_out,*m_cache,m_plan,*m_frustum,m_countStatistics);
+    // CPU の遮蔽データを (有効で、まだ使えるなら) 渡す。CPU で選ぶときは選別に、GPU の結果を使うときは Stats の見積もりだけに使う。
+    // GPU の Dispatch を準備したとき (InstanceGpuCuller::Prepare) と同じ条件なので、見積もりは GPU と同じ遮蔽データで区画を外す。
+    auto* occlusion=view.culling.w>0 && OcclusionCurrent() ? m_parts.visibility.occlusion.occlusionCuller : nullptr;
     // GPU カリングの結果を使う場合は、可視 ID と間接描画の引数のバッファーを渡して描く。
     if (selection) {
-        const InstanceSetSelection selected{selection->uavBuffers[StructuredUavIndex(uav::CULL_VISIBLE)],selection->uavBuffers[StructuredUavIndex(uav::CULL_ARGUMENTS)],0,vegetation};
-        submitter.Submit(input,source,view,&selected,nullptr);
+        InstanceSetSelection selected{selection->uavBuffers[StructuredUavIndex(uav::CULL_VISIBLE)],selection->uavBuffers[StructuredUavIndex(uav::CULL_ARGUMENTS)],0,vegetation};
+        // Hi-Z を束縛した Dispatch は、個体ごとの遮蔽を GPU の深度で判定している (CPU の遮蔽データは使っていない)。
+        selected.occlusionOnGpuHiZ=selection->srvBuffers[TERRAIN_HIZ_SLOT].IsValid();
+        submitter.Submit(input,source,view,&selected,occlusion);
     } else {
-        // GPU の結果が無い場合は、CPU の遮蔽データを (有効で、まだ使えるなら) 渡して、CPU で選びながら描く。
-        auto* occlusion=view.culling.w>0 && OcclusionCurrent() ? m_parts.visibility.occlusion.occlusionCuller : nullptr;
         submitter.Submit(input,source,view,nullptr,occlusion);
     }
 }
@@ -147,15 +155,14 @@ void InstancePassExecutor::Run()
         m_frame.invViewProjection=math::Matrix4::Inverse(m_frame.viewProjection);
     }
     // 視錐台 (カメラに映る範囲) を選ぶ。影のときは光源の視錐台、それ以外はビューの組み立てで作った判定ビューの錐台を使う (パスごとに作り直さない)。
-    // 判定ビューを組み立てていない入力 (テストが手で作った入力) だけは、描くカメラから錐台を作る。
+    // 判定ビューに錐台が無いビューは、RenderCullingView の契約どおり視錐台で落とさない。MakeInstanceView がビュー入力の視錐台判定 (counts[3]) を切るので、平面を読まない値を指しておく。
     const auto& cullingFrustum=m_parts.visibility.culling.cullingView.frustum;
     if (m_plan.lightFrustum) {
         m_frustum=m_plan.lightFrustum;
     } else if (cullingFrustum) {
         m_frustum=&*cullingFrustum;
     } else {
-        m_unassembledFrustum=math::Frustum::FromViewProjection(core.GetCamera().GetGpuViewProjection());
-        m_frustum=&m_unassembledFrustum;
+        m_frustum=&NO_FRUSTUM_TEST;
     }
     // 描画の統計 (カリングされた数など) を数えるのは、G-buffer のパスと、Forward のうち Deferred でないときだけ。同じ物を何度も数えないため。
     m_countStatistics=m_pass==InstancePass::GBUFFER || (m_pass==InstancePass::FORWARD && !core.Layout().isDeferred);

@@ -86,6 +86,9 @@ struct RenderSystemOptions {
     /// @note 比較用。遮蔽の GPU 判定に回す通常メッシュの視錐台判定を、CPU でなく GPU のコンピュートで行う。
     /// @note GPU の遮蔽判定が動かないビュー (カメラの遮蔽カリングが無効など) では、有効でも CPU で判定する。
     bool gpuFrustumCulling = false;
+    /// @note このビューの描画統計を読む (Stats の表示など) フレームで true。GPU で判定した配置物も CPU で同じ規則で数え、棄却数と三角形数を見積もる。
+    /// @note false の間は数え直さず、CPU の追加の費用は 0。棄却数の代わりに未確定の候補数を出す。
+    bool cullingStatsRequested = false;
 };
 
 /// @brief 1 つのビューの出力指定。描画先・描画設定・描画を許すレイヤーをまとめる。

@@ -28,9 +28,14 @@ struct RenderFrameStats {
     int statsSmallObjectCulled = 0; ///< 画面高さが閾値未満で除外した物体数。
     /// @note GPU が可視判定する未読戻し候補数。可視数やカリング数へ推測で加えない。
     int statsGpuVisibilityUnknownObjects = 0; ///< GPU が可視判定し、CPU へ結果を戻さない候補数。
+    /// @note 棄却数の欄 (statsFrustumCulled など) には、この候補を CPU で同じ規則で判定した見積もりが入る。配置物は Stats を要求したフレームだけ見積もり、見積もれない Hi-Z の遮蔽は statsGpuVisibilityUnknownObjects に残る。
+    /// @see Docs/design/view-culling.md
+    int statsGpuVisibilityEstimatedObjects = 0; ///< GPU が可視判定し、統計のために CPU で同じ規則で見積もった候補数。
     int statsDrawCalls       = 0; ///< カメラ視点で発行した描画コマンド数。
     int statsVertexCount     = 0; ///< カメラ視点の描画で提出した頂点数。インスタンス数を含む。
     int statsTriangleCount   = 0; ///< カメラ視点の描画で提出した三角形数。インスタンス数を含む。
+    /// @note インスタンス数を GPU が決める間接描画は、CPU で個数を見積もったときだけ三角形数・頂点数へ足す。見積もらなかった描画はここで数える。
+    int statsGpuDeterminedDrawCalls = 0; ///< カメラ視点の間接描画のうち、個数が GPU で決まり三角形数・頂点数へ足さなかった描画コマンド数。
     /// @note 束ねて発行した Instanced Draw の回数と、それによって減ったドロー数。
     /// @note カメラ視点と影で分けない。«束ねが効いているか» を見る数字で、発行先の区別は
     /// @note statsDrawCalls / statsShadowDrawCalls 側が既に持っているため。
@@ -55,7 +60,7 @@ struct RenderFrameStats {
     /// @note シャドウマップ描画は同じジオメトリを光源視点で再描画するため、
     /// @note カメラ統計に混ぜず独立したカウンターへ集計する。
     int statsShadowDrawCalls     = 0; ///< 光源視点で発行した影の描画コマンド数。
-    int statsShadowTriangleCount = 0; ///< 影パスで提出した三角形数。カメラ統計には含めない。
+    int statsShadowTriangleCount = 0; ///< 影パスで提出した三角形数。カメラ統計には含めない。個数を GPU が決める配置物の間接描画は含まない。
     int statsParticleEmitters = 0; ///< 当該ビューで評価した粒子エミッター数。
     int statsParticleVisible = 0; ///< 抽出時に描画を割り当てた全エミッターの粒子スロット数の合計。
     int statsParticleCulled = 0; ///< 当該ビューのカリングで描画しなかったエミッター数。

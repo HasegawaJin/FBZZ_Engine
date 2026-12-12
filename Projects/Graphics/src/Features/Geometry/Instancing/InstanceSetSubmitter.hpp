@@ -14,6 +14,7 @@
 #include <Math/Geometry/Frustum.hpp>
 #include <array>
 #include <cstdint>
+#include <optional>
 
 namespace fbzz::renderer {
 struct DrawCall;
@@ -25,6 +26,7 @@ struct InstanceSetSelection {
     ResourceHandle<StructuredBufferTag> ids,arguments;  ///< 可視配置の ID と間接引数のバッファ。
     uint32_t firstArgument=0;  ///< 間接引数の先頭の番号。
     VegetationCandidates vegetation;  ///< 植生の候補数の内訳。
+    bool occlusionOnGpuHiZ=false;  ///< 個体ごとの遮蔽を GPU の Hi-Z で判定したか。真なら統計の見積もりでも、その遮蔽を未確定として残す。
 };
 
 /// @brief 配置物 1 セットを、1 つの描画パス (G-buffer・Forward・影・選択・速度・撮影) へ送る。
@@ -48,11 +50,23 @@ public:
     /// @param[in,out] source 常駐データ。CPU 判定のとき遮蔽用の境界階層を作ることがある。
     /// @param[in] view このセットのビュー入力。
     /// @param[in] selection GPU のカリング結果。nullptr なら CPU で可視判定する。
-    /// @param[in,out] occlusion CPU 判定で使う遮蔽判定器。GPU のカリング結果があるときは使わない。
+    /// @param[in,out] occlusion CPU 判定で使う遮蔽判定器。GPU のカリング結果があるときは、Stats のための見積もりだけに使う (GPU の判定と同じ器を渡す)。
     void Submit(const RenderInstanceInput& input, InstanceSource& source, const InstanceView& view,
         const InstanceSetSelection* selection, OcclusionCuller* occlusion) const;
 
 private:
+    /// @brief GPU で判定したセットの、主描画ビューの可視性統計を加算する。
+    /// @param[in] input 描画する配置セット。
+    /// @param[in,out] source 常駐データ。見積もりで境界階層を作ることがある。
+    /// @param[in] view このセットのビュー入力。
+    /// @param[in] selection GPU のカリング結果。
+    /// @param[in,out] occlusion GPU の判定と同じ CPU の遮蔽判定器。使わなければ nullptr。
+    /// @return Stats を要求しているフレームなら、CPU で同じ規則で数えた LOD 別の個数。要求していなければ nullopt (見積もりの費用は 0)。
+    /// @note 要求していなければ、区画でまとめて外した分だけを棄却数に足し、残りを未確定の候補として数える。
+    /// @see Docs/design/view-culling.md
+    [[nodiscard]] std::optional<InstanceCpuSelector::LodCounts> CountGpuSelection(const RenderInstanceInput& input,
+        InstanceSource& source, const InstanceView& view, const InstanceSetSelection& selection, OcclusionCuller* occlusion) const;
+
     /// @brief 1 セットの送信中に部品間で共有する値。
     struct SetDraw {
         const RenderInstanceInput& input; ///< 描画する配置セット。
@@ -60,6 +74,7 @@ private:
         const InstanceView& view; ///< このセットのビュー入力。
         const InstanceSetSelection* selection; ///< GPU のカリング結果。CPU 判定なら nullptr。
         const InstanceCpuSelector::VisibleSlots& visible; ///< CPU 判定で見えた LOD 別のスロット。
+        const std::optional<InstanceCpuSelector::LodCounts>& estimated; ///< GPU で判定したセットを CPU で数えた LOD 別の個数。見積もっていなければ nullopt。
         const std::array<ResourceHandle<StructuredBufferTag>, 4>& cpuIds; ///< LOD 別の可視 ID バッファ。
         uint32_t firstPossibleLod; ///< 影の投影サイズから決まる、描いてよい最も詳細な LOD 番号。
         float cardWireframe; ///< ワイヤーフレーム表示のとき、オブジェクト定数へ入れる表示種別。
@@ -110,6 +125,13 @@ private:
     /// @param[in] part 描く部品。
     /// @param[in,out] draw 組み立て済みの DrawCall。個別描画用のシェーダーへ差し替える。
     void SubmitIndividually(const SetDraw& set, const RenderInstancePart& part, DrawCall& draw) const;
+
+    /// @brief インスタンス描画 1 件ぶんの統計を加算する。送信はしない。
+    /// @param[in] set このセットの共有値。GPU の選別なら、見積もった個数で三角形数を数える。
+    /// @param[in] part 描いた部品。LOD 番号を読む。
+    /// @param[in] draw 送った描画。
+    /// @note GPU の選別では draw.instanceCount が配置の総数 (GPU が書く個数の上限) なので、三角形数に掛けない。
+    void CountInstancedDraw(const SetDraw& set, const RenderInstancePart& part, const DrawCall& draw) const;
 
     GeometryDrawParts m_parts; ///< このビューの描画先・設定・環境・資源を読む部品の束。
     ResourceManager& m_resources; ///< m_parts の資源の管理器 (毎回引かないための別名)。

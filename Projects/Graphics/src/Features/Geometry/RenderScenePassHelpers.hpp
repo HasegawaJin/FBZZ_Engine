@@ -125,10 +125,11 @@ inline bool IsRenderObjectVisible(const ViewVisibility& visibility, RenderPassOu
     const auto bounds = RenderBounds(visibility.culling, object);
     auto view = MakeVisibilityQuery(visibility);
     bool gpuEstimateOutside = false;
-    // インスタンスバッチが GPU 上で視錐台を判定し、CPU カウンターは推定値だけを記録する。
+    // インスタンスバッチが GPU 上で視錐台を判定し、CPU カウンターは推定値だけを記録する。見積もった候補の数も数え、Stats が「CPU で見積もった分を含む」と示せるようにする。
     if (gpuFrustum && view.frustum) {
         gpuEstimateOutside = !view.frustum->IntersectsSphere(bounds.center, bounds.radius);
         view.frustum = nullptr;
+        ++out.statsGpuVisibilityEstimatedObjects;
     }
     switch (renderer::EvaluateVisibility(view,
         { bounds.center, bounds.radius, DrawDistance(visibility.culling, object) })) {

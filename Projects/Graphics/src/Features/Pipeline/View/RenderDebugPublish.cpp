@@ -67,13 +67,14 @@ void PublishRenderDebugView(const RenderViewInputs& context, const RenderPassOut
     dbgSnap.renderStats.occlusionCulled = out.statsOcclusionCulled;
     dbgSnap.renderStats.frustumCullingEnabled = context.frustumCullingEnabled;
     dbgSnap.renderStats.occlusionCullingEnabled = context.occlusionCullingEnabled;
-    dbgSnap.renderStats.gpuFrustumCulling = context.gpuFrustumCulling;
     dbgSnap.renderStats.distanceCulled    = out.statsDistanceCulled;
     dbgSnap.renderStats.smallObjectCulled = out.statsSmallObjectCulled;
     dbgSnap.renderStats.gpuVisibilityUnknownObjects = out.statsGpuVisibilityUnknownObjects;
+    dbgSnap.renderStats.gpuVisibilityEstimatedObjects = out.statsGpuVisibilityEstimatedObjects;
     dbgSnap.renderStats.drawCalls       = out.statsDrawCalls;
     dbgSnap.renderStats.vertexCount     = out.statsVertexCount;
     dbgSnap.renderStats.triangleCount   = out.statsTriangleCount;
+    dbgSnap.renderStats.gpuDeterminedDrawCalls = out.statsGpuDeterminedDrawCalls;
     dbgSnap.renderStats.skinningVertexCount = out.statsSkinningVertexCount;
     dbgSnap.renderStats.skinningDispatchCount = out.statsSkinningDispatchCount;
     dbgSnap.renderStats.skinningPaletteUploadBytes = out.statsSkinningPaletteUploadBytes;

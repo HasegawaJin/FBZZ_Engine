@@ -129,7 +129,9 @@ export function RegisterEditorQueryTools(server: McpServer, bus: EditorBus): voi
     }));
 
     server.registerTool('profiler_get_snapshot', {
-        description: 'Gets FPS / frame time, draw calls, triangles, memory and heavy CPU samples.',
+        description: 'Gets FPS / frame time, draw calls, triangles, memory and heavy CPU samples. '
+            + 'triangles / vertices leave out GPU-sized indirect draws (counted in gpuDeterminedDrawCalls) unless the viewport Stats overlay is shown; '
+            + 'culled counts include CPU estimates for gpuVisibilityEstimatedObjects GPU-culled candidates.',
         inputSchema: { limit: z.number().int().min(1).max(100).default(20) },
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, ({ limit }) => Safely(async () => TextResult(await bus.Query({ t: 'profiler.snapshot', limit }))));

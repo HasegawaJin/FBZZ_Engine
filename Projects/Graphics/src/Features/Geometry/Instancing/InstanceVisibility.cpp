@@ -62,8 +62,10 @@ InstanceView MakeInstanceView(const ViewVisibility& visibility,const RenderInsta
     result.metrics={static_cast<float>(std::max(height,1u)),std::max(camera.m_near,0.001f),distance,
         GetProjectionModeTraits(camera.m_projection).shaderFlag};
     result.heights={input.lodHeights[0],input.lodHeights[1],input.lodHeights[2],input.lodHeights[3]};
-    // 配置数・LOD 数・部品数・視錐台判定を行うかのフラグ。影のときは必ず視錐台で判定する。
-    result.counts={static_cast<uint32_t>(input.data->placements.size()),input.lodCount,static_cast<uint32_t>(input.parts.size()),shadow||culling.frustumCullingEnabled ? 1u : 0u};
+    // 配置数・LOD 数・部品数・視錐台判定を行うかのフラグ。影のときは必ず光源の視錐台で判定する。
+    // カメラのビューは判定ビューの錐台で判定し、錐台が無ければ (RenderCullingView の契約) 視錐台で落とさない。
+    const bool frustumTest=shadow || (culling.frustumCullingEnabled && culling.cullingView.frustum.has_value());
+    result.counts={static_cast<uint32_t>(input.data->placements.size()),input.lodCount,static_cast<uint32_t>(input.parts.size()),frustumTest ? 1u : 0u};
     result.firstParts.fill(UINT32_MAX);
     const auto forward = camera.GetForward();
     result.forward = {forward.x, forward.y, forward.z, 0};

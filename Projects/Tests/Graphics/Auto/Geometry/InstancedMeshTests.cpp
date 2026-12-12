@@ -245,9 +245,11 @@ protected:
         ctx.frustumCullingEnabled=m_frustumCulling;
         ctx.occlusionCuller = m_occlusion;
         ctx.occlusionCullingEnabled = m_occlusion != nullptr || hierarchy != nullptr;
-        if (m_occlusion && !shadow) {
+        // 実際のビューと同じく、判定ビュー (視錐台・遮蔽の判定のカメラ) を組み立てる。視錐台はこの錐台で判定する。影は光源の錐台で判定する。
+        if (!shadow) {
             ctx.cullingView = r::MakeRenderCullingView(ctx.camera, nullptr, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
-            ctx.cullingView.frustum.reset(); // このテストは視錐台で落とさない。判定ビューは遮蔽を準備するカメラだけに使う。
+        }
+        if (m_occlusion && !shadow) {
             r::PrepareViewOcclusion(r::ViewVisibility{ctx}, ctx);
             if (m_occlusionSetup) {
                 m_occlusionSetup(*m_occlusion);

@@ -135,3 +135,13 @@ Scene View の Overlays にある「Game Camera Culling」（オペレーター 
 - シェーダー: `MeshOcclusionCull.cs.hlsl` は CPU の `Frustum::IntersectsSphere` と同じ 6 平面 (`WriteFrustumPlanes`) と同じ式で判定し、外なら Hi-Z を読まずに `instanceCount` を 0 にする。ビュー定数に平面とフラグ (`MESH_CULL_FRUSTUM` / `MESH_CULL_OCCLUSION`) を足し、176 バイトになった。
 - 描画パス: `CullsFrustumOnGpu` が真の物 (項目がすべて GPU の判定結果を持つ物) だけ、`IsRenderObjectVisible` の `gpuFrustum` を立てて CPU では視錐台で落とさない。統計の見積もりのための CPU の判定は残る。視錐台の外の物も間接描画の呼び出しは出す (`instanceCount` が 0)。
 - 比べ方: Stats の「Mesh cull CPU / GPU」に、`CullOccludedMeshes` パスの CPU 時間と GPU 時間を並べる。物体数を変えた計測は、検証用プロジェクト EngineTestProject の `Tests/Playtests/GpuFrustumBench.playtest.json` で行う。止まったカメラの周りに 4 m おきに箱を N 個並べたシーン (`Assets/Scenes/Bench/PF_FrustumBench_<N>.scene`) を開き、CPU と GPU を 2 回ずつ交互に切り替えて、パスの時間と Game View の画像を集める。
+
+## 11. GPU で判定した配置物の統計（2026-12-12）
+
+InstancedMesh の GPU カリング（`InstanceLodCull.cs.hlsl`・Mesh Shader）は個体ごとに視錐台で判定していたが、Stats では候補をすべて「GPU visibility unknown」に入れ、Triangles / Vertices は配置の総数 × 全 LOD で数えていた。そのため画面外の個体まで描いているように見えた。CPU へ可視数を読み戻さない方針（[instanced-mesh.md](instanced-mesh.md)）は保ったまま、次のように数える。
+
+- 要求の旗: `RenderSystemOptions::cullingStatsRequested` から `RenderCullingState::cullingStatsRequested` へ渡す。エディターは Stats の表示中（`showStats`）に Scene View と Game View で立てる。旗が立っていないフレームは CPU で数え直さず、追加の費用は 0。
+- 見積もり: 旗が立っているフレームだけ、GPU で判定したセットを `InstanceCpuSelector::Count` で数え直す。描画の CPU 選別（`Select`）と同じ `AcceptPlacement` を通るので規則は 1 か所。錐台は判定ビュー、遮蔽は GPU の Dispatch と同じ CPU 深度。植生の区画と境界階層の枝でまとめて外せる分はまとめて数える。
+- 欄の意味は §10 と同じ: 除外数（Frustum・Occlusion・Distance・Small）に CPU の見積もりが入る。見積もった候補の数を `gpuVisibilityEstimatedObjects` に出し、Stats は「Frustum (CPU + est.)」と表示する。§10 の通常メッシュの見積もりも同じ欄で数える。Hi-Z の遮蔽は CPU で見積もれないので、視錐台などを通った数を `gpuVisibilityUnknownObjects` に残す。
+- 三角形数: 間接描画の `instanceCount` は GPU が書く個数の上限（配置の総数）なので掛けない。見積もった LOD ごとの個数 × 部品の三角形数・頂点数で足す。見積もりが無ければ足さず、`gpuDeterminedDrawCalls` に数える（Stats は「Triangles (known)」と「GPU-sized draws」）。影の間接描画も個数を掛けない（影は見積もらないので、三角形数へ足さない）。Hi-Z を使うセットの三角形数は、隠れているかもしれない個体を含む上限になる。
+- 判定ビューの錐台が無い（nullopt）ビューは、配置物も視錐台で落とさない（ビュー入力の `counts[3]` を 0 にする）。錐台はビューの組み立てで作った判定ビューの 1 つだけを使い、パスで作り直さない。

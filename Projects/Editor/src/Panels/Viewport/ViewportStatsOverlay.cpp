@@ -167,19 +167,31 @@ void DrawStatsOverlay(EditorContext& ctx, const char* windowId,
         }
 
         // 視点を動かすたびに動く 3 つ。ここだけは絵を見ながら追う価値がある。
+        // 個数を GPU が決める間接描画を数えられなかったフレームは、三角形数・頂点数がその分を含まない下限なので、行の名前で示す。
+        const bool gpuDeterminedDraws = stats.gpuDeterminedDrawCalls > 0;
         std::snprintf(value, sizeof(value), "%d", stats.drawCalls);
         StatRow("Draw calls", value, EditorTheme::Color(ThemeColor::Text));
         FormatCount(value, sizeof(value), static_cast<uint64_t>(std::max(stats.triangleCount, 0)));
-        StatRow("Triangles", value, EditorTheme::Color(ThemeColor::Text));
+        StatRow(gpuDeterminedDraws ? "Triangles (known)" : "Triangles", value, EditorTheme::Color(ThemeColor::Text));
         FormatCount(value, sizeof(value), static_cast<uint64_t>(std::max(stats.vertexCount, 0)));
-        StatRow("Vertices", value, EditorTheme::Color(ThemeColor::Text));
+        StatRow(gpuDeterminedDraws ? "Vertices (known)" : "Vertices", value, EditorTheme::Color(ThemeColor::Text));
+        if (gpuDeterminedDraws) {
+            std::snprintf(value, sizeof(value), "%d", stats.gpuDeterminedDrawCalls);
+            StatRow("GPU-sized draws", value, EditorTheme::Color(ThemeColor::TextMuted));
+        }
 
+        // GPU で判定した候補の除外数は、統計のために CPU で同じ規則で見積もった値。CPU で判定した分だけか、見積もりを含むかを行の名前で分ける。
+        const bool estimated = stats.gpuVisibilityEstimatedObjects > 0;
         FormatCount(value, sizeof(value), static_cast<uint64_t>(stats.frustumCulled));
-        // GPU で判定するときの数は、統計のために CPU で見積もった値。
-        StatRow(stats.gpuFrustumCulling ? "Frustum (GPU)" : "Frustum (CPU)", stats.frustumCullingEnabled ? value : "Off",
+        StatRow(estimated ? "Frustum (CPU + est.)" : "Frustum (CPU)", stats.frustumCullingEnabled ? value : "Off",
                 EditorTheme::Color(ThemeColor::Text));
         FormatCount(value, sizeof(value), static_cast<uint64_t>(stats.occlusionCulled));
-        StatRow("Occlusion (CPU)", stats.occlusionCullingEnabled ? value : "Off", EditorTheme::Color(ThemeColor::Text));
+        StatRow(estimated ? "Occlusion (CPU + est.)" : "Occlusion (CPU)", stats.occlusionCullingEnabled ? value : "Off",
+                EditorTheme::Color(ThemeColor::Text));
+        if (estimated) {
+            FormatCount(value, sizeof(value), static_cast<uint64_t>(stats.gpuVisibilityEstimatedObjects));
+            StatRow("GPU-culled, CPU est.", value, EditorTheme::Color(ThemeColor::TextMuted));
+        }
 
         const int culled[4] = { stats.frustumCulled, stats.occlusionCulled,
                                 stats.distanceCulled, stats.smallObjectCulled };

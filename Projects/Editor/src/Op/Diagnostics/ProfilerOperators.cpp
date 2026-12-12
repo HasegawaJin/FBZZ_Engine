@@ -188,6 +188,7 @@ OpResult PerformanceQuery(ProfilerHistoryStore& store, const OpArgs& args)
     auto stats = OpData::MakeObject();
     stats.Set("drawCalls", OpData(rendering.renderStats.drawCalls));
     stats.Set("triangleCount", OpData(rendering.renderStats.triangleCount));
+    stats.Set("gpuDeterminedDrawCalls", OpData(rendering.renderStats.gpuDeterminedDrawCalls));
     stats.Set("totalObjects", OpData(rendering.renderStats.totalObjects));
     stats.Set("frustumCulled", OpData(rendering.renderStats.frustumCulled));
     stats.Set("occlusionCulled", OpData(rendering.renderStats.occlusionCulled));
@@ -198,6 +199,7 @@ OpResult PerformanceQuery(ProfilerHistoryStore& store, const OpArgs& args)
     stats.Set("occlusionCullingEnabled", renderingAvailable ? OpData(rendering.renderStats.occlusionCullingEnabled) : OpData{});
     stats.Set("smallObjectCulled", OpData(rendering.renderStats.smallObjectCulled));
     stats.Set("gpuVisibilityUnknownObjects", OpData(rendering.renderStats.gpuVisibilityUnknownObjects));
+    stats.Set("gpuVisibilityEstimatedObjects", OpData(rendering.renderStats.gpuVisibilityEstimatedObjects));
     const bool visibilityComplete=rendering.renderStats.gpuVisibilityUnknownObjects==0;
     stats.Set("visibleObjectsComplete", OpData(visibilityComplete));
     stats.Set("knownVisibleObjects", OpData(rendering.renderStats.KnownVisibleObjects()));

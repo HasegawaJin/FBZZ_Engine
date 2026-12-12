@@ -96,8 +96,7 @@ private:
     uint64_t m_resourceGeneration = 0; ///< Run の開始時の資源世代。
     uint64_t m_resourceFrame = 0; ///< Run の開始時の資源フレーム。
     PerFrameCB m_frame{}; ///< このパスのカメラ定数。
-    math::Frustum m_unassembledFrustum; ///< 判定ビューを組み立てていない入力 (テストが手で作った入力) のときだけ使う、描くカメラの錐台。
-    const math::Frustum* m_frustum = nullptr; ///< 判定に使う視錐台。ライトの視錐台があればそれ、なければ判定ビューの錐台。
+    const math::Frustum* m_frustum = nullptr; ///< 判定に使う視錐台。ライトの視錐台があればそれ、なければ判定ビューの錐台。判定ビューに錐台が無ければ、平面を読まない空の値。
     bool m_countStatistics = false; ///< 主描画ビューの可視性統計を加算するか。
     decltype(OcclusionPreparationStamp::culler) m_preparedCuller{}; ///< Run の開始時に公開されていた遮蔽のカリング器。
     decltype(OcclusionPreparationStamp::cullerVersion) m_preparedCullerVersion{}; ///< 同じく、カリング器の内容版。
