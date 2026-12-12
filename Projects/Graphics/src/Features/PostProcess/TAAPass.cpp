@@ -249,7 +249,7 @@ void TaaPass::Setup(PassBuilder& builder, const Inputs& in) const
     // 履歴の照合 (PrepareTaaProviderHistory) と速度の束縛が読む、前段の結果。
     builder.ReadBlackboardIfWritten(bbkey::VELOCITY_WRITTEN)
            .ReadBlackboardIfWritten(bbkey::SSR_CONTRIBUTION_SUBMITTED)
-           .ReadBlackboardIfWritten(bbkey::RAY_REFLECTION_DISPATCHED)
+           .ReadBlackboardIfWritten(bbkey::EXTERNAL_REFLECTION_OUTCOME)
            .ReadBlackboardIfWritten(bbkey::PARTICLE_REACTIVE_VALID);
     // 公開した結果 (FXAA の入力) は、LDR の鎖と同じ登録順に書く。
     builder.WriteBlackboard(bbkey::FXAA_INPUT).WriteBlackboard(bbkey::POST_PROCESS_INPUT);

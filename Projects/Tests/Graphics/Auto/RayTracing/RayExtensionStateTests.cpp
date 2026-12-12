@@ -33,34 +33,34 @@ struct PlainState {
 class RayExtensionStateTest : public testkit::Fixture {};
 
 /// @brief 同じ ID と型は同じ状態を返し、ID または型が違えば別の状態になる。
-TEST_F(RayExtensionStateTest, GetOrCreateReturnsStableStatePerIdAndType)
+TEST_F(RayExtensionStateTest, RegisterReturnsStableStatePerIdAndType)
 {
     renderer::RenderExtensionState state;
     EXPECT_TRUE(state.Empty());
-    auto& first = state.GetOrCreate<PlainState>(FIRST_EXTENSION);
+    auto& first = state.Register<PlainState>(FIRST_EXTENSION);
     first.value = 7;
     EXPECT_FALSE(state.Empty());
-    EXPECT_EQ(&state.GetOrCreate<PlainState>(FIRST_EXTENSION), &first);
-    EXPECT_EQ(state.GetOrCreate<PlainState>(FIRST_EXTENSION).value, 7);
-    auto& other = state.GetOrCreate<PlainState>(SECOND_EXTENSION);
+    EXPECT_EQ(&state.Register<PlainState>(FIRST_EXTENSION), &first);
+    EXPECT_EQ(state.Register<PlainState>(FIRST_EXTENSION).value, 7);
+    auto& other = state.Register<PlainState>(SECOND_EXTENSION);
     EXPECT_NE(&other, &first);
     EXPECT_EQ(other.value, 0);
-    auto& differentType = state.GetOrCreate<CountingState>(FIRST_EXTENSION);
+    auto& differentType = state.Register<CountingState>(FIRST_EXTENSION);
     EXPECT_EQ(differentType.value, 0);
-    EXPECT_EQ(state.GetOrCreate<PlainState>(FIRST_EXTENSION).value, 7);
+    EXPECT_EQ(state.Register<PlainState>(FIRST_EXTENSION).value, 7);
 }
 
 /// @brief 状態を増やしても、すでに返した参照は動かない。
-TEST_F(RayExtensionStateTest, GetOrCreateKeepsEarlierReferencesAfterGrowth)
+TEST_F(RayExtensionStateTest, RegisterKeepsEarlierReferencesAfterGrowth)
 {
     renderer::RenderExtensionState state;
-    auto& first = state.GetOrCreate<PlainState>(FIRST_EXTENSION);
+    auto& first = state.Register<PlainState>(FIRST_EXTENSION);
     first.value = 3;
     for (int i = 0; i < 32; ++i) {
-        (void)state.GetOrCreate<PlainState>(std::string_view(i % 2 ? "A" : "B")).value;
-        (void)state.GetOrCreate<CountingState>(FIRST_EXTENSION);
+        (void)state.Register<PlainState>(std::string_view(i % 2 ? "A" : "B")).value;
+        (void)state.Register<CountingState>(FIRST_EXTENSION);
     }
-    EXPECT_EQ(&state.GetOrCreate<PlainState>(FIRST_EXTENSION), &first);
+    EXPECT_EQ(&state.Register<PlainState>(FIRST_EXTENSION), &first);
     EXPECT_EQ(first.value, 3);
 }
 
@@ -70,7 +70,7 @@ TEST_F(RayExtensionStateTest, FindReturnsNullForUnknownIdOrType)
     renderer::RenderExtensionState state;
     EXPECT_EQ(state.Find<PlainState>(FIRST_EXTENSION), nullptr);
     EXPECT_TRUE(state.Empty());
-    auto& created = state.GetOrCreate<PlainState>(FIRST_EXTENSION);
+    auto& created = state.Register<PlainState>(FIRST_EXTENSION);
     EXPECT_EQ(state.Find<PlainState>(FIRST_EXTENSION), &created);
     EXPECT_EQ(state.Find<PlainState>(SECOND_EXTENSION), nullptr);
     EXPECT_EQ(state.Find<CountingState>(FIRST_EXTENSION), nullptr);
@@ -82,8 +82,8 @@ TEST_F(RayExtensionStateTest, FindReturnsNullForUnknownIdOrType)
 TEST_F(RayExtensionStateTest, BeginFrameReachesOnlyStatesThatDeclareIt)
 {
     renderer::RenderExtensionState state;
-    auto& counting = state.GetOrCreate<CountingState>(FIRST_EXTENSION);
-    auto& plain = state.GetOrCreate<PlainState>(SECOND_EXTENSION);
+    auto& counting = state.Register<CountingState>(FIRST_EXTENSION);
+    auto& plain = state.Register<PlainState>(SECOND_EXTENSION);
     plain.value = 5;
     state.BeginFrame();
     state.BeginFrame();
@@ -96,7 +96,7 @@ TEST_F(RayExtensionStateTest, RayTracingViewStateIsKeyedByExtensionIdAndResetsPe
 {
     renderer::RenderExtensionState state;
     EXPECT_EQ(state.Find<renderer::RayTracingViewState>(renderer::RAY_TRACING_EXTENSION_ID), nullptr);
-    auto& view = state.GetOrCreate<renderer::RayTracingViewState>(renderer::RAY_TRACING_EXTENSION_ID);
+    auto& view = state.Register<renderer::RayTracingViewState>(renderer::RAY_TRACING_EXTENSION_ID);
     view.reflectionCovered = true;
     view.pathCovered = true;
     view.pathPrepared = true;
@@ -115,8 +115,8 @@ TEST_F(RayExtensionStateTest, RayTracingViewStateIsKeyedByExtensionIdAndResetsPe
 TEST_F(RayExtensionStateTest, RayTracingSharedStateCoexistsWithViewStateUnderTheSameId)
 {
     renderer::RenderExtensionState state;
-    auto& view = state.GetOrCreate<renderer::RayTracingViewState>(renderer::RAY_TRACING_EXTENSION_ID);
-    auto& shared = state.GetOrCreate<renderer::RayTracingSharedState>(renderer::RAY_TRACING_EXTENSION_ID);
+    auto& view = state.Register<renderer::RayTracingViewState>(renderer::RAY_TRACING_EXTENSION_ID);
+    auto& shared = state.Register<renderer::RayTracingSharedState>(renderer::RAY_TRACING_EXTENSION_ID);
     EXPECT_NE(static_cast<void*>(&view), static_cast<void*>(&shared));
     EXPECT_FALSE(shared.pathShader.IsValid());
     EXPECT_NE(state.Find<renderer::RayTracingSharedState>(renderer::RAY_TRACING_EXTENSION_ID), nullptr);

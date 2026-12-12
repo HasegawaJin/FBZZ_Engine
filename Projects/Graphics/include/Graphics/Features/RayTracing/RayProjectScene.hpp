@@ -4,7 +4,7 @@
 /// @date    2026-12-12
 #pragma once
 #include <Graphics/Api.hpp>
-#include <Graphics/Features/RayTracing/Scene/RayGeometryCache.hpp>
+#include <Graphics/Features/RayTracing/Scene/RayTracingScene.hpp>
 #include <Graphics/Frame/View/RenderSettings.hpp>
 
 namespace fbzz::renderer {
@@ -37,14 +37,14 @@ struct ProjectRayQueryScene {
 };
 
 /// @brief プロジェクトのパスがレイ照会に使う TLAS と表を、シーン単位で準備する。
-/// @param[in] device 資源の管理器・加速構造の窓口・能力・実験機能の許可と、構築のグラフを実行する窓口。
-/// @param[in,out] geometry BLAS・TLAS をシーン間で再利用するキャッシュ。
+/// @param[in,out] rayScene シーン単位の持ち主。照会用の対象集合と TLAS をフレーム × レイヤー集合ごとに 1 回だけ作る。
+/// @param[in] device 資源の管理器・能力・フレーム番号・実験機能の許可。
 /// @param[in] scene 当該フレームの抽出済みシーン。null ならシーン入力が無い (PREPARATION_FAILED)。
 /// @param[in] layerMask 照会の対象にする Engine レイヤーのビット集合。視錐台や遮蔽では絞らない。
 /// @param[in] requested 実際にレイ照会を行うパスを登録する場合に true。
 /// @return 準備状態と借用ハンドル。空集合は READY になり、TLAS の構築を省く。
-[[nodiscard]] FBZZ_GRAPHICS_API ProjectRayQueryScene PrepareProjectRayQueryScene(const RaySceneDevice& device,
-    RayGeometryCache& geometry, const RenderInputs* scene, uint32_t layerMask, bool requested);
+[[nodiscard]] FBZZ_GRAPHICS_API ProjectRayQueryScene PrepareProjectRayQueryScene(RayTracingScene& rayScene,
+    const RaySceneDevice& device, const RenderInputs* scene, uint32_t layerMask, bool requested);
 
 /// @brief 当該ビューの抽出が、レイ照会向けの変形・材質・LOD データを集めるかを決める。
 /// @param[in] experimentalFeaturesEnabled ホストがこのセッションで実験機能を許可したか。

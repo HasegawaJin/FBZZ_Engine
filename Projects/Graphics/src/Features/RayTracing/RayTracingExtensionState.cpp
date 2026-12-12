@@ -6,6 +6,7 @@
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <cassert>
 
 namespace fbzz::renderer {
 
@@ -73,7 +74,10 @@ void RayTracingViewState::Release(ResourceManager& resources)
 
 void RayTracingSharedState::Release(ResourceManager& resources)
 {
-    geometry.Release(resources);
+    // 実験機能の許可を外したときは、シーン単位の持ち主の AS と表も返す (持ち主そのものは Manager が持ち続ける)。
+    if (auto* scene = resources.Lifetime().TryGetOwnedSystem<RayTracingScene>()) {
+        scene->ReleaseResources(resources);
+    }
     resources.Release(debugShader);
     resources.Release(reflectionShader);
     resources.Release(reflectionReconstructionShader);
@@ -90,9 +94,21 @@ void RayTracingSharedState::Release(ResourceManager& resources)
     pathResolvePSO = {};
 }
 
+void RegisterRayTracingView(RenderViewResources& view)
+{
+    view.extensionState.Register<RayTracingViewState>(RAY_TRACING_EXTENSION_ID);
+}
+
+void RegisterRayTracingShared(CommonRenderResources& shared)
+{
+    shared.extensionState.Register<RayTracingSharedState>(RAY_TRACING_EXTENSION_ID);
+}
+
 RayTracingViewState& RayTracingView(RenderViewResources& view)
 {
-    return view.extensionState.GetOrCreate<RayTracingViewState>(RAY_TRACING_EXTENSION_ID);
+    auto* state = view.extensionState.Find<RayTracingViewState>(RAY_TRACING_EXTENSION_ID);
+    assert(state && "RayTracingView: RegisterRayTracingView で登録していないビュー");
+    return *state;
 }
 
 const RayTracingViewState* FindRayTracingView(const RenderViewResources& view)
@@ -102,7 +118,9 @@ const RayTracingViewState* FindRayTracingView(const RenderViewResources& view)
 
 RayTracingSharedState& RayTracingShared(CommonRenderResources& shared)
 {
-    return shared.extensionState.GetOrCreate<RayTracingSharedState>(RAY_TRACING_EXTENSION_ID);
+    auto* state = shared.extensionState.Find<RayTracingSharedState>(RAY_TRACING_EXTENSION_ID);
+    assert(state && "RayTracingShared: RegisterRayTracingShared で登録していない共有資源");
+    return *state;
 }
 
 const RayTracingSharedState* FindRayTracingShared(const CommonRenderResources& shared)

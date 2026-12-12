@@ -23,8 +23,7 @@ void RayReflectionPass::Setup(PassBuilder& builder) const
 {
     using Purpose = PassBuilder::Purpose;
     builder.Read(resname::GBUFFER, Purpose::SHADER_READ)
-           .WriteBlackboard(bbkey::RAY_REFLECTION_DISPATCHED)
-           .WriteBlackboard(bbkey::RAY_REFLECTION_RESULT);
+           .WriteBlackboard(bbkey::EXTERNAL_REFLECTION_OUTCOME);
     if (m_screenFirstReflection) {
         builder.Read(resname::SSR_RESULT, Purpose::SHADER_READ).ReadBlackboardIfWritten(bbkey::SSR_DISPATCH_RECORDED);
     }
@@ -234,7 +233,9 @@ void BindReflectionScene(PassResources& resources, const RaySceneGpu& scene, Com
 void RayReflectionPass::Run(PassResources& resources, const Inputs& in, RenderPassOutputs&)
 {
     auto& gpu = in.core.Resources();
-    resources.Blackboard(bbkey::RAY_REFLECTION_DISPATCHED) = false;
+    // 記録に成功するまでは「記録しなかった」。後段はこの値で従来の反射へ戻すかを決める。
+    auto& outcome = resources.Blackboard(bbkey::EXTERNAL_REFLECTION_OUTCOME);
+    outcome = ExternalReflectionOutcome::NOT_RECORDED;
     if (m_reconstruction) {
         m_reconstruction->rawSucceeded = false;
         m_reconstruction->temporalSucceeded = false;
@@ -255,7 +256,6 @@ void RayReflectionPass::Run(PassResources& resources, const Inputs& in, RenderPa
     if (m_reconstruction && m_halfRaw.IsValid()) {
         BindHalfRawOutput(resources, in, call, constants);
     }
-    resources.Blackboard(bbkey::RAY_REFLECTION_RESULT) = call.uavOutputs[uav::RAY_RESULT];
     if (m_reconstruction) {
         call.uavBuffers[StructuredUavIndex(uav::RAY_REFLECTION_METADATA)] = resources.StructuredBuffer(resname::RAY_REFLECTION_SURFACE.Current());
     }
@@ -273,7 +273,10 @@ void RayReflectionPass::Run(PassResources& resources, const Inputs& in, RenderPa
         return;
     }
     const bool dispatched = in.core.Commands().TryDispatch(call, gpu);
-    resources.Blackboard(bbkey::RAY_REFLECTION_DISPATCHED) = dispatched;
+    // 再構成するときは生の結果 (EXTERNAL_REFLECTION_RAW) に書いた。再構成が結果を置き換えるまでは、生の結果が最終の結果。
+    if (dispatched) {
+        outcome = m_reconstruction ? ExternalReflectionOutcome::RAW : ExternalReflectionOutcome::RESULT;
+    }
     if (m_reconstruction) {
         m_reconstruction->rawSucceeded = dispatched;
         if (!dispatched) {

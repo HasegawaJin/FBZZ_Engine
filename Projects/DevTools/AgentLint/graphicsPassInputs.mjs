@@ -49,7 +49,7 @@ const FEATURES_VIEW_INPUTS_ALLOWED = [
     { prefix: 'Projects/Graphics/include/Graphics/Features/Pipeline/View/', reason: '組み立て側の宣言 (BuildViewPipeline・ViewPreparation・IRenderExtension のフック)。' },
     { prefix: 'Projects/Graphics/src/Features/Pipeline/RenderPipeline.cpp', reason: 'パスの登録と実行。IRenderPass の契約 (Setup・IsEnabled・Execute) を入力全体で呼び、計画の省略を判断し、資源の登録簿を埋める。' },
     { prefix: 'Projects/Graphics/include/Graphics/Features/Pipeline/RenderPipeline.hpp', reason: 'RenderPipeline と、IRenderPass の契約で入力を受ける LambdaPass の宣言。' },
-    { prefix: 'Projects/Graphics/src/Features/RayTracing/RayTracingRenderExtension.cpp', reason: 'RayTracing の IRenderExtension のフック (組み立て側)。入力全体から効果の計画の部品 (RayViewParts) とシーン単位の準備の窓口 (RaySceneDevice) を取り出し、計画値を書き、専用ビューの中間資源を申告する。部品を受ける関数はこのファイルの外に置く。' },
+    { prefix: 'Projects/Graphics/src/Features/RayTracing/RayTracingRenderExtension.cpp', reason: 'RayTracing の IRenderExtension のフック (組み立て側)。入力全体から効果の計画の部品 (RayViewParts) とシーン単位の持ち主 (RayTracingScene) を取り出し、計画値を書き、専用ビューの中間資源を申告する。部品を受ける関数はこのファイルの外に置く。' },
 ];
 
 /**
@@ -58,8 +58,7 @@ const FEATURES_VIEW_INPUTS_ALLOWED = [
  * @note テスト (Projects/Tests/) は観測用のパスを手早く足すために使ってよいので、規則の対象外。
  */
 const RAW_PASS_ALLOWED = [
-    { prefix: 'Projects/Graphics/include/Graphics/Features/Pipeline/RenderPipeline.hpp', reason: 'LambdaPass と AddRawPass の定義そのもの (テストと、RT-1 までの BLAS・TLAS の構築が使う)。' },
-    { prefix: 'Projects/Graphics/src/Features/RayTracing/Scene/RayGeometryCache.cpp', reason: 'BLAS・TLAS の構築の 2 か所 (準備グラフ)。RT-1 で構築を描画グラフのパスに置き換えるので、それまで残す。置き換えたらこの行を消す。' },
+    { prefix: 'Projects/Graphics/include/Graphics/Features/Pipeline/RenderPipeline.hpp', reason: 'LambdaPass と AddRawPass の定義そのもの (テストの観測用のパスだけが使う)。' },
 ];
 
 const INCLUDE_PATTERN = /^[ \t]*#[ \t]*include[ \t]+[<"]([^>"]*RenderViewInputs\.hpp)[>"]/;

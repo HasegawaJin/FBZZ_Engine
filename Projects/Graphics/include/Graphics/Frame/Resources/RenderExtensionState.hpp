@@ -5,7 +5,7 @@
 /// @note 拡張 (IRenderExtension) がビュー単位・共有の持ち物 (GPU ハンドル・履歴・準備結果) を、通常経路の構造体へ
 /// @note       その拡張の型を持ち込まずに預ける。拡張 ID (拡張の Name) をキーに、値の型は拡張だけが知る。
 /// @note 通常経路は中身を読まない。リセット・解放・フレーム開始の通知だけを、状態の型が持つ関数を介して伝える。
-/// @note 拡張を登録していなければ空のまま。状態は拡張が最初に GetOrCreate した時点で作られる。
+/// @note 拡張を登録していなければ空のまま。状態はビューの組み立ての最初 (IRenderExtension::RegisterStates) に Register で作り、以後は Find で読むだけにする。
 /// @see Docs/design/RayTracing.md 拡張点
 #pragma once
 #include <memory>
@@ -32,12 +32,13 @@ public:
     RenderExtensionState(const RenderExtensionState&) = delete;
     RenderExtensionState& operator=(const RenderExtensionState&) = delete;
 
+    /// @brief 拡張の状態を登録する。登録済みなら何もしない (ビューを組むたびに組み立てから呼ばれるため)。
     /// @tparam T 状態の型。既定構築できること。同じ ID を別の型で呼び出さないこと。
     /// @param[in] extension 拡張 ID。
-    /// @return 当該 ID の状態への参照。無ければ既定値で作る。参照は箱の寿命の間有効 (要素の実体は移動しない)。
-    /// @note 同じ ID でも型が違えば別の状態として持つ。
+    /// @return 当該 ID の状態への参照。参照は箱の寿命の間有効 (要素の実体は移動しない)。
+    /// @note 呼んでよいのは組み立ての登録 (IRenderExtension::RegisterStates の実装) だけ。読む側は Find を使い、状態を作らない。
     template<typename T>
-    [[nodiscard]] T& GetOrCreate(std::string_view extension)
+    T& Register(std::string_view extension)
     {
         if (T* existing = Find<T>(extension)) {
             return *existing;

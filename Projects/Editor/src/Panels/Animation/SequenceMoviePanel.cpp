@@ -24,6 +24,7 @@
 #include <Core/Util/FileIO.hpp>
 #include <Core/Util/PathUtil.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Features/RayTracing/RayTracingExtensionState.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
@@ -304,6 +305,9 @@ void SequenceMoviePanel::RecordFrame(EditorContext& ctx)
     }
     auto& view = job.resources->Lifetime().AcquireOwnedSystem<renderer::RenderResources>().View(MOVIE_VIEW);
     // パストレーシングの履歴と診断は、RayTracing 拡張がビューの資源へ預けた状態から読む。
+    // 書き出しは描画より先に履歴を読み書きするので、このビューの持ち主としてここで状態を登録する (登録済みなら何もしない)。
+    renderer::RegisterRayTracingView(view);
+    renderer::RegisterRayTracingShared(job.resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>());
     auto& rayView = renderer::RayTracingView(view);
     if (!job.evaluated) {
         // 連番の時刻を 1 回だけ確定し、カットとシークを含むすべての境界で履歴を切る。

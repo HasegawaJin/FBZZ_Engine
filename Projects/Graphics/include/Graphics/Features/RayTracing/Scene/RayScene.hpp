@@ -119,6 +119,7 @@ struct RayScene {
     uint64_t snapshotSerial = 0; ///< この形状・インスタンス集合を得た公開スナップショット番号。
     uint64_t frameStamp = 0; ///< 形状の抽出元となる描画フレーム番号。
     uint32_t layerMask = UINT32_MAX; ///< この集合へ収集した Engine レイヤーのビット集合。
+    bool allowSolidDielectrics = false; ///< 対応済みの中実誘電体も収集した集合か。
     bool hybridCandidatePolicy = false; ///< Hybrid 固有の候補選択規則で構築した集合か。
     std::vector<RaySceneGeometry> geometries; ///< インスタンスが添字で参照する BLAS 形状入力。
     std::vector<RaySceneInstance> instances; ///< TLAS に収めるインスタンス。密な InstanceID の順序。

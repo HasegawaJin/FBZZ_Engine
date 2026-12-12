@@ -333,7 +333,12 @@ void SubmitViewLighting(RenderViewInputs& passCtx, const ViewEnv& env, ViewPrepa
     renderer::OcclusionCuller& occlusionCuller)
 {
     auto& lighting = prepared.lighting;
-    lighting.shadowStrength = env.rs.shadow.enabled && lighting.dirCastShadows ? lighting.shadowStrength : 0.0f;
+    // 平行光源の影の供給者をここで 1 回だけ決め、影を描かないビューでは影の強さを 0 にする。
+    passCtx.directionalProvider = env.rs.shadow.enabled && lighting.dirCastShadows
+        ? renderer::DirectionalShadowProvider::SHADOW_MAP : renderer::DirectionalShadowProvider::NONE;
+    if (passCtx.directionalProvider == renderer::DirectionalShadowProvider::NONE) {
+        lighting.shadowStrength = 0.0f;
+    }
     lighting.punctualShadowResolution = prepared.punctualShadowRes;
     lighting.cloudShadowTime = env.call.time;
     auto& lightingInput = static_cast<renderer::RenderLightingInput&>(lighting);

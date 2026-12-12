@@ -144,8 +144,9 @@ protected:
         context.viewResources = &view;
         context.frameStamp = frameStamp;
         context.width = context.height = 3;
-        context.externalReflectionPlanned = reflectionActive;
-        context.Res().Blackboard(fbzz::renderer::bbkey::RAY_REFLECTION_DISPATCHED) = reflectionActive;
+        context.specularProvider = reflectionActive ? renderer::SpecularProvider::RAY_TRACED : renderer::SpecularProvider::RASTER;
+        context.Res().Blackboard(fbzz::renderer::bbkey::EXTERNAL_REFLECTION_OUTCOME) = reflectionActive
+            ? fbzz::renderer::ExternalReflectionOutcome::RESULT : fbzz::renderer::ExternalReflectionOutcome::NOT_RECORDED;
         context.externalReflectionResolvePlanned = reflectionResolveActive;
         context.Res().Blackboard(fbzz::renderer::bbkey::SSR_CONTRIBUTION_SUBMITTED) = screenReflectionActive;
         renderer::PrepareAdvancedConstants(context, view, {});

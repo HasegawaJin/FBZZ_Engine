@@ -254,13 +254,6 @@ public:
     FBZZ_GRAPHICS_API bool Execute(RenderViewInputs& ctx, RenderPassOutputs& out, RenderPassCapture* capture = nullptr,
                  const GpuViewRecording* gpuView = nullptr);
 
-    /// @brief 記録中のビューの途中で、このグラフを入れ子で実行する。ビューの資源の登録簿と統計は汚さない。
-    /// @param[in,out] ctx 記録中のビューの入力。登録簿 (resourceRegistry) は実行の前の中身へ戻す。
-    /// @param[in] measureGpu true ならビューの GPU 計測の区間 (ctx.gpuScopes) で各パスを囲む。
-    /// @return Execute が成功したら true。
-    /// @note 使うのは加速構造の構築 (RayGeometryCache) だけ。構築を描画グラフのパスへ移したら (RT-1) 消す。
-    FBZZ_GRAPHICS_API bool ExecuteNested(RenderViewInputs& ctx, bool measureGpu);
-
     const GpuProfilerViewMetadata& LastGpuProfilerView() const { return m_lastGpuProfilerView; }
 
     /// @brief パス間で受け渡す値のブラックボード。BeginBuild で空になり、Execute の間にパスが読み書きする。
@@ -299,7 +292,6 @@ private:
     /// @note このフレームに載せるパスの添字列を確定し、同時に Setup を引き直す。
     /// @note HasPlanSnapshot のパスは、Plan・並び・上書きが前フレームと同じなら IsEnabled / Setup を呼ばず前回の結果を使う。
     FBZZ_GRAPHICS_API std::vector<size_t> CollectEnabledSetups(RenderViewInputs& ctx);
-
 
     /// @note 申告 (リソース記述 / 出力 / パス名 / accesses / allowCulling) の FNV-1a 指紋。
     /// @note 前フレームと一致すれば Plan の結果をそのまま使い回せる。

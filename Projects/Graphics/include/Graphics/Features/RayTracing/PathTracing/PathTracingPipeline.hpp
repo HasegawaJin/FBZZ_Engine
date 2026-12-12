@@ -5,7 +5,7 @@
 #pragma once
 #include <Graphics/Api.hpp>
 #include <Graphics/Features/RayTracing/RayViewParts.hpp>
-#include <Graphics/Features/RayTracing/Scene/RayGeometryCache.hpp>
+#include <Graphics/Features/RayTracing/Scene/RayTracingScene.hpp>
 
 namespace fbzz::renderer {
 struct RenderViewResources;
@@ -14,13 +14,13 @@ struct ViewPipelineExtensions;
 
 /// @brief このビューをパストレースの専用ビューとして描けるかを決め、加速構造・シェーダー・出力と履歴を準備する。
 /// @param[in] parts 効果の計画が読む部品 (解像度・カメラ・照明と環境・表示と霧と IBL の設定・パスの上書き)。
-/// @param[in] device シーン単位の準備 (加速構造の構築) の窓口。
+/// @param[in,out] rayScene シーン単位の持ち主。このフレームの対象集合と TLAS を受け取る。
 /// @param[in,out] view このビューの資源。RT のビュー別の状態を預ける。
-/// @param[in,out] shared 共有資源。RT の共有状態 (加速構造のキャッシュ・シェーダー) を預ける。
+/// @param[in,out] shared 共有資源。RT の共有状態 (シェーダー) を預ける。
 /// @return 専用ビューを組めるなら true。
 /// @note 初期 REFERENCE の静的 PBR・発光三角形・方向光・定数環境だけを許可する。
 /// @note 実験 RT のセッション許可なしでは Scene 走査・AS 構築・専用資源生成を行わない。
-[[nodiscard]] FBZZ_GRAPHICS_API bool PrepareRayPathView(const RayViewParts& parts, const RaySceneDevice& device,
+[[nodiscard]] FBZZ_GRAPHICS_API bool PrepareRayPathView(const RayViewParts& parts, RayTracingScene& rayScene,
     RenderViewResources& view, CommonRenderResources& shared);
 /// @brief 専用ビューの組み立てを始める。通常経路の計画値 (外部の反射・SSR・TAA のジッター) を切り、出力先を決めて宣言する。
 /// @param[in,out] pipeline 組み立てるグラフ。パスの上書きと実行順の方針も設定する。

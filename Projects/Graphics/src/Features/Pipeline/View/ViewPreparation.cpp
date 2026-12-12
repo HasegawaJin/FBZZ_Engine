@@ -162,11 +162,18 @@ ScreenSpaceViewEffects PrepareScreenSpaceViewEffects(RenderViewInputs& context,
     const bool screenSpaceReady = opaque.HasScreenSpaceInputs();
     context.isDeferred = opaque.UsesDeferredLighting();
     context.gbufferDepthReady = screenSpaceReady;
-    context.gtaoActive = settings.IsGtaoActive();
     context.taaActive = settings.IsTaaActive();
-    context.ssaoEnabled = screenSpaceReady && settings.postProcess.ambientOcclusion.enabled
+    // AO の供給者をここで 1 回だけ決める。GTAO は SSAO が無効な設定 (IsGtaoActive) でだけ選ばれるので、2 つは同時に選ばれない。
+    // SSAO は設定に加え、シェーダーと GBuffer の深度がそろったときだけ選ぶ。
+    const bool ssaoReady = screenSpaceReady && settings.postProcess.ambientOcclusion.enabled
         && OwnedHandle(resources, &PostProcessResources::ssaoShader).IsValid()
         && OwnedHandle(resources, &PostProcessResources::ssaoBlurShader).IsValid();
+    context.aoProvider = AoProvider::NONE;
+    if (settings.IsGtaoActive()) {
+        context.aoProvider = AoProvider::GTAO;
+    } else if (ssaoReady) {
+        context.aoProvider = AoProvider::SSAO;
+    }
     context.selectionOutlineEnabled = settings.selection.showOutline
         && (!settings.selection.selectedObjects.empty() || previewSelection)
         && OwnedHandle(resources, &OutlineMaskResources::selectionMaskPso).IsValid()
@@ -182,7 +189,7 @@ ScreenSpaceViewEffects PrepareScreenSpaceViewEffects(RenderViewInputs& context,
     if (screenSpaceReady && settings.IsGtaoActive()) {
         context.screenAoResource = resname::GTAO_RESULT;
         effects.ambientOcclusionStrength = 1.0f;
-    } else if (context.ssaoEnabled) {
+    } else if (context.aoProvider == AoProvider::SSAO) {
         context.screenAoResource = resname::SSAO;
         effects.ambientOcclusionStrength = settings.postProcess.ambientOcclusion.intensity;
     }
@@ -300,7 +307,7 @@ void PrepareTaaProviderHistory(PassResources& passResources, ResourceManager& re
     // 履歴を使う前に呼ばれる。連続していれば TAA の feedback (履歴をどれだけ混ぜるか) を設定に合わせて GPU へ書く。
     auto& history = view.taa.provider;
     // レイ反射と SSR の寄与は前段のパスの実行結果。TAA はそれらの後に走るので、ブラックボードから読む。
-    const bool rayReflectionActive = passResources.Blackboard(bbkey::RAY_REFLECTION_DISPATCHED);
+    const bool rayReflectionActive = passResources.Blackboard(bbkey::EXTERNAL_REFLECTION_OUTCOME) != ExternalReflectionOutcome::NOT_RECORDED;
     const bool screenReflectionActive = passResources.Blackboard(bbkey::SSR_CONTRIBUTION_SUBMITTED);
     const bool changed = !history.valid || history.mode != view.renderPlan.effectiveMode
         || history.reflectionActive != rayReflectionActive

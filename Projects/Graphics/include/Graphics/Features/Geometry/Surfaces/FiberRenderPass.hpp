@@ -35,7 +35,7 @@ public:
     struct Plan {
         const RenderFiberState& fibers; ///< 描く繊維があるか (fibersPresent)。
         const RenderWaterState& water; ///< 水の媒質アトラスを読む見込みか (waterMediumPlanned)。
-        const RenderScreenSpaceState& screenSpace; ///< 画面空間の AO を読む見込みか (ssaoEnabled・gtaoActive)。
+        const RenderScreenSpaceState& screenSpace; ///< 画面空間の AO を読む見込みか (aoProvider)。
         const ContactShadowSettings& contactShadow; ///< 接触影の結果を読む見込みか (enabled)。
     };
     using Inputs = GeometryPassInputs;

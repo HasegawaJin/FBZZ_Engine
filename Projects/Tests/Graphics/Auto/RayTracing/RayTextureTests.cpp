@@ -10,7 +10,7 @@
 #include <Graphics/RHI/Materials/Material.hpp>
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
-#include <Graphics/Features/RayTracing/Scene/RayGeometryCache.hpp>
+#include <Graphics/Features/RayTracing/Scene/RayTracingScene.hpp>
 #include <Graphics/Features/RayTracing/Scene/MaterialRaySurface.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
@@ -73,7 +73,7 @@ protected:
             m_bundle.renderer->EndFrame();
         }
         if (m_resources) {
-            m_cache.Release(*m_resources);
+            m_cache.ReleaseResources(*m_resources);
         }
         m_resources.reset();
         m_bundle.imguiRenderer.reset();
@@ -205,7 +205,7 @@ protected:
     }
     renderer::RendererBundle m_bundle;
     std::unique_ptr<renderer::ResourceManager> m_resources;
-    renderer::RayGeometryCache m_cache;
+    renderer::RayTracingScene m_cache; ///< このテストのシーン単位の持ち主 (BLAS・TLAS・表のキャッシュ)。
     renderer::ResourceHandle<renderer::ShaderTag> m_shader, m_copy;
     renderer::ResourceHandle<renderer::TextureTag> m_output;
     renderer::ResourceHandle<renderer::RenderTargetTag> m_target;

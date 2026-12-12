@@ -25,7 +25,7 @@ public:
     /// @brief 計画 (Setup) が読む部品。
     struct Plan {
         const RenderGpuOcclusionPlan& gpuOcclusion; ///< GPU 遮蔽を使う見込みか (Hi-Z・間接引数を読む申告に要る)。
-        const RenderScreenSpaceState& screenSpace; ///< GBuffer の深度が書き終わっているか (gbufferDepthReady) と、画面空間の AO を読む見込みか (ssaoEnabled・gtaoActive)。
+        const RenderScreenSpaceState& screenSpace; ///< GBuffer の深度が書き終わっているか (gbufferDepthReady) と、画面空間の AO を読む見込みか (aoProvider)。
         const ContactShadowSettings& contactShadow; ///< 接触影の結果を読む見込みか (enabled)。
         const RenderWaterState& water; ///< 水の媒質アトラスを読む見込みか (waterMediumPlanned)。
     };

@@ -135,12 +135,12 @@ LightingAmbientOcclusion SelectLightingAmbientOcclusion(const DeferredLightingIn
     LightingAmbientOcclusion ao;
     const PassResources res = in.core.Res();
     const bool underwater = in.core.PassInputs().Environment().underwater.enabled;
-    // GTAO を使う設定かは、ビューを組む側が gtaoActive へ載せている (RenderSettings::IsGtaoActive)。
-    const bool gtaoActive = in.screenSpace.gtaoActive && res.Texture(resname::GTAO_RESULT).IsValid();
+    // GTAO を使う設定かは、ビューを組む側が aoProvider へ載せている (RenderSettings::IsGtaoActive)。
+    const bool gtaoActive = in.screenSpace.aoProvider == AoProvider::GTAO && res.Texture(resname::GTAO_RESULT).IsValid();
     if (gtaoActive && !underwater) {
         ao.texture = res.Texture(resname::GTAO_RESULT);
         ao.intensity = 1.0f;
-    } else if (in.screenSpace.ssaoEnabled && !underwater) {
+    } else if (in.screenSpace.aoProvider == AoProvider::SSAO && !underwater) {
         ao.texture = res.Texture(resname::SSAO);
         ao.intensity = in.postProcess.ambientOcclusion.intensity;
     }
@@ -164,12 +164,13 @@ LightingReflectionState ResolveLightingReflection(const DeferredLightingInputs& 
     LightingReflectionState state;
     const RenderScreenSpaceState& screenSpace = in.screenSpace;
     const PassResources res = in.core.Res();
-    const bool rayReflectionDispatched = !reflectionSource && screenSpace.externalReflectionPlanned
-        && res.Blackboard(bbkey::RAY_REFLECTION_DISPATCHED);
-    state.rayRecorded = reflectionSource ? screenSpace.externalReflectionPlanned : rayReflectionDispatched;
+    const auto outcome = res.Blackboard(bbkey::EXTERNAL_REFLECTION_OUTCOME);
+    const bool rayReflectionDispatched = !reflectionSource && screenSpace.specularProvider == SpecularProvider::RAY_TRACED
+        && outcome != ExternalReflectionOutcome::NOT_RECORDED;
+    state.rayRecorded = reflectionSource ? screenSpace.specularProvider == SpecularProvider::RAY_TRACED : rayReflectionDispatched;
     if (rayReflectionDispatched) {
-        // 記録に成功したときは RayReflectionPass が結果を書いている。
-        state.rayResult = res.Blackboard(bbkey::RAY_REFLECTION_RESULT);
+        // 記録に成功したときは、結果の置き場所 (再構成の結果か生の結果) を申告済みの ID で読む。
+        state.rayResult = res.Texture(ExternalReflectionTexture(outcome));
     }
     state.rayActive = rayReflectionDispatched && in.core.Resources().Get(state.rayResult);
     const bool reflectionResolveActive = screenSpace.externalReflectionResolvePlanned && !reflectionSource;

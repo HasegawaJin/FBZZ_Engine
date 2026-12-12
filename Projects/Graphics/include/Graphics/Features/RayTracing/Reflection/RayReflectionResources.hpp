@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-01
 #pragma once
-#include <Graphics/Features/RayTracing/Scene/RayGeometryCache.hpp>
+#include <Graphics/Features/RayTracing/Scene/RayTracingScene.hpp>
 #include <Graphics/Features/RayTracing/PathTracing/RayPathScene.hpp>
 #include <Graphics/Features/RayTracing/Scene/RayEnvironment.hpp>
 #include <Graphics/Features/RayTracing/Reflection/RayReflectionReconstructionResources.hpp>

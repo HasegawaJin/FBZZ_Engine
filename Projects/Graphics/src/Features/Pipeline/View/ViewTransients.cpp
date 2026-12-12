@@ -87,7 +87,7 @@ void DeclareScreenSpaceTextures(RenderPipeline& pipeline, const RenderViewInputs
     // 非同期コンピュートで走る AO は別のキューで動く。別のキューとメモリを共有する安全な順序づけは持たないので、共有から外して専用のヒープに置く。
     const bool alias = !settings.geometry.asyncCompute;
     const auto half = TransientTextureDesc(halfWidth, halfHeight, alias);
-    if (context.ssaoEnabled) {
+    if (context.aoProvider == AoProvider::SSAO) {
         pipeline.DeclareTransientTexture(resname::SSAO, half);
         pipeline.DeclareTransientTexture(resname::SSAO_RAW, half);
     }

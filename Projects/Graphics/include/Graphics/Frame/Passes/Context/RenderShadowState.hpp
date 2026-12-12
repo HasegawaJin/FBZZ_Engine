@@ -45,10 +45,18 @@ struct StaticPunctualShadowCacheView {
     /// @note 今回の実行で決まる準備済み・公開・更新・次のキーは、RenderPassOutputs::staticPunctualShadowCache が持つ。
 };
 
+/// @brief 平行光源 (太陽) の影を担う経路。ビューを組む側 (RenderSystem の SubmitViewLighting) が 1 回だけ決める。
+/// @note RT の影 (RAY_TRACED) は、影の効果を実装する段で値と書き手を足す (今の挙動で取れる値だけを置く)。
+enum class DirectionalShadowProvider : uint8_t {
+    NONE,       ///< 平行光源の影を描かない (影の設定が無効、または光源が影を落とさない)。
+    SHADOW_MAP, ///< カスケードの影マップ。
+};
+
 /// @brief 静的影キャッシュと平行光源のベイク入力のビュー単位の状態。
 /// @note RenderViewInputs が束ねる基底型の 1 つ。メンバー名は束ねる前と同じ。
 /// @see Docs/design/graphics-library.md
 struct RenderShadowState {
+    DirectionalShadowProvider directionalProvider = DirectionalShadowProvider::NONE; ///< 当該ビューで平行光源の影を担う経路。
     StaticShadowCacheView staticShadowCache; ///< このビューが参照できる静的影キャッシュの状態。
     StaticPunctualShadowCacheView staticPunctualShadowCache; ///< このビューの固定 Spot の静的影キャッシュ。
     /// @note 選択中の Directional Light が Auto Bake のとき true。ベイクの有効性は directionalShadowBake が持つ。

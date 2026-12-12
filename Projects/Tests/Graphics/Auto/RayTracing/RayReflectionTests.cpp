@@ -334,6 +334,7 @@ protected:
         gpu.ready = true;
         const auto shaderRoot = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
         renderer::CommonRenderResources shared;
+        renderer::RegisterRayTracingShared(shared);
         renderer::RayTracingShared(shared).reflectionShader = resources.Shaders().Load((shaderRoot / "RayTracing/RayReflection.cs.hlsl").generic_string());
         if (testCase.reconstructionEnabled)
             renderer::RayTracingShared(shared).reflectionReconstructionShader = resources.Shaders().Load((shaderRoot / "RayTracing/RayReflectionReconstruction.cs.hlsl").generic_string());
@@ -390,6 +391,7 @@ protected:
             resources.Update(rasterAdvanced, &advanced, sizeof(advanced));
         }
         renderer::RenderViewResources view;
+        renderer::RegisterRayTracingView(view);
         renderer::RayTracingView(view).reflection.gpu = gpu;
         renderer::RayTracingView(view).reflection.width = renderer::RayTracingView(view).reflection.height = renderSize;
         renderer::RayTracingView(view).reflection.output = resources.RenderTargets().CreateComputeTexture(renderSize, renderSize);
@@ -434,6 +436,7 @@ protected:
         settings.hybridQuality = testCase.quality;
         settings.postProcess.exposure = testCase.exposure;
         renderer::RenderViewResources viewRes;
+        renderer::RegisterRayTracingView(viewRes);
         const auto environment = testCase.bindIbl || (testCase.rawEnvironment && !testCase.rawEnvironmentTexture)
             ? resources.RenderTargets().CreateCubemap(1)
             : renderer::ResourceHandle<renderer::RenderTargetTag>{};
@@ -579,13 +582,17 @@ protected:
         pipeline.Blackboard().Set(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED, testCase.reflectionSsrEnabled);
         pipeline.SetOutputs(renderer::resname::EXTERNAL_REFLECTION_RESULT);
         EXPECT_TRUE(pipeline.Execute(context, outputs));
-        EXPECT_TRUE(pipeline.Blackboard().Value(fbzz::renderer::bbkey::RAY_REFLECTION_DISPATCHED));
+        const auto outcome = pipeline.Blackboard().Value(fbzz::renderer::bbkey::EXTERNAL_REFLECTION_OUTCOME);
+        EXPECT_NE(outcome, fbzz::renderer::ExternalReflectionOutcome::NOT_RECORDED);
         device.SetRenderTarget(target, resources);
         draw = {};
         draw.shader = copy;
         draw.pipelineState = copyState;
         draw.vertexCount = 3;
-        draw.textures[5] = testCase.reconstructionEnabled ? pipeline.Blackboard().Value(fbzz::renderer::bbkey::RAY_REFLECTION_RESULT) : renderer::RayTracingView(view).reflection.output;
+        // 再構成したときは、結果の置き場所 (再構成の結果か生の結果) を Blackboard の値で選ぶ。
+        const auto reconstructedResult = outcome == fbzz::renderer::ExternalReflectionOutcome::RESULT
+            ? renderer::RayTracingView(view).reflection.reconstruction.output : renderer::RayTracingView(view).reflection.output;
+        draw.textures[5] = testCase.reconstructionEnabled ? reconstructedResult : renderer::RayTracingView(view).reflection.output;
         device.Submit(draw, resources);
         device.SetRenderTarget({}, resources);
         device.EndFrame();
@@ -684,7 +691,7 @@ struct Surface {
             context.passResources = &passResources;
             trace.Execute(passResources, context, outputs);
             context.passResources = nullptr;
-            EXPECT_TRUE(context.Res().Blackboard(fbzz::renderer::bbkey::RAY_REFLECTION_DISPATCHED));
+            EXPECT_NE(context.Res().Blackboard(fbzz::renderer::bbkey::EXTERNAL_REFLECTION_OUTCOME), fbzz::renderer::ExternalReflectionOutcome::NOT_RECORDED);
             renderer::ComputeCall read;
             read.shader = metadataShader;
             read.srvBuffers[14] = surface;
@@ -740,7 +747,7 @@ struct Surface {
             if (testCase.rejectedDispatch == RejectedDispatch::CLOSED_FRAME) {
                 // Graph の CPU 実行成功は GPU dispatch の記録成功とは別。旧 alpha=1 が残っても不採用にする。
                 EXPECT_TRUE(pipeline.Execute(context, outputs));
-                EXPECT_FALSE(pipeline.Blackboard().Value(fbzz::renderer::bbkey::RAY_REFLECTION_DISPATCHED));
+                EXPECT_EQ(pipeline.Blackboard().Value(fbzz::renderer::bbkey::EXTERNAL_REFLECTION_OUTCOME), fbzz::renderer::ExternalReflectionOutcome::NOT_RECORDED);
             } else {
                 // stale handle は前フレーム完了後に作り、通常の mid-frame release 禁止を守る。
                 if (testCase.rejectedDispatch == RejectedDispatch::NON_COMPUTE_SHADER)
@@ -759,7 +766,7 @@ struct Surface {
                 renderer::BuildRayReflectionPipeline(pipeline, renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared);
                 pipeline.SetOutputs(renderer::resname::EXTERNAL_REFLECTION_RESULT);
                 EXPECT_TRUE(pipeline.Execute(context, outputs));
-                EXPECT_FALSE(pipeline.Blackboard().Value(fbzz::renderer::bbkey::RAY_REFLECTION_DISPATCHED));
+                EXPECT_EQ(pipeline.Blackboard().Value(fbzz::renderer::bbkey::EXTERNAL_REFLECTION_OUTCOME), fbzz::renderer::ExternalReflectionOutcome::NOT_RECORDED);
             }
             device.SetRenderTarget(target, resources);
             draw = {};

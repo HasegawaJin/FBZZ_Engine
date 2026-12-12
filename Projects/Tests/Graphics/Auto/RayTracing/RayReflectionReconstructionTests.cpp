@@ -322,7 +322,7 @@ protected:
         context.frameStamp = ++m_frameStamp;
         context.taaJitterNdcX = data.currentJitterX;
         context.taaJitterNdcY = data.currentJitterY;
-        context.Res().Blackboard(fbzz::renderer::bbkey::RAY_REFLECTION_DISPATCHED) = true;
+        context.Res().Blackboard(fbzz::renderer::bbkey::EXTERNAL_REFLECTION_OUTCOME) = fbzz::renderer::ExternalReflectionOutcome::RAW;
         context.resourceRegistry.BindTexture(renderer::resname::EXTERNAL_REFLECTION_RAW, view.output);
         if (halfRawValues)
             context.resourceRegistry.BindTexture(renderer::resname::RAY_REFLECTION_HALF_RAW, m_resources->RenderTargets().GetColorTexture(m_halfRaw, 0));
@@ -349,12 +349,13 @@ protected:
         };
         execute(temporal);
         execute(spatial);
-        EXPECT_TRUE(context.Res().Blackboard(fbzz::renderer::bbkey::RAY_REFLECTION_DISPATCHED));
-        const auto published = context.Res().Blackboard(fbzz::renderer::bbkey::RAY_REFLECTION_RESULT);
+        // 再構成に失敗したら生の結果 (RAW = view.output)、成功したら再構成の結果 (RESULT = reconstruction.output) を後段が読む。
+        const auto outcome = context.Res().Blackboard(fbzz::renderer::bbkey::EXTERNAL_REFLECTION_OUTCOME);
+        const auto published = outcome == fbzz::renderer::ExternalReflectionOutcome::RAW ? view.output : reconstruction.output;
         if (failure != StageFailure::NONE) {
-            EXPECT_EQ(published, view.output);
+            EXPECT_EQ(outcome, fbzz::renderer::ExternalReflectionOutcome::RAW);
         } else {
-            EXPECT_EQ(published, reconstruction.output);
+            EXPECT_EQ(outcome, fbzz::renderer::ExternalReflectionOutcome::RESULT);
         }
         return Finish(published, captureResult);
     }
@@ -660,7 +661,9 @@ TEST_F(RayReflectionReconstructionTest, HybridGlassSubsetPreparesTypedGraphAndRe
         renderer::CameraDepthTargetDesc(renderer::GBUFFER_COLOR_COUNT));
     ASSERT_TRUE(gbuffer);
     renderer::RenderViewResources view;
+    renderer::RegisterRayTracingView(view);
     renderer::CommonRenderResources shared;
+    renderer::RegisterRayTracingShared(shared);
     const auto root = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
     renderer::RayTracingShared(shared).reflectionShader = m_resources->Shaders().Load((root / "RayTracing/RayReflection.cs.hlsl").generic_string());
     renderer::RayTracingShared(shared).reflectionReconstructionShader = m_reconstructionShader;
@@ -679,9 +682,9 @@ TEST_F(RayReflectionReconstructionTest, HybridGlassSubsetPreparesTypedGraphAndRe
     const renderer::OpaqueRenderPlan deferred{renderer::OpaqueRenderPath::DEFERRED};
     Begin(Uniform({0, 0, 0, 0}));
     context.frameStamp = m_resources->Lifetime().FrameStamp();
-    ASSERT_TRUE(renderer::PrepareRayReflectionView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RaySceneDeviceFor(context), context, view, shared, deferred));
+    ASSERT_TRUE(renderer::PrepareRayReflectionView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RayTracingSceneFor(context), context, view, shared, deferred));
     EXPECT_TRUE(renderer::RayTracingView(view).reflectionCovered);
-    EXPECT_TRUE(context.externalReflectionPlanned);
+    EXPECT_TRUE(context.specularProvider == renderer::SpecularProvider::RAY_TRACED);
     EXPECT_TRUE(renderer::RayTracingView(view).reflection.reconstruction.prepared);
     // The closed-solid authoring precondition belongs to transport; this case isolates resource planning and an intentional no-op receipt.
     renderer::RayTracingShared(shared).reflectionShader = m_copyShader;
@@ -696,23 +699,23 @@ TEST_F(RayReflectionReconstructionTest, HybridGlassSubsetPreparesTypedGraphAndRe
     pipeline.SetOutputs(renderer::resname::EXTERNAL_REFLECTION_RESULT);
     ASSERT_TRUE(pipeline.Execute(context, outputs));
     EXPECT_EQ(pipeline.LastReport().profiles.size(), 3u);
-    EXPECT_FALSE(pipeline.Blackboard().Value(fbzz::renderer::bbkey::RAY_REFLECTION_DISPATCHED));
+    // 記録しなかったフレームは、後段が結果を読まずに従来の反射へ戻す。
+    EXPECT_EQ(pipeline.Blackboard().Value(fbzz::renderer::bbkey::EXTERNAL_REFLECTION_OUTCOME), fbzz::renderer::ExternalReflectionOutcome::NOT_RECORDED);
     EXPECT_FALSE(renderer::RayTracingView(view).reflection.reconstruction.historyValid);
-    EXPECT_EQ(pipeline.Blackboard().Value(fbzz::renderer::bbkey::RAY_REFLECTION_RESULT), renderer::RayTracingView(view).reflection.output);
     (void)Finish(renderer::RayTracingView(view).reflection.output, false);
 
     // A live old GBuffer is not a current surface when its named producer is disabled.
     renderer::RayTracingView(view).reflection.reconstruction.historyValid = true;
-    context.externalReflectionPlanned = true;
+    context.specularProvider = renderer::SpecularProvider::RAY_TRACED;
     m_settings.graph.passOverrides.push_back({"DeferredGBuffer", false});
-    EXPECT_FALSE(renderer::PrepareRayReflectionView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RaySceneDeviceFor(context), context, view, shared, deferred));
+    EXPECT_FALSE(renderer::PrepareRayReflectionView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RayTracingSceneFor(context), context, view, shared, deferred));
     EXPECT_FALSE(renderer::RayTracingView(view).reflectionCovered);
-    EXPECT_FALSE(context.externalReflectionPlanned);
+    EXPECT_FALSE(context.specularProvider == renderer::SpecularProvider::RAY_TRACED);
     EXPECT_FALSE(context.externalReflectionReconstructionPrepared);
     EXPECT_FALSE(renderer::RayTracingView(view).reflection.reconstruction.historyValid);
     EXPECT_FALSE(renderer::RayTracingView(view).reflection.reconstruction.rawSucceeded);
     m_settings.graph.passOverrides.clear();
-    ASSERT_TRUE(renderer::PrepareRayReflectionView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RaySceneDeviceFor(context), context, view, shared, deferred));
+    ASSERT_TRUE(renderer::PrepareRayReflectionView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RayTracingSceneFor(context), context, view, shared, deferred));
     EXPECT_TRUE(renderer::RayTracingView(view).reflectionCovered);
     EXPECT_TRUE(context.externalReflectionReconstructionPrepared);
     EXPECT_EQ(renderer::RayTracingView(view).reflection.reconstruction.constantsData.resetHistory, 1u);
@@ -724,10 +727,10 @@ TEST_F(RayReflectionReconstructionTest, HybridGlassSubsetPreparesTypedGraphAndRe
         surface.dielectric.thinWalled = unsupported == 2;
         surface.dielectric.attenuationColor = unsupported == 2 ? math::Vector3{0.5f, 1, 1} : math::Vector3{1, 1, 1};
         renderer::RayTracingView(view).reflection.reconstruction.historyValid = true;
-        context.externalReflectionPlanned = true;
-        EXPECT_FALSE(renderer::PrepareRayReflectionView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RaySceneDeviceFor(context), context, view, shared, deferred));
+        context.specularProvider = renderer::SpecularProvider::RAY_TRACED;
+        EXPECT_FALSE(renderer::PrepareRayReflectionView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RayTracingSceneFor(context), context, view, shared, deferred));
         EXPECT_FALSE(renderer::RayTracingView(view).reflectionCovered);
-        EXPECT_FALSE(context.externalReflectionPlanned);
+        EXPECT_FALSE(context.specularProvider == renderer::SpecularProvider::RAY_TRACED);
         EXPECT_FALSE(renderer::RayTracingView(view).reflection.reconstruction.historyValid);
         EXPECT_FALSE(renderer::RayTracingView(view).reflection.scene.surfaceDiagnostics.empty());
     }
@@ -741,7 +744,9 @@ TEST_F(RayReflectionReconstructionTest, NormalizedGBufferSnapshotsBelongToTheirV
     auto& first = firstManager.Lifetime().AcquireOwnedSystem<renderer::RenderResources>();
     auto& second = secondManager.Lifetime().AcquireOwnedSystem<renderer::RenderResources>();
     auto& firstView = first.View(11);
+    renderer::RegisterRayTracingView(firstView);
     auto& secondView = second.View(11);
+    renderer::RegisterRayTracingView(secondView);
     first.PrepareViewResources(firstView);
     second.PrepareViewResources(secondView);
     const auto firstBuffer = firstView.gbufferMaterialCB;
@@ -759,6 +764,7 @@ TEST_F(RayReflectionReconstructionTest, NormalizedGBufferSnapshotsBelongToTheirV
     first.PrepareViewResources(firstView);
     EXPECT_EQ(firstView.gbufferMaterialCB, firstBuffer);
     auto& otherView = second.View(12);
+    renderer::RegisterRayTracingView(otherView);
     second.PrepareViewResources(otherView);
     EXPECT_NE(otherView.gbufferMaterialCB, secondBuffer);
     first.ReleaseView(11);
@@ -766,6 +772,7 @@ TEST_F(RayReflectionReconstructionTest, NormalizedGBufferSnapshotsBelongToTheirV
     EXPECT_NE(secondManager.Get(secondBuffer), nullptr);
     EXPECT_NE(secondManager.Get(otherView.gbufferMaterialCB), nullptr);
     auto& rebuiltView = first.View(11);
+    renderer::RegisterRayTracingView(rebuiltView);
     first.PrepareViewResources(rebuiltView);
     EXPECT_NE(rebuiltView.gbufferMaterialCB, firstBuffer);
     EXPECT_NE(firstManager.Get(rebuiltView.gbufferMaterialCB), nullptr);
@@ -1078,7 +1085,9 @@ TEST_F(RayReflectionReconstructionTest, MetadataOverwriteAndFailedReceiptsNeverC
 TEST_F(RayReflectionReconstructionTest, PreparationReusesExactSizedSplitResourcesAndInvalidatesHistoryOnResizeOrLostStorage)
 {
     renderer::RenderViewResources view;
+    renderer::RegisterRayTracingView(view);
     renderer::CommonRenderResources shared;
+    renderer::RegisterRayTracingShared(shared);
     renderer::RayTracingShared(shared).reflectionReconstructionShader = m_reconstructionShader;
     renderer::RayTracingView(view).reflection.scene.sceneGeneration = 42;
     renderer::RayTracingView(view).reflection.pathScene.contentRevision = 1;
@@ -1209,7 +1218,9 @@ TEST_F(RayReflectionReconstructionTest, PreparationReusesExactSizedSplitResource
 TEST_F(RayReflectionReconstructionTest, PreparationRejectsChangedContentFrameGapsAndUnknownIblButValidatesCameraMotion)
 {
     renderer::RenderViewResources view;
+    renderer::RegisterRayTracingView(view);
     renderer::CommonRenderResources shared;
+    renderer::RegisterRayTracingShared(shared);
     renderer::RayTracingShared(shared).reflectionReconstructionShader = m_reconstructionShader;
     renderer::RayTracingView(view).reflection.scene.sceneGeneration = 42;
     renderer::RayTracingView(view).reflection.pathScene.contentRevision = 1;
@@ -1469,7 +1480,9 @@ TEST_F(RayReflectionReconstructionTest, FailedMovingStagesDiscardPartialHistoryB
 TEST_F(RayReflectionReconstructionTest, HistoryBudgetRetiresAnAllocatedGroupAndQualityChangesResetItsEstimator)
 {
     renderer::RenderViewResources view;
+    renderer::RegisterRayTracingView(view);
     renderer::CommonRenderResources shared;
+    renderer::RegisterRayTracingShared(shared);
     renderer::RayTracingShared(shared).reflectionReconstructionShader = m_reconstructionShader;
     renderer::RayTracingView(view).reflection.scene.sceneGeneration = 42;
     renderer::RayTracingView(view).reflection.pathScene.contentRevision = 1;
@@ -1513,7 +1526,9 @@ TEST_F(RayReflectionReconstructionTest, HistoryBudgetRetiresAnAllocatedGroupAndQ
 TEST_F(RayReflectionReconstructionTest, ConsumedGiRequiresLiveImmutablePublicationAndExactProbeContent)
 {
     renderer::RenderViewResources view;
+    renderer::RegisterRayTracingView(view);
     renderer::CommonRenderResources shared;
+    renderer::RegisterRayTracingShared(shared);
     renderer::RayTracingShared(shared).reflectionReconstructionShader = m_reconstructionShader;
     renderer::RayTracingView(view).reflection.scene.sceneGeneration = 42;
     renderer::RayTracingView(view).reflection.pathScene.contentRevision = 1;

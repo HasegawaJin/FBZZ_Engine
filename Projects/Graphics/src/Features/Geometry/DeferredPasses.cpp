@@ -204,10 +204,9 @@ void DeferredLightingPass::Setup(PassBuilder& builder, const Plan& plan) const
     // 共通の読み取りに加えて、反射の結果 (レイ・画面空間) を使う場合は、その読み取りも宣言する。
     DeclareLightingReads(builder, plan);
     const RenderScreenSpaceState& screenSpace = plan.screenSpace;
-    if (screenSpace.externalReflectionPlanned) {
+    if (screenSpace.specularProvider == SpecularProvider::RAY_TRACED) {
         builder.Read(resname::EXTERNAL_REFLECTION_RESULT, PassBuilder::Purpose::SHADER_READ)
-               .ReadBlackboardIfWritten(bbkey::RAY_REFLECTION_DISPATCHED)
-               .ReadBlackboardIfWritten(bbkey::RAY_REFLECTION_RESULT);
+               .ReadBlackboardIfWritten(bbkey::EXTERNAL_REFLECTION_OUTCOME);
     }
     if (screenSpace.externalReflectionReconstructionPrepared) {
         builder.Read(resname::EXTERNAL_REFLECTION_RAW, PassBuilder::Purpose::SHADER_READ);

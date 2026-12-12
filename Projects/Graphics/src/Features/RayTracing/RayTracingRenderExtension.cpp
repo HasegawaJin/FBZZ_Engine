@@ -42,16 +42,26 @@ public:
         demands.boundsProbeCapture = demands.boundsProbeCapture || rayDemands.boundsProbeCapture;
     }
 
+    void RegisterStates(RenderViewResources& view, CommonRenderResources& shared) override
+    {
+        RegisterRayTracingView(view);
+        RegisterRayTracingShared(shared);
+    }
+
     void PrepareView(RenderViewInputs& context, RenderViewResources& view, CommonRenderResources& shared) override
     {
-        // 効果の計画が読む部品と、シーン単位の準備 (加速構造の構築) の窓口を、入力全体から 1 回だけ取り出す。
-        // 構築のグラフは、まだこのビューの記録の途中で入れ子に実行する (RT-1 で描画グラフのパスへ移す)。
+        // 効果の計画が読む部品と、シーン単位の持ち主 (加速構造と表) を、入力全体から 1 回だけ取り出す。
         const RayViewParts parts{PartReader{context}};
-        const RaySceneDevice device{ViewCore{context},
-            [&context](RenderPipeline& graph, bool measureGpu) { return graph.ExecuteNested(context, measureGpu); }};
-        m_build.debugReady = PrepareRayDebugView(parts.core, parts.plan, device, view, shared);
-        m_build.reflectionReady = PrepareRayReflectionView(parts, device, context, view, shared, view.renderPlan.rasterPlan);
-        m_build.pathReady = PrepareRayPathView(parts, device, view, shared);
+        auto& rayScene = context.resources.Lifetime().AcquireOwnedSystem<RayTracingScene>();
+        // フレームの準備の段: フレームが変わったら前フレームの準備結果を捨て、古い AS と表を退役させる。
+        // 効果を描かないフレームでも、実験機能が許可されていれば退役だけは進める。
+        if (context.experimentalFeaturesEnabled) {
+            rayScene.BeginFrame(RaySceneDevice{parts.core});
+        }
+        // 各効果は、フレーム × 対象集合ごとに 1 回だけ作られる集合と TLAS を受け取る (同じフレームの別のビューは同じものを読む)。
+        m_build.debugReady = PrepareRayDebugView(parts.core, parts.plan, rayScene, view, shared);
+        m_build.reflectionReady = PrepareRayReflectionView(parts, rayScene, context, view, shared, view.renderPlan.rasterPlan);
+        m_build.pathReady = PrepareRayPathView(parts, rayScene, view, shared);
     }
 
     [[nodiscard]] bool ResolveRenderMode(const RenderPlanInputs& inputs, const RenderModeRequest& request,
@@ -71,11 +81,11 @@ public:
         const auto& settings = context.settings;
 
         // レイ反射が縮退した場合も、Deferred 表面で使える SSR と IBL は残す。
-        context.externalReflectionPlanned = m_build.reflectionReady && plan.reflection.enabled;
+        context.specularProvider = m_build.reflectionReady && plan.reflection.enabled ? SpecularProvider::RAY_TRACED : SpecularProvider::RASTER;
         context.externalReflectionResolvePlanned = context.experimentalFeaturesEnabled
             && settings.modeRequest.mode == RenderMode::HYBRID && plan.rasterPlan.UsesDeferredLighting()
             && !settings.IsUnlit() && !settings.IsWireframe() && !IsRayDebugView(settings.plan.viewMode);
-        if (!context.externalReflectionPlanned) {
+        if (context.specularProvider != SpecularProvider::RAY_TRACED) {
             auto& rayView = RayTracingView(view);
             rayView.reflection.reconstruction.historyValid = false;
             rayView.reflection.reconstruction.prepared = false;
@@ -103,7 +113,7 @@ public:
     void AddAfterGBufferPasses(RenderPipeline& pipeline, RenderViewInputs& context, RenderViewResources& view,
         CommonRenderResources& shared) override
     {
-        if (context.externalReflectionPlanned) {
+        if (context.specularProvider == SpecularProvider::RAY_TRACED) {
             BuildRayReflectionPipeline(pipeline, RayViewParts{PartReader{context}}, context, view, shared);
         }
     }

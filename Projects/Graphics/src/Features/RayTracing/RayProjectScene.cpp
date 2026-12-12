@@ -42,7 +42,7 @@ bool NeedsRaySceneInputs(bool experimentalFeaturesEnabled, const RenderModeReque
     return capabilities.inlineRayQuery && capabilities.bindless;
 }
 
-ProjectRayQueryScene PrepareProjectRayQueryScene(const RaySceneDevice& device, RayGeometryCache& geometry,
+ProjectRayQueryScene PrepareProjectRayQueryScene(RayTracingScene& rayScene, const RaySceneDevice& device,
     const RenderInputs* scene, uint32_t layerMask, bool requested)
 {
     // プロジェクト (ゲーム側) のパスがレイ照会に使う TLAS と表を準備する。ビューのカメラや寸法は読まない。
@@ -64,16 +64,18 @@ ProjectRayQueryScene PrepareProjectRayQueryScene(const RaySceneDevice& device, R
     }
 
     // レイヤーだけで対象を絞り、主カメラの視錐台や遮蔽による絞り込みは適用しない。
-    const auto rayScene = BuildRayScene(*scene, {layerMask, true});
-    result.gpu = geometry.Prepare(rayScene, device, RaySceneUse::PROJECT);
+    // 集合と TLAS はフレーム × レイヤー集合ごとに 1 回だけ作り、エンジンの効果とは別の用途 (PROJECT) として持つ。
+    const RaySceneRequest request{layerMask, RaySceneRule::SOLID_DIELECTRICS, RaySceneUse::PROJECT};
+    const auto& raySet = rayScene.FrameScene(device, *scene, request);
+    result.gpu = rayScene.FrameGpu(device, *scene, request);
     if (result.gpu.ready) {
         result.status = ProjectRayQueryStatus::READY;
         // シェーダーは頂点の位置を標準の頂点形式の位置で読むので、それ以外の頂点形式は被覆に数えない。
-        const bool readableVertices = std::all_of(rayScene.geometries.begin(), rayScene.geometries.end(),
+        const bool readableVertices = std::all_of(raySet.geometries.begin(), raySet.geometries.end(),
             [](const RaySceneGeometry& geometry) {
                 return geometry.key.vertexStride == sizeof(Vertex) && geometry.key.positionOffset == offsetof(Vertex, position);
             });
-        result.coverageComplete = rayScene.diagnostics.empty() && rayScene.surfaceDiagnostics.empty() && readableVertices;
+        result.coverageComplete = raySet.diagnostics.empty() && raySet.surfaceDiagnostics.empty() && readableVertices;
     }
     return result;
 }
@@ -83,7 +85,8 @@ void ProjectRayQueryScene::DeclareResources(RenderPipeline& pipeline, ResourceMa
     if (status != ProjectRayQueryStatus::READY || gpu.instanceCount == 0) {
         return;
     }
-    DeclareRaySceneBuffers(pipeline, resources, gpu, {PROJECT_TLAS, PROJECT_HIT_RECORDS, PROJECT_MATERIALS, PROJECT_BUFFERS});
+    auto& rayScene = resources.Lifetime().AcquireOwnedSystem<RayTracingScene>();
+    ImportRayScene(pipeline, rayScene, resources, gpu, {PROJECT_TLAS, PROJECT_HIT_RECORDS, PROJECT_MATERIALS, PROJECT_BUFFERS});
     auto imported = MakeImportedDesc();
     for (size_t index = 0; index < gpu.readTextures.size(); ++index) {
         const auto* texture = resources.Get(gpu.readTextures[index]);

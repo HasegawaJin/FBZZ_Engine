@@ -327,6 +327,7 @@ RayScene BuildRayScene(const RenderInputs& scene, RaySceneBuildOptions options)
     output.snapshotSerial = scene.snapshotSerial;
     output.frameStamp = scene.frameStamp;
     output.layerMask = options.layerMask;
+    output.allowSolidDielectrics = options.allowSolidDielectrics;
     output.hybridCandidatePolicy = options.hybridCandidatePolicy;
     if (scene.sceneGeneration == 0) {
         output.diagnostics.push_back({{}, UINT32_MAX, RaySceneIssue::SCENE_ID_UNAVAILABLE});

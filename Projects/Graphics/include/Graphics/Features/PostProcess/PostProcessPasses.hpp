@@ -72,7 +72,7 @@ class GTAOPass final : public RenderPassWith<GTAOPass> {
 public:
     /// @brief 計画 (IsEnabled・Setup) が読む部品。
     struct Plan {
-        const RenderScreenSpaceState& screenSpace; ///< ビューを組む側が決めた画面空間の計画 (gtaoActive)。
+        const RenderScreenSpaceState& screenSpace; ///< ビューを組む側が決めた画面空間の計画 (aoProvider)。
     };
     /// @brief 記録 (Run) が読む部品。
     struct Inputs {
@@ -124,7 +124,7 @@ class SSAOPass final : public RenderPassWith<SSAOPass> {
 public:
     /// @brief 計画 (IsEnabled・Setup) が読む部品。
     struct Plan {
-        const RenderScreenSpaceState& screenSpace; ///< ビューを組む側が決めた画面空間の計画 (ssaoEnabled)。
+        const RenderScreenSpaceState& screenSpace; ///< ビューを組む側が決めた画面空間の計画 (aoProvider)。
     };
     /// @brief 記録 (Run) が読む部品。
     struct Inputs {

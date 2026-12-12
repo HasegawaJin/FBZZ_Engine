@@ -11,7 +11,7 @@
 #include <Graphics/Features/RayTracing/RayTracingExtensionId.hpp>
 #include <Graphics/Features/RayTracing/RayDebugPipeline.hpp>
 #include <Graphics/Features/RayTracing/Reflection/RayReflectionResources.hpp>
-#include <Graphics/Features/RayTracing/Scene/RayGeometryCache.hpp>
+#include <Graphics/Features/RayTracing/Scene/RayTracingScene.hpp>
 
 namespace fbzz::renderer {
 
@@ -35,9 +35,9 @@ struct RayTracingViewState {
     FBZZ_GRAPHICS_API void Release(ResourceManager& resources);
 };
 
-/// @brief 共有で持つ RayTracing の状態。ResourceManager と同じ寿命で、実験機能の許可を外したときに解放する。
+/// @brief 共有で持つ RayTracing の状態 (シェーダー・PSO)。ResourceManager と同じ寿命で、実験機能の許可を外したときに解放する。
+/// @note シーン単位の加速構造と表は持ち主 RayTracingScene (AcquireOwnedSystem) が持つ。
 struct RayTracingSharedState {
-    RayGeometryCache geometry; ///< BLAS・TLAS・ヒット表を版つきで共有するキャッシュ。
     ResourceHandle<ShaderTag> debugShader; ///< レイ追跡結果の診断表示に使うシェーダーのハンドル。
     ResourceHandle<ShaderTag> reflectionShader; ///< レイによる反射光の計算に使うシェーダーのハンドル。
     ResourceHandle<ShaderTag> reflectionReconstructionShader; ///< レイ反射結果の再構成に使うシェーダーのハンドル。
@@ -46,25 +46,35 @@ struct RayTracingSharedState {
     ResourceHandle<ShaderTag> gameReconstructionShader; ///< ゲーム用レイ描画結果の再構成に使うシェーダーのハンドル。
     ResourceHandle<PipelineStateTag> pathResolvePSO; ///< パストレーシング結果の解決に使うパイプライン状態のハンドル。
 
-    /// @brief 共有の RT 資源 (幾何キャッシュ・シェーダー・PSO) をすべて解放し、ハンドルを既定値へ戻す。
+    /// @brief 共有の RT 資源 (シェーダー・PSO) と、シーン単位の持ち主 (RayTracingScene) の AS・表をすべて解放し、ハンドルを既定値へ戻す。
     /// @param[in,out] resources 資源の管理器。
     FBZZ_GRAPHICS_API void Release(ResourceManager& resources);
 };
 
+/// @brief ビューの資源へ RT の状態を登録する (無ければ既定値で作る。登録済みなら何もしない)。
+/// @note 呼ぶのはビューの持ち主の側だけ: 組み立て (RayTracingRenderExtension::RegisterStates)、描画より先に履歴を読む書き出し、拡張を通さずに RT の関数を直接呼ぶテスト。
 /// @param[in,out] view 状態を預けるビューの資源。
-/// @return ビューの RT 状態。無ければ既定値で作る。
+FBZZ_GRAPHICS_API void RegisterRayTracingView(RenderViewResources& view);
+
+/// @brief 共有資源へ RT の状態を登録する (無ければ既定値で作る。登録済みなら何もしない)。
+/// @note 呼ぶ側は RegisterRayTracingView と同じ。
+/// @param[in,out] shared 状態を預ける共有資源。
+FBZZ_GRAPHICS_API void RegisterRayTracingShared(CommonRenderResources& shared);
+
+/// @param[in,out] view 状態を預けたビューの資源。
+/// @return ビューの RT 状態。RegisterRayTracingView で登録済みであること (作らない)。
 [[nodiscard]] FBZZ_GRAPHICS_API RayTracingViewState& RayTracingView(RenderViewResources& view);
 
 /// @param[in] view 状態を預けたビューの資源。
-/// @return ビューの RT 状態。RT 拡張が一度も準備していないビューでは nullptr。作らない。
+/// @return ビューの RT 状態。登録していないビューでは nullptr。作らない。
 [[nodiscard]] FBZZ_GRAPHICS_API const RayTracingViewState* FindRayTracingView(const RenderViewResources& view);
 
-/// @param[in,out] shared 状態を預ける共有資源。
-/// @return 共有の RT 状態。無ければ既定値で作る。
+/// @param[in,out] shared 状態を預けた共有資源。
+/// @return 共有の RT 状態。RegisterRayTracingShared で登録済みであること (作らない)。
 [[nodiscard]] FBZZ_GRAPHICS_API RayTracingSharedState& RayTracingShared(CommonRenderResources& shared);
 
 /// @param[in] shared 状態を預けた共有資源。
-/// @return 共有の RT 状態。RT 拡張が一度も準備していなければ nullptr。作らない。
+/// @return 共有の RT 状態。登録していなければ nullptr。作らない。
 [[nodiscard]] FBZZ_GRAPHICS_API const RayTracingSharedState* FindRayTracingShared(const CommonRenderResources& shared);
 
 } // namespace fbzz::renderer

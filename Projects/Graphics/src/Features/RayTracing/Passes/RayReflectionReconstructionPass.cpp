@@ -15,7 +15,8 @@ void RayReflectionReconstructionPass::Setup(PassBuilder& builder) const
 {
     using Purpose = PassBuilder::Purpose;
     builder.Read(resname::EXTERNAL_REFLECTION_RAW, Purpose::SHADER_READ);
-    builder.ReadBlackboardIfWritten(bbkey::RAY_REFLECTION_DISPATCHED).WriteBlackboard(bbkey::RAY_REFLECTION_RESULT);
+    // 反射を記録したかを読み、再構成の成否で結果の置き場所を書き換える。
+    builder.ReadWriteBlackboard(bbkey::EXTERNAL_REFLECTION_OUTCOME);
     builder.Read(resname::RAY_REFLECTION_SURFACE.Current(), Purpose::SHADER_READ);
     if (m_state.reconstruction.constantsData.resolutionDivisor == 2) {
         builder.Read(resname::RAY_REFLECTION_HALF_RAW, Purpose::SHADER_READ);
@@ -78,12 +79,17 @@ void RayReflectionReconstructionPass::Run(PassResources& resources, const Inputs
 {
     auto& state = m_state.reconstruction;
     auto& gpu = in.core.Resources();
+    auto& outcome = resources.Blackboard(bbkey::EXTERNAL_REFLECTION_OUTCOME);
+    const bool reflectionRecorded = outcome != ExternalReflectionOutcome::NOT_RECORDED;
+    // 再構成に失敗したら、記録済みの生の結果 (EXTERNAL_REFLECTION_RAW) を後段に読ませる。
     const auto reject = [&]() {
         state.historyValid = false;
         state.temporalSucceeded = false;
-        resources.Blackboard(bbkey::RAY_REFLECTION_RESULT) = m_state.output;
+        if (reflectionRecorded) {
+            outcome = ExternalReflectionOutcome::RAW;
+        }
     };
-    if (!state.prepared || !state.rawSucceeded || !resources.Blackboard(bbkey::RAY_REFLECTION_DISPATCHED) || !gpu.Get(m_shader) || !gpu.Get(state.constants) || (m_spatial && !state.temporalSucceeded)) {
+    if (!state.prepared || !state.rawSucceeded || !reflectionRecorded || !gpu.Get(m_shader) || !gpu.Get(state.constants) || (m_spatial && !state.temporalSucceeded)) {
         reject();
         return;
     }
@@ -132,7 +138,7 @@ void RayReflectionReconstructionPass::Run(PassResources& resources, const Inputs
         state.temporalSucceeded = true;
     }
     else {
-        resources.Blackboard(bbkey::RAY_REFLECTION_RESULT) = state.output;
+        outcome = ExternalReflectionOutcome::RESULT;
         state.surfaceReadIndex ^= 1u;
         state.historyValid = true;
         state.lastFrameStamp = in.passInputs.frameStamp;

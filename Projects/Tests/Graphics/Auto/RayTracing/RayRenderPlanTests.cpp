@@ -107,6 +107,7 @@ TEST_F(RayRenderPlanTest, HybridScreenFirstOverridesKeepCurrentReceiptsAndIndepe
         auto& rendering = resources.Lifetime().AcquireOwnedSystem<renderer::RenderResources>();
         rendering.SetExperimentalFeaturesEnabled(true);
         auto& shared = fbzz::renderer_test::AcquireEmptyOwner<renderer::CommonRenderResources>(resources);
+        renderer::RegisterRayTracingShared(shared);
         auto& postProcessRes = fbzz::renderer_test::AcquireEmptyOwner<renderer::PostProcessResources>(resources);
         auto& shadowRes = fbzz::renderer_test::AcquireEmptyOwner<renderer::ShadowResources>(resources);
         auto& deferredRes = fbzz::renderer_test::AcquireEmptyOwner<renderer::DeferredResources>(resources);
@@ -148,7 +149,9 @@ TEST_F(RayRenderPlanTest, HybridScreenFirstOverridesKeepCurrentReceiptsAndIndepe
         settings.shadow.mapResolution = 1;
         auto secondSettings = settings;
         auto& firstView = rendering.View(60);
+        renderer::RegisterRayTracingView(firstView);
         auto& secondView = rendering.View(61);
+        renderer::RegisterRayTracingView(secondView);
         const std::array views{&firstView, &secondView};
         const std::array outputs{resources.RenderTargets().Create(8, 8), resources.RenderTargets().Create(8, 8)};
         ASSERT_TRUE(outputs[0].IsValid() && outputs[1].IsValid());
@@ -176,6 +179,7 @@ TEST_F(RayRenderPlanTest, HybridScreenFirstOverridesKeepCurrentReceiptsAndIndepe
                 SCOPED_TRACE(frame);
                 SCOPED_TRACE(viewIndex);
                 auto& view = *views[viewIndex];
+                renderer::RegisterRayTracingView(view);
                 const auto& currentSettings = viewIndex == 0 ? settings : secondSettings;
                 rendering.PrepareViewResources(view);
                 renderer::RenderViewInputs context{{}, {device, resources, camera, currentSettings,
@@ -204,7 +208,7 @@ TEST_F(RayRenderPlanTest, HybridScreenFirstOverridesKeepCurrentReceiptsAndIndepe
                     for (const auto& name : view.pipeline.RegisteredPassNames()) {
                         EXPECT_NE(std::string(name).rfind("Ray", 0), 0u) << name;
                     }
-                    EXPECT_FALSE(context.externalReflectionPlanned);
+                    EXPECT_FALSE(context.specularProvider == renderer::SpecularProvider::RAY_TRACED);
                     EXPECT_FALSE(context.externalReflectionResolvePlanned);
                     EXPECT_FALSE(context.dedicatedViewActive);
                 }
@@ -216,7 +220,7 @@ TEST_F(RayRenderPlanTest, HybridScreenFirstOverridesKeepCurrentReceiptsAndIndepe
                 EXPECT_EQ(context.IsScreenFirstReflectionPlanned(), expectedSsr);
                 EXPECT_FALSE(view.pipeline.Blackboard().Value(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED));
                 ASSERT_TRUE(view.pipeline.Execute(context, passOutputs));
-                EXPECT_EQ(view.pipeline.Blackboard().Value(fbzz::renderer::bbkey::RAY_REFLECTION_DISPATCHED), expectedRay);
+                EXPECT_EQ(view.pipeline.Blackboard().Value(fbzz::renderer::bbkey::EXTERNAL_REFLECTION_OUTCOME) != fbzz::renderer::ExternalReflectionOutcome::NOT_RECORDED, expectedRay);
                 EXPECT_EQ(view.pipeline.Blackboard().Value(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED), expectedSsr);
                 if (gbufferDisabled) {
                     // RAW や保存領域が残っていても、停止した生成処理は新しい RT・SSR 結果や履歴を公開しない。
@@ -226,7 +230,7 @@ TEST_F(RayRenderPlanTest, HybridScreenFirstOverridesKeepCurrentReceiptsAndIndepe
                     EXPECT_FALSE(renderer::RayTracingView(view).reflection.reconstruction.rawSucceeded);
                     EXPECT_EQ(renderer::RayTracingView(view).reflection.reconstruction.lastFrameStamp, previousReflectionFrame);
                     EXPECT_EQ(renderer::RayTracingView(view).reflection.reconstruction.surfaceReadIndex, previousReflectionSurface);
-                    EXPECT_FALSE(view.pipeline.Blackboard().Value(fbzz::renderer::bbkey::RAY_REFLECTION_RESULT));
+                    EXPECT_EQ(view.pipeline.Blackboard().Value(fbzz::renderer::bbkey::EXTERNAL_REFLECTION_OUTCOME), fbzz::renderer::ExternalReflectionOutcome::NOT_RECORDED);
                 }
                 std::vector<std::string> executed;
                 for (const auto& profile : view.pipeline.LastReport().profiles) executed.push_back(profile.name);
@@ -319,7 +323,9 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
         auto& rendering = resources.Lifetime().AcquireOwnedSystem<renderer::RenderResources>();
         rendering.SetExperimentalFeaturesEnabled(true);
         auto& gameView = rendering.View(10);
+        renderer::RegisterRayTracingView(gameView);
         auto& sceneView = rendering.View(11);
+        renderer::RegisterRayTracingView(sceneView);
         const auto gameOutput = resources.RenderTargets().Create(8, 8);
         const auto sceneOutput = resources.RenderTargets().Create(8, 8);
         const auto probeCube = resources.RenderTargets().CreateCubemap(1);
@@ -340,6 +346,7 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
         ASSERT_TRUE(rendering.PrepareView(gameView, device, gameOutput, settings));
         ASSERT_TRUE(rendering.PrepareView(sceneView, device, sceneOutput, sceneSettings));
         auto& shared = fbzz::renderer_test::AcquireEmptyOwner<renderer::CommonRenderResources>(resources);
+        renderer::RegisterRayTracingShared(shared);
         auto& postProcessRes = fbzz::renderer_test::AcquireEmptyOwner<renderer::PostProcessResources>(resources);
         shared.frameCB = resources.Buffers().CreateConstant(256);
         shared.objectCB = resources.Buffers().CreateConstant(256);
@@ -424,13 +431,13 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
         settings.modeRequest.mode = renderer::RenderMode::HYBRID;
         settings.modeRequest.rayReflection = true;
         renderer::PrepareAdvancedConstants(context, gameView, input);
-        ASSERT_TRUE(renderer::PrepareRayReflectionView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RaySceneDeviceFor(context), context, gameView, shared,
+        ASSERT_TRUE(renderer::PrepareRayReflectionView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RayTracingSceneFor(context), context, gameView, shared,
             {renderer::OpaqueRenderPath::DEFERRED}));
-        EXPECT_TRUE(context.externalReflectionPlanned);
+        EXPECT_TRUE(context.specularProvider == renderer::SpecularProvider::RAY_TRACED);
         renderer::PrepareAdvancedConstants(context, gameView, input, [](renderer::AdvancedGraphicsCB& data) {
             data.probeVolumes[0].intensity = 1;
         });
-        EXPECT_TRUE(renderer::PrepareRayReflectionView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RaySceneDeviceFor(context), context, gameView, shared,
+        EXPECT_TRUE(renderer::PrepareRayReflectionView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RayTracingSceneFor(context), context, gameView, shared,
             {renderer::OpaqueRenderPath::DEFERRED}));
         EXPECT_TRUE(renderer::RayTracingView(gameView).reflectionCovered);
 
@@ -441,7 +448,7 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
             context.Lighting().lightData.pointLightCount = condition == 2 ? 1 : 0;
             renderer::EditRayLighting(context.Lighting()).complete = condition != 2;
             renderer::PrepareAdvancedConstants(context, gameView, input);
-            EXPECT_FALSE(renderer::PrepareRayPathView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RaySceneDeviceFor(context), gameView, shared));
+            EXPECT_FALSE(renderer::PrepareRayPathView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RayTracingSceneFor(context), gameView, shared));
             EXPECT_FALSE(renderer::RayTracingView(gameView).pathPrepared);
             const auto fallback = renderer::PrepareViewRenderPlan(resources, device, settings, gameView, {shared}, {true, RayTracingRenderExtensions()});
             EXPECT_EQ(fallback.effectiveMode, renderer::RenderMode::RASTER);
@@ -451,7 +458,7 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
         context.Lighting().lightData.pointLightCount = 0;
         renderer::EditRayLighting(context.Lighting()).complete = true;
         renderer::PrepareAdvancedConstants(context, gameView, input);
-        EXPECT_TRUE(renderer::PrepareRayPathView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RaySceneDeviceFor(context), gameView, shared));
+        EXPECT_TRUE(renderer::PrepareRayPathView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RayTracingSceneFor(context), gameView, shared));
         EXPECT_EQ(renderer::RayTracingView(gameView).path.history.GetSampleCount(), 0u);
         EXPECT_EQ(renderer::RayTracingView(gameView).path.constantsData.resetHistory, 1u);
         // 完全な Ray テーブルが切り詰められたラスタ入力を置き換え、本番グラフ経由で t3 と t5 を転送する。
@@ -504,9 +511,9 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
         }
         EXPECT_EQ(renderer::RayTracingView(sceneView).path.history.GetSampleCount(), 0u);
         renderer::EditRayLighting(context.Lighting()).lights[1].unsupportedFlags = renderer::RAY_LIGHT_UNSUPPORTED_COOKIE;
-        EXPECT_FALSE(renderer::PrepareRayPathView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RaySceneDeviceFor(context), gameView, shared));
+        EXPECT_FALSE(renderer::PrepareRayPathView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RayTracingSceneFor(context), gameView, shared));
         renderer::EditRayLighting(context.Lighting()).lights[1].unsupportedFlags = 0;
-        EXPECT_TRUE(renderer::PrepareRayPathView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RaySceneDeviceFor(context), gameView, shared));
+        EXPECT_TRUE(renderer::PrepareRayPathView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RayTracingSceneFor(context), gameView, shared));
         const auto advancedConstants = gameView.advancedGraphicsCB;
         gameView.advancedGraphicsCB = {};
         input.weatherWetness = 0.5f;
@@ -569,7 +576,9 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
         const auto outputB = resources.RenderTargets().Create(640, 360);
         auto& rendering = resources.Lifetime().AcquireOwnedSystem<renderer::RenderResources>();
         auto& viewA = rendering.View(1);
+        renderer::RegisterRayTracingView(viewA);
         auto& viewB = rendering.View(2);
+        renderer::RegisterRayTracingView(viewB);
         renderer::RenderSettings settings;
         settings.display.renderScale = 1.0f;
         ASSERT_TRUE(rendering.PrepareView(viewA, device, outputA, settings));
@@ -582,6 +591,7 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
         EXPECT_NE(viewA.advancedGraphicsCB, viewB.advancedGraphicsCB);
         EXPECT_EQ(rendering.FindView(99), nullptr);
         auto& shared = fbzz::renderer_test::AcquireEmptyOwner<renderer::CommonRenderResources>(resources);
+        renderer::RegisterRayTracingShared(shared);
         auto& postProcessRes = fbzz::renderer_test::AcquireEmptyOwner<renderer::PostProcessResources>(resources);
         shared.frameCB = resources.Buffers().CreateConstant(256);
         shared.objectCB = resources.Buffers().CreateConstant(256);
@@ -730,16 +740,16 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
             settings.volumetricLight.enabled = false;
             settings.modeRequest.pathProfile = renderer::PathTracingProfile::REFERENCE;
             settings.plan.viewMode = renderer::ViewMode::RayHitDistance;
-            EXPECT_FALSE(renderer::PrepareRayDebugView(renderer::ViewCore{context}, context.settings.plan, renderer_test::RaySceneDeviceFor(context), viewA, shared));
+            EXPECT_FALSE(renderer::PrepareRayDebugView(renderer::ViewCore{context}, context.settings.plan, renderer_test::RayTracingSceneFor(context), viewA, shared));
             settings.plan.viewMode = renderer::ViewMode::Lit;
             settings.modeRequest.mode = renderer::RenderMode::HYBRID;
             settings.modeRequest.rayReflection = true;
-            EXPECT_FALSE(renderer::PrepareRayReflectionView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RaySceneDeviceFor(context), context, viewA, shared,
+            EXPECT_FALSE(renderer::PrepareRayReflectionView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RayTracingSceneFor(context), context, viewA, shared,
                 {renderer::OpaqueRenderPath::DEFERRED}));
             EXPECT_FALSE(renderer::PrepareRayReflectionReconstruction(renderer::RayViewParts{renderer::PartReader{context}}, context, viewA, shared));
             settings.modeRequest.mode = renderer::RenderMode::PATH_TRACING;
-            EXPECT_FALSE(renderer::PrepareRayPathView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RaySceneDeviceFor(context), viewA, shared));
-            EXPECT_EQ(renderer::RayTracingShared(shared).geometry.BottomLevelCount(), 0u);
+            EXPECT_FALSE(renderer::PrepareRayPathView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RayTracingSceneFor(context), viewA, shared));
+            EXPECT_EQ(renderer_test::RayTracingSceneFor(context).BottomLevelCount(), 0u);
             EXPECT_FALSE(renderer::RayTracingView(viewA).debug.output.IsValid());
             EXPECT_FALSE(renderer::RayTracingView(viewA).debug.constants.IsValid());
             EXPECT_FALSE(renderer::RayTracingView(viewA).reflection.output.IsValid());
@@ -822,11 +832,11 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
             ASSERT_TRUE(renderer::RayTracingView(viewA).path.history.Commit(1));
             pathScene->snapshotSerial += 1;
             settings.postProcess.exposure += 1.0f;
-            ASSERT_TRUE(renderer::PrepareRayPathView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RaySceneDeviceFor(context), viewA, shared));
+            ASSERT_TRUE(renderer::PrepareRayPathView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RayTracingSceneFor(context), viewA, shared));
             EXPECT_EQ(renderer::RayTracingView(viewA).path.history.GetSampleCount(), 2u);
             EXPECT_EQ(renderer::RayTracingView(viewA).path.constantsData.resetHistory, 0u);
             camera.m_position.x += 1.0f;
-            ASSERT_TRUE(renderer::PrepareRayPathView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RaySceneDeviceFor(context), viewA, shared));
+            ASSERT_TRUE(renderer::PrepareRayPathView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RayTracingSceneFor(context), viewA, shared));
             EXPECT_EQ(renderer::RayTracingView(viewA).path.history.GetSampleCount(), 0u);
             EXPECT_EQ(renderer::RayTracingView(viewA).path.constantsData.resetHistory, 1u);
             ASSERT_TRUE(rendering.PrepareView(viewA, device, outputA, settings));

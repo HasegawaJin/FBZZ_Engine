@@ -19,7 +19,7 @@ struct RenderViewResources;
 
 /// @brief 透明パス 3 種 (ForwardTransparentPass・DeferredForwardTransparentPass・WaterfallSurfacesPass) が計画 (Setup) で読む部品。
 struct ForwardTransparentPlan {
-    const RenderScreenSpaceState& screenSpace; ///< GBuffer の深度が書き終わっているか (gbufferDepthReady。屈折・画面空間の読み取りの申告に要る) と、画面空間の AO を読む見込みか (ssaoEnabled・gtaoActive)。
+    const RenderScreenSpaceState& screenSpace; ///< GBuffer の深度が書き終わっているか (gbufferDepthReady。屈折・画面空間の読み取りの申告に要る) と、画面空間の AO を読む見込みか (aoProvider)。
     const ContactShadowSettings& contactShadow; ///< 接触影の結果を読む見込みか (enabled)。
     const RenderWaterState& water; ///< 水の媒質アトラスを読む見込みか (waterMediumPlanned)。
 };

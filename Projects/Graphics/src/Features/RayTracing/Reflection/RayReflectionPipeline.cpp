@@ -335,7 +335,7 @@ void PrepareReflectionResolution(const RayViewParts& parts, RenderScreenSpaceSta
 
 } // namespace
 
-bool PrepareRayReflectionView(const RayViewParts& parts, const RaySceneDevice& device, RenderScreenSpaceState& screenSpace,
+bool PrepareRayReflectionView(const RayViewParts& parts, RayTracingScene& rayScene, RenderScreenSpaceState& screenSpace,
     RenderViewResources& view, CommonRenderResources& shared, const OpaqueRenderPlan& opaquePlan)
 {
     // ビューの準備の段で、このビューが Hybrid のレイ反射を記録できるかを決め、そのための資源を揃える。
@@ -355,7 +355,7 @@ bool PrepareRayReflectionView(const RayViewParts& parts, const RaySceneDevice& d
     state.traceWidth = layout.width;
     state.traceHeight = layout.height;
     rayView.reflectionCovered = false;
-    screenSpace.externalReflectionPlanned = false;
+    screenSpace.specularProvider = SpecularProvider::RASTER;
     screenSpace.externalReflectionReconstructionPrepared = false;
     state.reconstruction.prepared = state.reconstruction.rawSucceeded = state.reconstruction.temporalSucceeded = false;
     const auto reject = [&]() {
@@ -371,14 +371,18 @@ bool PrepareRayReflectionView(const RayViewParts& parts, const RaySceneDevice& d
         return reject();
     }
 
-    // 描画を許すレイヤーの物をレイの対象集合に集め、被覆を確かめる。
+    // 描画を許すレイヤーの物を、中実誘電体も集める規則で集めた対象集合を受け取り、被覆を確かめる。
+    // 集合はフレーム × 対象集合ごとに 1 回だけ作られ、同じフレームの別のビュー・パストレースと共有する。
     const auto& source = *parts.core.PassInputs().renderInputs;
-    state.scene = BuildRayScene(source, {parts.core.CullingMask(), true});
+    const RaySceneDevice device{parts.core};
+    RaySceneRequest request{parts.core.CullingMask(), RaySceneRule::SOLID_DIELECTRICS};
+    state.scene = rayScene.FrameScene(device, source, request);
     rayView.reflectionCovered = IsReflectionSceneCovered(parts, state.scene, opaquePlan);
     const bool hasGlass = ScanReflectionInstances(source, state.scene, rayView.reflectionCovered);
     // Glass-free scenes retain authored instance culling and their existing unsupported-backface fallback.
     if (hasGlass && rayView.reflectionCovered) {
-        state.scene = BuildRayScene(source, {parts.core.CullingMask(), true, true});
+        request.rule = RaySceneRule::HYBRID_CANDIDATES;
+        state.scene = rayScene.FrameScene(device, source, request);
     }
     const auto& environment = RayEnvironmentOf(parts.core.PassInputs().Environment());
     const auto lighting = MakeReflectionLighting(parts.core, state, environment, rayView.reflectionCovered);
@@ -389,7 +393,7 @@ bool PrepareRayReflectionView(const RayViewParts& parts, const RaySceneDevice& d
     }
 
     // シーン単位の加速構造 (BLAS・TLAS) と表を準備し、ビューの光源表・出力を揃える。
-    state.gpu = rayShared.geometry.Prepare(state.scene, device);
+    state.gpu = rayScene.FrameGpu(device, source, request);
     if (!state.gpu.ready) {
         return reject();
     }
@@ -402,7 +406,7 @@ bool PrepareRayReflectionView(const RayViewParts& parts, const RaySceneDevice& d
     if (!PrepareReflectionOutput(resources, layout, state, rayShared)) {
         return reject();
     }
-    screenSpace.externalReflectionPlanned = true;
+    screenSpace.specularProvider = SpecularProvider::RAY_TRACED;
     PrepareReflectionResolution(parts, screenSpace, view, shared);
     return true;
 }
@@ -491,7 +495,8 @@ void DeclareReflectionSceneResources(RenderPipeline& pipeline, ResourceManager& 
     if (!state.gpu.instanceCount) {
         return;
     }
-    DeclareRaySceneBuffers(pipeline, resources, state.gpu, {resname::RAY_SCENE_TLAS, resname::RAY_HIT_RECORDS,
+    auto& rayScene = resources.Lifetime().AcquireOwnedSystem<RayTracingScene>();
+    ImportRayScene(pipeline, rayScene, resources, state.gpu, {resname::RAY_SCENE_TLAS, resname::RAY_HIT_RECORDS,
         resname::RAY_SURFACE_MATERIALS, resname::RAY_READ_BUFFERS});
     for (size_t i = 0; i < state.gpu.readTextures.size(); ++i) {
         RenderGraphResourceDesc materialTexture = externalTexture;

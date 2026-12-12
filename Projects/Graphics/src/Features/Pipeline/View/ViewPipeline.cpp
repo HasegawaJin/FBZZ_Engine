@@ -241,7 +241,9 @@ void PrepareViewPlan(RenderViewInputs& context, RenderViewResources& view, Commo
     // 拡張にビューの準備をさせ、通常の描画計画を解決し、その結果を拡張へ渡して、拡張固有の計画を決めさせる。
     const auto scope = profiler::Profiler::BeginScope(
         profiler::ProfilerMarker("RenderSystem::ViewExtensionPreparation", "Rendering"));
+    // 拡張の状態は準備の前に 1 か所で登録する。準備・計画・パスの登録は登録済みの状態を読むだけ。
     for (const auto& extension : renderExtensions) {
+        extension->RegisterStates(view, shared);
         extension->PrepareView(context, view, shared);
     }
     const auto& settings = context.settings;

@@ -6,7 +6,7 @@
 #include <Graphics/Features/Pipeline/RenderPipeline.hpp>
 #include <Graphics/Features/RayTracing/PathTracing/RayPathScene.hpp>
 #include <Graphics/Features/RayTracing/Scene/RayEnvironment.hpp>
-#include <Graphics/Features/RayTracing/Scene/RayGeometryCache.hpp>
+#include <Graphics/Features/RayTracing/Scene/RayTracingScene.hpp>
 #include <Graphics/Features/RayTracing/Scene/SurfaceMaterialData.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/RHI/Resources/Buffers/IStructuredBuffer.hpp>
@@ -51,13 +51,16 @@ struct RayGraphSceneNames {
     GraphResourceSeries<BufferTag> readBuffers;       ///< 表の背後にある読み取り元バッファの並び。番号は RaySceneGpu::readBuffers の添字。
 };
 
-/// @brief TLAS・ヒット表・表面材質表と、表の背後にある読み取り元バッファを申告する。
+/// @brief TLAS・ヒット表・表面材質表と、表の背後にある読み取り元バッファをビューのグラフへ取り込む。
+/// @note TLAS の構築が予約されていれば (このフレームで最初に取り込むビュー)、BLAS・TLAS の構築のパスも足す。
+/// @note 構築のパスは names.tlas を AS_WRITE で書くので、TRACE_READ で読むパスより前に並ぶ。後のビューは構築済みの TLAS を読むだけ。
 /// @param[in,out] pipeline 申告先。
+/// @param[in,out] scene シーン単位の持ち主。構築の予約を消す。
 /// @param[in] resources バッファの大きさを引く Manager。
 /// @param[in] gpu 申告する GPU 公開結果。
 /// @param[in] names 資源の ID。materials が無ければ表面材質表は申告しない。
 /// @note 読み取り元テクスチャは呼び出し側ごとに宣言の形が違うので、ここでは申告しない。
-inline void DeclareRaySceneBuffers(RenderPipeline& pipeline, ResourceManager& resources,
+inline void ImportRayScene(RenderPipeline& pipeline, RayTracingScene& scene, ResourceManager& resources,
     const RaySceneGpu& gpu, const RayGraphSceneNames& names)
 {
     pipeline.DeclareAccelerationStructure(names.tlas, gpu.topLevel, MakeImportedDesc());
@@ -73,6 +76,8 @@ inline void DeclareRaySceneBuffers(RenderPipeline& pipeline, ResourceManager& re
         desc.stride = buffer ? buffer->GetStride() : 0;
         pipeline.DeclareBuffer(names.readBuffers.At(i), gpu.readBuffers[i], desc);
     }
+    // このフレームでまだ構築していない AS があれば、構築のパスをこのビューのグラフに足す。
+    scene.AddPendingBuilds(pipeline, resources, gpu, names.tlas);
 }
 
 /// @brief パストレーシングのライト表 (発光体・デルタライト・形状ライト・環境分布表) の資源の ID の組。

@@ -35,7 +35,6 @@ inline constexpr GraphTextureId RAY_PATH_ENVIRONMENT{"RayPathEnvironment"}; ///<
 inline constexpr GraphStructuredBufferId RAY_PATH_EMITTERS{"RayPathEmitters"}; ///< パストレースの発光体表。
 inline constexpr GraphStructuredBufferId RAY_PATH_DELTA_LIGHTS{"RayPathDeltaLights"}; ///< パストレースのデルタライト表。
 inline constexpr GraphStructuredBufferId RAY_GAME_MOTION_INSTANCES{"RayGameMotionInstances"}; ///< ゲーム向けレイ追跡の動きのあるインスタンス表。
-inline constexpr GraphAccelId RAY_TLAS{"RayTLAS"}; ///< ジオメトリキャッシュが組む最上位加速構造。
 inline constexpr GraphTextureId RAY_PATH_MATERIAL{"RayPathMaterial"}; ///< パストレースの 1 次ヒット材質。
 inline constexpr GraphTextureId RAY_PATH_GEOMETRY{"RayPathGeometry"}; ///< パストレースの 1 次ヒット形状。
 
@@ -59,7 +58,7 @@ inline constexpr GraphResourceSeries<BufferTag> RAY_READ_BUFFERS{"RayReadBuffer"
 inline constexpr GraphResourceSeries<TextureTag> RAY_READ_TEXTURES{"RayReadTexture"}; ///< 材質が bindless で読むテクスチャ。番号は RaySceneGpu::readTextures の添字。
 inline constexpr GraphResourceSeries<TextureTag> RAY_REFLECTION_LIGHT_PROBES{"RayReflectionLightProbe"}; ///< レイ反射で使うライトプローブの SH。0 は srv::RAY_REFLECTION_PROBE、1 は srv::RAY_REFLECTION_PROBE_OUTER。
 inline constexpr GraphResourceSeries<TextureTag> RAY_REFLECTION_PROBE_VISIBILITY{"RayReflectionProbeVisibility"}; ///< レイ反射で使うライトプローブの可視性。番号はプローブの番号。
-inline constexpr GraphResourceSeries<BufferTag> RAY_VERTEX_BUFFERS{"RayVertex"}; ///< BLAS の構築が読む頂点バッファ。番号は RayScene::geometries の添字。
+inline constexpr GraphResourceSeries<BufferTag> RAY_VERTEX_BUFFERS{"RayVertex"}; ///< BLAS の構築のパス (RayBlasBuildPass) が読む頂点バッファ。番号は RayScene::geometries の添字。
 inline constexpr GraphResourceSeries<BufferTag> RAY_INDEX_BUFFERS{"RayIndex"}; ///< BLAS の構築が読むインデックスバッファ。番号は RayScene::geometries の添字。
 inline constexpr GraphResourceSeries<AccelerationStructureTag> RAY_BOTTOM_LEVELS{"RayBLAS"}; ///< 形状ごとの下位の加速構造 (BLAS)。番号は RayScene::geometries の添字。
 /// @}

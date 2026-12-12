@@ -1,20 +1,51 @@
 /// @file    RaySceneDeviceFixture.hpp
-/// @brief   RT のテストが、手で組んだビューの入力からシーン単位の準備の窓口 (RaySceneDevice) を作る補助。
+/// @brief   RT のテストが、手で組んだビューの入力からシーン単位の持ち主 (RayTracingScene) と準備の値の束 (RaySceneDevice) を得る補助。
 /// @author  Hasegawa Jin
 /// @date    2026-12-12
 #pragma once
 #include <Graphics/Features/Pipeline/RenderPipeline.hpp>
-#include <Graphics/Features/RayTracing/Scene/RayGeometryCache.hpp>
+#include <Graphics/Features/RayTracing/Scene/RayTracingScene.hpp>
+#include <Graphics/Features/RayTracing/RayResourceNames.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 
 namespace fbzz::renderer_test {
 
-/// @brief 拡張のフック (RayTracingRenderExtension::PrepareView) と同じ形で、ビューの入力からシーン単位の準備の窓口を作る。
-/// @param[in,out] context 準備するビューの入力。構築のグラフはこの入力の上で入れ子に実行する。窓口より長く生きること。
-/// @return context の今の値 (フレーム番号・実験機能の許可・能力) を写した窓口。context の値を変えたら作り直すこと。
-[[nodiscard]] inline renderer::RaySceneDevice RaySceneDeviceFor(renderer::RenderViewInputs& context)
+/// @brief 拡張のフック (RayTracingRenderExtension::PrepareView) と同じ形で、ビューの入力から準備の値の束を作る。
+/// @param[in] context 準備するビューの入力。
+/// @return context の今の値 (資源の管理器・フレーム番号・実験機能の許可・能力) を写した値の束。context の値を変えたら作り直すこと。
+[[nodiscard]] inline renderer::RaySceneDevice RaySceneDeviceFor(const renderer::RenderViewInputs& context)
 {
-    return renderer::RaySceneDevice{renderer::ViewCore{context},
-        [&context](renderer::RenderPipeline& graph, bool measureGpu) { return graph.ExecuteNested(context, measureGpu); }};
+    return renderer::RaySceneDevice{renderer::ViewCore{context}};
+}
+
+/// @param[in] context 準備するビューの入力。
+/// @return context の資源の管理器が持つシーン単位の持ち主 (拡張のフックが使うものと同じ実体)。
+[[nodiscard]] inline renderer::RayTracingScene& RayTracingSceneFor(const renderer::RenderViewInputs& context)
+{
+    return context.resources.Lifetime().AcquireOwnedSystem<renderer::RayTracingScene>();
+}
+
+/// @brief 持ち主が予約した BLAS・TLAS の構築を、ビューと同じ構築のパスで今すぐ実行する。
+/// @note ビューの描画を通さずに TLAS を直接トレースするテスト用。ビューのグラフは TLAS を取り込むときに同じパスを足す。
+/// @param[in,out] context 実行するビューの入力。実行の後で資源の登録簿はこのグラフの中身になる。
+/// @param[in,out] scene 構築を予約した持ち主。予約は消える。
+/// @param[in] gpu 構築する準備結果。
+/// @return グラフを実行できたら true。構築の成否は AS の IsBuilt で確かめること。
+inline bool BuildPendingRayScene(renderer::RenderViewInputs& context, renderer::RayTracingScene& scene,
+    const renderer::RaySceneGpu& gpu)
+{
+    renderer::RenderPipeline graph;
+    graph.BeginBuild();
+    renderer::RenderGraphResourceDesc imported;
+    imported.external = true;
+    imported.transient = false;
+    imported.allowAliasing = false;
+    graph.DeclareAccelerationStructure(renderer::resname::RAY_SCENE_TLAS, gpu.topLevel, imported);
+    scene.AddPendingBuilds(graph, context.resources, gpu, renderer::resname::RAY_SCENE_TLAS);
+    graph.SetOutputs(renderer::resname::RAY_SCENE_TLAS);
+    renderer::RenderPassOutputs outputs;
+    return graph.Execute(context, outputs);
 }
 
 } // namespace fbzz::renderer_test

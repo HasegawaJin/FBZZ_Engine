@@ -245,4 +245,4 @@ fbzz_install_legacy_headers(Graphics/RayTracing Graphics/Features/RayTracing/Ref
     RayReflectionMediumCache.hpp RayReflectionReconstructionResources.hpp RayReflectionResources.hpp)
 
 fbzz_install_legacy_headers(Graphics/RayTracing Graphics/Features/RayTracing/Scene
-    RayEnvironment.hpp RayGameResources.hpp RayGeometryCache.hpp RayLightInput.hpp RayMaterialCapabilities.hpp RayScene.hpp SurfaceMaterialData.hpp)
+    RayEnvironment.hpp RayGameResources.hpp RayLightInput.hpp RayMaterialCapabilities.hpp RayScene.hpp SurfaceMaterialData.hpp)

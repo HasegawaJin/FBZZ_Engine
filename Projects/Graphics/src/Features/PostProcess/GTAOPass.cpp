@@ -122,8 +122,8 @@ void GTAOPass::Setup(PassBuilder& builder, const Plan&) const
 
 bool GTAOPass::IsEnabled(const Plan& plan) const
 {
-    // 設定で GTAO を使うとき (GTAO が有効で、SSAO が無効) だけ実行する。判定はビューを組む側が gtaoActive へ載せている。
-    return plan.screenSpace.gtaoActive;
+    // 設定で GTAO を使うとき (GTAO が有効で、SSAO が無効) だけ実行する。判定はビューを組む側が aoProvider へ載せている。
+    return plan.screenSpace.aoProvider == AoProvider::GTAO;
 }
 
 FBZZ_DEFINE_PASS_WITH(GTAOPass, FBZZ_GRAPHICS_API);

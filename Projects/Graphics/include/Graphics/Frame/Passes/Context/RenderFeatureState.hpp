@@ -23,6 +23,20 @@ namespace fbzz::renderer {
 /// @brief SSR・ハイブリッド反射のビュー単位の計画。
 /// @note RenderViewInputs が束ねる基底型の 1 つ。ビューを組む側だけが書き、Execute からは書かない。
 /// @note SSR の記録結果・SSR の寄与・速度バッファの更新結果は Execute の結果なので、ブラックボード (ScreenSpaceBlackboardKeys.hpp) が持つ。
+/// @brief 鏡面の間接光 (反射) を担う経路。ビューを組む側が 1 回だけ決め、パスは値を読むだけにする。
+/// @note RT の新しい効果 (影・AO・GI) は、効果を実装する段で値と書き手を足す (今の挙動で取れる値だけを置く)。
+enum class SpecularProvider : uint8_t {
+    RASTER,     ///< 画面空間反射 (SSR、計画されたとき)・反射プローブ・IBL。
+    RAY_TRACED, ///< レイ反射 (Hybrid)。記録に失敗したフレームは後段が RASTER と同じ経路へ戻す。
+};
+
+/// @brief 画面空間の遮蔽 (AO) を担う経路。ビューを組む側 (PrepareScreenSpaceViewEffects) が 1 回だけ決める。
+enum class AoProvider : uint8_t {
+    NONE, ///< AO を使わない。
+    SSAO, ///< SSAO (設定・シェーダー・GBuffer の深度がそろったとき)。
+    GTAO, ///< GTAO (GTAO が有効で SSAO が無効な設定。RenderSettings::IsGtaoActive と同じ)。
+};
+
 /// @see Docs/design/graphics-library.md
 struct RenderScreenSpaceState {
     /// @note 当該ビューで入力パスと消費先を登録できる。出力を参照する際は記録結果を確認する。
@@ -33,17 +47,14 @@ struct RenderScreenSpaceState {
     /// @note SSR の計算と HDR への合成を、描画キューとは別の「キュー内の記録」へまとめて入れてよいか。SSRPass の Setup (申告の形)・SSRResolvePass の IsEnabled・SSRPass の Run が読む。
     /// @note 判定 (bindless の有無・外部反射・TAA・パスの上書き・起動時の切り替え) は ResolveSsrQueueComposite に 1 つだけ置き、ビューを組む側 (BuildViewPipeline) が ssrPassPlanned と同じ時に書く。
     bool ssrQueueComposite = false; ///< SSR の計算と合成を 1 つの記録にまとめる構成かどうか。false なら SSRResolvePass が別に合成する。
-    /// @note 反射を外部の経路 (拡張が足すパス。現状はレイトレーシング) が記録できる、実行可能なフレームだけ有効。材質・形状の被覆不足では false。
-    /// @note IRenderExtension::PlanView が書く。拡張を登録しなければ常に false。
-    bool externalReflectionPlanned = false; ///< 当該ビューで外部の経路が反射を記録できる見込みかどうか。
+    /// @note RAY_TRACED はレイ反射を記録できる、実行可能なフレームだけ。材質・形状の被覆不足では RASTER。
+    /// @note IRenderExtension::PlanView (と、反射・パストレースの準備が取り下げるとき) だけが書く。拡張を登録しなければ常に RASTER。
+    SpecularProvider specularProvider = SpecularProvider::RASTER; ///< 当該ビューで鏡面の間接光を担う経路。
     /// @note Graph は filtered/RAW の両方を申告し、再構成の記録失敗時も同フレーム RAW だけを読む。
     bool externalReflectionReconstructionPrepared = false; ///< 外部の反射の再構成と、失敗時に読む同フレームの生出力を申告済みかどうか。
-    /// @note SSAO パスの IsEnabled が読む。ビューを組む側 (PrepareScreenSpaceViewEffects) だけが書く。
-    /// @note 値だけの部品 (RenderViewLayout のようにジッターやポインターを含まない) なので、計画の省略 (RenderPassWith の Plan) に置ける。
-    bool ssaoEnabled = false; ///< このビューの描画で画面空間 AO が有効かどうか (設定・シェーダー・作業 RT がそろった場合だけ true)。
-    /// @note GTAO パスの IsEnabled が読む。ビューを組む側 (PrepareScreenSpaceViewEffects) だけが書く。
-    /// @note 設定の判定 (GTAO が有効で、SSAO が無効) は PostProcessSettings を読むため、Plan に置ける値へここで落とす。
-    bool gtaoActive = false; ///< 設定上 GTAO を使うかどうか (RenderSettings::IsGtaoActive と同じ)。
+    /// @note SSAO・GTAO パスの IsEnabled とディファード照明・前方描画の AO の読みが読む。ビューを組む側 (PrepareScreenSpaceViewEffects) だけが書く。
+    /// @note 設定の判定は PostProcessSettings を読むため、Plan に置ける値へここで落とす。値だけの部品なので計画の省略 (RenderPassWith の Plan) に置ける。
+    AoProvider aoProvider = AoProvider::NONE; ///< このビューの描画で画面空間 AO を担う経路。
     /// @note ParticleReactive パスの IsEnabled が読む。ビューを組む側 (PrepareScreenSpaceViewEffects) だけが書く。
     /// @note 判定 (RenderSettings::IsTaaActive) は taa・postProcess・graph の 3 つの節を読むため、Plan に置ける値へここで落とす。
     bool taaActive = false; ///< 設定上 TAA を使うかどうか (RenderSettings::IsTaaActive と同じ。判定式はそちらに 1 つだけ置く)。

@@ -387,7 +387,7 @@ GPU 定数レイアウト、機能別資源、View 状態、入力データを�
 - 書き手は Setup で `WriteBlackboard(key)`、読み手は `ReadBlackboard(key)` (書き手が居なければ Plan が失敗する) か `ReadBlackboardIfWritten(key)` (書き手が居れば後ろに並べるだけで、居なくても Plan は通る) を申告する。内部では `bb:<キー名>` という名前の資源として既存の依存解析に載るため、順序の入れ替えと検査は資源と同じ仕組みで働く。ブラックボード名は寿命解析と MinimizeLifetimes の対象外。
 - Execute では `resources.Blackboard(key)` (または `ctx.Res().Blackboard(key)`) で読み書きする。申告していないキーは `WarnIfUndeclared` と同じ扱いで警告する。
 - ブラックボードは `RenderPipeline::BeginBuild()` でフレームごとに空になり、実行後も `RenderPipeline::Blackboard()` で読める。グラフの外 (プローブ捕捉・単体テストの直接呼び出し) では `RenderViewInputs::outsideGraphBlackboard` が使われる。
-- 計画時に決まる値 (`ssrPassPlanned`・`externalReflectionPlanned`・`waterMediumPlanned` など) はこれまでどおり ctx に置き、ビュー構築の段でだけ書く。Execute の結果は別名のキーに分ける (例: 計画 `externalReflectionPlanned` と結果 `RAY_REFLECTION_DISPATCHED`)。水の媒質・界面は、計画値と失敗キー (`WATER_MEDIUM_INVALIDATED` など) を `IsWaterMediumActive(ctx)` / `IsWaterInterfaceActive(ctx)` で合成して読む。
+- 計画時に決まる値 (`ssrPassPlanned`・`specularProvider`・`waterMediumPlanned` など) はこれまでどおり ctx に置き、ビュー構築の段でだけ書く。Execute の結果は別名のキーに分ける (例: 計画 `specularProvider` (RAY_TRACED) と結果 `EXTERNAL_REFLECTION_OUTCOME`)。水の媒質・界面は、計画値と失敗キー (`WATER_MEDIUM_INVALIDATED` など) を `IsWaterMediumActive(ctx)` / `IsWaterInterfaceActive(ctx)` で合成して読む。
 - 遮蔽の作業領域 (`OCCLUSION_MESH_ARGUMENTS`・`OCCLUDER_ITEMS`・`OCCLUSION_COUNTED`) は、ビュー × フレーム単位の寿命なので `ResourceManager` 単位の持ち主ではなくブラックボードに置く。使うパスは `DeclareOcclusionWorkspaceUse(builder)` で申告する。
 
 ### 6.2.2 拡張点 (IRenderExtension)
@@ -399,7 +399,7 @@ GPU 定数レイアウト、機能別資源、View 状態、入力データを�
 - 拡張が構築の途中経過を持つ場合は、次の `BeginViewBuild` で捨てる。呼び出しは描画スレッドだけで、1 つのビューの構築は入れ子にならない。
 - 通常パスが拡張の結果を読むときは、結果をブラックボードのキーで受け取る。計画時に通常経路が読む値は、拡張の名前を持たない汎用の計画値にする (反射の解決を画面空間以外の経路が担う `externalReflectionResolvePlanned`)。
 - 拡張が Engine の資産データから作る入力は、Engine 側の `IRenderExtractionExtension` が抽出し、描画入力 (`RenderMaterial`・`RenderLightingInput`・`RenderEnvironmentInput`・`EffectRenderInputs`) の `RenderExtensionPayloads` (拡張 ID をキーにした型消去の箱) に載せる。Engine の抽出は `RenderExtensionRegistry` の `ExtractMaterial`・`ExtractLights`・`ExtractEnvironment`・`ExtractEffects` を呼ぶだけで、拡張固有の型を持たない。
-- 拡張がビュー単位・共有で持つ状態 (GPU ハンドル・履歴・準備結果) は、`RenderViewResources::extensionState` / `CommonRenderResources::extensionState` (`RenderExtensionState`、拡張 ID をキーにした型消去の箱) に預ける。通常経路は `BeginFrame` (ビューの準備の開始)・`ReleaseAll` (リサイズ・解放・実験機能の許可を外したとき) の通知だけを送り、中身を読まない。
+- 拡張がビュー単位・共有で持つ状態 (GPU ハンドル・履歴・準備結果) は、`RenderViewResources::extensionState` / `CommonRenderResources::extensionState` (`RenderExtensionState`、拡張 ID をキーにした型消去の箱) に預ける。状態を作るのは組み立ての 1 か所 (`IRenderExtension::RegisterStates`、`PrepareView` の直前に呼ばれる。`RenderExtensionState::Register`) だけで、取り出す関数 (RT なら `RayTracingView`・`RayTracingShared`) は作らずに読むだけ (2026-12-12、RT-1)。通常経路は `BeginFrame` (ビューの準備の開始)・`ReleaseAll` (リサイズ・解放・実験機能の許可を外したとき) の通知だけを送り、中身を読まない。
 - RASTER 以外の描画方式の解決は `IRenderExtension::ResolveRenderMode` が引き受ける (`IRenderModeResolver` 越し)。拡張が無ければ `ResolveRenderPlan` は RASTER へ戻し、理由 `RENDER_MODE_EXTENSION_UNAVAILABLE` を返す。
 - 拡張が通常経路へ求める値 (スキニング出力の保持・プローブ捕捉の予算) は `ContributeDemands` が `RenderExtensionDemands` へ書き、通常パスは `RenderViewInputs::extensionDemands` だけを読む。
 - パス文脈 (`RenderViewInputs`) は `IRenderer` 全体ではなく、`IRenderContext`・`IRendererInfo`・`IRenderResourceOperations`・`IRayTracingDevice` への参照を `commands`・`info`・`resourceOps`・`rayTracing` として持つ。フレーム制御と GPU 計測のビュー設定は組み立て側が `IRenderer` / `IGpuProfiler` として明示的に受け取る。Engine の `scene::RenderViewInputs` も `IRenderer&` のメンバーを持たない (`EngineRenderViewInputsNarrowingTests` で固定)。スキニング準備と `RenderSystem` は `IRenderer&` を引数で受け取る。
@@ -441,7 +441,7 @@ ImGui の描画データの複製は `ThreadedImGuiRenderer`、`IRenderer&` か�
 - Plan: `IsEnabled` と `Setup` が読む部品。trivially copyable な部品だけを置ける。毎フレーム Plan の中身 (部品のバイト列) を前回と比べ、同じなら `IsEnabled` と `Setup` を呼ばずに前回の結果を使う (計画の省略)。省略の判断は `RenderPipeline` が行い、パスは意識しない。
 - Inputs: `Run` (描画の記録) が読む部品。計画の省略には関係しないので、毎フレーム変わる値・ポインターを含む部品も置ける。
 - Plan を持たないパス: 申告が Plan に置けないもの (登録簿の有無・シーンの中身・パスのコンストラクター引数) を読むときの形。`IsEnabled(const Inputs&)` と `Setup(PassBuilder&, const Inputs&)` を書ける。計画は省けず毎フレーム呼ばれる。例: `VolumetricLightPass`、`CompositePass`、`TaaPass`。
-- 判定を状態の値へ落とす: Plan に置けない判定 (複数の節をまたぐ・環境変数・デバイスの能力に依存する) は、ビューを組む側で 1 回だけ決めて `Render*State` の bool に書き、Plan がそれを読む。例: `ssrPassPlanned` と `ssrQueueComposite` (`ResolveSsrQueueComposite`、`BuildViewPipeline` が書く)、`ssaoEnabled`・`gtaoActive`・`taaActive`。パスの中で同じ判定を計算し直さない。
+- 判定を状態の値へ落とす: Plan に置けない判定 (複数の節をまたぐ・環境変数・デバイスの能力に依存する) は、ビューを組む側で 1 回だけ決めて `Render*State` の bool に書き、Plan がそれを読む。例: `ssrPassPlanned` と `ssrQueueComposite` (`ResolveSsrQueueComposite`、`BuildViewPipeline` が書く)、`aoProvider`・`taaActive`。パスの中で同じ判定を計算し直さない。
 
 書き方の例 (`ContactShadowsPass` の宣言と定義の骨格):
 
@@ -744,12 +744,12 @@ Engine をリンクしない `FBZZTestsGraphicsStandalone` を追加した。Eng
 
 描画結果・パス名・登録順・申告の中身は変えない。新しい効果も、refit・コンパクションのような新しい挙動も足さない。RT の関数を、リアルタイム RT の設計の 3 層 (シーン単位・ビューの効果の計画・`RenderPassWith` のパス) に沿って、読む部品だけを受ける形にした。
 
-- シーン単位 (ビューの寸法もカメラも受けない): `RayGeometryCache::Prepare(scene, const RaySceneDevice&, use)`・`PrepareProjectRayQueryScene(device, geometry, scene, layerMask, requested)`・`NeedsRaySceneInputs(experimental, modeRequest, plan, capabilities)` と、被覆の走査 (`ScanReflectionInstances`・`IsPathInstanceCoverable`)・光源表・共有シェーダーの準備。`RaySceneDevice` (`Scene/RayGeometryCache.hpp`) は資源の管理器・`IRayTracingDevice`・能力・フレーム番号・実験機能の許可と、構築のグラフを実行する窓口の束。構築はまだビューの準備の途中で `RenderPipeline::ExecuteNested` により入れ子に実行する (RT-1 で構築を描画グラフのパスにしたら、窓口と `ExecuteNested` は消える)。
+- シーン単位 (ビューの寸法もカメラも受けない): `RayGeometryCache::Prepare(scene, const RaySceneDevice&, use)`・`PrepareProjectRayQueryScene(device, geometry, scene, layerMask, requested)`・`NeedsRaySceneInputs(experimental, modeRequest, plan, capabilities)` と、被覆の走査 (`ScanReflectionInstances`・`IsPathInstanceCoverable`)・光源表・共有シェーダーの準備。`RaySceneDevice` (`Scene/RayGeometryCache.hpp`) は資源の管理器・`IRayTracingDevice`・能力・フレーム番号・実験機能の許可と、構築のグラフを実行する窓口の束。構築はまだビューの準備の途中で `RenderPipeline::ExecuteNested` により入れ子に実行していた (RT-1 で構築を描画グラフのパスにし、窓口と `ExecuteNested` を消した。8.13)。
 - ビューの効果の計画: `PrepareRayDebugView(ViewCore, RenderPlanSettings, device, view, shared)`・`PrepareRayReflectionView(RayViewParts, device, RenderScreenSpaceState&, view, shared, opaquePlan)`・`PrepareRayPathView(RayViewParts, device, view, shared)` と `Build*` / `Declare*`。`RayViewParts` (`RayTracing/RayViewParts.hpp`) は効果の計画が読む部品 (`ViewCore`・`RenderEnvironmentState`・設定の節 8 つ) の const 参照の束で、`RayViewParts{PartReader{ctx}}` で作る。書く部品 (計画値の `RenderScreenSpaceState`・`RenderViewLayout`・ビューの資源) は引数で受ける。拡張グラフィックスの定数バッファ (b8) は、その写しと同じ `RenderViewResources` から読む (以前は入力の `viewResources` と引数の `view` の 2 か所から読んでいた)。
 - パストレースの専用ビュー: 中間資源の申告 (`DeclareViewTransients`) は入力全体が要る組み立ての関数なので、`BuildWholeView` のフックが `BeginRayPathView` (計画値と出力先) と `BuildRayPathViewPipeline` (資源の宣言とパスの登録) の間で呼ぶ。登録順・申告順は以前と同じ。
-- パス: パストレースの色と解決のラムダ登録を `RayPathColorPass`・`RayPathResolvePass` (`src/Features/RayTracing/Passes/RayPathOutputPasses.hpp`、Plan なし) にした。ラムダ登録で残るのは BLAS・TLAS の構築の 2 か所 (`RayGeometryCache.cpp`) だけで、RT-1 で構築のパスに置き換える。
+- パス: パストレースの色と解決のラムダ登録を `RayPathColorPass`・`RayPathResolvePass` (`src/Features/RayTracing/Passes/RayPathOutputPasses.hpp`、Plan なし) にした。ラムダ登録で残ったのは BLAS・TLAS の構築の 2 か所 (旧 `RayGeometryCache.cpp`) だけで、RT-1 で構築のパスに置き換えた (8.13)。
 - ファイル: `RayTracingPipeline.hpp/.cpp` を中身に合わせて `RayDebugPipeline.*`・`Reflection/RayReflectionPipeline.*`・`RayProjectScene.hpp`・`PathTracing/PathTracingPipeline.hpp` に分けた。SDK の旧 include パス `Graphics/Pipeline/RayTracingPipeline.hpp` は無くした。
-- AgentLint: `features-view-inputs-param` の許可表は RayTracing の 2 行を消し、`RayTracingRenderExtension.cpp` (フック) の 1 行だけにした。`raw-pass-registration` の許可表は `RayGeometryCache.cpp` だけにした。
+- AgentLint: `features-view-inputs-param` の許可表は RayTracing の 2 行を消し、`RayTracingRenderExtension.cpp` (フック) の 1 行だけにした。`raw-pass-registration` の許可表は `RayGeometryCache.cpp` だけにした (RT-1 でこの行も消した)。
 
 ### 8.12 描画グラフの資源の ID の型付け (T1、2026-12-12)
 
@@ -761,6 +761,19 @@ Engine をリンクしない `FBZZTestsGraphicsStandalone` を追加した。Eng
 - 資源集合 ID (bindless で読む集合を 1 つの ID と世代番号にする、リアルタイム RT の設計) は入れていない。集合を 1 つの宣言にすると宣言と計画の数が変わり、世代番号を進める持ち主 (`RayTracingScene`) は RT-1 で作るため。今は番号付きの並び (`RAY_READ_BUFFERS`・`RAY_READ_TEXTURES`) がその拡張点で、RT-1 で並びの使い手を集合 ID に置き換える。
 - 名前の文字列を受けていた関数の引数・メンバーも ID にした: `CompositePass`・`PostProcessOutputPass`・`CustomPostProcessPass::Link`・`SelectionOutlinePass`・`RayDebugCopyPass`・`DebugOverlayPass` (Engine)・`AuxiliaryRenderView::targetId`・`IRenderExtension::AddPresentationDiagnostics`・`ViewPipelineExtensions::overlayDebug`・`RenderScreenSpaceState::screenAoResource`。
 - 検証: `GraphResourceIdTests` が型の約束 (書けない呼び出し) を requires 式と static_assert で固定し、定数の名前が以前と同じことを確かめる。構成テキストと計測値は `TransientMemoryMeasureTests` の出力を変更の前後で比べて同じだった。
+
+### 8.13 RayTracing のシーン単位の持ち主と構築のパス (RT-1、2026-12-12)
+
+新しい効果 (RT の影・AO・GI) も、refit・コンパクション・非同期コンピュートも足していない。PathTracing は REFERENCE・GAME とも残した。将来の効果を差し込む口だけを用意した。
+
+- 持ち主: `RayTracingScene` (`Features/RayTracing/Scene/RayTracingScene.hpp`、`IGpuResourceOwner`、ResourceManager ごとに 1 つ) が BLAS・TLAS・ヒット表・材質表を持つ (旧 `RayGeometryCache` と、共有状態の `geometry`)。BLAS は `RayGeometryKeyHash` のハッシュ表で引く。光源表はカメラと被覆を読むのでビューの状態に残した。
+- 準備はフレーム × 要求 (`RaySceneRequest`: レイヤー集合・集める規則 `RaySceneRule`・使う側 `RaySceneUse`) ごとに 1 回: `FrameScene` (BuildRayScene) と `FrameGpu` (AS と表)。同じフレームの 2 つ目のビュー・2 つ目の効果は同じ結果を受け取る。規則は BuildRayScene の収集の選択肢と 1 対 1 で、同じレイヤー集合でも規則が違えば別の TLAS を持つ (以前は同じ枠を奪い合っていた)。フレームの区切り (`BeginFrame`) は RT のフック (`PrepareView`) が最初に呼び、古い AS を退役させる。
+- 構築: 準備は構築を予約するだけ。最初に TLAS を取り込むビューのグラフへ `RayBlasBuildPass`・`RayTlasBuildPass` を足す (`ImportRayScene` → `AddPendingBuilds`。[render-graph.md](render-graph.md))。`RenderPipeline::ExecuteNested`・`RayBuildGraphRunner`・準備グラフ (`RayGeometryCache::m_preparation`)・`RAY_TLAS` を消した。入れ子の実行で余計に走っていた `PrepareOcclusionForPlan` → `PrepareViewOcclusion` も、入れ子の実行が無くなったので走らない。AgentLint `raw-pass-registration` の許可表は `RenderPipeline.hpp` (定義) だけ。
+- 状態の登録: `RenderExtensionState::GetOrCreate` を `Register` (組み立てだけが呼ぶ) にし、`IRenderExtension::RegisterStates` を `PrepareView` の直前に呼ぶ。`RayTracingView`・`RayTracingShared` は読むだけ (登録していなければ assert)。描画より先に履歴を読む動画の書き出し (`SequenceMoviePanel`) とテストは `RegisterRayTracingView`・`RegisterRayTracingShared` で登録する。
+- 反射の結果: ブラックボードの `RAY_REFLECTION_RESULT` (ハンドル) と `RAY_REFLECTION_DISPATCHED` (bool) を、結果の置き場所の列挙 `EXTERNAL_REFLECTION_OUTCOME` (`NOT_RECORDED`・`RESULT`・`RAW`) 1 つにした。結果の資源は型付き ID (`EXTERNAL_REFLECTION_RESULT`・`EXTERNAL_REFLECTION_RAW`) の宣言の 1 経路で渡し、読み手は `ExternalReflectionTexture(outcome)` で ID を選んで `Texture(id)` で読む。
+- 供給者の列挙: `RenderScreenSpaceState::specularProvider` (`RASTER`・`RAY_TRACED`。旧 `externalReflectionPlanned`)、`aoProvider` (`NONE`・`SSAO`・`GTAO`。旧 `ssaoEnabled`・`gtaoActive`)、`RenderShadowState::directionalProvider` (`NONE`・`SHADOW_MAP`。RenderSystem の `SubmitViewLighting` が書き、影の強さの 0 落としが読む)。どれも組み立てで 1 回だけ書く。RT の新しい値 (RAY_TRACED の影・AO) は効果を実装する段で足す (書き手の無い値を置かない)。`RenderEnvironmentState::diffuseIndirectProvider` は置いていない (IBL とプローブの選択は画素ごとにシェーダーが決めており、ビュー単位の値が今の挙動に無い)。
+- 見送り (理由は RayTracing.md「RT-1 の判断」): 設定の節 `RayTracingSettings` と `[render.rayTracing]` への移行、`MakeRayTracingSelection`、資源集合 ID。
+- 検証: `RayTracingSceneTest` (GraphicsAuto、偽のデバイス) が、フレーム × レイヤー集合ごとに 1 回の準備・構築のパスの順と 2 つ目のビューに構築が入らないこと・AS がヒープへ置かれないこと・作る AS と表の中身・拒まれた構築の作り直しを固定する。
 
 ## 9. 検証と受け入れ基準
 

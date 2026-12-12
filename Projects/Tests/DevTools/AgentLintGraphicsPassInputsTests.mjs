@@ -101,10 +101,11 @@ test('a pass registered as a lambda is reported outside tests and the allowlist'
     assert.deepEqual(FindRawPassRegistrations(GRAPHICS_PASS, 'pipeline.AddPass<SelectionOutlinePass>(current, output);\n// AddRawPass(...) は使わない\n'), []);
 });
 
-test('tests, the LambdaPass definition and the BLAS/TLAS build may register lambdas', () => {
+test('only tests and the LambdaPass definition may register lambdas', () => {
     const source = 'pipeline.AddRawPass("Observer", [](PassBuilder& builder) { builder.Write(OUTPUT); }, [] {});\n';
     assert.deepEqual(FindRawPassRegistrations('Projects/Tests/Graphics/Auto/Example.cpp', source), []);
-    assert.deepEqual(FindRawPassRegistrations('Projects/Graphics/src/Features/RayTracing/Scene/RayGeometryCache.cpp', source), []);
+    assert.deepEqual(FindRawPassRegistrations('Projects/Graphics/src/Features/RayTracing/Scene/RayTracingScene.cpp', source).map(v => v.line), [1],
+        'BLAS・TLAS の構築は RayBlasBuildPass・RayTlasBuildPass にしたので、ラムダの登録は許可しない');
     assert.deepEqual(FindRawPassRegistrations('Projects/Graphics/src/Features/RayTracing/PathTracing/PathTracingPipeline.cpp', source).map(v => v.line), [1],
         'パストレースの色と解決は RenderPassWith のパスにしたので、ラムダの登録は許可しない');
     assert.deepEqual(FindRawPassRegistrations('Projects/Graphics/include/Graphics/Features/Pipeline/RenderPipeline.hpp',

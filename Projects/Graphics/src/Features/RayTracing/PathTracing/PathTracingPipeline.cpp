@@ -389,7 +389,8 @@ void DeclarePathSceneResources(RenderPipeline& pipeline, ResourceManager& resour
     const RayPathViewResources& state)
 {
     const auto image = MakePathImageDesc(layout);
-    DeclareRaySceneBuffers(pipeline, resources, state.gpu, {resname::RAY_SCENE_TLAS, resname::RAY_HIT_RECORDS,
+    auto& rayScene = resources.Lifetime().AcquireOwnedSystem<RayTracingScene>();
+    ImportRayScene(pipeline, rayScene, resources, state.gpu, {resname::RAY_SCENE_TLAS, resname::RAY_HIT_RECORDS,
         resname::RAY_SURFACE_MATERIALS, resname::RAY_READ_BUFFERS});
     for (size_t i = 0; i < state.gpu.readTextures.size(); ++i) {
         const auto* texture = resources.Get(state.gpu.readTextures[i]);
@@ -415,7 +416,7 @@ void SetPathOutputs(RenderPipeline& pipeline, bool gameProfile)
 
 }
 
-bool PrepareRayPathView(const RayViewParts& parts, const RaySceneDevice& device, RenderViewResources& view,
+bool PrepareRayPathView(const RayViewParts& parts, RayTracingScene& rayScene, RenderViewResources& view,
     CommonRenderResources& shared)
 {
     // ビューの準備の段で、このビューをパストレースの専用ビューとして描けるかを決め、そのための資源を揃える。
@@ -447,8 +448,12 @@ bool PrepareRayPathView(const RayViewParts& parts, const RaySceneDevice& device,
         return false;
     }
 
-    // 描画を許すレイヤーの物をレイの対象集合に集め、光源表を含むパスシーンを作って被覆を確かめる。
-    state.scene = BuildRayScene(*parts.core.PassInputs().renderInputs, {parts.core.CullingMask(), true});
+    // 描画を許すレイヤーの物を、中実誘電体も集める規則で集めた対象集合を受け取り (フレーム × 対象集合ごとに 1 回だけ作られる)、
+    // 光源表を含むパスシーンを作って被覆を確かめる。
+    const auto& source = *parts.core.PassInputs().renderInputs;
+    const RaySceneDevice device{parts.core};
+    const RaySceneRequest sceneRequest{parts.core.CullingMask(), RaySceneRule::SOLID_DIELECTRICS};
+    state.scene = rayScene.FrameScene(device, source, sceneRequest);
     state.pathScene = state.sceneBuilder.Build(state.scene, resources, MakePathLighting(parts));
     if (state.pathScene.emitters.size() > UINT32_MAX || state.pathScene.deltaLights.size() > UINT32_MAX
         || state.pathScene.shapes.size() > UINT32_MAX) {
@@ -460,7 +465,7 @@ bool PrepareRayPathView(const RayViewParts& parts, const RaySceneDevice& device,
     }
 
     // シーン単位の加速構造 (BLAS・TLAS) を準備し、シェーダー・出力・履歴・光源表を揃える。
-    state.gpu = rayShared.geometry.Prepare(state.scene, device);
+    state.gpu = rayScene.FrameGpu(device, source, sceneRequest);
     if (!state.gpu.ready) {
         return false;
     }
@@ -496,7 +501,7 @@ bool BeginRayPathView(RenderPipeline& pipeline, const RayViewParts& parts, Rende
     // ホストのパスの登録を始め、チェーンの出力先 (アップスケール元か最終出力) を決めて宣言する。
     pipeline.SetPassOverrides(parts.graph.passOverrides);
     pipeline.SetSchedulePolicy(parts.graph.schedulePolicy);
-    screenSpace.externalReflectionPlanned = false;
+    screenSpace.specularProvider = SpecularProvider::RASTER;
     layout.dedicatedViewActive = true;
     screenSpace.ssrPassPlanned = false;
     layout.taaJitterNdcX = 0;

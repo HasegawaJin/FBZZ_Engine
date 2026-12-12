@@ -85,7 +85,7 @@ protected:
             m_bundle.renderer->EndFrame();
         }
         if (m_resources) {
-            m_cache.Release(*m_resources);
+            m_cache.ReleaseResources(*m_resources);
         }
         m_resources.reset();
         m_bundle.imguiRenderer.reset();
@@ -319,6 +319,8 @@ protected:
         pipeline.DeclareStructuredBuffer(renderer::resname::RAY_PATH_ENVIRONMENT_TABLE, {}, imported);
         if (m_state.gpu.instanceCount) {
             pipeline.DeclareAccelerationStructure(renderer::resname::RAY_SCENE_TLAS, m_state.gpu.topLevel, imported);
+            // 準備は構築を予約するだけなので、TLAS を取り込むこのグラフに BLAS・TLAS の構築のパスを足す。
+            m_cache.AddPendingBuilds(pipeline, resources, m_state.gpu, renderer::resname::RAY_SCENE_TLAS);
             imported.stride = sizeof(renderer::RayHitRecord);
             imported.byteSize = m_state.gpu.instanceCount * imported.stride;
             pipeline.DeclareStructuredBuffer(renderer::resname::RAY_HIT_RECORDS, m_state.gpu.hitRecords, imported);
@@ -434,7 +436,7 @@ private:
     }
     renderer::RendererBundle m_bundle;
     std::unique_ptr<renderer::ResourceManager> m_resources;
-    renderer::RayGeometryCache m_cache;
+    renderer::RayTracingScene m_cache; ///< このテストのシーン単位の持ち主 (BLAS・TLAS・表のキャッシュ)。
     renderer::ResourceHandle<renderer::ShaderTag> m_shader, m_copy, m_read;
     renderer::ResourceHandle<renderer::RenderTargetTag> m_target;
     renderer::ResourceHandle<renderer::PipelineStateTag> m_copyState;

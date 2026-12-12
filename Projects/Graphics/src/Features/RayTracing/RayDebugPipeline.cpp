@@ -19,7 +19,7 @@ bool IsRayDebugView(ViewMode mode)
         || mode == ViewMode::RayInstanceId;
 }
 
-bool PrepareRayDebugView(const ViewCore& core, const RenderPlanSettings& plan, const RaySceneDevice& device,
+bool PrepareRayDebugView(const ViewCore& core, const RenderPlanSettings& plan, RayTracingScene& rayScene,
     RenderViewResources& view, CommonRenderResources& shared)
 {
     // ビューの準備の段で、交差診断の表示に要る出力・定数・シェーダーと、レイの対象集合の加速構造を揃える。
@@ -34,8 +34,6 @@ bool PrepareRayDebugView(const ViewCore& core, const RenderPlanSettings& plan, c
     if (!frame.experimentalFeaturesEnabled) {
         return false;
     }
-    // 診断を表示しないフレームでも、しばらく使われていない BLAS・TLAS をここで退役させる。
-    rayShared.geometry.Trim(device.resources, device.frameStamp);
     if (!IsRayDebugView(plan.viewMode) || !core.Info().GetCapabilities().inlineRayQuery
         || !frame.renderInputs || !layout.width || !layout.height) {
         return false;
@@ -66,9 +64,11 @@ bool PrepareRayDebugView(const ViewCore& core, const RenderPlanSettings& plan, c
         || resources.Get(state.output)->GetBindlessUavIndex() == INVALID_BINDLESS_INDEX) {
         return false;
     }
-    // 描画を許すレイヤーの物を集め、シーン単位の加速構造を準備する。
-    state.scene = BuildRayScene(*frame.renderInputs, {core.CullingMask()});
-    state.gpu = rayShared.geometry.Prepare(state.scene, device);
+    // 描画を許すレイヤーの物を、中実誘電体を除く規則で集めた集合と TLAS を受け取る (フレーム × 対象集合ごとに 1 回だけ作られる)。
+    const RaySceneDevice device{core};
+    const RaySceneRequest request{core.CullingMask(), RaySceneRule::OPAQUE_SURFACES};
+    state.scene = rayScene.FrameScene(device, *frame.renderInputs, request);
+    state.gpu = rayScene.FrameGpu(device, *frame.renderInputs, request);
     return state.gpu.ready;
 }
 
@@ -88,7 +88,8 @@ void BuildRayDebugPipeline(RenderPipeline& pipeline, RenderViewResources& view,
     texture.allowAliasing = false;
     pipeline.DeclareTexture(resname::RAY_DEBUG_RESULT, state.output, texture);
     if (state.gpu.instanceCount) {
-        DeclareRaySceneBuffers(pipeline, resources, state.gpu, {resname::RAY_SCENE_TLAS, resname::RAY_HIT_RECORDS, std::nullopt,
+        auto& rayScene = resources.Lifetime().AcquireOwnedSystem<RayTracingScene>();
+        ImportRayScene(pipeline, rayScene, resources, state.gpu, {resname::RAY_SCENE_TLAS, resname::RAY_HIT_RECORDS, std::nullopt,
             resname::RAY_READ_BUFFERS});
     }
     pipeline.AddPass<RayDebugPass>(state.gpu, state.constants, rayShared.debugShader, !state.scene.diagnostics.empty());

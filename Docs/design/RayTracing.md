@@ -60,15 +60,15 @@ RayTracing / PathTracing は開発保留中の実験機能である。削除は�
 - Graphics 側の拡張: `RayTracingRenderExtension` (`MakeRayTracingRenderExtension()`)。`IRenderExtension` のフックで、診断・反射・パスのビュー準備 (`PrepareView`)、反射・ハイブリッドの計画値 (`PlanView`)、PathTracing のビュー全体の構築 (`BuildWholeView`)、G-Buffer 後の反射パス (`AddAfterGBufferPasses`)、提示直前の診断 (`AddPresentationDiagnostics`) を行う。
 - Engine 側の拡張: `IRenderExtractionExtension` の RT 実装 (`Engine/Rendering/RayTracing/`)。RT 入力が要るかの判定 (`NeedsSceneInputs`)、材質 (`ExtractMaterial`)・光源 (`ExtractLights`)・環境 (`ExtractEnvironment`)・エフェクト (`ExtractEffects`) の RT 入力の抽出を持つ。Engine の抽出 (`RenderSystem`・`Rendering/Extraction/`) は `RenderExtensionRegistry` の同名の呼び出しだけを行い、RT の型を知らない。
 - RT の入力は、`RenderMaterial`・`RenderLightingInput`・`RenderEnvironmentInput`・`EffectRenderInputs` の `extensionPayloads` (拡張 ID `RAY_TRACING_EXTENSION_ID` をキーにした `RenderExtensionPayloads`) に載る。型 (`RayMaterialPayload`・`RayLightingPayload`・`RayEnvironmentInput`・`RayEffectPayload`) と出し入れ (`RayMaterialOf`/`EditRayMaterial` など) は `Graphics/Features/RayTracing/RayRenderPayloads.hpp`。書き手は Engine の RT 抽出拡張、読み手は Graphics の RT 拡張とパス。拡張が決める通常経路の値 (切り抜きのしきい値 `alphaCutoff`、部分被覆 `partialCoverage`、G-Buffer の表面印 `gbufferSurfaceMarker`) だけは `RenderMaterial` の汎用の欄へ書く。
-- RT のビュー単位・共有の状態 (交差診断・反射・パスの資源と履歴、幾何キャッシュ、RT のシェーダー・PSO) は、`RenderViewResources::extensionState` と `CommonRenderResources::extensionState` (`RenderExtensionState`、拡張 ID をキーにした型消去の箱) に載る。型 (`RayTracingViewState`・`RayTracingSharedState`) と取り出し (`RayTracingView`・`RayTracingShared`) は `Graphics/Features/RayTracing/RayTracingExtensionState.hpp`。通常経路は `BeginFrame`・`ReleaseAll` の通知だけを送る。
+- RT のビュー単位・共有の状態 (交差診断・反射・パスの資源と履歴、RT のシェーダー・PSO) は、`RenderViewResources::extensionState` と `CommonRenderResources::extensionState` (`RenderExtensionState`、拡張 ID をキーにした型消去の箱) に載る。型 (`RayTracingViewState`・`RayTracingSharedState`) と取り出し (`RayTracingView`・`RayTracingShared`) は `Graphics/Features/RayTracing/RayTracingExtensionState.hpp`。状態を作るのは組み立ての `IRenderExtension::RegisterStates` (`RegisterRayTracingView`・`RegisterRayTracingShared`) だけで、取り出しは作らずに読むだけ (RT-1)。通常経路は `BeginFrame`・`ReleaseAll` の通知だけを送る。シーン単位の加速構造と表は持ち主 `RayTracingScene` が持つ (下の「シーン単位の持ち主と構築のパス」)。
 - 描画方式の解決 (D12c): `ResolveRenderPlan` (通常経路) は RASTER と不正な要求だけを解決し、HYBRID / PATH_TRACING は `IRenderModeResolver` 越しに `IRenderExtension::ResolveRenderMode` (`PrepareViewRenderPlan` の `extensions`) へ任せる。RT 拡張は自分の状態から準備状況 (`RayTracingAvailability`) と被覆 (`SceneRayCoverage`) を決め、`ResolveRayTracingRenderPlan` (`Graphics/Features/RayTracing/RayRenderPlanResolver.hpp`。旧 `ResolveHybridEffects` など) で効果と復帰を解決する。拡張が無い、または引き受けなければ RASTER へ戻し、`fallbackReason` に `RENDER_MODE_EXTENSION_UNAVAILABLE` を返す。`RenderMode::HYBRID` / `PATH_TRACING` と設定項目 (`RenderModeRequest`) は、保存される設定データとして通常経路に残す。
 - 通常経路への要求: スキニング出力の保持・反射プローブの捕捉の予算は、`IRenderExtension::ContributeDemands` が `RenderExtensionDemands` (`RenderViewInputs::extensionDemands`) へ書き、通常パスは値だけを読む (RT の決め方は `RayTracingExtensionDemands`)。
 - 材質の RT 表面入力 (`ResolveRaySurface`) は、`Material` の持ち物ではなく RT 側の変換 (`Graphics/Features/RayTracing/Scene/MaterialRaySurface.hpp`)。誘電体設定 (`SolidDielectricSettings`) は材質データなので `Renderer/Materials/` にある。加速構造の資源の型 (`IAccelerationStructure`) は `Renderer/Resources/` の汎用の資源インターフェース、構築入力 (`AccelerationStructureDesc`) は RT 側。
 - メッシュ抽出の LOD0 未解決の診断は、`IRenderExtractionExtension::ExtractMeshView` が `MeshViewInputs::extensionPayloads` へ載せる (`RayLodDiagnosticsOf`)。材質の変形の検証 (`VerifyRayDeformation` / `RefreshRayGeometryVersions`) は RT 抽出拡張の中で行う。
 - 登録: `scene::RegisterRayTracingRenderExtensions()` を、ホストが起動時に呼ぶ (EditorLauncher の main、`StandaloneProjectModule::OnInit`)。テストは RT を使うものだけが登録する (`Tests/Graphics/Fixtures/RayTracingViewExtensions.hpp`、`Tests/Engine/Fixtures/RayTracingRenderExtensions.hpp`)。登録の有無の振る舞いは `GraphicsQualityLifetimeTests`・`RayRenderPlanTests`・`RaySkinningTests` が確かめる。
-- 通常パスへの結果: 合成などが読むのは、ブラックボードのキー (`RayTracingBlackboardKeys.hpp`) と、RT の名前を持たない汎用の計画値 `externalReflectionResolvePlanned` (旧 `hybridReflectionResolveActive`) だけにする。RT 専用の計画値は RT の名前を持たない中立名へ改名済み (`externalReflectionPlanned` `externalReflectionReconstructionPrepared` は RenderScreenSpaceState、`dedicatedViewActive` は RenderViewLayout。旧 `rayReflectionPlanned` `rayReflectionReconstructionPrepared` `rayPathViewActive`)。残っていた `RenderRayTracingState` は無くした (`RenderViewInputs` の基底ではない)。`rayPathLightingSupported` は天候の事実として `RenderEnvironmentState::weatherAltersSurfaces` (濡れ・水たまりがあれば true。向きが逆) に、`rayPathPlanned` は `RayTracingViewState::pathPrepared` と同じ値の二重管理だったので消し、`rayHitLightingSupported` は読み手が無かったので計算ごと消した。RT のパス (`RayReflectionPass` `RayReflectionReconstructionPass` `RayPathTracePass` `RayGameReconstructionPass` `RayDebugPass`) は `RenderPassWith` で書き、読む部品は各パスの `Inputs` に型で宣言する。
+- 通常パスへの結果: 合成などが読むのは、ブラックボードのキー `EXTERNAL_REFLECTION_OUTCOME` (記録したかと結果の置き場所。`RayTracingBlackboardKeys.hpp`)・型付き ID の宣言 (`EXTERNAL_REFLECTION_RESULT`・`EXTERNAL_REFLECTION_RAW`) と、RT の名前を持たない汎用の計画値 `externalReflectionResolvePlanned` (旧 `hybridReflectionResolveActive`) だけにする。結果のハンドルをブラックボードでも渡す二重の経路 (旧 `RAY_REFLECTION_RESULT`・`RAY_REFLECTION_DISPATCHED`) は RT-1 で消した。RT 専用の計画値は中立名へ改名済み (`specularProvider` (旧 `externalReflectionPlanned`、RT-1 で供給者の列挙にした) `externalReflectionReconstructionPrepared` は RenderScreenSpaceState、`dedicatedViewActive` は RenderViewLayout。旧 `rayReflectionPlanned` `rayReflectionReconstructionPrepared` `rayPathViewActive`)。残っていた `RenderRayTracingState` は無くした (`RenderViewInputs` の基底ではない)。`rayPathLightingSupported` は天候の事実として `RenderEnvironmentState::weatherAltersSurfaces` (濡れ・水たまりがあれば true。向きが逆) に、`rayPathPlanned` は `RayTracingViewState::pathPrepared` と同じ値の二重管理だったので消し、`rayHitLightingSupported` は読み手が無かったので計算ごと消した。RT のパス (`RayReflectionPass` `RayReflectionReconstructionPass` `RayPathTracePass` `RayGameReconstructionPass` `RayDebugPass`) は `RenderPassWith` で書き、読む部品は各パスの `Inputs` に型で宣言する。
 - RT のデバイス機能 (加速構造の生成・構築) は `IRayTracingDevice` に切り出した。
-- 入力全体 (`RenderViewInputs&`) を受けるのはフック (`RayTracingRenderExtension.cpp`) だけ。フックは入力からシーン単位の準備の窓口 (`RaySceneDevice`) と効果の計画の部品 (`RayViewParts`) を取り出して渡す。層の分け方は `Docs/design/graphics-library.md` の 8.11。
+- 入力全体 (`RenderViewInputs&`) を受けるのはフック (`RayTracingRenderExtension.cpp`) だけ。フックは入力からシーン単位の持ち主 (`RayTracingScene`) と効果の計画の部品 (`RayViewParts`) を取り出して渡す。層の分け方は `Docs/design/graphics-library.md` の 8.11。
 - 形は `Docs/design/graphics-library.md` の「拡張点 (IRenderExtension)」に従う。
 
 ## 現在の実装と設計の接続点
@@ -357,6 +357,28 @@ GPU の使用期間は、ハンドルの生存とは別に守る。
 通常のリソースと違い、AS は `RAYTRACING_ACCELERATION_STRUCTURE` 状態を維持し、build → read 等の同期には UAV barrier を使う。現在の `DX12StateTracker::QueueTransitionAllToCommon()` は AS を除外する必要がある。これは RT 自体を DIRECT queue に置いても、他の AO 等が非同期区間へ入る場合に必要な修正である。[DXR の AS メモリと同期](https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html#synchronizing-acceleration-structure-memory-writesreads)
 
 初期の AS 構築と trace は DIRECT queue で直列記録する。AS を通常の texture / buffer と alias させず、履歴も transient alias の対象にしない。非同期 RT は AS 専用同期と実測を満たした後の追加段とする。[async-compute.md](async-compute.md)
+
+## シーン単位の持ち主と構築のパス (RT-1、2026-12-12)
+
+シーン単位の加速構造 (BLAS・TLAS) とヒット表・材質表は、持ち主 `RayTracingScene` (`Features/RayTracing/Scene/RayTracingScene.hpp`、`IGpuResourceOwner`、ResourceManager ごとに 1 つ) が持つ。
+
+- フレーム × 要求ごとに 1 回: 要求 `RaySceneRequest` はレイヤー集合 (ビューの描画を許すレイヤー)・集める規則 `RaySceneRule` (`OPAQUE_SURFACES` 交差診断、`SOLID_DIELECTRICS` 反射・パストレース・プロジェクト、`HYBRID_CANDIDATES` ガラスのある反射)・使う側 `RaySceneUse`。`FrameScene` が BuildRayScene を、`FrameGpu` が AS と表の準備を、同じフレーム・同じシーン世代・同じ要求について 1 回だけ行い、別のビュー・別の効果には同じ結果を返す。前は「ビュー × 効果 × ガラスの有無」で最大 4 回 BuildRayScene が走り、2 つ目のビューは版つきのキャッシュに当たっていた。
+- 前提: 同じフレームの同じシーン世代なら、どのビューの抽出でも対象集合は同じ (BuildRayScene はカメラの可視性・距離・LOD の選択を使わない)。最初に準備したビューの集合を、そのフレームの他のビューも使う。
+- 版つきの再利用は前と同じ (形状キーの等値で BLAS を共有、インスタンスが同じなら TLAS、内容が同じなら表を使い回す)。BLAS の検索は `RayGeometryKeyHash` のハッシュ表。TLAS・表の枠は (シーン世代・レイヤー集合・規則・使う側) ごとに持つので、同じフレームで規則の違う 2 つの集合 (Scene View の交差診断と Game View の反射など) が互いの TLAS を退役させない。
+- 構築は描画グラフのパス: 準備は新しい AS の構築を予約するだけ。最初にその TLAS を取り込むビューのグラフへ `RayBlasBuildPass`・`RayTlasBuildPass` を足し (`ImportRayScene` → `RayTracingScene::AddPendingBuilds`)、TLAS を `TRACE_READ` で読むパスの前に並ぶ。後のビューは構築済みの TLAS を読むだけ。グラフの規則は [render-graph.md「加速構造の構築のパス」](render-graph.md)。[DXR: BuildRaytracingAccelerationStructure](https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html#buildraytracingaccelerationstructure)
+- 失敗: 構築が拒まれた AS は未構築のまま残り、それを読むディスパッチはバックエンドが拒む (そのフレームは従来の反射・ラスタ)。次のフレームの準備が未構築の AS を使い回さずに作り直す。
+- 光源表 (発光体・デルタ光源・形状光源・環境の分布) はカメラ (環境の定数の判定) と被覆を読んで作るので、ビューの状態に残した。
+- 古い AS と表の退役は、フック (`PrepareView`) が最初に呼ぶ `BeginFrame` (フレームが変わったときだけ) が行う。実験機能の許可を外したとき (`RayTracingSharedState::Release`) も持ち主の AS と表を返す。
+
+## RT-1 の判断 (拡張点、2026-12-12)
+
+利用者の決定「今ある機能から増やさず、設計的拡張点だけ確保する」に沿って判断した。
+
+- 供給者の列挙 (入れた): `RenderScreenSpaceState::specularProvider` (`RASTER`・`RAY_TRACED`、旧 bool `externalReflectionPlanned`)、`aoProvider` (`NONE`・`SSAO`・`GTAO`、旧 `ssaoEnabled`・`gtaoActive`)、`RenderShadowState::directionalProvider` (`NONE`・`SHADOW_MAP`)。組み立てで 1 回だけ書き、パスは値を読む。RT の新しい値 (影・AO の RAY_TRACED) は名前も置いていない。書き手の無い値を置くと、`switch` の枝と「読めるのに来ない値」が生まれ、効果を実装する段 (RT-2・RT-4) で書き手と一緒に足す方が読みやすいため。
+- 供給者の列挙 (入れなかった): `RenderEnvironmentState::diffuseIndirectProvider`。今の拡散の間接光は IBL とライトプローブのボリュームを画素ごとにシェーダーが混ぜており、ビュー単位で 1 つに決まる値が今の挙動に無い。RT-5 (GI) で書き手と一緒に足す。`directionalProvider` の読み手は今は影の強さの 0 落とし (RenderSystem) だけ。影のパス群は利用者の別作業 (影の焼き込み・インスタンスの影) の変更中のファイルにあるので、読み手の切り替えは RT-2 で行う。
+- 設定の節 `RayTracingSettings` と `[render.rayTracing]` への移行 (今回は入れなかった): 移行に要る `ProjectSettings.cpp`・`ProjectSettingsPanel.cpp` を、作業の途中で利用者が別の作業 (起動時のスプラッシュ) で編集し始めたため、触らずに戻した。案: `RayTracingSettings { shadow, reflection, diffuseGi, HybridQualitySettings hybrid }` を `RENDER_SETTINGS_SECTIONS` に置き (trivially copyable)、`RenderModeRequest` の ray* と節 `hybridQuality` を消す。保存は `[render.rayTracing]` (アセットは `rayTracing` の表) に要求と品質を平たく並べ、プリセットは品質だけを変える。旧キー (`[render]` の rayShadow・rayReflection・rayDiffuseGi と `[render.hybrid]`) は `SettingsMigrate.mjs` で移してから読み込みでは捨てる。
+- RT の対象範囲 `MakeRayTracingSelection` (入れなかった): 今 TLAS に入る集合を決めるのはレイヤー集合と集める規則だけで、`RaySceneRequest` がその値と、フレームの準備の鍵を兼ねている。判定ビュー (位置) を引数に取る関数を今置くと、使わない引数か、ビューごとに違う鍵 (フレームの共有が崩れる) のどちらかになる。範囲の半径を足す段で、鍵に半径と中心の量子化を含めて入れる。
+- 資源集合 ID (入れなかった): bindless で読む集合 (`RAY_READ_BUFFERS`・`RAY_READ_TEXTURES`) を 1 つの ID と世代番号にするには、グラフに「集合」という資源の種類 (宣言・登録簿・計画の指紋・構成テキスト) を足す必要がある。今のバリアはグラフの申告ではなく `DX12StateTracker` が束縛の時に決めるので、宣言を減らしてもバリアは同じになるが、それをテストで示す手段 (申告からのバリアの計算) が T4 まで無い。T4 でバリアを申告から計算するときに、集合の行と一緒に入れる。
 
 ## RenderGraph と照明の合成
 
@@ -928,7 +950,7 @@ Project Settings > Graphics には要求の編集と、Game / Scene View の最�
 2026-10-01 の追加実装は次の範囲に限定する。
 
 - `RaySceneBuilder` はカメラの可視性・HiZ・距離カリングと独立に静的メッシュを収集し、layer / authoring slot を適用する。Scene 世代と完全な Entity ID を保存し、dense InstanceID はヒット表の索引にだけ使う。
-- `RayGeometryCache` は Buffer 内容版と形状範囲が一致する BLAS をビュー間で共有する。変換・mask・ヒット表が変わると TLAS を交換し、定数材質だけの変更では Surface 表だけを交換する。旧 GPU 実体はフェンス完了まで保持し、需要がなくなったキャッシュを退役させる。
+- `RayGeometryCache` (RT-1 で持ち主 `RayTracingScene` に移した) は Buffer 内容版と形状範囲が一致する BLAS をビュー間で共有する。変換・mask・ヒット表が変わると TLAS を交換し、定数材質だけの変更では Surface 表だけを交換する。旧 GPU 実体はフェンス完了まで保持し、需要がなくなったキャッシュを退役させる。
 - `IBuffer` の raw SRV と `ComputeCall::indirectReadBuffers` は table 背後の頂点・index を型付きで申告する。CPU 更新は新しい immutable snapshot / descriptor を公開し、既に記録した読み取りを上書きしない。
 - Viewport の `RayT` / `RayN` / `RayID` は通常のポスト処理後に交差距離・実三角形の幾何法線・完全な Object ID の色を表示する。未対応形状は診断色を付け、Path の準備済みとは扱わない。
 - `RayReflectionPass` は GBuffer の一次面をカメラ ray と深度で照合し、フル内部解像度で isotropic GGX VNDF の固定 4 サンプルによる一段反射を計算する。hit は standard Vertex の補間法線、linear baseColor / metallic / roughness / emission、主方向光の可視性、ambient またはグローバル IBL で評価する。
@@ -1348,7 +1370,7 @@ Projects/Graphics/include/Graphics/
   Features/RayTracing/PathTracing/PathTracingPipeline.hpp
 Projects/Graphics/src/
   Features/RayTracing/RaySceneBuilder.cpp
-  Features/RayTracing/Scene/RayGeometryCache.cpp
+  Features/RayTracing/Scene/RayTracingScene.cpp
   Features/Pipeline/View/ResolvedRenderPlan.cpp
   Pipeline/ViewResolutionPlan.cpp
   Pipeline/ScalabilityController.cpp
@@ -1357,7 +1379,7 @@ Projects/Graphics/src/
   Features/RayTracing/Reflection/RayReflectionPipeline.cpp
   Features/RayTracing/PathTracing/PathTracingPipeline.cpp
   Features/RayTracing/Passes/RayPathOutputPasses.cpp
-  Passes/RayTracing/AccelerationStructureBuildPass.cpp
+  Features/RayTracing/Passes/RayAccelerationBuildPasses.cpp
   Features/RayTracing/Passes/RayDebugPass.cpp
   Passes/RayTracing/RayShadowPass.cpp
   Features/RayTracing/Passes/RayReflectionPass.cpp

@@ -415,7 +415,7 @@ TEST_F(RayTracingTest, ReusesGeometryAcrossSnapshotsViewsAndSceneGenerations)
     renderer::Camera camera;
     renderer::RenderSettings settings;
     renderer::RenderViewInputs context{{}, {device, resources, camera, settings, {}, ~0u}};
-    renderer::RayGeometryCache cache;
+    renderer::RayTracingScene cache;
     BeginFrame();
     const auto disabled = cache.Prepare(scene, renderer_test::RaySceneDeviceFor(context));
     EXPECT_FALSE(disabled.ready);
@@ -472,7 +472,7 @@ TEST_F(RayTracingTest, ReusesGeometryAcrossSnapshotsViewsAndSceneGenerations)
     cache.Trim(resources, 4);
     EXPECT_EQ(cache.BottomLevelCount(), 0u);
     EXPECT_EQ(resources.Get(updated.topLevel), nullptr);
-    cache.Release(resources);
+    cache.ReleaseResources(resources);
     EndFrame();
 }
 
@@ -489,7 +489,7 @@ TEST_F(RayTracingTest, ReusesImmutableTablesIndependentlyAcrossRigidMotionAndOwn
     renderer::RenderSettings settings;
     renderer::RenderViewInputs context{{}, {device, resources, camera, settings, {}, ~0u}};
     context.experimentalFeaturesEnabled = true;
-    renderer::RayGeometryCache cache;
+    renderer::RayTracingScene cache;
     BeginFrame();
     const auto first = cache.Prepare(scene, renderer_test::RaySceneDeviceFor(context));
     ASSERT_TRUE(first.ready);
@@ -528,7 +528,7 @@ TEST_F(RayTracingTest, ReusesImmutableTablesIndependentlyAcrossRigidMotionAndOwn
     ASSERT_TRUE(movedIdentity.ready && movedIdentity.builtTopLevel);
     EXPECT_NE(movedIdentity.hitRecords, movedMaterial.hitRecords);
     EXPECT_EQ(movedIdentity.surfaceMaterials, movedMaterial.surfaceMaterials);
-    cache.Release(resources);
+    cache.ReleaseResources(resources);
     EndFrame();
 }
 
@@ -545,7 +545,7 @@ TEST_F(RayTracingTest, ReleasedTablesAndManagerResetCannotReuseStaleHandlesAcros
     renderer::RenderSettings settings;
     renderer::RenderViewInputs context{{}, {device, resources, camera, settings, {}, ~0u}};
     context.experimentalFeaturesEnabled = true;
-    renderer::RayGeometryCache cache;
+    renderer::RayTracingScene cache;
     BeginFrame();
     const auto viewA = cache.Prepare(scene, renderer_test::RaySceneDeviceFor(context));
     ASSERT_TRUE(viewA.ready);
@@ -597,12 +597,12 @@ TEST_F(RayTracingTest, ReleasedTablesAndManagerResetCannotReuseStaleHandlesAcros
     EXPECT_NE(reset.topLevel, newTop.topLevel);
     EXPECT_NE(reset.hitRecords, newTop.hitRecords);
     EXPECT_NE(reset.surfaceMaterials, newTop.surfaceMaterials);
-    cache.Release(resources);
+    cache.ReleaseResources(resources);
     EndFrame();
 }
 
-/// @brief Failed tlas rebuild does not retire reused immutable tables or publish old scene.
-TEST_F(RayTracingTest, FailedTlasRebuildDoesNotRetireReusedImmutableTablesOrPublishOldScene)
+/// @brief 構築のパスが拒まれた AS は未構築のまま残り、次の準備が使い回さずに作り直す。
+TEST_F(RayTracingTest, RejectedBuildPassLeavesAccelerationStructureUnbuiltAndNextPreparationRebuildsIt)
 {
     auto& resources = *m_resources;
     auto& device = *m_bundle.renderer;
@@ -614,46 +614,29 @@ TEST_F(RayTracingTest, FailedTlasRebuildDoesNotRetireReusedImmutableTablesOrPubl
     renderer::RenderSettings settings;
     renderer::RenderViewInputs context{{}, {device, resources, camera, settings, {}, ~0u}};
     context.experimentalFeaturesEnabled = true;
-    renderer::RayGeometryCache cache;
+    renderer::RayTracingScene cache;
     BeginFrame();
     const auto first = cache.Prepare(scene, renderer_test::RaySceneDeviceFor(context));
     ASSERT_TRUE(first.ready);
     scene.instances[0].world.m[0][3] = 1;
-    const auto collectLiveResources = [&]() {
-        std::vector<core::AllocationInfo> live;
-        resources.Diagnostics().CollectLiveDebugResources(live);
-        std::unordered_map<const void*, std::pair<std::string, std::uint64_t>> identities;
-        for (const auto& allocation : live)
-            identities.emplace(allocation.pointer,
-                std::pair<std::string, std::uint64_t>{allocation.allocatorName, allocation.allocationId});
-        return identities;
-    };
-    // Allocation identities also detect a leaked candidate masked by retiring an unrelated resource or reusing its address.
-    const auto liveBefore = collectLiveResources();
-    // A rejected DIRECT build retires only its new TLAS and changed table; the reused counterpart and prior entry remain live but are not published as current.
-    for (const bool changeHit : {false, true}) {
-        SCOPED_TRACE(changeHit);
-        scene.instances[0].objectId.generation = 7 + (changeHit ? 1u : 0u);
-        scene.instances[0].surface.baseColor.x = changeHit ? 1.0f : 0.25f;
-        device.BeginComputeBatch();
-        const auto failed = cache.Prepare(scene, renderer_test::RaySceneDeviceFor(context));
-        device.EndComputeBatch();
-        EXPECT_FALSE(failed.ready);
-        EXPECT_FALSE(failed.topLevel || failed.hitRecords || failed.surfaceMaterials);
-        EXPECT_EQ(collectLiveResources(), liveBefore);
-        EXPECT_NE(resources.Get(first.topLevel), nullptr);
-        EXPECT_NE(resources.Get(first.hitRecords), nullptr);
-        EXPECT_NE(resources.Get(first.surfaceMaterials), nullptr);
-    }
+    // 構築は TLAS を取り込むグラフのパスが行う。コンピュートのバッチ中に実行すると構築は拒まれ、AS は未構築のまま残る。
+    // 未構築の AS は次の準備で使い回さずに作り直す。変わっていない材質表は使い回し、古いエントリは置き換わって退役する。
+    device.BeginComputeBatch();
+    ASSERT_TRUE(renderer_test::BuildPendingRayScene(context, cache, first));
+    device.EndComputeBatch();
+    EXPECT_FALSE(resources.Get(first.topLevel)->IsBuilt());
+    scene.instances[0].objectId.generation = 8;
+    scene.instances[0].surface.baseColor.x = 0.25f;
     const auto recovered = cache.Prepare(scene, renderer_test::RaySceneDeviceFor(context));
     ASSERT_TRUE(recovered.ready && recovered.builtTopLevel);
+    EXPECT_EQ(recovered.builtBottomLevels, 1u);
     EXPECT_NE(recovered.topLevel, first.topLevel);
     EXPECT_NE(recovered.hitRecords, first.hitRecords);
-    EXPECT_EQ(recovered.surfaceMaterials, first.surfaceMaterials);
     EXPECT_EQ(resources.Get(first.topLevel), nullptr);
     EXPECT_EQ(resources.Get(first.hitRecords), nullptr);
-    EXPECT_NE(resources.Get(first.surfaceMaterials), nullptr);
-    cache.Release(resources);
+    ASSERT_TRUE(renderer_test::BuildPendingRayScene(context, cache, recovered));
+    EXPECT_TRUE(resources.Get(recovered.topLevel)->IsBuilt());
+    cache.ReleaseResources(resources);
     EndFrame();
 }
 
@@ -687,7 +670,7 @@ TEST_F(RayTracingTest, SameHandleTextureReplacementRejectsStaleContentAndUpdates
     renderer::RenderSettings settings;
     renderer::RenderViewInputs context{{}, {device, resources, camera, settings, {}, ~0u}};
     context.experimentalFeaturesEnabled = true;
-    renderer::RayGeometryCache cache;
+    renderer::RayTracingScene cache;
     const auto root = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
     // DXC の共有 include を解決できるよう、テストシェーダーのパスに Assets/Shaders からの相対移動を残さない。
     const auto shaderPath = (root / "../../Projects/Tests/Graphics/Shaders/RayMaterialRead.cs.hlsl").lexically_normal();
@@ -763,7 +746,7 @@ TEST_F(RayTracingTest, SameHandleTextureReplacementRejectsStaleContentAndUpdates
     ASSERT_EQ(after.size(), 16u);
     EXPECT_NEAR(after[0], 0, 0.0001f);
     EXPECT_NEAR(after[1], 1, 0.0005f);
-    cache.Release(resources);
+    cache.ReleaseResources(resources);
 }
 
 /// @brief Displays camera intersections and reads actual transformed triangle normals.
@@ -797,6 +780,7 @@ TEST_F(RayTracingTest, DisplaysCameraIntersectionsAndReadsActualTransformedTrian
     const auto target = resources.RenderTargets().Create(1, 1,
         renderer::RenderTargetDesc{1, renderer::Format::RGBA16F, false});
     renderer::CommonRenderResources shared;
+    renderer::RegisterRayTracingShared(shared);
     renderer::RayTracingShared(shared).debugShader = resources.Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
         / "RayTracing/RayDebug.cs.hlsl").generic_string());
     shared.copyColorShader = resources.Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
@@ -812,6 +796,7 @@ TEST_F(RayTracingTest, DisplaysCameraIntersectionsAndReadsActualTransformedTrian
     renderer::RenderSettings settings;
     settings.plan.viewMode = renderer::ViewMode::RayGeometricNormal;
     renderer::RenderViewResources view;
+    renderer::RegisterRayTracingView(view);
     renderer::RenderViewInputs context{{}, {device, resources, camera, settings, target, ~0u}};
     renderer::RenderPassOutputs outputs;
     context.experimentalFeaturesEnabled = true;
@@ -820,7 +805,7 @@ TEST_F(RayTracingTest, DisplaysCameraIntersectionsAndReadsActualTransformedTrian
     context.frameStamp = 1;
     const auto render = [&]() {
         BeginFrame();
-        EXPECT_TRUE(renderer::PrepareRayDebugView(renderer::ViewCore{context}, context.settings.plan, renderer_test::RaySceneDeviceFor(context), view, shared));
+        EXPECT_TRUE(renderer::PrepareRayDebugView(renderer::ViewCore{context}, context.settings.plan, renderer_test::RayTracingSceneFor(context), view, shared));
         renderer::RenderPipeline pipeline;
         renderer::RenderGraphResourceDesc output;
         output.external = true;
@@ -869,7 +854,7 @@ TEST_F(RayTracingTest, DisplaysCameraIntersectionsAndReadsActualTransformedTrian
     EXPECT_NEAR(clipped[0], 0, 0.002f);
     EXPECT_NEAR(clipped[1], 0, 0.002f);
     EXPECT_NEAR(clipped[2], 0, 0.002f);
-    renderer::RayTracingShared(shared).geometry.Release(resources);
+    renderer_test::RayTracingSceneFor(context).ReleaseResources(resources);
     resources.Release(renderer::RayTracingView(view).debug.output);
     resources.Release(renderer::RayTracingView(view).debug.constants);
 }
@@ -913,7 +898,7 @@ TEST_F(RayTracingTest, BuildsCurrentGpuDeformationAndRejectsStaleContentAcrossFr
     renderer::RenderSettings settings;
     renderer::RenderViewInputs context{{}, {device, resources, camera, settings, {}, ~0u}};
     context.experimentalFeaturesEnabled = true;
-    renderer::RayGeometryCache cache;
+    renderer::RayTracingScene cache;
     const auto deform = [&](const math::Matrix4& matrix) {
         const auto palette = resources.Buffers().CreateStructured(&matrix, 1, sizeof(matrix));
         renderer::ComputeCall call;
@@ -933,6 +918,8 @@ TEST_F(RayTracingTest, BuildsCurrentGpuDeformationAndRejectsStaleContentAcrossFr
     const auto initialScene = renderer::BuildRayScene(source);
     const auto initial = cache.Prepare(initialScene, renderer_test::RaySceneDeviceFor(context));
     ASSERT_TRUE(initial.ready);
+    // 準備は構築を予約するだけなので、ビューと同じ構築のパスを実行してからトレースする。
+    ASSERT_TRUE(renderer_test::BuildPendingRayScene(context, cache, initial));
     const auto descriptor = resources.Get(output)->GetBindlessSrvIndex();
     const auto firstHit = Trace(initial.topLevel, {{{0, 0, 0}}});
     ASSERT_EQ(firstHit.size(), 1u);
@@ -948,10 +935,11 @@ TEST_F(RayTracingTest, BuildsCurrentGpuDeformationAndRejectsStaleContentAcrossFr
     ASSERT_TRUE(changed.ready);
     EXPECT_NE(changed.topLevel, initial.topLevel);
     EXPECT_EQ(changed.builtBottomLevels, 1u);
+    ASSERT_TRUE(renderer_test::BuildPendingRayScene(context, cache, changed));
     const auto secondHit = Trace(changed.topLevel, {{{0, 0, 0}}});
     ASSERT_EQ(secondHit.size(), 1u);
     EXPECT_NEAR(secondHit[0].w, 5.0f, 0.002f);
-    cache.Release(resources);
+    cache.ReleaseResources(resources);
 }
 
 /// @brief Reflection preparation rejects incomplete surface lighting and raster inputs.
@@ -979,10 +967,12 @@ TEST_F(RayTracingTest, ReflectionPreparationRejectsIncompleteSurfaceLightingAndR
     renderer::EditRayMaterial(item.material).surface.standardSurfaceSupported = true;
     renderer::EditRayMaterial(item.material).surface.issue = renderer::SurfaceMaterialIssue::NONE;
     renderer::CommonRenderResources shared;
+    renderer::RegisterRayTracingShared(shared);
     renderer::RayTracingShared(shared).reflectionShader = resources.Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
         / "RayTracing/RayReflection.cs.hlsl").generic_string());
     ASSERT_TRUE(renderer::RayTracingShared(shared).reflectionShader.IsValid());
     renderer::RenderViewResources view;
+    renderer::RegisterRayTracingView(view);
     renderer::Camera camera;
     renderer::RenderSettings settings;
     settings.modeRequest.mode = renderer::RenderMode::HYBRID;
@@ -994,14 +984,14 @@ TEST_F(RayTracingTest, ReflectionPreparationRejectsIncompleteSurfaceLightingAndR
     renderer::EditRayLighting(context.Lighting()).complete = true;
     const renderer::OpaqueRenderPlan deferred{renderer::OpaqueRenderPath::DEFERRED};
     BeginFrame();
-    const auto prepare = [&]() { return renderer::PrepareRayReflectionView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RaySceneDeviceFor(context), context, view, shared, deferred); };
+    const auto prepare = [&]() { return renderer::PrepareRayReflectionView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RayTracingSceneFor(context), context, view, shared, deferred); };
     ASSERT_TRUE(prepare());
-    EXPECT_TRUE(context.externalReflectionPlanned && renderer::RayTracingView(view).reflectionCovered);
+    EXPECT_TRUE(context.specularProvider == renderer::SpecularProvider::RAY_TRACED && renderer::RayTracingView(view).reflectionCovered);
     const auto originalTop = renderer::RayTracingView(view).reflection.gpu.topLevel;
     renderer::EditRayMaterial(item.material).surface.standardSurfaceSupported = false;
     renderer::EditRayMaterial(item.material).surface.issue = renderer::SurfaceMaterialIssue::TEXTURE_UNSUPPORTED;
     EXPECT_FALSE(prepare());
-    EXPECT_FALSE(context.externalReflectionPlanned || renderer::RayTracingView(view).reflectionCovered);
+    EXPECT_FALSE(context.specularProvider == renderer::SpecularProvider::RAY_TRACED || renderer::RayTracingView(view).reflectionCovered);
     renderer::EditRayMaterial(item.material).surface.standardSurfaceSupported = true;
     renderer::EditRayMaterial(item.material).surface.issue = renderer::SurfaceMaterialIssue::NONE;
     context.weatherAltersSurfaces = true;
@@ -1028,7 +1018,7 @@ TEST_F(RayTracingTest, ReflectionPreparationRejectsIncompleteSurfaceLightingAndR
     settings.froxelFog.enabled = true;
     EXPECT_FALSE(prepare());
     settings.froxelFog.enabled = false;
-    EXPECT_FALSE(renderer::PrepareRayReflectionView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RaySceneDeviceFor(context), context, view, shared,
+    EXPECT_FALSE(renderer::PrepareRayReflectionView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RayTracingSceneFor(context), context, view, shared,
         {renderer::OpaqueRenderPath::FORWARD_DEPTH_NORMAL}));
     ASSERT_TRUE(prepare());
     EXPECT_EQ(renderer::RayTracingView(view).reflection.gpu.topLevel, originalTop);
@@ -1038,7 +1028,7 @@ TEST_F(RayTracingTest, ReflectionPreparationRejectsIncompleteSurfaceLightingAndR
     settings.modeRequest.mode = renderer::RenderMode::RASTER;
     EXPECT_FALSE(prepare());
     EXPECT_FALSE(renderer::RayTracingView(view).reflection.gpu.ready);
-    renderer::RayTracingShared(shared).geometry.Release(resources);
+    renderer_test::RayTracingSceneFor(context).ReleaseResources(resources);
     resources.Release(renderer::RayTracingView(view).reflection.output);
     resources.Release(renderer::RayTracingView(view).reflection.constants);
     resources.Release(renderer::RayTracingView(view).reflection.emitters);
@@ -1053,7 +1043,9 @@ TEST_F(RayTracingTest, DisabledAndEmptyDebugViewsDoNotBuildAccelerationStructure
 {
     auto& resources = *m_resources;
     renderer::CommonRenderResources shared;
+    renderer::RegisterRayTracingShared(shared);
     renderer::RenderViewResources view;
+    renderer::RegisterRayTracingView(view);
     renderer::Camera camera;
     renderer::RenderSettings settings;
     renderer::RenderViewInputs context{{}, {*m_bundle.renderer, resources, camera, settings, {}, ~0u}};
@@ -1063,10 +1055,10 @@ TEST_F(RayTracingTest, DisabledAndEmptyDebugViewsDoNotBuildAccelerationStructure
     context.renderInputs = source;
     context.width = context.height = 1;
     BeginFrame();
-    EXPECT_FALSE(renderer::PrepareRayDebugView(renderer::ViewCore{context}, context.settings.plan, renderer_test::RaySceneDeviceFor(context), view, shared));
+    EXPECT_FALSE(renderer::PrepareRayDebugView(renderer::ViewCore{context}, context.settings.plan, renderer_test::RayTracingSceneFor(context), view, shared));
     EXPECT_FALSE(renderer::RayTracingShared(shared).debugShader.IsValid());
-    EXPECT_EQ(renderer::RayTracingShared(shared).geometry.BottomLevelCount(), 0u);
-    const auto empty = renderer::RayTracingShared(shared).geometry.Prepare(renderer::BuildRayScene(*source), renderer_test::RaySceneDeviceFor(context));
+    EXPECT_EQ(renderer_test::RayTracingSceneFor(context).BottomLevelCount(), 0u);
+    const auto empty = renderer_test::RayTracingSceneFor(context).Prepare(renderer::BuildRayScene(*source), renderer_test::RaySceneDeviceFor(context));
     EXPECT_TRUE(empty.ready);
     EXPECT_EQ(empty.instanceCount, 0u);
     EXPECT_FALSE(empty.topLevel.IsValid());
@@ -1080,6 +1072,7 @@ TEST_F(RayTracingTest, ProjectQueryDistinguishesNotRequestedDisabledAndEmpty)
 {
     auto& resources = *m_resources;
     renderer::CommonRenderResources shared;
+    renderer::RegisterRayTracingShared(shared);
     renderer::Camera camera;
     renderer::RenderSettings settings;
     renderer::RenderViewInputs context{{}, {*m_bundle.renderer, resources, camera, settings, {}, ~0u}};
@@ -1091,8 +1084,8 @@ TEST_F(RayTracingTest, ProjectQueryDistinguishesNotRequestedDisabledAndEmpty)
     using Status = renderer::ProjectRayQueryStatus;
     // プロジェクトの照会はシーン単位の準備なので、ビューの入力からはシーン入力とレイヤーだけを渡す。
     const auto prepareProjectScene = [&](bool requested) {
-        return renderer::PrepareProjectRayQueryScene(renderer_test::RaySceneDeviceFor(context),
-            renderer::RayTracingShared(shared).geometry, context.renderInputs.get(), context.cullingMask, requested);
+        return renderer::PrepareProjectRayQueryScene(renderer_test::RayTracingSceneFor(context),
+            renderer_test::RaySceneDeviceFor(context), context.renderInputs.get(), context.cullingMask, requested);
     };
     const auto needsRaySceneInputs = [&]() {
         return renderer::NeedsRaySceneInputs(context.experimentalFeaturesEnabled, settings.modeRequest, settings.plan,
@@ -1109,7 +1102,7 @@ TEST_F(RayTracingTest, ProjectQueryDistinguishesNotRequestedDisabledAndEmpty)
     EXPECT_EQ(empty.status, Status::READY);
     EXPECT_EQ(empty.gpu.instanceCount, 0u);
     EXPECT_FALSE(empty.gpu.topLevel.IsValid());
-    EXPECT_EQ(renderer::RayTracingShared(shared).geometry.BottomLevelCount(), 0u);
+    EXPECT_EQ(renderer_test::RayTracingSceneFor(context).BottomLevelCount(), 0u);
     EXPECT_EQ(settings.modeRequest.mode, renderer::RenderMode::RASTER);
     EndFrame();
 }
@@ -1169,6 +1162,7 @@ TEST_F(RayTracingTest, ProjectQueryReadsOffscreenSurfaceAndRejectsCutoutCandidat
     ASSERT_TRUE(shader && copy && output && target && state);
 
     renderer::CommonRenderResources shared;
+    renderer::RegisterRayTracingShared(shared);
     renderer::Camera camera;
     camera.m_position = {};
     camera.LookAt({0, 0, -1});
@@ -1179,8 +1173,8 @@ TEST_F(RayTracingTest, ProjectQueryReadsOffscreenSurfaceAndRejectsCutoutCandidat
     context.renderInputs = source;
     BeginFrame();
 
-    const auto scene = renderer::PrepareProjectRayQueryScene(renderer_test::RaySceneDeviceFor(context),
-        renderer::RayTracingShared(shared).geometry, context.renderInputs.get(), context.cullingMask, true);
+    const auto scene = renderer::PrepareProjectRayQueryScene(renderer_test::RayTracingSceneFor(context),
+        renderer_test::RaySceneDeviceFor(context), context.renderInputs.get(), context.cullingMask, true);
     ASSERT_EQ(scene.status, renderer::ProjectRayQueryStatus::READY);
     ASSERT_EQ(scene.gpu.instanceCount, objectIds.size());
     ASSERT_TRUE(scene.coverageComplete);
@@ -1230,7 +1224,7 @@ TEST_F(RayTracingTest, ProjectQueryReadsOffscreenSurfaceAndRejectsCutoutCandidat
     EXPECT_NEAR(pixels[6], 0.5f, 0.001f);
     EXPECT_NEAR(pixels[8], 0.0f, 0.001f);
     EXPECT_NEAR(pixels[12], 0.0f, 0.001f);
-    renderer::RayTracingShared(shared).geometry.Release(resources);
+    renderer_test::RayTracingSceneFor(context).ReleaseResources(resources);
 }
 
 } /// @note namespace

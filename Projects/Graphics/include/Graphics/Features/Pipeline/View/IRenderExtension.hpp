@@ -43,7 +43,7 @@ struct RenderPlanInputs {
 /// @brief ビューを組む 1 回の呼び出しの間に、順番に呼ばれるフックの集合。
 /// @note 描画スレッドだけが呼ぶ。1 つのビューの構築は 1 回の BuildViewPipeline で完結し、呼び出しは入れ子にならない。
 /// @note 実装は構築の途中経過を、次のフックへの引き継ぎとしてメンバーに持ってよい (次の BeginViewBuild で捨てる)。
-/// @note フックの呼び出し順: BeginViewBuild → PrepareView → (通常経路の計画の解決: ResolveRenderMode) → PlanView →
+/// @note フックの呼び出し順: BeginViewBuild → RegisterStates → PrepareView → (通常経路の計画の解決: ResolveRenderMode) → PlanView →
 /// @note       BuildWholeView → AddAfterGBufferPasses → AddPresentationDiagnostics。
 /// @note 拡張がビュー単位・共有で持つ状態は、RenderViewResources / CommonRenderResources の extensionState に
 /// @note       拡張 ID (Name) をキーに預ける (RenderExtensionState)。通常経路は状態の型を知らない。
@@ -57,6 +57,12 @@ public:
     /// @brief ビューの構築を始めるときに、前回の構築が残したビュー単位の値を戻す。
     /// @param[in,out] context 当該ビューの描画文脈。拡張が書く計画値をここで既定値へ戻す。
     virtual void BeginViewBuild([[maybe_unused]] RenderViewInputs& context) {}
+
+    /// @brief 拡張がビュー単位・共有で持つ状態を、ビューと共有資源の extensionState へ登録する (無ければ作る)。
+    /// @note 状態を作るのはここだけ。以降のフックと拡張の関数は、登録済みの状態を読むだけにする。
+    /// @param[in,out] view 当該ビューの資源。
+    /// @param[in,out] shared ビューをまたいで共有する資源。
+    virtual void RegisterStates([[maybe_unused]] RenderViewResources& view, [[maybe_unused]] CommonRenderResources& shared) {}
 
     /// @brief 通常経路が描画計画を解決する前に、拡張が必要とする資源・入力を準備する。
     /// @param[in,out] context 当該ビューの描画文脈。

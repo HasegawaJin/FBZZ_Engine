@@ -122,8 +122,7 @@ void CompositePass::Setup(PassBuilder& builder, const Inputs& in) const
     // 後段 (カスタム効果・FXAA) が読む「直前の結果」は、チェーンの先頭として書く。
     builder.Read(resname::HDR).Write(m_output)
            .WriteBlackboard(bbkey::FXAA_INPUT).WriteBlackboard(bbkey::POST_PROCESS_INPUT)
-           .ReadBlackboardIfWritten(bbkey::RAY_REFLECTION_DISPATCHED)
-           .ReadBlackboardIfWritten(bbkey::RAY_REFLECTION_RESULT)
+           .ReadBlackboardIfWritten(bbkey::EXTERNAL_REFLECTION_OUTCOME)
            .ReadBlackboardIfWritten(bbkey::UNDERWATER_LIGHT_ACTIVE);
     if (in.postProcess.bloom.enabled) {
         builder.Read(resname::BLOOM);
@@ -152,7 +151,7 @@ void CompositePass::Setup(PassBuilder& builder, const Inputs& in) const
     if (ReadsVolumetricResult(in, sceneHasOpticalWater, sharedWaterOptics)) {
         builder.Read(resname::VOLUMETRIC_RESULT);
     }
-    if (in.screenSpace.externalReflectionPlanned) {
+    if (in.screenSpace.specularProvider == SpecularProvider::RAY_TRACED) {
         builder.Read(resname::EXTERNAL_REFLECTION_RESULT);
     }
     if (in.screenSpace.externalReflectionReconstructionPrepared) {
@@ -505,8 +504,11 @@ void CompositePass::Run(PassResources& resources, const Inputs& in, RenderPassOu
 
     // シェーダーへ渡す定数 (PostProcCB) を組み立てる。
     PostProcCB postData{};
-    const bool rayReflectionDispatched = in.screenSpace.externalReflectionPlanned && resources.Blackboard(bbkey::RAY_REFLECTION_DISPATCHED);
-    const bool rayReflectionActive = rayReflectionDispatched && gpu.Get(resources.Blackboard(bbkey::RAY_REFLECTION_RESULT));
+    const auto reflectionOutcome = resources.Blackboard(bbkey::EXTERNAL_REFLECTION_OUTCOME);
+    const bool rayReflectionDispatched = in.screenSpace.specularProvider == SpecularProvider::RAY_TRACED
+        && reflectionOutcome != ExternalReflectionOutcome::NOT_RECORDED;
+    const bool rayReflectionActive = rayReflectionDispatched
+        && gpu.Get(resources.Texture(ExternalReflectionTexture(reflectionOutcome)));
     // レイトレーシングによる反射と、外部の反射解決が今フレーム使えるかのフラグ。
     postData.rayReflectionEnabled = rayReflectionActive ? 1.0f : 0.0f;
     postData.reflectionResolveEnabled = in.screenSpace.externalReflectionResolvePlanned ? 1.0f : 0.0f;

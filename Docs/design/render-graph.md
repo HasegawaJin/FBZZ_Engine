@@ -79,6 +79,17 @@ builder.Read(resname::RAY_SCENE_TLAS, PassBuilder::Purpose::TRACE_READ);
 const auto bloom = resources.Texture(resname::BLOOM);
 ```
 
+### 加速構造の構築のパス (RT-1、2026-12-12)
+
+BLAS・TLAS の構築は、TLAS を読むビューのグラフの中のパス (`RayBlasBuildPass`・`RayTlasBuildPass`、`src/Features/RayTracing/Passes/RayAccelerationBuildPasses.hpp`) で行う。入れ子に別のグラフを実行する口 (旧 `RenderPipeline::ExecuteNested`) は無い。
+
+- 申告: BLAS の構築は頂点 (とインデックス) を `BUILD_INPUT` で読み BLAS を `AS_WRITE` で書く。TLAS の構築はすべての BLAS を `BUILD_INPUT` で読み TLAS を `AS_WRITE` で書く。レイを飛ばすパスは同じ TLAS の ID を `TRACE_READ` で読むので、RAW の依存だけで「BLAS → TLAS → トレース」の順に並ぶ。
+- 加速構造は外部の資源として宣言する (external・非 transient・`allowAliasing=false`)。ヒープへ置かず、他の資源と領域を共有しない。
+- 構築は 1 つの AS につき 1 度しか記録できないので、構築のパスは `AllowCulling()` が false (出力へ寄与しなくても除外しない)。
+- 構築を予約するのはシーン単位の持ち主 `RayTracingScene` で、パスを足すのは「このフレームで最初にその TLAS を取り込むビュー」のグラフだけ (`RayTracingScene::AddPendingBuilds`。足した時点で予約を消す)。同じフレームの後のビューは構築済みの TLAS を `TRACE_READ` で読むだけ。
+- 構築が拒まれた AS は未構築のまま残り、それを読むディスパッチはバックエンドが拒む (従来の反射・ラスタへ戻る)。次のフレームの準備が IsBuilt を見て作り直す。
+- 確かめ方: `RayTracingSceneTest` (偽のデバイス `Tests/Graphics/Fixtures/FakeRayTracingDevice.hpp`) が、パスの順・2 つ目のビューに構築が入らないこと・AS がヒープへ置かれないこと・作る AS と表の中身を固定する。
+
 ### Plan のキャッシュ
 
 構成（リソース記述・出力・パス名・accesses・allowCulling・スケジュール方針）の
@@ -138,7 +149,7 @@ GBuffer はグラフの外 (デバッグ表示・レイ反射・パストレー�
 Composite や FXAA などの型付きパスには、組み立て時に確定したリソース名を渡し、`Setup()` で申告する。
 LDR チェーンは、上書きで無効になった効果を外したあとに中継先と最終の書き手を決める。
 
-`LambdaPass` (`RenderPipeline::AddRawPass`) が残るのは、テストの観測用のパスと、移行待ちの RayTracing だけ。
+`LambdaPass` (`RenderPipeline::AddRawPass`) が残るのは、テストの観測用のパスだけ。最後まで残っていた RayTracing の BLAS・TLAS の構築も、RT-1 (2026-12-12) で `RayBlasBuildPass`・`RayTlasBuildPass` にした (下の「加速構造の構築のパス」)。
 申告は型付きのパスと同じ `PassBuilder` へ書く関数で渡す (`AddRawPass(name, [](PassBuilder& builder) { builder.Read(...); }, body)`)。文字列の並びで申告する口は無い。
 それ以外の場所でラムダ登録を書くと AgentLint の `raw-pass-registration` が ERROR にする (許可表は `Projects/DevTools/AgentLint/graphicsPassInputs.mjs`)。
 

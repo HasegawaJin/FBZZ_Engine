@@ -104,8 +104,8 @@ bool SSAOPass::IsEnabled(const Plan& plan) const
 {
     // このパスを実行するかの判定。
     // 設定だけでなくシェーダーと作業バッファの有無まで含んだ判定。
-    // 組み立てた側 (PrepareScreenSpaceViewEffects) が screenSpace.ssaoEnabled へ載せているので、ここでは引くだけ。
-    return plan.screenSpace.ssaoEnabled;
+    // 組み立てた側 (PrepareScreenSpaceViewEffects) が screenSpace.aoProvider == AoProvider::SSAO へ載せているので、ここでは引くだけ。
+    return plan.screenSpace.aoProvider == AoProvider::SSAO;
 }
 
 FBZZ_DEFINE_PASS_WITH(SSAOPass, FBZZ_GRAPHICS_API);

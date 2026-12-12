@@ -250,6 +250,7 @@ protected:
         auto& device = *m_bundle.renderer;
         auto& rendering = m_resources->Lifetime().AcquireOwnedSystem<renderer::RenderResources>();
         auto& view = rendering.View(viewKey);
+        renderer::RegisterRayTracingView(view);
         renderer::RenderSettings settings;
         settings.display.renderScale = 1;
         settings.modeRequest.mode = renderer::RenderMode::PATH_TRACING;
@@ -267,6 +268,7 @@ protected:
             return nullptr;
         }
         auto& shared = fbzz::renderer_test::AcquireEmptyOwner<renderer::CommonRenderResources>(*m_resources);
+        renderer::RegisterRayTracingShared(shared);
         auto& postProcessRes = fbzz::renderer_test::AcquireEmptyOwner<renderer::PostProcessResources>(*m_resources);
         auto& shadowRes = fbzz::renderer_test::AcquireEmptyOwner<renderer::ShadowResources>(*m_resources);
         auto& deferredRes = fbzz::renderer_test::AcquireEmptyOwner<renderer::DeferredResources>(*m_resources);
