@@ -17,8 +17,11 @@ struct PostProcessChainTarget {
     bool phaseHistoryRegistered = false; ///< TAA の位相履歴の資源を、すでに登録したか。
 };
 
-void AddCustomHdrPasses(RenderPipeline& pipeline, const RenderViewInputs& context, std::string_view prefix,
-    const std::vector<uint32_t>& indices);
+/// @brief HDR の段のカスタム効果を、並びの順に CustomHdrPass として登録する。
+/// @param[in,out] pipeline 登録先のパイプライン。
+/// @param[in] prefix パス名の接頭辞 (CustomAfterOpaque・CustomSceneHDR)。後ろに並びの番号が付く。
+/// @param[in] indices 設定のカスタム効果の添字の並び。
+void AddCustomHdrPasses(RenderPipeline& pipeline, std::string_view prefix, const std::vector<uint32_t>& indices);
 
 void AddPostProcessPasses(RenderPipeline& pipeline, const RenderViewInputs& context, RenderViewResources& view,
     const ViewPipelineOptions& options, const ViewPipelineExtensions& extensions,

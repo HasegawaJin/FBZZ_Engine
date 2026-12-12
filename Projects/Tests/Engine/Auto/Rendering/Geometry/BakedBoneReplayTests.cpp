@@ -9,6 +9,7 @@
 #include <Engine/Asset/Animation/Rig/Skeleton.hpp>
 #include <Graphics/Features/Geometry/Animation/BakedBoneReplay.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/ViewCore.hpp>
 #include <Graphics/RHI/RendererFactory.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
@@ -122,7 +123,7 @@ protected:
     renderer::BoneReplayResult Replay(std::span<const renderer::BoneReplayRow> rows)
     {
         renderer::RenderViewInputs ctx{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u}};
-        return renderer::ReplayBakedBones(ctx, *m_gpu, rows, m_replay);
+        return renderer::ReplayBakedBones(renderer::ViewCore{ctx}, *m_gpu, rows, m_replay);
     }
     std::vector<float> Read(renderer::ResourceHandle<renderer::StructuredBufferTag> palette, uint32_t count)
     {

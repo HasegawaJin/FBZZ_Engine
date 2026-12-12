@@ -408,13 +408,11 @@ static void RunSkinningRequests(const SkinningComputePass::Inputs& in, RenderPas
     }
 }
 
-void ExecuteSkinningRequests(const RenderViewInputs& ctx, RenderPassOutputs& out)
+void ExecuteSkinningRequests(const ViewCore& core, RenderPassOutputs& out)
 {
-    // グラフの外 (フレームの描画準備中) からスキニング要求を実行する入口。パスと同じ部品を ctx から取り出して実行する。
+    // グラフの外 (フレームの描画準備中) からスキニング要求を実行する入口。パスと同じ部品 (Inputs) を共通部分から作って実行する。
     // 結果の統計は out へ足される。
-    const ViewCore core{ctx};
-    pass_part_detail::NoSnapshot none;
-    const auto in = MakeParts<SkinningComputePass::Inputs>(ctx, core, none);
+    const SkinningComputePass::Inputs in{core, core.PassInputs(), core.Owner<SkinningComputeResources>()};
     RunSkinningRequests(in, out);
 }
 

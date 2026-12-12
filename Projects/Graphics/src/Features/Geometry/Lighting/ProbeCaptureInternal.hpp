@@ -12,7 +12,7 @@
 #include <Math/LinearAlgebra/Quaternion.hpp>
 #include <Math/Geometry/Frustum.hpp>
 #include <Graphics/Frame/RenderData/RenderProbeInput.hpp>
-#include <Graphics/Frame/Capture/RenderProbeCapture.hpp>
+#include <Graphics/Features/Geometry/Lighting/RenderProbeCapture.hpp>
 #include <Graphics/Features/Pipeline/Resources/ReflectionProbeResources.hpp>
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
 #include <Graphics/RHI/Resources/Textures/IRenderTarget.hpp>

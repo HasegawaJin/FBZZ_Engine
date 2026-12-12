@@ -8,7 +8,8 @@
 
 namespace fbzz::renderer {
 class ResourceManager;
-struct RenderViewInputs;
+struct GeometryDrawParts;
+struct ShadowSettings;
 struct RenderReflectionProbeInput;
 
 struct ReflectionProbeResources {
@@ -24,9 +25,10 @@ struct ReflectionProbeResources {
     bool runtimeImmutablePublished = false; ///< 両テクスチャを不変として公開済みか。
 
     /// @brief キューブ面の捕捉と畳み込みに成功した時だけ公開資源を差し替える。
-    /// @param[in,out] context 現在のビューで描画・資源生成に使う文脈。
+    /// @param[in] parts 撮影する側のビューの描画の束 (記録・資源の生成・シーン入力・照明の束縛を読む)。
+    /// @param[in] shadow 影の設定 (撮影用の影の定数を作る)。
     /// @param[in] input 捕捉位置・解像度・空の設定。描画先はこの所有者が決める。
     /// @return 失敗時は false。以前の公開資源とその世代を保持する。
-    FBZZ_GRAPHICS_API bool Update(const RenderViewInputs& context, RenderReflectionProbeInput input);
+    FBZZ_GRAPHICS_API bool Update(const GeometryDrawParts& parts, const ShadowSettings& shadow, RenderReflectionProbeInput input);
 };
 }

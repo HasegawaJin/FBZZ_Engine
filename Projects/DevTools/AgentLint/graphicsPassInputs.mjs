@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 /// @note パスは読む部品を Plan / Inputs に型で書く (RenderPassWith)。ctx 全体を受け取る書き方へ戻ると、「パスが何を読むか」が型に出ず、計画の省略も正しく働かない。
-/// @note lint.mjs の規則 `pass-view-inputs-include` / `pass-view-inputs-cast` / `pass-handles-type` / `pass-direct-irenderpass` と、全ファイルを走査する CTest (GraphicsPassInputs) が同じ関数を使う。
+/// @note lint.mjs の規則 `pass-view-inputs-include` / `pass-view-inputs-cast` / `pass-handles-type` / `pass-direct-irenderpass` / `features-view-inputs-param` と、全ファイルを走査する CTest (GraphicsPassInputs) が同じ関数を使う。
 /// @note 直接実行すると全ファイルを検査し、違反があれば一覧を出して終了コード 1 を返す。
 /// @see Docs/design/graphics-library.md パスの書き方 (RenderPassWith)
 
@@ -24,7 +24,6 @@ const PASS_IMPLEMENTATION_PATTERN = /^Projects\/(?:Graphics\/src\/Features|Engin
  */
 const VIEW_INPUTS_INCLUDE_ALLOWED = [
     { file: 'Projects/Engine/src/Rendering/Passes/Geometry/SceneGeometryPasses.hpp', reason: 'スキニング・反射プローブ撮影・面撮影・ライトプローブのベイクの入口 (ExecuteXxx(RenderViewInputs&)) を宣言する窓口。パスではなく、Extraction や RenderSystem がフレームの準備中に呼ぶ関数で、型と宣言を include で届ける。' },
-    { file: 'Projects/Graphics/src/Features/Geometry/Animation/BakedBoneReplay.cpp', reason: '骨パレットの生成 (ExecuteBoneReplay) はパスではなく、フレームの準備中に入力全体 (資源の管理器・デバイスの問い合わせ) を受け取る公開関数。' },
 ];
 
 /**
@@ -37,7 +36,25 @@ const DIRECT_IRENDERPASS_ALLOWED = [
     { name: 'LambdaPass', reason: 'ラムダを渡して作る登録用の汎用パス。読む部品を持たない。' },
 ];
 
+/** @brief Graphics の機能の層 (Features)。ここの関数は入力全体 (RenderViewInputs) を受け取らず、読む部品だけを引数に取る。 */
+const FEATURES_PATTERN = /^Projects\/Graphics\/(?:src|include\/Graphics)\/Features\//;
+
+/**
+ * @brief Features の中で、入力全体 (`RenderViewInputs&`) を受け取ってよい場所。理由を必ず書く。
+ * @note 新しい場所をここへ足さないこと。部品を受ける関数は、部品の型 (ViewCore・入力の基底型・設定の節・持ち主) か束 (ViewVisibility・GeometryDrawParts・ShadowViewParts) を引数に取る。
+ * @note 入力全体を持つ側 (Engine の入口・テスト) は、Frame/Passes の窓口 (ViewCore{ctx}・ReadPart<T>(ctx)・PartReader{ctx}) で部品を取り出して渡す。
+ */
+const FEATURES_VIEW_INPUTS_ALLOWED = [
+    { prefix: 'Projects/Graphics/src/Features/Pipeline/View/', reason: 'ビューを組む側。入力 (計画値・判定ビュー・ビューの資源) を書き、パスを登録する。IRenderExtension のフックも組み立ての一部として入力全体を受ける。' },
+    { prefix: 'Projects/Graphics/include/Graphics/Features/Pipeline/View/', reason: '組み立て側の宣言 (BuildViewPipeline・ViewPreparation・IRenderExtension のフック)。' },
+    { prefix: 'Projects/Graphics/src/Features/Pipeline/RenderPipeline.cpp', reason: 'パスの登録と実行。IRenderPass の契約 (Setup・IsEnabled・Execute) を入力全体で呼び、計画の省略を判断し、資源の登録簿を埋める。' },
+    { prefix: 'Projects/Graphics/include/Graphics/Features/Pipeline/RenderPipeline.hpp', reason: 'RenderPipeline と、IRenderPass の契約で入力を受ける LambdaPass の宣言。' },
+    { prefix: 'Projects/Graphics/src/Features/RayTracing/', reason: '開発保留中のレイトレーシング。拡張 (RayTracingRenderExtension) として隔離し、部品への移行は段 6 で行う。' },
+    { prefix: 'Projects/Graphics/include/Graphics/Features/RayTracing/', reason: '開発保留中のレイトレーシングの宣言。段 6 で部品へ移す。' },
+];
+
 const INCLUDE_PATTERN = /^[ \t]*#[ \t]*include[ \t]+[<"]([^>"]*RenderViewInputs\.hpp)[>"]/;
+const VIEW_INPUTS_REFERENCE_PATTERN = /\bRenderViewInputs\s*&(?!&)/;
 const VIEW_INPUTS_CAST_PATTERN = /static_cast\s*<\s*(?:const\s+)?(?:\w+::)*RenderViewInputs\s*&?\s*>/;
 const PASS_HANDLES_TYPE_PATTERN = /\b(?:struct|class)\s+(?:FBZZ_\w+\s+)?\w*PassHandles\b/;
 const DIRECT_IRENDERPASS_PATTERN = /\b(?:class|struct)\s+(?:FBZZ_\w+\s+)?(\w+)\s+(?:final\s+)?:\s*(?:public\s+)?(?:\w+::)*IRenderPass\b(?!\w)/;
@@ -81,6 +98,19 @@ export function FindViewInputsCasts(repoPath, source) {
     return MatchLines(source, (text) => VIEW_INPUTS_CAST_PATTERN.test(StripLineComment(text)));
 }
 
+/**
+ * @brief Features の関数・型が入力全体 (`RenderViewInputs&`) を受け取っている行を返す。
+ * @param[in] repoPath ファイルのリポジトリ相対パス (区切りは /)。
+ * @param[in] source ファイルの中身。
+ * @return {{line:number, text:string}[]} 違反した行。複数行にまたがる宣言も、`RenderViewInputs&` が書かれた行で見つかる。Features の外と許可表の場所は空。
+ * @note 引数だけでなくメンバーやローカルの参照も対象にする。どれも「何を読むか」が型に出ない依存になるため。
+ */
+export function FindFeaturesViewInputsReferences(repoPath, source) {
+    if (!IsSource(repoPath) || !FEATURES_PATTERN.test(repoPath)) return [];
+    if (FEATURES_VIEW_INPUTS_ALLOWED.some(({ prefix }) => repoPath.startsWith(prefix))) return [];
+    return MatchLines(source, (text) => VIEW_INPUTS_REFERENCE_PATTERN.test(StripLineComment(text)));
+}
+
 /** @return `...PassHandles` という名前の型 (旧ハンドル表) を宣言している行。 */
 export function FindPassHandlesTypes(repoPath, source) {
     if (!IsSource(repoPath)) return [];
@@ -116,6 +146,10 @@ export function LintGraphicsPassInputs(repoPath, source) {
     for (const v of FindPassHandlesTypes(repoPath, source)) {
         findings.push(Finding('error', 'pass-handles-type', v,
             'Do not add a *PassHandles type. Put a GPU resource in its owner (IGpuResourceOwner) or RenderViewResources, and a per-view value in the feature state (Render*State)'));
+    }
+    for (const v of FindFeaturesViewInputsReferences(repoPath, source)) {
+        findings.push(Finding('error', 'features-view-inputs-param', v,
+            'A Features function must not take the whole RenderViewInputs. Take the parts it reads (ViewCore, a base part such as RenderWaterState, a settings section, an owner) or a bundle (ViewVisibility, GeometryDrawParts). Callers with the whole input pass ViewCore{ctx}, ReadPart<T>(ctx) or PartReader{ctx}. Only the assembly (Pipeline/View, RenderPipeline) and RayTracing are listed in graphicsPassInputs.mjs'));
     }
     for (const v of FindDirectRenderPasses(repoPath, source)) {
         findings.push(Finding('error', 'pass-direct-irenderpass', v,

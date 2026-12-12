@@ -351,8 +351,8 @@ void AddTransparentPasses(RenderPipeline& pipeline, const OpaqueRenderPlan& opaq
     pipeline.AddPass<ParticleReactivePass>();
 }
 
-void AddSceneHdrPasses(RenderPipeline& pipeline, const RenderViewInputs& context,
-    const std::vector<uint32_t>& customEffects, const ViewPipelineExtensions& extensions)
+void AddSceneHdrPasses(RenderPipeline& pipeline, const std::vector<uint32_t>& customEffects,
+    const ViewPipelineExtensions& extensions)
 {
     // HDR の最後の段のパスを登録する。選択のマスク、シーン HDR 段のカスタム効果、自動露出 (測光)、深度の診断表示の順。
     // 診断線やレンズフレアは測光より後に足すので、Scene View の明るさに影響しない。
@@ -362,7 +362,7 @@ void AddSceneHdrPasses(RenderPipeline& pipeline, const RenderViewInputs& context
 
     // 全ジオメトリを描き終えた HDR にユーザー効果を重ねてから測光する。
     // 診断線とレンズフレアは測光より後に合成し、Scene View の露出へ影響させない。
-    AddCustomHdrPasses(pipeline, context, "CustomSceneHDR", customEffects);
+    AddCustomHdrPasses(pipeline, "CustomSceneHDR", customEffects);
     pipeline.AddPass<AutoExposurePass>();
     if (extensions.depthDebug) {
         extensions.depthDebug();
@@ -518,7 +518,7 @@ void BuildViewPipeline(RenderPipeline& pipeline, RenderViewInputs& passCtx,
             return;
         }
     }
-    PrepareWaterMediumResources(passCtx, viewTargets);
+    PrepareWaterMediumResources(ViewCore{passCtx}, passCtx, passCtx, viewTargets);
     ApplyWaterPassOverrides(passCtx, viewTargets);
     const auto& opaquePlan = plan.rasterPlan;
     passCtx.ssrPassPlanned = IsSsrPlanned(passCtx, viewTargets, opaquePlan);
@@ -570,7 +570,7 @@ void BuildViewPipeline(RenderPipeline& pipeline, RenderViewInputs& passCtx,
     // 画面を歪める効果をこの後 (SceneHDR) に置くと、既に描かれたパーティクルごと曲がって
     // «エフェクトだけ別の場所に居る» 絵になる。
     // 不透明の直後の段のカスタム効果。デカールやパーティクルより前に置くことで、画面を歪める効果が、あとで描くエフェクトまで曲げてしまうのを防ぐ。
-    AddCustomHdrPasses(pipeline, passCtx, "CustomAfterOpaque", options.customAfterOpaqueIndices);
+    AddCustomHdrPasses(pipeline, "CustomAfterOpaque", options.customAfterOpaqueIndices);
 
     // 半透明・水・デカール・パーティクルなどを登録する。
     AddTransparentPasses(pipeline, opaquePlan);
@@ -578,7 +578,7 @@ void BuildViewPipeline(RenderPipeline& pipeline, RenderViewInputs& passCtx,
     if (extensions.userPasses) {
         extensions.userPasses(UserRenderPassInjectionPoint::AfterTransparent);
     }
-    AddSceneHdrPasses(pipeline, passCtx, options.customSceneHdrIndices, extensions);
+    AddSceneHdrPasses(pipeline, options.customSceneHdrIndices, extensions);
 
     if (extensions.userPasses) {
         extensions.userPasses(UserRenderPassInjectionPoint::BeforePostProcess);

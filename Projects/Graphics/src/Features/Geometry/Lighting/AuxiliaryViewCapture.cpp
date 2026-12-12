@@ -13,7 +13,7 @@
 #include <Math/Geometry/Frustum.hpp>
 #include <Graphics/Frame/Constants/PostProcessConstantsCB.hpp>
 #include <Graphics/Frame/RenderData/RenderProbeInput.hpp>
-#include <Graphics/Frame/Capture/RenderProbeCapture.hpp>
+#include <Graphics/Features/Geometry/Lighting/RenderProbeCapture.hpp>
 #include <Graphics/Features/Pipeline/Resources/ReflectionProbeResources.hpp>
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
 #include <Graphics/RHI/Resources/Textures/IRenderTarget.hpp>
@@ -191,14 +191,13 @@ private:
 
 } // namespace
 
-bool CaptureSurfaceView(const RenderViewInputs& context, const RenderReflectionProbeInput& input,
+bool CaptureSurfaceView(const GeometryDrawParts& parts, const ShadowSettings& shadow, const RenderReflectionProbeInput& input,
                         const Camera& camera, std::span<const uint32_t> excludedIndices)
 {
     // 1 つのカメラの視点から、指定の描画先へ周辺を撮影する関数。補助ビューの 1 回だけの撮影で使われる。
-    // 撮影の補助関数は部品だけを読む。入口のここで 1 回だけ部品の束を作る。
-    const GeometryDrawParts parts{context};
+    // 撮影の補助関数は部品だけを読む。部品の束は呼び出し側が 1 回だけ作って渡す。
     const ViewCore& core = parts.visibility.core;
-    if (!core.Resources().Get(input.target) || !PrepareSurfaceCaptureLighting(core, ReadPart<ShadowSettings>(context), input.atmosphere)) {
+    if (!core.Resources().Get(input.target) || !PrepareSurfaceCaptureLighting(core, shadow, input.atmosphere)) {
         return false;
     }
     const auto candidates = CollectCaptureCandidates(core, false);
@@ -209,15 +208,16 @@ bool CaptureSurfaceView(const RenderViewInputs& context, const RenderReflectionP
     return true;
 }
 
-bool PrepareSurfaceCaptureShading(RenderViewInputs& context, const AdvancedGraphicsCB* viewShading)
+bool PrepareSurfaceCaptureShading(const ViewCore& core, RenderEnvironmentState& environment, const AdvancedGraphicsCB* viewShading)
 {
     // 撮影用の拡張グラフィックス定数を、主ビューの値を元に作る関数。画面の画素に依存する効果は、撮影では意味を持たないので切る。
-    context.surfaceCaptureAdvancedCB = {};
+    // 結果は環境の状態の surfaceCaptureAdvancedCB (面撮影の材質が読む b8) に書く。最初に空へ戻し、用意できたときだけ設定する。
+    environment.surfaceCaptureAdvancedCB = {};
     if (!viewShading) {
         return false;
     }
-    auto& resources = context.resources;
-    const auto surfaceCaptureCB = ReadPart<ProbeCaptureResources>(context).surfaceCaptureAdvancedCB;
+    auto& resources = core.Resources();
+    const auto surfaceCaptureCB = core.Owner<ProbeCaptureResources>().surfaceCaptureAdvancedCB;
     const auto* buffer = resources.Get(surfaceCaptureCB);
     if (!buffer || buffer->GetSize() < sizeof(AdvancedGraphicsCB)) {
         return false;
@@ -228,14 +228,14 @@ bool PrepareSurfaceCaptureShading(RenderViewInputs& context, const AdvancedGraph
     shading.screenAoStrength = 0.0f;
     shading.screenContactShadowStrength = 0.0f;
     // 撮影の時点でキューブが揃っていなければ、未束縛の SRV を引かせず環境光の代替へ戻す。
-    const bool iblBound = context.iblIrradiance.IsValid() && context.iblPrefilter.IsValid()
-        && ReadPart<SkyResources>(context).iblBrdfLut.IsValid();
+    const bool iblBound = environment.iblIrradiance.IsValid() && environment.iblPrefilter.IsValid()
+        && core.Owner<SkyResources>().iblBrdfLut.IsValid();
     if (!iblBound) {
         shading.iblIntensity = 0.0f;
     }
 
     resources.Update(surfaceCaptureCB, &shading, sizeof(shading));
-    context.surfaceCaptureAdvancedCB = surfaceCaptureCB;
+    environment.surfaceCaptureAdvancedCB = surfaceCaptureCB;
     return true;
 }
 

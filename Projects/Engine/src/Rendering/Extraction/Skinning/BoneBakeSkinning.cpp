@@ -11,6 +11,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Model/Model.hpp>
 #include <Graphics/Features/Geometry/Animation/BakedBoneReplay.hpp>
+#include <Graphics/Frame/Passes/ViewCore.hpp>
 #include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <algorithm>
@@ -394,8 +395,10 @@ private:
             return;
         }
         m_context.resourceOps.ExecuteResourceOperation([&] {
+            // 再生は共通部分 (資源・能力・コンピュートの記録) だけを読む。
+            const renderer::ViewCore core{m_context};
             for (auto& job : m_jobs) {
-                job.result = renderer::ReplayBakedBones(m_context, *job.asset->gpu, job.rows);
+                job.result = renderer::ReplayBakedBones(core, *job.asset->gpu, job.rows);
             }
         });
     }

@@ -1225,7 +1225,7 @@ TEST_F(WaterFarRenderPassTest, AuxiliaryPassesPinTheirWaterInputsAcrossSnapshotR
             interfacePass.Execute(passResources, context, outputs);
         }
         if (mode == 2) {
-            renderer::WaterSelectionMaskSystem(renderer::GeometryDrawParts{context}, context, context.settings.ssr, outputs);
+            renderer::WaterSelectionMaskSystem(renderer::GeometryDrawParts{renderer::PartReader{context}}, context, context.settings.ssr, outputs);
         }
         backend.afterSubmit = {};
         EXPECT_TRUE(replaced);
@@ -2753,7 +2753,7 @@ TEST_F(WaterFarRenderPassTest, SplineClustersReduceDistantTrianglesAndMatchTheSe
     for (const auto& range : distant) distantIndexCount += range.second;
     EXPECT_LT(distantIndexCount, indices.size());
     backend.submittedCalls.clear();
-    renderer::WaterSelectionMaskSystem(renderer::GeometryDrawParts{context}, context, context.settings.ssr, outputs);
+    renderer::WaterSelectionMaskSystem(renderer::GeometryDrawParts{renderer::PartReader{context}}, context, context.settings.ssr, outputs);
     std::vector<std::pair<uint32_t, uint32_t>> selection;
     for (const auto& draw : backend.submittedCalls)
         if (draw.indexBuffer == water.surfaceClusterIndices) {

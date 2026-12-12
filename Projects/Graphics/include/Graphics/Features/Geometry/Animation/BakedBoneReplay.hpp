@@ -14,7 +14,7 @@
 
 namespace fbzz::renderer {
 class ResourceManager;
-struct RenderViewInputs;
+class ViewCore;
 
 enum class BoneReplayStatus : uint8_t { OK, UNSUPPORTED, INVALID_SOURCE, INVALID_ROW, RESOURCE_FAILED, DISPATCH_FAILED };
 
@@ -63,9 +63,12 @@ struct BoneReplayResult {
 };
 
 /// @note 描画スレッド専用。骨パレットは 3 レーンの動的バッファプールが所有し、呼び出し元からは解放しない。
+/// @param[in] core 再生するビューの共通部分 (資源の管理器・能力の問い合わせ・コンピュートの記録だけを読む)。
+/// @param[in] asset 読み込み済みの GPU 上の焼き込みデータ。
+/// @param[in] rows 1 体 1 フレームぶんの再生指定 (参照する 2 フレームと補間係数)。
 /// @param[in] shaderOverride 呼び出し元が所有するプログラムの任意指定。テストではエンジンのシェーダーを絶対パスから読み込める。
 /// @return 失敗時は骨パレットを公開せず、呼び出し元が CPU または頂点シェーダーの代替経路と履歴を維持する。
-FBZZ_GRAPHICS_API BoneReplayResult ReplayBakedBones(const RenderViewInputs& context, const BoneReplayGpuAsset& asset,
+FBZZ_GRAPHICS_API BoneReplayResult ReplayBakedBones(const ViewCore& core, const BoneReplayGpuAsset& asset,
                                  std::span<const BoneReplayRow> rows, ResourceHandle<ShaderTag> shaderOverride = {});
 FBZZ_GRAPHICS_API void ReleaseBakedBoneReplayCaches(ResourceManager& resources);
 }

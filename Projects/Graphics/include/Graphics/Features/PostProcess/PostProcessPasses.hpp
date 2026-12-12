@@ -23,11 +23,6 @@
 
 namespace fbzz::renderer {
 
-FBZZ_GRAPHICS_API void ExecuteCustomPostProcessPass(const RenderViewInputs&, uint32_t, uint32_t);
-FBZZ_GRAPHICS_API void ExecuteCustomHdrPass(const RenderViewInputs&, uint32_t);
-
-struct RenderViewInputs;
-
 struct RenderPassOutputs;
 struct RenderEnvironmentState;
 
@@ -35,9 +30,6 @@ struct RenderEnvironmentState;
 /// @note ctx.uiOptions が null / 無効なら何もしない。
 
 
-/// @note HDR の段 (AfterOpaque / SceneHDR) のユーザーシェーダーを hdrRT へ適用する。
-/// @note blendMode が OPAQUE_BLEND なら «退避 → 描き戻し»、それ以外は直接。
-/// @note iterations / downscale が効くのはこちらだけ (理由は CustomPostProcessPass.cpp を参照)。
 
 /// @note .mat をキーにした解決済みマテリアルのキャッシュを破棄する。
 /// @note シーン切り替えやリソースリセットの際に呼ぶこと。

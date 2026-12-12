@@ -108,7 +108,7 @@ void DispatchSkinningRequests(SkinningPassState& pass)
             inputs.renderer.GpuProfBeginPass("VertexSkinningCompute");
         }
         const uint64_t vertexCpuStart = skinCpu.Mark();
-        renderer::ExecuteSkinningRequests(inputs.legacyContext, inputs.legacyOutputs);
+        renderer::ExecuteSkinningRequests(renderer::ViewCore{inputs.legacyContext}, inputs.legacyOutputs);
         skinCpu.row.vertexSubmitNs += skinCpu.Elapsed(vertexCpuStart);
         if (splitTrace) {
             inputs.renderer.GpuProfEndPass("VertexSkinningCompute");

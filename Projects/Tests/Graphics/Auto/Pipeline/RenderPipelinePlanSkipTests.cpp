@@ -14,13 +14,19 @@
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Frame/Passes/RenderPassWith.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/Frame/View/Camera.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include "../../../../Graphics/src/Features/PostProcess/PostProcessGraphPasses.hpp"
+#include "../../Fixtures/EmptyOwnerFixture.hpp"
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -244,6 +250,55 @@ TEST_F(RenderPipelinePlanSkipTest, PassWithoutPlanIsNeverSkipped)
     }
     EXPECT_EQ(g_isEnabledCalls[0], 3);
     EXPECT_EQ(g_setupCalls[0], 3);
+}
+
+/// @brief パスの申告を、グラフを通さず 1 回作って返す。
+std::vector<r::RenderResourceAccess> DeclareOnce(const r::IRenderPass& pass, const r::RenderViewInputs& context)
+{
+    r::PassBuilder builder;
+    pass.Setup(builder, context);
+    return builder.Accesses();
+}
+
+/// @brief 申告に、資源 name を usage で使う項目があるか。
+bool Declares(const std::vector<r::RenderResourceAccess>& accesses, std::string_view name, r::RenderResourceUsage usage)
+{
+    return std::any_of(accesses.begin(), accesses.end(),
+        [&](const r::RenderResourceAccess& access) { return access.name == name && access.usage == usage; });
+}
+
+TEST_F(RenderPipelinePlanSkipTest, CustomEffectPassesHaveNoPlanAndDeclareFromCurrentInputs)
+{
+    // カスタム効果のパスは Plan を持たない。申告がパス自身の引数 (効果の添字・読む・書く論理名) と、
+    // Plan に置けない設定の節 (vector を持つ PostProcessSettings) を読むので、計画を省くと古い申告が残りうるため。
+    fbzz::renderer_test::AcquireEmptyOwner<r::CommonRenderResources>(resources);
+    fbzz::renderer_test::AcquireEmptyOwner<r::PostProcessResources>(resources);
+    settings.postProcess.customEffects.push_back({});
+    const r::CustomHdrPass hdr{"CustomSceneHDR0", 0};
+    const r::CustomPostProcessPass ldr{"CustomPostProcess0", 0,
+        r::CustomPostProcessPass::Link{r::resname::LDR, r::resname::CUSTOM_POST_TARGETS[0], 0}};
+    const r::IRenderPass& hdrPass = hdr;
+    const r::IRenderPass& ldrPass = ldr;
+    EXPECT_FALSE(hdrPass.HasPlanSnapshot()) << "計画を省かず、毎フレーム IsEnabled と Setup を呼ぶ";
+    EXPECT_FALSE(ldrPass.HasPlanSnapshot());
+
+    // HDR の効果は HDR を読み書きし、作業用の 2 枚を書くと申告する。物体マスクは、描くビューになったときだけ読む。
+    auto accesses = DeclareOnce(hdrPass, context);
+    EXPECT_TRUE(Declares(accesses, r::resname::HDR, r::RenderResourceUsage::Read));
+    EXPECT_TRUE(Declares(accesses, r::resname::HDR, r::RenderResourceUsage::Write));
+    EXPECT_TRUE(Declares(accesses, r::resname::CUSTOM_POST_TARGETS[1], r::RenderResourceUsage::Write));
+    EXPECT_FALSE(Declares(accesses, r::resname::OBJECT_MASK, r::RenderResourceUsage::Read));
+    context.objectMaskEnabled = true;
+    EXPECT_TRUE(Declares(DeclareOnce(hdrPass, context), r::resname::OBJECT_MASK, r::RenderResourceUsage::Read))
+        << "同じパスでも、入力が変われば申告も変わる";
+
+    // LDR の効果は引数の入出力を申告し、深度を使うと設定した効果だけが HDR の深度を読む。
+    accesses = DeclareOnce(ldrPass, context);
+    EXPECT_TRUE(Declares(accesses, r::resname::LDR, r::RenderResourceUsage::Read));
+    EXPECT_TRUE(Declares(accesses, r::resname::CUSTOM_POST_TARGETS[0], r::RenderResourceUsage::Write));
+    EXPECT_FALSE(Declares(accesses, r::resname::HDR, r::RenderResourceUsage::Read));
+    settings.postProcess.customEffects[0].inputs = r::CUSTOM_PASS_INPUT_SCENE_DEPTH;
+    EXPECT_TRUE(Declares(DeclareOnce(ldrPass, context), r::resname::HDR, r::RenderResourceUsage::Read));
 }
 
 /// @brief 直近フレームの計測区間 name の合計 [ms]。

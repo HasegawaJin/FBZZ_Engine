@@ -376,11 +376,11 @@ protected:
         if (shadows) {
             device.SetRenderTarget(m_shadow, resources);
             device.Clear({0, 0, 0, 0});
-            r::SubmitFiberShadowCasters(r::GeometryDrawParts{context}, outputs, lightFrame, lightFrustum);
+            r::SubmitFiberShadowCasters(r::GeometryDrawParts{r::PartReader{context}}, outputs, lightFrame, lightFrustum);
         }
         device.SetRenderTarget(m_color, resources);
         device.Clear({0, 0, 0, 0});
-        r::ExecuteFiberPass(r::GeometryDrawParts{context}, outputs);
+        r::ExecuteFiberPass(r::GeometryDrawParts{r::PartReader{context}}, outputs);
         result.draws = outputs.statsDrawCalls;
         result.shadowDraws = outputs.statsShadowDrawCalls;
         result.vertices = outputs.statsVertexCount;
@@ -391,7 +391,7 @@ protected:
             context.resourceRegistry.BindTarget("HDR", duplicateTarget);
             device.SetRenderTarget(duplicateTarget, resources);
             device.Clear({0, 0, 0, 0});
-            r::ExecuteFiberPass(r::GeometryDrawParts{context}, outputs);
+            r::ExecuteFiberPass(r::GeometryDrawParts{r::PartReader{context}}, outputs);
         }
         End();
         uint32_t width = 0, height = 0;
@@ -672,7 +672,7 @@ protected:
                 m_bundle.renderer->Clear({0, 0, 0, 0});
                 m_bundle.renderer->GpuProfBeginPass("FiberShadow");
                 const auto start = Clock::now();
-                r::SubmitFiberShadowCasters(r::GeometryDrawParts{context}, outputs, lightFrame, lightFrustum);
+                r::SubmitFiberShadowCasters(r::GeometryDrawParts{r::PartReader{context}}, outputs, lightFrame, lightFrustum);
                 cpuMs += std::chrono::duration<double, std::milli>(Clock::now() - start).count();
                 m_bundle.renderer->GpuProfEndPass("FiberShadow");
             }
@@ -680,7 +680,7 @@ protected:
             m_bundle.renderer->Clear({0, 0, 0, 0});
             m_bundle.renderer->GpuProfBeginPass("FiberColor");
             const auto start = Clock::now();
-            r::ExecuteFiberPass(r::GeometryDrawParts{context}, outputs);
+            r::ExecuteFiberPass(r::GeometryDrawParts{r::PartReader{context}}, outputs);
             cpuMs += std::chrono::duration<double, std::milli>(Clock::now() - start).count();
             m_bundle.renderer->GpuProfEndPass("FiberColor");
             m_bundle.renderer->GpuProfEndView();

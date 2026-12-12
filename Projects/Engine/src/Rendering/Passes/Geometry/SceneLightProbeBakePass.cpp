@@ -15,7 +15,7 @@
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Graphics/Frame/RenderData/RenderProbeInput.hpp>
-#include <Graphics/Frame/Capture/RenderProbeCapture.hpp>
+#include <Graphics/Features/Geometry/Lighting/RenderProbeCapture.hpp>
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
 #include <Engine/Scene/Components/Lighting/LightProbeVolumeComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -193,10 +193,13 @@ void BakeVolumeProbes(const RenderViewInputs& context, const GameObject& owner, 
     const auto input = MakeProbeInput(owner.GetID(), volume, bounds);
     const int probeCount = volume.ProbeCount();
     const int budget = std::clamp(volume.probesPerFrame, 1, MAX_PROBES_PER_FRAME);
+    // ベイクは描画の束と影の設定だけを読む。束はここで 1 回だけ作る。
+    const renderer::GeometryDrawParts parts{renderer::PartReader{context}};
+    const auto& shadow = renderer::ReadPart<renderer::ShadowSettings>(context);
     for (int baked = 0; baked < budget && volume.runtimeCursor < probeCount; ++baked) {
-        renderer::BakeLightProbe(context, input, volume.runtimeCursor++, previousVolume);
+        renderer::BakeLightProbe(parts, shadow, input, volume.runtimeCursor++, previousVolume);
     }
-    renderer::DilateLightProbeVolume(context, input);
+    renderer::DilateLightProbeVolume(parts.visibility.core, input);
 
     // 格子全体が揃ったら公開し、常時更新では反射回数を上限に保って次の周へ進む。
     if (volume.runtimeCursor < probeCount) {

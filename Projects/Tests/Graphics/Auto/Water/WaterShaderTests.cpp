@@ -992,7 +992,7 @@ protected:
         device.SetRenderTarget(m_selectionTarget, resources);
         device.Clear({0, 0, 0, 0});
         device.ClearDepth();
-        renderer::WaterSelectionMaskSystem(renderer::GeometryDrawParts{context}, context, context.settings.ssr, outputs);
+        renderer::WaterSelectionMaskSystem(renderer::GeometryDrawParts{renderer::PartReader{context}}, context, context.settings.ssr, outputs);
         device.SetRenderTarget({}, resources);
         device.EndFrame();
         std::vector<float> pixels;
@@ -1063,7 +1063,7 @@ protected:
         context.viewResources = &viewTargets;
         resources.Lifetime().AdvanceFrame();
         device.BeginFrame();
-        if (exclusions && renderer::PrepareWaterMediumResources(context, viewTargets)) {
+        if (exclusions && renderer::PrepareWaterMediumResources(renderer::ViewCore{context}, context, context, viewTargets)) {
             context.resourceRegistry.BindTarget("WaterMediumAtlas", viewTargets.waterMediumAtlasRT);
             renderer::WaterMediumAtlasPass atlasPass;
             auto passResources = context.Res();
@@ -1072,7 +1072,7 @@ protected:
         device.SetRenderTarget(m_selectionTarget, resources);
         device.Clear({0, 0, 0, 0});
         device.ClearDepth();
-        renderer::WaterSelectionMaskSystem(renderer::GeometryDrawParts{context}, context, context.settings.ssr, outputs);
+        renderer::WaterSelectionMaskSystem(renderer::GeometryDrawParts{renderer::PartReader{context}}, context, context.settings.ssr, outputs);
         device.SetRenderTarget({}, resources);
         device.EndFrame();
         std::vector<float> pixels;
@@ -1181,7 +1181,7 @@ protected:
         context.occlusionCullingEnabled = false;
         resources.Lifetime().AdvanceFrame();
         device.BeginFrame();
-        const bool prepared = renderer::PrepareWaterMediumResources(context, viewTargets);
+        const bool prepared = renderer::PrepareWaterMediumResources(renderer::ViewCore{context}, context, context, viewTargets);
         EXPECT_TRUE(prepared);
         MediumAtlasCapture capture;
         if (prepared) {
@@ -1205,7 +1205,7 @@ protected:
                 device.Clear({0, 0, 0, 0});
                 device.ClearDepth();
                 context.selectionOutlineEnabled = true;
-                renderer::WaterSelectionMaskSystem(renderer::GeometryDrawParts{context}, context, context.settings.ssr, outputs);
+                renderer::WaterSelectionMaskSystem(renderer::GeometryDrawParts{renderer::PartReader{context}}, context, context.settings.ssr, outputs);
             }
         }
         device.SetRenderTarget({}, resources);
@@ -1226,7 +1226,7 @@ protected:
             EXPECT_TRUE(device.CaptureRenderTargetToLinearRGBA(viewTargets.waterMediumAtlasRT,
                 resources, capture.pixels, capture.width, capture.height));
             context.renderInputs = std::make_shared<renderer::RenderInputs>();
-            EXPECT_FALSE(renderer::PrepareWaterMediumResources(context, viewTargets));
+            EXPECT_FALSE(renderer::PrepareWaterMediumResources(renderer::ViewCore{context}, context, context, viewTargets));
             capture.emptyViewReleasedBindings = !context.waterMediumPlanned
                 && !context.waterInterfacePlanned && !viewTargets.waterMedium.table.IsValid()
                 && viewTargets.waterMedium.bodies.empty() && viewTargets.waterMedium.bodyCount == 0;

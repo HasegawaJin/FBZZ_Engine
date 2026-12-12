@@ -462,7 +462,7 @@ TEST_F(WaterMediumShaderTest, ProductionSceneExtractionFeedsTheWaterAtlasAndMedi
     m_resources->Lifetime().AdvanceFrame();
     m_bundle.renderer->BeginFrame();
     m_frameOpen = true;
-    const bool prepared = renderer::PrepareWaterMediumResources(mediumContext, viewTargets);
+    const bool prepared = renderer::PrepareWaterMediumResources(renderer::ViewCore{mediumContext}, mediumContext, mediumContext, viewTargets);
     EXPECT_TRUE(prepared);
     bool packed = false;
     if (prepared) {

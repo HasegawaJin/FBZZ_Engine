@@ -11,7 +11,7 @@
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <Graphics/Frame/RenderData/RenderProbeInput.hpp>
-#include <Graphics/Frame/Capture/RenderProbeCapture.hpp>
+#include <Graphics/Features/Geometry/Lighting/RenderProbeCapture.hpp>
 #include <Graphics/Frame/Resources/EnvironmentResources.hpp>
 #include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
@@ -173,7 +173,7 @@ public:
     SurfaceCaptureShadingScope(RenderViewInputs& context, const renderer::AdvancedGraphicsCB* viewShading)
         : m_context(context)
     {
-        (void)renderer::PrepareSurfaceCaptureShading(context, viewShading);
+        (void)renderer::PrepareSurfaceCaptureShading(renderer::ViewCore{context}, context, viewShading);
     }
     ~SurfaceCaptureShadingScope()
     {
@@ -245,7 +245,8 @@ bool CaptureAndBake(const RenderViewInputs& ctx, GameObject& owner, ReflectionPr
     input.captureScene = probe.captureMode == ReflectionProbeCaptureMode::DynamicScene;
     input.resolution = std::clamp(probe.captureResolution, MIN_PROBE_RESOLUTION, MAX_PROBE_RESOLUTION);
     input.atmosphere = atmosphere;
-    if (!probe.Update(ctx, input)) {
+    // 撮影は描画の束と影の設定だけを読む。
+    if (!probe.Update(renderer::GeometryDrawParts{renderer::PartReader{ctx}}, renderer::ReadPart<renderer::ShadowSettings>(ctx), input)) {
         return false;
     }
     probe.lastCaptureTime = ctx.time;
@@ -446,6 +447,9 @@ void ExecuteSurfaceCapturePass(RenderViewInputs& context, const renderer::Advanc
     const auto frame = context.resources.Lifetime().FrameStamp();
     std::vector<renderer::AuxiliaryRenderView> auxiliaryViews;
     std::vector<EntityID> batchedProbes;
+    // 今すぐ撮る面撮影は、描画の束と影の設定だけを読む。束は文脈の部品を指すので、上で載せた撮影用の b8 も見える。
+    const renderer::GeometryDrawParts parts{renderer::PartReader{context}};
+    const auto& shadow = renderer::ReadPart<renderer::ShadowSettings>(context);
     for (const auto id : context.scene.GetEntities<ReflectionProbeComponent>()) {
         auto* probe = context.scene.GetComponent<ReflectionProbeComponent>(id);
         auto* owner = context.scene.GetGameObject(id);
@@ -474,7 +478,7 @@ void ExecuteSurfaceCapturePass(RenderViewInputs& context, const renderer::Advanc
         input.resolution = target->GetHeight();
         input.target = probe->surfaceTarget.Get();
         input.atmosphere = atmosphere;
-        if (renderer::CaptureSurfaceView(context, input, camera, excluded)) {
+        if (renderer::CaptureSurfaceView(parts, shadow, input, camera, excluded)) {
             MarkSurfaceCaptured(*probe, frame, context.time);
         }
     }

@@ -4,7 +4,7 @@
 /// @date    2026-10-12
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/Geometry/Animation/BakedBoneReplay.hpp>
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/ViewCore.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
 #include <Graphics/RHI/Resources/Buffers/DynamicBufferPool.hpp>
 #include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
@@ -201,31 +201,32 @@ std::unique_ptr<BoneReplayGpuAsset> UploadBakedBoneReplay(ResourceManager& resou
     return asset;
 }
 
-BoneReplayResult ReplayBakedBones(const RenderViewInputs& ctx, const BoneReplayGpuAsset& asset,
+BoneReplayResult ReplayBakedBones(const ViewCore& core, const BoneReplayGpuAsset& asset,
                                  std::span<const BoneReplayRow> rows, ResourceHandle<ShaderTag> shaderOverride)
 {
     // 骨パレット (各骨の最終的な変換行列の並び) を、GPU のコンピュートシェーダーで作る。
     // 1 行 = 1 体のキャラクターの 1 フレーム分。行ごとに「どの 2 フレームをどれだけ補間するか」を受け取る。
     // フレームの描画準備中に呼ばれ、結果のパレットは後段のスキニングが読む。失敗時は status で理由を返す。
     // 資源の持ち主を取り出し、再生中は mutex で他スレッドの解放と重ならないようにする。
-    BoneReplaySystem& system = ctx.resources.Lifetime().AcquireOwnedSystem<BoneReplaySystem>();
+    ResourceManager& resources = core.Resources();
+    BoneReplaySystem& system = resources.Lifetime().AcquireOwnedSystem<BoneReplaySystem>();
     std::lock_guard lock(system.mutex);
     BoneReplayResult result;
     // bindless (テクスチャやバッファを番号で参照する仕組み) が使えない GPU では、この経路は使えない。
-    if (!ctx.info.GetCapabilities().bindless) {
+    if (!core.Info().GetCapabilities().bindless) {
         return result;
     }
     // ここから先は入力の検証。アセットが別のデバイス世代のものでないか、上限や大きさが正しいかを調べる。
     result.status = BoneReplayStatus::INVALID_SOURCE;
-    if (asset.owner != ctx.resources.GetInstanceId() || !asset.epoch.IsCurrent(ctx.resources)) {
+    if (asset.owner != resources.GetInstanceId() || !asset.epoch.IsCurrent(resources)) {
         return result;
     }
     if (!BoneReplayDimensionsValid(asset.nodeCount, asset.boneCount)) {
         return result;
     }
-    if (!BoneReplayValidBuffer(ctx.resources, asset.samples, asset.sampleCount, 48)
-        || !BoneReplayValidBuffer(ctx.resources, asset.nodes, asset.nodeCount, 16)
-        || !BoneReplayValidBuffer(ctx.resources, asset.bindings, asset.boneCount, 80)) {
+    if (!BoneReplayValidBuffer(resources, asset.samples, asset.sampleCount, 48)
+        || !BoneReplayValidBuffer(resources, asset.nodes, asset.nodeCount, 16)
+        || !BoneReplayValidBuffer(resources, asset.bindings, asset.boneCount, 80)) {
         return result;
     }
 
@@ -241,27 +242,27 @@ BoneReplayResult ReplayBakedBones(const RenderViewInputs& ctx, const BoneReplayG
     }
     // シェーダー (呼び出し元の指定が無ければ既定のもの) と定数バッファを、無ければここで作る。
     ReplayProgram& program = system.program;
-    if (!shaderOverride.IsValid() && !ctx.resources.Get(program.shader)) {
-        program.shader = ctx.resources.Shaders().Load("Assets/Shaders/Pipeline/Skinning/BakedBoneReplay.cs.hlsl");
+    if (!shaderOverride.IsValid() && !resources.Get(program.shader)) {
+        program.shader = resources.Shaders().Load("Assets/Shaders/Pipeline/Skinning/BakedBoneReplay.cs.hlsl");
     }
     const auto shader = shaderOverride.IsValid() ? shaderOverride : program.shader;
-    if (!ctx.resources.Get(program.constants)) {
-        program.constants = ctx.resources.Buffers().CreateConstant(sizeof(ReplayConstants));
+    if (!resources.Get(program.constants)) {
+        program.constants = resources.Buffers().CreateConstant(sizeof(ReplayConstants));
     }
     // 出力の骨パレットと、行データ用のバッファをプールから借りる。プールは毎フレーム使い回す貸出用の置き場。
-    const auto palette = system.palettePool.Acquire(ctx.resources, rows.size() * asset.boneCount, sizeof(math::Matrix4));
-    const auto rowBuffer = system.rowPool.Acquire(ctx.resources, rows.size(), sizeof(BoneReplayRow));
+    const auto palette = system.palettePool.Acquire(resources, rows.size() * asset.boneCount, sizeof(math::Matrix4));
+    const auto rowBuffer = system.rowPool.Acquire(resources, rows.size(), sizeof(BoneReplayRow));
     result.status = BoneReplayStatus::RESOURCE_FAILED;
     // 必要な資源がそろい、出力が UAV (シェーダーから書き込めるバッファ) として bindless 番号を持っているかを確かめる。
-    const auto* output = ctx.resources.Get(palette);
-    if (!ctx.resources.Get(shader) || !ctx.resources.Get(program.constants) || !rowBuffer.IsValid()
+    const auto* output = resources.Get(palette);
+    if (!resources.Get(shader) || !resources.Get(program.constants) || !rowBuffer.IsValid()
         || !output || output->GetBindlessUavIndex() == INVALID_BINDLESS_INDEX) {
         return result;
     }
     // 定数と行データを GPU のバッファへ書き込む。
     const ReplayConstants constants{asset.rootInverse, asset.nodeCount, asset.boneCount, asset.sampleCount, static_cast<uint32_t>(rows.size())};
-    ctx.resources.Update(program.constants, &constants, sizeof(constants));
-    ctx.resources.Update(rowBuffer, rows.data(), rows.size_bytes());
+    resources.Update(program.constants, &constants, sizeof(constants));
+    resources.Update(rowBuffer, rows.data(), rows.size_bytes());
     // コンピュートの呼び出し内容を組み立てる。入力 (SRV: 読み取り専用) と出力 (UAV: 書き込み可能) をスロットへ割り当てる。
     ComputeCall call;
     call.shader = shader;
@@ -276,7 +277,7 @@ BoneReplayResult ReplayBakedBones(const RenderViewInputs& ctx, const BoneReplayG
     call.dispatchY = static_cast<uint32_t>(rows.size());
     // コマンドリストへ Dispatch (コンピュートシェーダーの実行) を積む。積めなければ失敗として返す。
     result.status = BoneReplayStatus::DISPATCH_FAILED;
-    if (!ctx.commands.TryDispatch(call, ctx.resources)) {
+    if (!core.Commands().TryDispatch(call, resources)) {
         return result;
     }
     result.status = BoneReplayStatus::OK;

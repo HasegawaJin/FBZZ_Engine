@@ -8,31 +8,29 @@
 /// @note 読む部品: 可視性の束 (共通部分・カリング・遮蔽・水の計画・設定の節)・ビューごとの資源・環境の状態 (IBL・ライトプローブ・面撮影の b8)・パス資源への経路。
 /// @note 資源の持ち主 (CommonRenderResources・ShadowResources など) は `visibility.core.Owner<T>()`、照明の入力は `visibility.core.PassInputs().Lighting()` で読む。
 /// @note RenderPassWith のパスは Inputs に 5 つの部品を書いて `GeometryDrawParts{in.core, in.view, in.environment, in.access, in.screenSpace}` と作る。
-/// @note 古い形のコード (テスト・撮影) は `GeometryDrawParts{ctx}` と書いて、関数の先頭で 1 回だけ作る。
+/// @note 入力全体を持つ側 (Engine の入口・テスト) は `GeometryDrawParts{PartReader{ctx}}`、撮影の中は `GeometryDrawParts{capture}` と、部品を読む窓口から作る。
 #pragma once
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Passes/CaptureView.hpp>
-#include <Graphics/Frame/Passes/PassPartSource.hpp>
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/PartReader.hpp>
 #include <Graphics/Frame/Passes/ViewCore.hpp>
 #include <Graphics/Frame/Passes/ViewVisibility.hpp>
 
 namespace fbzz::renderer {
 
 /// @brief 描画コールを組み立てる補助関数が読む部品への const 参照の束。
-/// @note 参照先は ctx (RenderViewInputs) が持つ部品そのもの。束より長く生きること。
+/// @note 参照先はビューの入力が持つ部品そのもの。束より長く生きること。
 /// @see Docs/design/graphics-library.md
 struct GeometryDrawParts {
-    /// @param[in] ctx このビューの入力。GeometryDrawParts より長く生きること。
+    /// @tparam Window 部品を読む窓口 (主ビューの PartReader か、撮影の CaptureView)。
+    /// @param[in] window 窓口。窓口が指す入力は GeometryDrawParts より長く生きること (窓口そのものは先に消えてよい)。
     /// @note viewResources が null (ViewPipeline を通らない単体テスト) のときは、何も用意していない空の資源を指す。
-    explicit GeometryDrawParts(const RenderViewInputs& ctx)
-        : visibility(ctx), view(ReadPart<RenderViewResources>(ctx)), environment(ctx), access(ctx), screenSpace(ctx) {}
-
-    /// @param[in] capture 撮影 (入れ子のビュー) の窓口。GeometryDrawParts より長く生きること。
-    /// @note 撮影の中で配置物などを描く関数 (ExecuteInstanceCapture) が、撮影の入力の部品から束を作る。
-    explicit GeometryDrawParts(const CaptureView& capture)
-        : GeometryDrawParts(capture.Core(), capture.Part<RenderViewResources>(), capture.Part<RenderEnvironmentState>(),
-              capture.Part<RenderPassResourceAccess>(), capture.Part<RenderScreenSpaceState>()) {}
+    /// @note 撮影の中で配置物などを描く関数 (ExecuteInstanceCapture) は、撮影の窓口から束を作る。
+    template<PartWindow Window>
+    explicit GeometryDrawParts(const Window& window)
+        : GeometryDrawParts(window.Core(), window.template Part<RenderViewResources>(),
+              window.template Part<RenderEnvironmentState>(), window.template Part<RenderPassResourceAccess>(),
+              window.template Part<RenderScreenSpaceState>()) {}
 
     /// @param[in] core このビューの共通部分。
     /// @param[in] viewResources このビューの資源。

@@ -9,7 +9,7 @@
 #include "CubemapCapture.hpp"
 #include "../RenderScenePassHelpers.hpp"
 #include <Graphics/Frame/RenderData/RenderProbeInput.hpp>
-#include <Graphics/Frame/Capture/RenderProbeCapture.hpp>
+#include <Graphics/Features/Geometry/Lighting/RenderProbeCapture.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
 #include <Graphics/RHI/Materials/Material.hpp>
 #include <Math/Scalar/MathUtils.hpp>
@@ -95,17 +95,17 @@ struct CaptureItem {
 /// @brief 視錐台に入る不透明・非スキンの MeshRenderer を集める。
 /// @param[in] frustum 描く面の視錐台。nullptr なら視錐台で絞らず、全面で描き得る物体をすべて集める (PSO の要求用)。
 /// @note 半透明・加算は «光を遮る面» ではないので焼かない。混ぜると炎や光の粒の色がそのまま環境光になる。
-void CollectCaptureItems(const RenderViewInputs& ctx, const RenderLightProbeInput& volume, const math::Frustum* frustum,
+void CollectCaptureItems(const ViewCore& core, const RenderLightProbeInput& volume, const math::Frustum* frustum,
                          std::vector<CaptureItem>& items)
 {
     // プローブから見える物体を集める関数。frustum があれば視錐台 (カメラに映る範囲) に入るものだけ、無ければ全部を集める。
     // 前回の結果を捨てて作り直す。
     items.clear();
-    const auto& input = SceneInput(ctx);
+    const auto& input = SceneInput(core.PassInputs());
     for (const auto& object : input.Objects()) {
         // 次の物体は焼きの対象から外す。スキンメッシュ (骨で変形する物体)、色を描かない物体、このビューに映らない物体、
         // そして焼いているボリュームを持つ物体自身 (sourceIndex と sourceGeneration が一致するもの)。
-        if (object.skinned || !object.colorEligible || !MatchesView(ctx.cullingMask, object) ||
+        if (object.skinned || !object.colorEligible || !MatchesView(core.CullingMask(), object) ||
             (object.sourceIndex == volume.sourceIndex && object.sourceGeneration == volume.sourceGeneration)) {
             continue;
         }
@@ -124,34 +124,36 @@ void CollectCaptureItems(const RenderViewInputs& ctx, const RenderLightProbeInpu
             }
             // 描く項目として登録する。PSO は材質の設定 (ブレンド・両面・深度バイアス) から取得または作成する。
             items.push_back({ &object, &item, &material,
-                GetOrCreateMaterialPSO(ctx.resources, material.capabilities.blend,
+                GetOrCreateMaterialPSO(core.Resources(), material.capabilities.blend,
                     material.doubleSided, material.depthBias, material.depthBiasSlope, renderer::MaterialFillMode::SOLID) });
         }
     }
 }
 
-void UpdateObjectCB(const RenderViewInputs& ctx, const renderer::RenderObject& go)
+void UpdateObjectCB(const ViewCore& core, const renderer::RenderObject& go)
 {
     // 1 物体ぶんの定数バッファー (ワールド行列と、法線変換用の逆転置行列) を更新する。描く直前に呼ぶ。
     PerObjectCB object{};
     object.world = go.world;
     // 法線は、拡大縮小があっても向きがずれないよう、ワールド行列の逆転置で変換する。
     object.worldInvTranspose = math::Matrix4::InverseTransposeAffine(object.world);
-    ctx.resources.Update(ReadPart<CommonRenderResources>(ctx).objectCB, &object, sizeof(object));
+    core.Resources().Update(core.Owner<CommonRenderResources>().objectCB, &object, sizeof(object));
 }
 
 /// @brief 1 面ぶんのシーンを描く。有効判定が要るなら同じ物体を表裏だけの面へも描く。
 /// @return この面の逆 ViewProjection (CS が画素の方向を復元するのに使う)。
-math::Matrix4 RenderFace(const RenderViewInputs& ctx, const RenderLightProbeInput& volume,
+math::Matrix4 RenderFace(const GeometryDrawParts& parts, const RenderLightProbeInput& volume,
                          const math::Vector3& position, uint32_t face,
                          renderer::ResourceHandle<renderer::TextureTag> probeInput,
                          std::vector<CaptureItem>& items)
 {
     // プローブの 1 方向 (キューブの 1 面) を描く関数。プローブ位置から見た景色を、深度付きの 2D レンダーターゲットへ描く。
     // 描いた絵は、後で射影 CS が球面調和 (SH) へ圧縮する。
-    const auto& common = ReadPart<CommonRenderResources>(ctx);
-    const auto& probe = ReadPart<ProbeCaptureResources>(ctx);
-    auto& resources = ctx.resources;
+    const ViewCore& core = parts.visibility.core;
+    const auto& common = core.Owner<CommonRenderResources>();
+    const auto& probe = core.Owner<ProbeCaptureResources>();
+    auto& resources = core.Resources();
+    auto& commands = core.Commands();
     // この面のカメラの射影行列。縦横比 1 で、視野角は 90 度 (キューブの 1 面がちょうど 1/6 を覆う) の CUBEMAP_FACE_FOV_DEGREES を使う。
     const auto projection = math::Matrix4::Perspective(
         math::ToRad(CUBEMAP_FACE_FOV_DEGREES), 1.0f, kCaptureNear, kCaptureFar);
@@ -161,16 +163,16 @@ math::Matrix4 RenderFace(const RenderViewInputs& ctx, const RenderLightProbeInpu
 
     // このビュー射影から視錐台を作り、この面に映る物体だけに絞って集める。
     const auto frustum = math::Frustum::FromViewProjection(frame.viewProjection);
-    CollectCaptureItems(ctx, volume, &frustum, items);
+    CollectCaptureItems(core, volume, &frustum, items);
 
     // 描画先をこの面の RT に切り替える。
-    ctx.commands.SetRenderTarget(volume.runtimeFaces[face], resources);
+    commands.SetRenderTarget(volume.runtimeFaces[face], resources);
     // 深度もクリア値 1 へ戻る。CS はこの値のまま残った画素を «空» として環境キューブで埋める。
     // 色を 0 でクリアする。
-    ctx.commands.Clear({ 0.0f, 0.0f, 0.0f, 0.0f });
+    commands.Clear({ 0.0f, 0.0f, 0.0f, 0.0f });
     // 集めた物体を 1 つずつ描く。
     for (const CaptureItem& item : items) {
-        UpdateObjectCB(ctx, *item.object);
+        UpdateObjectCB(core, *item.object);
         renderer::DrawCall draw{};
         // メッシュの頂点・インデックスバッファーと、描画する数を DrawCall へ設定する。
         draw.vertexBuffer = item.mesh->Geometry().vertexBuffer;
@@ -193,11 +195,11 @@ math::Matrix4 RenderFace(const RenderViewInputs& ctx, const RenderLightProbeInpu
             }
         }
         // IBL (空や周囲の光を使った間接照明) 用のテクスチャ 3 枚を割り当てる。拡散光用・鏡面反射用のぼかしキューブ・BRDF の事前計算表。
-        draw.textures[srv::IBL_IRRADIANCE] = ctx.iblIrradiance;
-        draw.textures[srv::IBL_PREFILTER] = ctx.iblPrefilter;
-        draw.textures[srv::IBL_BRDF_LUT] = ReadPart<SkyResources>(ctx).iblBrdfLut;
+        draw.textures[srv::IBL_IRRADIANCE] = parts.environment.iblIrradiance;
+        draw.textures[srv::IBL_PREFILTER] = parts.environment.iblPrefilter;
+        draw.textures[srv::IBL_BRDF_LUT] = core.Owner<SkyResources>().iblBrdfLut;
         // 捕捉用に用意したライトと影のリソースを DrawCall へ束縛する。
-        BindProbeCaptureLightingResources(draw, GeometryDrawParts{ctx});
+        BindProbeCaptureLightingResources(draw, parts);
         // 多重反射の焼きでは «このボリュームの前回の結果» だけを受けた面を描く。メインビューが選んだボリュームとは限らないので上書きする。
         draw.textures[srv::LIGHT_PROBE_SH] = probeInput;
         draw.textures[srv::LIGHT_PROBE_SH_OUTER] = {};
@@ -205,18 +207,18 @@ math::Matrix4 RenderFace(const RenderViewInputs& ctx, const RenderLightProbeInpu
             draw.indirectReadTextures = { volume.runtimeVisibility, {} };
         }
         // 描画命令をコマンドリストへ積む。
-        ctx.commands.Submit(draw, resources);
+        commands.Submit(draw, resources);
     }
 
     // 形状の内側にあるプローブを見分けたい場合だけ、表裏の面 (表向きか裏向きか) を別の RT へ描く。
     if (volume.rejectInsideGeometry && probe.lightProbeFacingShader.IsValid()) {
         // 表裏はカリング無しで描かないと分からない (裏面カリングのマテリアル PSO では裏が消え、壁の中から外が素通しで見える)。
-        ctx.commands.SetRenderTarget(volume.runtimeFacing[face], resources);
-        ctx.commands.Clear({ 1.0f, 1.0f, 1.0f, 1.0f });
+        commands.SetRenderTarget(volume.runtimeFacing[face], resources);
+        commands.Clear({ 1.0f, 1.0f, 1.0f, 1.0f });
         // カリング (裏向きの三角形を捨てる処理) を無効にした不透明用の PSO を取得する。
         const auto cullNone = GetOrCreateMaterialPSO(resources, renderer::BlendMode::OPAQUE_BLEND, true);
         for (const CaptureItem& item : items) {
-            UpdateObjectCB(ctx, *item.object);
+            UpdateObjectCB(core, *item.object);
             renderer::DrawCall draw{};
             draw.vertexBuffer = item.mesh->Geometry().vertexBuffer;
             draw.indexBuffer = item.mesh->Geometry().indexBuffer;
@@ -227,18 +229,21 @@ math::Matrix4 RenderFace(const RenderViewInputs& ctx, const RenderLightProbeInpu
             draw.pipelineState = cullNone;
             draw.constantBuffers[cb::CAMERA] = probe.lightProbeCaptureFrameCB;
             draw.constantBuffers[cb::OBJECT] = common.objectCB;
-            ctx.commands.Submit(draw, resources);
+            commands.Submit(draw, resources);
         }
     }
     return frame.invViewProjection;
 }
 
-void BakeProbe(const RenderViewInputs& ctx, const RenderLightProbeInput& volume, int index,
+void BakeProbe(const GeometryDrawParts& parts, const RenderLightProbeInput& volume, int index,
                renderer::ResourceHandle<renderer::TextureTag> probeInput, std::vector<CaptureItem>& items)
 {
     // 1 つのプローブを焼く関数。6 面を描き、射影 CS で SH 係数へ変換して生のボリュームへ書く。
-    const auto& probe = ReadPart<ProbeCaptureResources>(ctx);
-    auto& resources = ctx.resources;
+    const ViewCore& core = parts.visibility.core;
+    const auto& probe = core.Owner<ProbeCaptureResources>();
+    auto& resources = core.Resources();
+    // 環境キューブ (空の IBL)。面の描画で埋まらなかった画素を、射影 CS がこれで埋める。
+    const auto environmentCube = parts.environment.iblPrefilter;
     const auto& grid = volume.runtimeGrid;
     // プローブの通し番号 index を、格子座標 (x, y, z) へ分解する。x が最も速く変わる並び。
     const int x = index % grid[0];
@@ -249,10 +254,10 @@ void BakeProbe(const RenderViewInputs& ctx, const RenderLightProbeInput& volume,
     // 射影 CS 用の定数を集める。まず 6 面を描き、各面の逆ビュー射影行列を控える。
     LightProbeProjectCB project{};
     for (uint32_t face = 0; face < CUBEMAP_FACE_BASES.size(); ++face) {
-        project.faceInvViewProj[face] = RenderFace(ctx, volume, position, face, probeInput, items);
+        project.faceInvViewProj[face] = RenderFace(parts, volume, position, face, probeInput, items);
     }
     // 描画先を外す。次に CS がこの RT をテクスチャとして読むので、書き込み先として束縛されたままにしないため。
-    ctx.commands.SetRenderTarget({}, resources);
+    core.Commands().SetRenderTarget({}, resources);
 
     const bool useFacing = volume.rejectInsideGeometry && probe.lightProbeFacingShader.IsValid();
     project.probePos = position;
@@ -264,7 +269,7 @@ void BakeProbe(const RenderViewInputs& ctx, const RenderLightProbeInput& volume,
     project.skyRadianceLimit = kSkyRadianceLimit;
     project.surfaceRadianceLimit = kSurfaceRadianceLimit;
     project.environmentMip = kEnvironmentMip;
-    project.hasEnvironment = ctx.iblPrefilter.IsValid() ? 1u : 0u;
+    project.hasEnvironment = environmentCube.IsValid() ? 1u : 0u;
     project.deringing = std::clamp(volume.deringing, 0.0f, 1.0f);
     project.hasFacing = useFacing ? 1u : 0u;
     project.backfaceLimit = kBackfaceLimit;
@@ -283,57 +288,53 @@ void BakeProbe(const RenderViewInputs& ctx, const RenderLightProbeInput& volume,
             call.srvInputs[kFaceFacingSlot + face] = resources.RenderTargets().GetColorTexture(volume.runtimeFacing[face], 0);
         }
     }
-    if (ctx.iblPrefilter.IsValid()) {
-        call.srvInputs[kEnvironmentSlot] = ctx.iblPrefilter;
+    if (environmentCube.IsValid()) {
+        call.srvInputs[kEnvironmentSlot] = environmentCube;
     }
     call.uavOutputs[uav::LIGHT_PROBE_SH] = volume.runtimeRawVolume;
     call.uavOutputs[uav::LIGHT_PROBE_VISIBILITY] = volume.runtimeVisibility;
     // 射影 CS を起動する。CS は 64 スレッド (LIGHT_PROBE_THREADS) で 1 グループ、全スレッドで 6 面の画素を分担して 1 プローブぶんの SH を作る。dispatchX などは既定値 1 のままで 1 グループだけ起動する。
-    ctx.commands.Dispatch(call, resources);
+    core.Commands().Dispatch(call, resources);
 }
 
-/// @brief 生のボリュームから、壁に埋まったプローブを周りで埋めた描画用ボリュームを作る。
-/// @note 毎回全プローブを書き直すので、焼き途中でも描画用ボリュームは «その時点で焼けた値» を持つ。有効判定を切っているときは射影 CS が有効度 1 を書くので素通しになる。
-void DilateVolume(const RenderViewInputs& ctx, const RenderLightProbeInput& volume)
+}
+void BakeLightProbe(const GeometryDrawParts& parts, const ShadowSettings& shadow, const RenderLightProbeInput& input, int index,
+    ResourceHandle<TextureTag> probeInput)
 {
-    // 壁に埋まったプローブの値を周りの有効なプローブで埋め (膨張)、描画で使うボリュームを作る関数。焼きのたびに呼ぶ。
-    const auto& probe = ReadPart<ProbeCaptureResources>(ctx);
+    // 外部から呼ばれる入口。影用の定数を用意できなければ何もせず、できたら 1 プローブを焼く。
+    if (!PrepareProbeCaptureShadowConstants(parts.visibility.core, shadow)) {
+        return;
+    }
+
+    std::vector<CaptureItem> items;
+    BakeProbe(parts, input, index, probeInput, items);
+}
+
+void DilateLightProbeVolume(const ViewCore& core, const RenderLightProbeInput& input)
+{
+    // 壁に埋まったプローブの値を周りの有効なプローブで埋め (膨張)、描画で使うボリュームを作る。焼きのたびに呼ぶ。
+    // 有効判定を切っているときは、射影 CS が有効度 1 を書くので素通しになる。
+    const auto& probe = core.Owner<ProbeCaptureResources>();
     if (!probe.lightProbeDilateCS.IsValid() || !probe.lightProbeDilateCB.IsValid()) {
         return;
     }
     LightProbeDilateCB data{};
     for (int axis = 0; axis < 3; ++axis) {
-        data.grid[axis] = static_cast<uint32_t>(volume.runtimeGrid[axis]);
+        data.grid[axis] = static_cast<uint32_t>(input.runtimeGrid[axis]);
     }
     data.validLimit = kValidLimit;
-    ctx.resources.Update(probe.lightProbeDilateCB, &data, sizeof(data));
+    core.Resources().Update(probe.lightProbeDilateCB, &data, sizeof(data));
 
+    // 膨張 CS の呼び出しを組み立てる。生のボリュームを読み (SRV)、描画用のボリュームへ書く (UAV)。
     renderer::ComputeCall call;
     call.shader = probe.lightProbeDilateCS;
     call.constantBuffers[cb::LIGHT_PROBE_DILATE] = probe.lightProbeDilateCB;
-    call.srvInputs[srv::LIGHT_PROBE_RAW_SH] = volume.runtimeRawVolume;
-    call.uavOutputs[uav::LIGHT_PROBE_SH] = volume.runtimeVolume;
+    call.srvInputs[srv::LIGHT_PROBE_RAW_SH] = input.runtimeRawVolume;
+    call.uavOutputs[uav::LIGHT_PROBE_SH] = input.runtimeVolume;
     // CS は 4x4x4 スレッドで 1 グループなので、各軸を 4 で割って切り上げ (+3 してから割る) る。端数のセルも処理するため。
     call.dispatchX = (data.grid[0] + 3u) / 4u;
     call.dispatchY = (data.grid[1] + 3u) / 4u;
     call.dispatchZ = (data.grid[2] + 3u) / 4u;
-    ctx.commands.Dispatch(call, ctx.resources);
-}
-
-}
-void BakeLightProbe(const RenderViewInputs& ctx, const RenderLightProbeInput& input, int index, ResourceHandle<TextureTag> probeInput)
-{
-    // 外部から呼ばれる入口。影用の定数を用意できなければ何もせず、できたら 1 プローブを焼く。
-    if (!PrepareProbeCaptureShadowConstants(ViewCore{ctx}, ReadPart<ShadowSettings>(ctx))) {
-        return;
-    }
-
-    std::vector<CaptureItem> items;
-    BakeProbe(ctx, input, index, probeInput, items);
-}
-void DilateLightProbeVolume(const RenderViewInputs& ctx, const RenderLightProbeInput& input)
-{
-    // 外部から呼ばれる入口。膨張処理 DilateVolume を呼ぶだけ。
-    DilateVolume(ctx, input);
+    core.Commands().Dispatch(call, core.Resources());
 }
 }

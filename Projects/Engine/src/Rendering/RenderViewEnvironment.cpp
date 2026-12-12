@@ -47,8 +47,10 @@ void CaptureDynamicSkyIbl(RenderViewInputs& context, IblSource iblSource, ViewIb
     if (context.settings.IsUnlit() || iblSource != IblSource::DynamicSky) {
         return;
     }
-    renderer::ExecuteSkyCapturePass(context, Script::IsInPlayMode());
-    renderer::ExecuteSkyLightBakePass(context);
+    // 空の撮影と畳み込みは、共通部分と環境の状態 (公開先の environmentResources) だけを読む。
+    const renderer::ViewCore core{context};
+    renderer::ExecuteSkyCapturePass(core, context, Script::IsInPlayMode());
+    renderer::ExecuteSkyLightBakePass(core, context);
     if (!environmentResources.HasBakedTextures()) {
         return;
     }

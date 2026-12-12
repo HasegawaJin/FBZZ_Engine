@@ -16,7 +16,7 @@
 #include <Math/Geometry/Frustum.hpp>
 #include <Graphics/Frame/Constants/PostProcessConstantsCB.hpp>
 #include <Graphics/Frame/RenderData/RenderProbeInput.hpp>
-#include <Graphics/Frame/Capture/RenderProbeCapture.hpp>
+#include <Graphics/Features/Geometry/Lighting/RenderProbeCapture.hpp>
 #include <Graphics/Features/Pipeline/Resources/ReflectionProbeResources.hpp>
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
 #include <Graphics/RHI/Resources/Textures/IRenderTarget.hpp>
@@ -388,25 +388,26 @@ bool PrepareProbeCaptureShadowConstants(const ViewCore& core, const ShadowSettin
     return true;
 }
 
-bool CaptureReflectionProbe(const RenderViewInputs& ctx, const RenderReflectionProbeInput& input, RenderReflectionProbeResult& output)
+bool CaptureReflectionProbe(const GeometryDrawParts& parts, const ShadowSettings& shadow, const RenderReflectionProbeInput& input,
+    RenderReflectionProbeResult& output)
 {
     // リフレクションプローブ 1 つぶんを撮影する関数。空 (と、必要なら周辺メッシュ) を 6 面へ描き、拡散用・鏡面用の IBL テクスチャへ畳み込む。
     // IBL は、空や周囲の光を事前に処理したテクスチャを使い、環境光と反射を安く計算する方式。
-    // 撮影の補助関数は部品だけを読む。入口のここで 1 回だけ部品の束を作る。
-    const GeometryDrawParts parts{ctx};
+    // 撮影の補助関数は部品だけを読む。部品の束は呼び出し側が 1 回だけ作って渡す。
     const ViewCore& core = parts.visibility.core;
+    const RenderPassInputs& inputs = core.PassInputs();
     const auto& common = core.Owner<CommonRenderResources>();
     auto& resources = core.Resources();
-    if (input.captureScene && !PrepareProbeCaptureShadowConstants(core, ReadPart<ShadowSettings>(ctx))) {
+    if (input.captureScene && !PrepareProbeCaptureShadowConstants(core, shadow)) {
         return false;
     }
     // 撮影で使う定数 (ライト・ポストプロセス・大気) を書く。露出 (exposure) は 1 に固定する。
-    resources.Update(common.lightCB, &ctx.Lighting().lightData, sizeof(ctx.Lighting().lightData));
+    resources.Update(common.lightCB, &inputs.Lighting().lightData, sizeof(inputs.Lighting().lightData));
     PostProcCB post{};
     post.exposure = 1;
-    post.time = ctx.time;
-    resources.Update(ReadPart<PostProcessResources>(ctx).postprocCB, &post, sizeof(post));
-    resources.Update(ReadPart<SkyResources>(ctx).atmCB, &input.atmosphere, sizeof(input.atmosphere));
+    post.time = inputs.time;
+    resources.Update(core.Owner<PostProcessResources>().postprocCB, &post, sizeof(post));
+    resources.Update(core.Owner<SkyResources>().atmCB, &input.atmosphere, sizeof(input.atmosphere));
     const auto projection = math::Matrix4::Perspective(
         math::ToRad(CUBEMAP_FACE_FOV_DEGREES), 1.0f, CAPTURE_NEAR, CAPTURE_FAR);
     std::vector<CaptureCandidate> candidates;
@@ -424,11 +425,11 @@ bool CaptureReflectionProbe(const RenderViewInputs& ctx, const RenderReflectionP
             RenderSceneFace(parts, {input, frame, CUBEMAP_FACE_BASES[face], candidates, visible, &cache});
         }
     }
-    ctx.commands.SetRenderTarget({}, resources);
+    core.Commands().SetRenderTarget({}, resources);
     // 描いたキューブを、拡散用 (irradiance) と鏡面反射用 (prefilter) のテクスチャへ畳み込む。畳み込みの引数は順に、
     // irradiance の一辺 32 px、prefilter の一辺 (撮影解像度)、prefilter の mip 数 5、サンプル数 128。
     std::unique_ptr<ITexture> irradiance, prefilter;
-    if (!ctx.resourceOps.BakeSkyLight(input.target, resources, {32, input.resolution, 5, 128}, irradiance, prefilter)
+    if (!core.ResourceOps().BakeSkyLight(input.target, resources, {32, input.resolution, 5, 128}, irradiance, prefilter)
         || !irradiance || !prefilter) {
         return false;
     }
@@ -443,14 +444,15 @@ bool CaptureReflectionProbe(const RenderViewInputs& ctx, const RenderReflectionP
 }
 
 
-bool ReflectionProbeResources::Update(const RenderViewInputs& context, RenderReflectionProbeInput input)
+bool ReflectionProbeResources::Update(const GeometryDrawParts& parts, const ShadowSettings& shadow, RenderReflectionProbeInput input)
 {
     // プローブ 1 つの撮影結果で、保持している IBL テクスチャを更新する関数。
     // 解像度や所有者が変わったら候補を仮確保し、失敗時はこのスコープで返す。
+    ResourceManager& resources = parts.visibility.core.Resources();
     OwnedResource<RenderTargetTag> replacement;
     input.target = runtimeCubeRT.Get();
-    if (runtimeResolution != input.resolution || !context.resources.Get(input.target)) {
-        replacement.Reset(context.resources.RenderTargets().CreateCubemap(input.resolution, 1));
+    if (runtimeResolution != input.resolution || !resources.Get(input.target)) {
+        replacement.Reset(resources.RenderTargets().CreateCubemap(input.resolution, 1));
         input.target = replacement.Get();
     }
     if (!input.target.IsValid()) {
@@ -458,7 +460,7 @@ bool ReflectionProbeResources::Update(const RenderViewInputs& context, RenderRef
     }
 
     RenderReflectionProbeResult result;
-    if (!CaptureReflectionProbe(context, input, result)) {
+    if (!CaptureReflectionProbe(parts, shadow, input, result)) {
         return false;
     }
 
@@ -470,8 +472,8 @@ bool ReflectionProbeResources::Update(const RenderViewInputs& context, RenderRef
     runtimeIrradiance.Reset(result.irradiance);
     runtimePrefilter.Reset(result.prefilter);
     runtimePrefilterMipCount = result.prefilterMipCount;
-    runtimePublicationOwner = &context.resources;
-    runtimePublicationEpoch = context.resources.Lifetime().CurrentEpoch();
+    runtimePublicationOwner = &resources;
+    runtimePublicationEpoch = resources.Lifetime().CurrentEpoch();
     runtimePublishedIrradiance = result.irradiance;
     runtimePublishedPrefilter = result.prefilter;
     runtimeImmutablePublished = result.immutablePublished;

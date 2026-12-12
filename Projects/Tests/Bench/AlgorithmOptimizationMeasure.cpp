@@ -746,7 +746,7 @@ Result WaterMediumCase(const std::string& scenario, int count, int warmup, int s
     Reserve(result, samples);
     for (int i = 0; i < warmup + samples; ++i) {
         const auto begin = Clock::now();
-        const bool prepared = renderer::PrepareWaterMediumResources(context, view);
+        const bool prepared = renderer::PrepareWaterMediumResources(renderer::ViewCore{context}, context, context, view);
         const auto end = Clock::now();
         const auto& disabled = view.waterMedium.disabledOwnerKeys;
         if (prepared || disabled.size() != static_cast<size_t>(duplicated ? count / 2 : 0)) {
@@ -1113,10 +1113,10 @@ Result LandscapeCase(LandscapePass pass, const std::string& scenario, uint32_t c
         const auto begin = Clock::now();
         switch (pass) {
         case LandscapePass::VEGETATION:
-            renderer::ExecuteInstanceGBuffer(renderer::GeometryDrawParts{ctx}, ctxOutputs);
+            renderer::ExecuteInstanceGBuffer(renderer::GeometryDrawParts{renderer::PartReader{ctx}}, ctxOutputs);
             break;
         case LandscapePass::GRASS:
-            renderer::ExecuteFiberGBufferPass(renderer::GeometryDrawParts{ctx}, ctxOutputs);
+            renderer::ExecuteFiberGBufferPass(renderer::GeometryDrawParts{renderer::PartReader{ctx}}, ctxOutputs);
             break;
         case LandscapePass::TERRAIN:
             terrainPass.Execute(passResources, ctx, ctxOutputs);

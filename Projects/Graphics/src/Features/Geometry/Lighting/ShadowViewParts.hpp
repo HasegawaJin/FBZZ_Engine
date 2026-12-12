@@ -14,11 +14,9 @@
 namespace fbzz::renderer {
 
 /// @brief 影の補助関数が読む部品への const 参照の束。
-/// @note 参照先は ctx (RenderViewInputs) が持つ部品そのもの。束より長く生きること。
+/// @note 参照先はビューの入力が持つ部品そのもの。束より長く生きること。
 /// @see Docs/design/graphics-library.md
 struct ShadowViewParts {
-    /// @param[in] ctx このビューの入力 (古い形のパス・テスト用)。ShadowViewParts より長く生きること。
-    explicit ShadowViewParts(const RenderViewInputs& ctx) : draw(ctx), state(ctx) {}
     /// @param[in] drawParts 描画の束。
     /// @param[in] shadowState 影の状態。
     ShadowViewParts(const GeometryDrawParts& drawParts, const RenderShadowState& shadowState) : draw(drawParts), state(shadowState) {}

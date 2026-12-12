@@ -168,4 +168,69 @@ private:
 };
 FBZZ_DECLARE_PASS_WITH(PostProcessOutputPass, FBZZ_GRAPHICS_API);
 
+/// @brief ユーザーシェーダーの効果 (カスタムポストプロセス) のパスが読む部品。HDR の段と LDR の段で共通。
+/// @note C# の Render.SetCustomPostProcessParameter の上書きは、設定の節 (postProcess.customEffects の parameters) に合成済みで届く。パスは節を読むだけ。
+struct CustomEffectInputs {
+    const ViewCore& core; ///< 描画の記録・資源・内部解像度とチェーンの出力先・時刻・シーン入力の効果 (解決済みのシェーダーと材質)。
+    const RenderSelectionState& selection; ///< 物体マスクを描くビューか (マスクを読むと申告するか・束縛するか)。
+    const PostProcessSettings& postProcess; ///< カスタム効果の設定 (強さ・パラメーター・反復・縮小・追加入力)。
+    const CommonRenderResources& common; ///< 全画面描画のパイプライン状態と、色のコピーのシェーダー。
+    const PostProcessResources& postProcessResources; ///< ポストプロセス定数バッファ・拡大合成のシェーダー・合成方式ごとのパイプライン状態。
+};
+
+/// @brief HDR の段 (トーンマップ前の AfterOpaque / SceneHDR) のユーザーシェーダーの効果 1 つ。HDR をその場で書き換え、書いた値はブルームと露出へ流れる。
+/// @note Plan を持たない。申告がパス自身の引数 (効果の添字) と設定の節 (vector を持つので Plan に置けない) を読み、同じ名前でも中身が変わりうるため、計画は省かず毎フレーム呼ぶ。
+/// @note 加算は 1 パス、置き換え (OPAQUE) は HDR を作業用へ退避して描き戻し、縮小・反復は作業用 2 枚で回してから実寸へ合成する。
+class CustomHdrPass final : public RenderPassWith<CustomHdrPass> {
+public:
+    using Inputs = CustomEffectInputs;
+
+    /// @param[in] name パス名 (段の接頭辞と連番。パスの上書きと計測に使う)。
+    /// @param[in] effectIndex 設定のカスタム効果の並び (postProcess.customEffects) とシーン入力の効果に共通する添字。
+    CustomHdrPass(std::string name, uint32_t effectIndex) : m_name(std::move(name)), m_effectIndex(effectIndex) {}
+
+    std::string_view Name() const override { return m_name; }
+    void Setup(PassBuilder& builder, const Inputs& in) const;
+    void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
+
+private:
+    std::string m_name; ///< パス名。
+    uint32_t m_effectIndex; ///< 描く効果の添字。
+};
+FBZZ_DECLARE_PASS_WITH(CustomHdrPass, FBZZ_GRAPHICS_API);
+
+/// @brief LDR の段 (トーンマップ後のチェーン) のユーザーシェーダーの効果 1 つ。直前の結果を読んで新しい画像を作り、後段の入力として公開する。
+/// @note Plan を持たない。申告がパス自身の引数 (読む・書く論理名) と設定の節を読み、効果の有効・無効で同じ名前のパスの出力先が変わりうるため、計画は省かない。
+/// @note 縮小・反復はこの段では効かない (作業用の 2 枚をチェーンの入出力に使い切っているため。CustomPostProcessPass.cpp の冒頭を参照)。
+class CustomPostProcessPass final : public RenderPassWith<CustomPostProcessPass> {
+public:
+    using Inputs = CustomEffectInputs;
+
+    /// @brief チェーンの中での位置 (どこから読み、どこへ書くか)。
+    struct Link {
+        std::string_view input; ///< 読む色の論理名 (直前の効果の出力か LDR)。
+        std::string_view output; ///< 書く色の論理名 (作業用の CustomPostProcess0/1 か、チェーンの出力)。
+        uint32_t outputSlot; ///< 作業用の番号 (0・1)。作業用の数以上ならチェーンの出力先 (chainOutputRT) へ書く。
+    };
+
+    /// @param[in] name パス名 (CustomPostProcess と連番。パスの上書きと計測に使う)。
+    /// @param[in] effectIndex 設定のカスタム効果の並びとシーン入力の効果に共通する添字。
+    /// @param[in] link チェーンの中での位置。
+    CustomPostProcessPass(std::string name, uint32_t effectIndex, const Link& link)
+        : m_name(std::move(name)), m_effectIndex(effectIndex), m_input(link.input), m_output(link.output),
+          m_outputSlot(link.outputSlot) {}
+
+    std::string_view Name() const override { return m_name; }
+    void Setup(PassBuilder& builder, const Inputs& in) const;
+    void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
+
+private:
+    std::string m_name; ///< パス名。
+    uint32_t m_effectIndex; ///< 描く効果の添字。
+    std::string m_input; ///< 読む色の論理名。
+    std::string m_output; ///< 書く色の論理名。
+    uint32_t m_outputSlot; ///< 作業用の番号。作業用の数以上ならチェーンの出力先。
+};
+FBZZ_DECLARE_PASS_WITH(CustomPostProcessPass, FBZZ_GRAPHICS_API);
+
 } // namespace fbzz::renderer

@@ -748,8 +748,8 @@ TEST_F(ThreadedRhiTest, SkyLightBakeDoesNotWaitForPacketCompletion)
     renderer.BeginCpuFrame(1);
     renderer.BeginFrame();
     environment.needsConvolution = true;
-    renderer::ExecuteSkyLightBakePass(context);
-    renderer::ExecuteSkyLightBakePass(context);
+    renderer::ExecuteSkyLightBakePass(renderer::ViewCore{context}, context);
+    renderer::ExecuteSkyLightBakePass(renderer::ViewCore{context}, context);
     // 後続パスの同期操作が空の畳み込みまで巻き込んで待たないことも確認する。
     (void)renderer.TryDispatch({}, *m_resources);
     EXPECT_EQ(m_result.skyBakeCount, 0u);
@@ -760,13 +760,13 @@ TEST_F(ThreadedRhiTest, SkyLightBakeDoesNotWaitForPacketCompletion)
     // 次のビューで対になった結果を公開する。次のベイク中も前の対は有効。
     renderer.BeginCpuFrame(2);
     renderer.BeginFrame();
-    renderer::ExecuteSkyLightBakePass(context);
+    renderer::ExecuteSkyLightBakePass(renderer::ViewCore{context}, context);
     EXPECT_EQ(m_result.skyBakeCount, 1u);
     ASSERT_TRUE(environment.HasBakedTextures());
     const auto oldIrradiance = environment.skyIrradiance;
     const auto oldPrefilter = environment.skyPrefilter;
     environment.needsConvolution = true;
-    renderer::ExecuteSkyLightBakePass(context);
+    renderer::ExecuteSkyLightBakePass(renderer::ViewCore{context}, context);
     EXPECT_EQ(environment.skyIrradiance, oldIrradiance);
     EXPECT_EQ(environment.skyPrefilter, oldPrefilter);
     renderer.EndFrame();
@@ -775,14 +775,14 @@ TEST_F(ThreadedRhiTest, SkyLightBakeDoesNotWaitForPacketCompletion)
     // 差し替え後、以前に記録した描画を通してから前の対を退役させる。
     renderer.BeginCpuFrame(3);
     renderer.BeginFrame();
-    renderer::ExecuteSkyLightBakePass(context);
+    renderer::ExecuteSkyLightBakePass(renderer::ViewCore{context}, context);
     EXPECT_NE(environment.skyIrradiance, oldIrradiance);
     EXPECT_NE(environment.skyPrefilter, oldPrefilter);
     EXPECT_NE(m_resources->Get(environment.skyIrradiance), nullptr);
     EXPECT_NE(m_resources->Get(environment.skyPrefilter), nullptr);
     EXPECT_NE(m_resources->Get(oldIrradiance), nullptr);
     environment.needsConvolution = true;
-    renderer::ExecuteSkyLightBakePass(context);
+    renderer::ExecuteSkyLightBakePass(renderer::ViewCore{context}, context);
     renderer.EndFrame();
     renderer.WaitForCpuFrame();
     EXPECT_EQ(m_resources->Get(oldIrradiance), nullptr);
@@ -805,12 +805,12 @@ TEST_F(ThreadedRhiTest, CancelledSkyLightBakeCanCaptureAgain)
     render.BeginCpuFrame(1);
     render.BeginFrame();
     environment.needsConvolution = true;
-    renderer::ExecuteSkyLightBakePass(context);
+    renderer::ExecuteSkyLightBakePass(renderer::ViewCore{context}, context);
     render.CancelCpuFrame();
 
     render.BeginCpuFrame(2);
     render.BeginFrame();
-    renderer::ExecuteSkyLightBakePass(context);
+    renderer::ExecuteSkyLightBakePass(renderer::ViewCore{context}, context);
     EXPECT_EQ(m_result.skyBakeCount, 0u);
     EXPECT_FALSE(environment.HasBakedTextures());
     EXPECT_TRUE(environment.ConsumeDirty(signature, 0.016f, 2));
@@ -1145,7 +1145,7 @@ TEST_F(OwnedSkinningOperationTest, DeformedReadinessReusesLookupWithoutMovingCom
     renderer::RenderPassOutputs skinningOutputs;
     skinning.skinningRequests = {Request(), Request()};
     skinning.skinningMatrices = {math::Matrix4::Identity()};
-    renderer::ExecuteSkinningRequests(skinning, skinningOutputs);
+    renderer::ExecuteSkinningRequests(renderer::ViewCore{skinning}, skinningOutputs);
 
     RhiResult drawResult;
     OwnedSkinningProbe drawProbe;
@@ -1212,7 +1212,7 @@ TEST_F(OwnedSkinningOperationTest, DefaultOwnedBatchCompletesDistinctGroupsAndLe
     legacy.boneCount = 0;
     legacy.bonePalette = m_resources->Buffers().CreateStructured(context.skinningMatrices.data(), 1, sizeof(math::Matrix4));
     m_probe.operations = 0;
-    renderer::ExecuteSkinningRequests(context, outputs);
+    renderer::ExecuteSkinningRequests(renderer::ViewCore{context}, outputs);
     EXPECT_EQ(m_probe.operations, 1u);
     EXPECT_EQ(m_probe.begin, 1u);
     EXPECT_EQ(m_probe.end, 1u);
@@ -1244,7 +1244,7 @@ TEST_F(OwnedSkinningOperationTest, ExplicitControlPreservesMultipleGroupFailureF
     context.skinningRequests = {Request(), Request(), Request()};
     context.skinningMatrices = {math::Matrix4::Identity()};
     m_probe.operations = 0;
-    renderer::ExecuteSkinningRequests(context, outputs);
+    renderer::ExecuteSkinningRequests(renderer::ViewCore{context}, outputs);
     EXPECT_GE(m_probe.operations, 6u);
     EXPECT_EQ(m_probe.attempts, 6u);
     EXPECT_EQ(m_probe.begin, 1u);
@@ -1270,7 +1270,7 @@ TEST_F(OwnedSkinningOperationTest, OwnedMultipleGroupFailureFallbacksRemainInsid
     context.skinningRequests = {Request(), Request(), Request()};
     context.skinningMatrices = {math::Matrix4::Identity()};
     m_probe.operations = 0;
-    renderer::ExecuteSkinningRequests(context, outputs);
+    renderer::ExecuteSkinningRequests(renderer::ViewCore{context}, outputs);
     EXPECT_EQ(m_probe.operations, 1u);
     EXPECT_EQ(m_probe.attempts, 6u);
     EXPECT_EQ(m_probe.begin, 1u);
@@ -1296,7 +1296,7 @@ TEST_F(OwnedSkinningOperationTest, OwnedBoundaryResetDoesNotPublishAnOldResource
     context.skinningMatrices = {math::Matrix4::Identity()};
     const auto epoch = m_resources->Lifetime().CurrentEpoch();
     m_probe.beforeOperation = [&] { m_resources->Lifetime().Reset(); };
-    renderer::ExecuteSkinningRequests(context, outputs);
+    renderer::ExecuteSkinningRequests(renderer::ViewCore{context}, outputs);
     EXPECT_FALSE(epoch.IsCurrent(*m_resources));
     EXPECT_EQ(m_probe.attempts, 0u);
     EXPECT_EQ(m_probe.begin, 0u);
@@ -1325,7 +1325,7 @@ TEST_F(OwnedSkinningOperationTest, ExplicitModesAndGpuDemandKeepTheirOriginalExe
         renderer::RenderPassOutputs outputs;
         context.skinningRequests = {Request()};
         context.skinningMatrices = {math::Matrix4::Identity()};
-        renderer::ExecuteSkinningRequests(context, outputs);
+        renderer::ExecuteSkinningRequests(renderer::ViewCore{context}, outputs);
         EXPECT_EQ(outputs.skinningBatchReceipt.ownedPath, mode.expectedOwned);
         EXPECT_EQ(outputs.statsSkinningDispatchCount, 1u);
         EXPECT_EQ(outputs.statsSkinningVertexCount, 3u);
@@ -1355,7 +1355,7 @@ TEST_F(OwnedSkinningOperationTest, OwnsRequestsAndMatricesWhileQueuedSourceBytes
         context.skinningMatrices.assign(24, math::Matrix4::Identity());
         context.skinningMatrices[0].m[0][0] = -40;
     };
-    renderer::ExecuteSkinningRequests(context, outputs);
+    renderer::ExecuteSkinningRequests(renderer::ViewCore{context}, outputs);
     EXPECT_EQ(callback, OwnedRequested());
     EXPECT_FLOAT_EQ(m_probe.sourceValue, 9);
     EXPECT_FLOAT_EQ(m_probe.paletteValue, 3);
@@ -1380,7 +1380,7 @@ TEST_F(OwnedSkinningOperationTest, RejectedDispatchClosesBatchWithoutPublishingA
     context.skinningRequests = {Request()};
     context.skinningMatrices = {math::Matrix4::Identity()};
     m_probe.rejectAll = true;
-    renderer::ExecuteSkinningRequests(context, outputs);
+    renderer::ExecuteSkinningRequests(renderer::ViewCore{context}, outputs);
     EXPECT_EQ(m_probe.attempts, 1u);
     EXPECT_EQ(m_probe.begin, 1u);
     EXPECT_EQ(m_probe.end, 1u);
@@ -1406,7 +1406,7 @@ TEST_F(OwnedSkinningOperationTest, RejectedMeshGroupUsesWorkerFallbackAndConfirm
     second.outputVertices = m_resources->Buffers().CreateGpuWritableVertex(3 * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
     context.skinningRequests = {first, second};
     context.skinningMatrices = {math::Matrix4::Identity()};
-    renderer::ExecuteSkinningRequests(context, outputs);
+    renderer::ExecuteSkinningRequests(renderer::ViewCore{context}, outputs);
     EXPECT_EQ(m_probe.attempts, 3u);
     EXPECT_EQ(m_probe.begin, 1u);
     EXPECT_EQ(m_probe.end, 1u);

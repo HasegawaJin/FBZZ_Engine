@@ -395,7 +395,7 @@ TEST_F(OcclusionCameraTest, InstancesAreFrustumCulledWithTheCullingView)
         context.frustumCullingEnabled = true;
         r::RenderPassOutputs outputs;
 
-        r::ExecuteInstanceForward(r::GeometryDrawParts{context}, outputs);
+        r::ExecuteInstanceForward(r::GeometryDrawParts{r::PartReader{context}}, outputs);
 
         EXPECT_EQ(outputs.statsFrustumCulled, verification ? 1u : 0u);
     }

@@ -18,7 +18,7 @@
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Features/Geometry/Lighting/ClusterLightResources.hpp>
 #include <Graphics/Frame/RenderData/RenderProbeInput.hpp>
-#include <Graphics/Frame/Capture/RenderProbeCapture.hpp>
+#include <Graphics/Features/Geometry/Lighting/RenderProbeCapture.hpp>
 #include <Graphics/Features/Geometry/Lighting/ShadowConstants.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Features/Pipeline/View/AuxiliaryViews.hpp>
@@ -249,7 +249,7 @@ protected:
         input.resolution = 32;
         input.atmosphere = {};
         r::RenderReflectionProbeResult result;
-        const bool recorded = r::CaptureReflectionProbe(context, input, result);
+        const bool recorded = r::CaptureReflectionProbe(r::GeometryDrawParts{r::PartReader{context}}, r::ReadPart<r::ShadowSettings>(context), input, result);
         m_resources->Release(result.irradiance);
         m_resources->Release(result.prefilter);
         return recorded;
@@ -404,7 +404,7 @@ TEST_F(ReflectionProbeCaptureTest, PublishesReplacementOnlyAfterSuccessfulRetry)
     r::RenderReflectionProbeInput input;
     input.resolution = INITIAL_PROBE_SIZE;
     Begin();
-    ASSERT_TRUE(published.Update(context, input));
+    ASSERT_TRUE(published.Update(r::GeometryDrawParts{r::PartReader{context}}, r::ReadPart<r::ShadowSettings>(context), input));
     End();
     const auto oldTarget = published.runtimeCubeRT.Get();
     const auto oldDiffuse = published.runtimeIrradiance.Get();
@@ -415,7 +415,7 @@ TEST_F(ReflectionProbeCaptureTest, PublishesReplacementOnlyAfterSuccessfulRetry)
     input.captureScene = true;
     m_resources->Lifetime().AcquireOwnedSystem<r::ProbeCaptureResources>().reflectionProbeCaptureShadowCB = {};
     Begin();
-    EXPECT_FALSE(published.Update(context, input));
+    EXPECT_FALSE(published.Update(r::GeometryDrawParts{r::PartReader{context}}, r::ReadPart<r::ShadowSettings>(context), input));
     End();
     EXPECT_EQ(published.runtimeCubeRT.Get(), oldTarget);
     EXPECT_EQ(published.runtimePublishedIrradiance, oldDiffuse);
@@ -424,7 +424,7 @@ TEST_F(ReflectionProbeCaptureTest, PublishesReplacementOnlyAfterSuccessfulRetry)
 
     input.captureScene = false;
     Begin();
-    ASSERT_TRUE(published.Update(context, input));
+    ASSERT_TRUE(published.Update(r::GeometryDrawParts{r::PartReader{context}}, r::ReadPart<r::ShadowSettings>(context), input));
     End();
     EXPECT_EQ(published.runtimeResolution, RESIZED_PROBE_SIZE);
     EXPECT_NE(published.runtimeCubeRT.Get(), oldTarget);
@@ -633,7 +633,7 @@ TEST_F(ReflectionProbeCaptureTest, SurfaceViewDrawsLiveGeometryWithItsOwnCameraA
         material.emission = {3, 0, 0};
         material.emissionScale = 1;
         m_resources->Update(m_material, &material, sizeof(material));
-        ASSERT_TRUE(r::CaptureSurfaceView(context, input, camera, excluded));
+        ASSERT_TRUE(r::CaptureSurfaceView(r::GeometryDrawParts{r::PartReader{context}}, r::ReadPart<r::ShadowSettings>(context), input, camera, excluded));
         End();
         std::vector<float> pixels;
         uint32_t width = 0, height = 0;
@@ -677,8 +677,8 @@ TEST_F(ReflectionProbeCaptureTest, SurfaceViewShadesWithMainViewIblWhileCubeCapt
         Begin();
         const ReadConstants surface{5};
         m_resources->Update(m_readConstants, &surface, sizeof(surface));
-        EXPECT_TRUE(r::PrepareSurfaceCaptureShading(context, &mainView));
-        EXPECT_TRUE(r::CaptureSurfaceView(context, input, camera, {}));
+        EXPECT_TRUE(r::PrepareSurfaceCaptureShading(r::ViewCore{context}, context, &mainView));
+        EXPECT_TRUE(r::CaptureSurfaceView(r::GeometryDrawParts{r::PartReader{context}}, r::ReadPart<r::ShadowSettings>(context), input, camera, {}));
         End();
         std::vector<float> pixels;
         uint32_t width = 0, height = 0;
@@ -1071,7 +1071,7 @@ TEST_F(ReflectionProbeCaptureTest, LightProbeCaptureIncludesLaterOpaqueSlotsAndR
         const r::AdvancedGraphicsCB advanced{};
         m_resources->Update(m_resources->Lifetime().AcquireOwnedSystem<r::ProbeCaptureResources>().lightProbeCaptureAdvancedCB, &advanced, sizeof(advanced));
         m_resources->Update(m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().lightCB, &context.Lighting().lightData, sizeof(context.Lighting().lightData));
-        r::BakeLightProbe(context, volume, 0, {});
+        r::BakeLightProbe(r::GeometryDrawParts{r::PartReader{context}}, r::ReadPart<r::ShadowSettings>(context), volume, 0, {});
         End();
         std::vector<float> pixels;
         uint32_t width = 0, height = 0;

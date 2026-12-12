@@ -1605,7 +1605,10 @@ TEST_F(GraphicsQualityShaderTest, BrdfBakeAndCustomBlendRemainValidAcrossManager
         const QualityConstants constants{0};
         scene->EditView().customPost[0].paramsBuffer = resources.Buffers().CreateConstant(sizeof(constants));
         resources.Update(scene->EditView().customPost[0].paramsBuffer, &constants, sizeof(constants));
-        r::ExecuteCustomHdrPass(context, 0);
+        // HDR の段のカスタム効果のパスを、グラフを通さず 1 回だけ記録する。
+        r::CustomHdrPass customPass{"CustomSceneHDR0", 0};
+        r::RenderPassOutputs customOutputs;
+        fbzz::renderer_test::ExecutePassOutsideGraph(customPass, context, customOutputs);
         m_bundle.renderer->SetRenderTarget({}, resources);
         m_bundle.renderer->EndFrame();
         m_open = false;

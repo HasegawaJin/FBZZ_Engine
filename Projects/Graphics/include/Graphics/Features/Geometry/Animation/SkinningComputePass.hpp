@@ -7,7 +7,6 @@
 #include <Graphics/Features/Geometry/Animation/SkinningComputeResources.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Frame/Passes/RenderPassWith.hpp>
-#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Passes/ViewCore.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
 namespace fbzz::renderer {
@@ -30,10 +29,10 @@ public:
 };
 FBZZ_DECLARE_PASS_WITH(SkinningComputePass, FBZZ_GRAPHICS_API);
 
-/// @brief グラフの外 (フレームの描画準備中) からスキニング要求を実行する。パスと同じ部品を ctx から取り出して実行する。
-/// @param[in] ctx このビューの入力。
+/// @brief グラフの外 (フレームの描画準備中) からスキニング要求を実行する。パスと同じ部品 (Inputs) を共通部分から作って実行する。
+/// @param[in] core このビューの共通部分 (記録・資源・資源操作・能力・スキニング要求の列とボーン行列列を読む)。
 /// @param[in,out] out 実行済みの印・受領票・統計の出力先。
-FBZZ_GRAPHICS_API void ExecuteSkinningRequests(const RenderViewInputs& ctx, RenderPassOutputs& out);
+FBZZ_GRAPHICS_API void ExecuteSkinningRequests(const ViewCore& core, RenderPassOutputs& out);
 /// @brief バッチ化したスキニングに使うシェーダーを返す。
 /// @param[in] info 描画機能の能力 (bindless が使えるか) を読む窓口。
 /// @param[in,out] resources シェーダーの持ち主を引き、読み込み済みか確かめる資源管理元。

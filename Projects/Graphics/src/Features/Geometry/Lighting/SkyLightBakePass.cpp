@@ -67,18 +67,19 @@ bool PublishCompletedBake(EnvironmentResources& env, ResourceManager& resources)
 }
 }
 
-void ExecuteSkyLightBakePass(const RenderViewInputs& ctx)
+void ExecuteSkyLightBakePass(const ViewCore& core, const RenderEnvironmentState& environment)
 {
     // 空のキューブを畳み込み (IBL 用の拡散・鏡面テクスチャを作り) 、その結果を公開するパス。SkyCapture が撮った後に呼ばれる。
     // 畳み込みは重いので、このフレームの命令の末尾へ記録して実行する。
-    auto* env = ctx.environmentResources;
+    auto* env = environment.environmentResources;
     if (!env) {
         return;
     }
-    if (!PublishCompletedBake(*env, ctx.resources)) {
+    ResourceManager& resourceManager = core.Resources();
+    if (!PublishCompletedBake(*env, resourceManager)) {
         return;
     }
-    const auto target = ReadPart<SkyResources>(ctx).skyEnvCubeRT;
+    const auto target = core.Owner<SkyResources>().skyEnvCubeRT;
     if (!env->needsConvolution || !target) {
         return;
     }
@@ -92,8 +93,8 @@ void ExecuteSkyLightBakePass(const RenderViewInputs& ctx)
     env->pendingSkyLighting = pending;
     env->needsConvolution = false;
     // フレーム末尾で実行する畳み込みの処理 (ラムダ)。
-    auto bake = [&resourceOps = ctx.resourceOps, &resources = ctx.resources, target, lifetime,
-        pendingResult = std::weak_ptr(pending), epoch = ctx.resources.Lifetime().CurrentEpoch(),
+    auto bake = [&resourceOps = core.ResourceOps(), &resources = resourceManager, target, lifetime,
+        pendingResult = std::weak_ptr(pending), epoch = resourceManager.Lifetime().CurrentEpoch(),
         retiredIrradiance = env->retiredSkyIrradiance, retiredPrefilter = env->retiredSkyPrefilter] {
         FBZZ_PROFILE_SCOPE("SkyLightBake::Convolution");
         (void)lifetime;
@@ -118,10 +119,10 @@ void ExecuteSkyLightBakePass(const RenderViewInputs& ctx)
         }
         result->recorded.store(true, std::memory_order_release);
     };
-    if (!RecordFrameTailOperation(ctx.commands, bake)) {
+    if (!RecordFrameTailOperation(core.Commands(), bake)) {
         // 単一スレッド実装はその場で完了させ、同じビューでこれまでどおり結果を使う。
         bake();
-        PublishCompletedBake(*env, ctx.resources);
+        PublishCompletedBake(*env, resourceManager);
     }
 }
 

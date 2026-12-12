@@ -1,11 +1,12 @@
 /// @file    AgentLintGraphicsPassInputsTests.mjs
-/// @brief   描画パスが入力全体 (RenderViewInputs)・旧ハンドル表・IRenderPass の直接継承へ戻らないための規則の検証。
+/// @brief   描画パスと Features の関数が入力全体 (RenderViewInputs)・旧ハンドル表・IRenderPass の直接継承へ戻らないための規則の検証。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-    CheckPassInputsTree, FindDirectRenderPasses, FindPassHandlesTypes, FindViewInputsCasts, FindViewInputsIncludes,
+    CheckPassInputsTree, FindDirectRenderPasses, FindFeaturesViewInputsReferences, FindPassHandlesTypes, FindViewInputsCasts,
+    FindViewInputsIncludes,
 } from '../../DevTools/AgentLint/graphicsPassInputs.mjs';
 import { LintContent } from '../../DevTools/AgentLint/lint.mjs';
 
@@ -25,8 +26,44 @@ test('headers and files outside the pass directories may include it', () => {
 });
 
 test('an allowlisted file may include it', () => {
-    assert.deepEqual(FindViewInputsIncludes('Projects/Graphics/src/Features/Geometry/Animation/BakedBoneReplay.cpp', INCLUDE), []);
     assert.deepEqual(FindViewInputsIncludes('Projects/Engine/src/Rendering/Passes/Geometry/SceneGeometryPasses.hpp', INCLUDE), []);
+    assert.deepEqual(FindViewInputsIncludes('Projects/Graphics/src/Features/Geometry/Animation/BakedBoneReplay.cpp', INCLUDE).map(v => v.line), [1],
+        '骨の再生 (ReplayBakedBones) は ViewCore を受ける形にしたので、許可表に無い');
+});
+
+const FEATURES_HELPER = 'Projects/Graphics/src/Features/Geometry/Lighting/ExampleCapture.cpp';
+const FEATURES_HEADER = 'Projects/Graphics/include/Graphics/Features/Geometry/Lighting/ExampleCapture.hpp';
+
+test('a Features function that takes the whole RenderViewInputs is reported', () => {
+    assert.deepEqual(FindFeaturesViewInputsReferences(FEATURES_HELPER, 'void Capture(const RenderViewInputs& ctx);\n').map(v => v.line), [1]);
+    assert.deepEqual(FindFeaturesViewInputsReferences(FEATURES_HEADER, 'FBZZ_GRAPHICS_API bool Prepare(RenderViewInputs &ctx, int x);\n').map(v => v.line), [1]);
+    assert.deepEqual(FindFeaturesViewInputsReferences(FEATURES_HELPER, 'void Capture(const fbzz::renderer::RenderViewInputs& ctx);\n').map(v => v.line), [1]);
+    assert.deepEqual(FindFeaturesViewInputsReferences(FEATURES_HELPER, 'struct Work {\n    const RenderViewInputs& ctx; ///< 入力。\n};\n').map(v => v.line), [2],
+        'メンバーの参照も入力全体への依存になる');
+});
+
+test('a declaration split over several lines is found on the line that names the whole input', () => {
+    const source = 'bool CaptureSurfaceView(\n    const RenderReflectionProbeInput& input,\n    const RenderViewInputs& context,\n    const Camera& camera);\n';
+    assert.deepEqual(FindFeaturesViewInputsReferences(FEATURES_HELPER, source).map(v => v.line), [3]);
+});
+
+test('parts, comments, rvalue references and files outside Features are not reported', () => {
+    assert.deepEqual(FindFeaturesViewInputsReferences(FEATURES_HELPER, 'void Capture(const GeometryDrawParts& parts, const ShadowSettings& shadow);\n'), []);
+    assert.deepEqual(FindFeaturesViewInputsReferences(FEATURES_HELPER, '// 入力全体 (const RenderViewInputs&) は受け取らない\n'), []);
+    assert.deepEqual(FindFeaturesViewInputsReferences(FEATURES_HELPER, 'void Take(RenderViewInputs&& moved);\n'), []);
+    assert.deepEqual(FindFeaturesViewInputsReferences('Projects/Graphics/include/Graphics/Frame/Passes/PartReader.hpp', 'explicit PartReader(const RenderViewInputs& ctx);\n'), []);
+    assert.deepEqual(FindFeaturesViewInputsReferences('Projects/Tests/Graphics/Auto/Example.cpp', 'void Run(const RenderViewInputs& ctx);\n'), []);
+});
+
+test('the assembly and RayTracing may take the whole input', () => {
+    const source = 'void Build(RenderViewInputs& ctx);\n';
+    assert.deepEqual(FindFeaturesViewInputsReferences('Projects/Graphics/src/Features/Pipeline/View/ViewPipeline.cpp', source), []);
+    assert.deepEqual(FindFeaturesViewInputsReferences('Projects/Graphics/include/Graphics/Features/Pipeline/View/IRenderExtension.hpp', source), []);
+    assert.deepEqual(FindFeaturesViewInputsReferences('Projects/Graphics/src/Features/Pipeline/RenderPipeline.cpp', source), []);
+    assert.deepEqual(FindFeaturesViewInputsReferences('Projects/Graphics/include/Graphics/Features/Pipeline/RenderPipeline.hpp', source), []);
+    assert.deepEqual(FindFeaturesViewInputsReferences('Projects/Graphics/src/Features/RayTracing/RayTracingPipeline.cpp', source), []);
+    assert.deepEqual(FindFeaturesViewInputsReferences('Projects/Graphics/src/Features/Pipeline/Geometry/GeometryPipeline.cpp', source).map(v => v.line), [1],
+        'Pipeline の下でも、組み立て (View) と RenderPipeline 以外は許可しない');
 });
 
 test('static_cast to RenderViewInputs is reported, a cast to a base part is not', () => {
@@ -53,12 +90,13 @@ test('a class that inherits IRenderPass directly is reported unless it is allowl
 
 test('lint reports the include, handle and direct inheritance rules as errors', () => {
     const header = '/// @file    ExamplePass.hpp\n/// @brief   例。\n/// @author  Hasegawa Jin\n/// @date    2026-12-07\n';
-    const source = `${header}#pragma once\n${INCLUDE}struct ExamplePassHandles {};\nclass ExamplePass final : public IRenderPass {};\n`;
+    const source = `${header}#pragma once\n${INCLUDE}struct ExamplePassHandles {};\nclass ExamplePass final : public IRenderPass {};\nvoid ExecuteExample(const RenderViewInputs& ctx);\n`;
     const findings = LintContent(GRAPHICS_PASS.replace('.cpp', '.hpp'), source);
     const pick = rule => findings.filter(finding => finding.rule === rule).map(({ severity, line }) => [severity, line]);
     assert.deepEqual(pick('pass-view-inputs-include'), [['error', 6]]);
     assert.deepEqual(pick('pass-handles-type'), [['error', 7]]);
     assert.deepEqual(pick('pass-direct-irenderpass'), [['error', 8]]);
+    assert.deepEqual(pick('features-view-inputs-param'), [['error', 9]]);
 });
 
 test('the source tree has no violations', () => {

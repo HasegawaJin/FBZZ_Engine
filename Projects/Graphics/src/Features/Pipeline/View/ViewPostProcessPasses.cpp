@@ -43,67 +43,11 @@
 #include <utility>
 namespace fbzz::renderer::view_pipeline_detail {
 
-namespace {
-
-/// @brief カスタム効果 1 つぶんのパスの、名前・入出力・追加で読む資源の指定。
-struct CustomColorPassSpec {
-    std::string_view name; ///< パス名。
-    std::string_view input; ///< 読む色の資源名。
-    std::string_view output; ///< 書く色の資源名。
-    bool readsObjectMask = false; ///< 物体マスクを読むか。
-    bool readsVelocity = false; ///< 速度の更新済み印を読むか。
-    bool chainsPostProcessInput = false; ///< LDR の鎖 (後段の入力) に繋ぐか。
-    bool usesScratch = false; ///< 中間の作業用ターゲット (CustomPostProcess0/1) を使う可能性があるか。HDR の効果は置き換えや縮小の指定で使う。
-    bool readsSceneDepth = false; ///< LDR 効果が HDR 描画先の深度を参照するか。
-};
-
-template<typename Execute>
-void AddCustomColorPass(RenderPipeline& pipeline, const CustomColorPassSpec& spec, Execute&& execute)
+void AddCustomHdrPasses(RenderPipeline& pipeline, std::string_view prefix, const std::vector<uint32_t>& indices)
 {
-    const auto [name, input, output, readsObjectMask, readsVelocity, chainsPostProcessInput, usesScratch, readsSceneDepth] = spec;
-    // カスタム効果 1 つぶんのパス (生のパス) を、読む資源と書く資源を指定して登録する。
-    // 物体マスクや速度を読む効果は、それらの生成が済んだあとに実行されるよう、読む資源として申告する。
-    using Usage = RenderResourceUsage;
-    std::vector<RenderResourceAccess> accesses;
-    accesses.reserve(7u);
-    accesses.push_back({std::string(input), Usage::Read});
-    if (readsSceneDepth) {
-        accesses.push_back({std::string(resname::HDR), Usage::Read});
-    }
-    if (readsObjectMask) {
-        accesses.push_back({std::string(resname::OBJECT_MASK), Usage::Read});
-    }
-    if (readsVelocity) {
-        // 速度の生成より後に走る段だけが、更新済みかどうかを読める。
-        accesses.push_back({BlackboardResourceName(bbkey::VELOCITY_WRITTEN.name), Usage::Read,
-            RenderResourceAccessPurpose::OPTIONAL_READ});
-    }
-    if (chainsPostProcessInput) {
-        // LDR の効果は、直前の結果を読んで、自分の結果を後段へ公開する。登録順に並ぶので、LDR の鎖と同じ順序になる。
-        accesses.push_back({BlackboardResourceName(bbkey::POST_PROCESS_INPUT.name), Usage::ReadWrite});
-        accesses.push_back({BlackboardResourceName(bbkey::FXAA_INPUT.name), Usage::Write});
-    }
-    if (usesScratch) {
-        // 作業用ターゲットは一時資源。使うと申告しないと、効果の途中でメモリを他へ譲ってしまう。
-        for (const auto scratch : resname::CUSTOM_POST_TARGETS) {
-            accesses.push_back({std::string(scratch), Usage::Write});
-        }
-    }
-    accesses.push_back({std::string(output), Usage::Write});
-    pipeline.AddRawPass(name, std::move(accesses), std::forward<Execute>(execute));
-}
-
-} // namespace
-
-void AddCustomHdrPasses(RenderPipeline& pipeline, const RenderViewInputs& context, std::string_view prefix,
-    const std::vector<uint32_t>& indices)
-{
-    // HDR (トーンマップ前) のカスタム効果を、設定の順にパスとして登録する。物体マスクを使う効果は、マスクの生成の後に実行される。
-    // オブジェクトマスクを使う段は、マスクの生成が終わってから HDR の効果を描く。
+    // HDR (トーンマップ前) のカスタム効果を、設定の順にパスとして登録する。物体マスクを使うビューでは、マスクの生成の後に実行される (パスの申告が決める)。
     for (size_t position = 0; position < indices.size(); ++position) {
-        const auto name = std::string(prefix) + std::to_string(position);
-        AddCustomColorPass(pipeline, {name, resname::HDR, resname::HDR, context.objectMaskEnabled, false, false, true},
-            [&context, effectIndex = indices[position]] { ExecuteCustomHdrPass(context, effectIndex); });
+        pipeline.AddPass<CustomHdrPass>(std::string(prefix) + std::to_string(position), indices[position]);
     }
 }
 
@@ -129,11 +73,11 @@ std::vector<CustomLdrEffect> CollectCustomLdrEffects(const RenderViewInputs& con
     return effects;
 }
 
-std::string_view AddCustomLdrPasses(RenderPipeline& pipeline, const RenderViewInputs& context,
-    const std::vector<CustomLdrEffect>& effects, std::string_view current, std::string_view output, bool hasNextEffect)
+std::string_view AddCustomLdrPasses(RenderPipeline& pipeline, const std::vector<CustomLdrEffect>& effects,
+    std::string_view current, std::string_view output, bool hasNextEffect)
 {
     // LDR のカスタム効果を、設定の順にパスとして登録する。中間の 2 枚の描画先を交互に使い、最後の効果だけ、チェーンの出力へ直接書く。
-    // 戻り値は、最後の効果の出力の名前 (次のパスの入力になる)。
+    // 戻り値は、最後の効果の出力の名前 (次のパスの入力になる)。何を読むか (物体マスク・速度・深度) はパスの申告が決める。
     // 残った効果だけで中間ターゲットを交互に使う。末尾の効果はチェーン終端へ直接描く。
     constexpr uint32_t OUTPUT_SLOT = static_cast<uint32_t>(resname::CUSTOM_POST_TARGETS.size());
     for (size_t position = 0; position < effects.size(); ++position) {
@@ -141,13 +85,7 @@ std::string_view AddCustomLdrPasses(RenderPipeline& pipeline, const RenderViewIn
         const bool writesOutput = position + 1u == effects.size() && !hasNextEffect;
         const auto outputSlot = writesOutput ? OUTPUT_SLOT : static_cast<uint32_t>(position % resname::CUSTOM_POST_TARGETS.size());
         const auto next = writesOutput ? output : resname::CUSTOM_POST_TARGETS[outputSlot];
-        CustomColorPassSpec spec{effect.name, current, next, context.objectMaskEnabled, true, true};
-        const auto& custom = context.settings.postProcess.customEffects[effect.index];
-        spec.readsSceneDepth = (custom.inputs & CUSTOM_PASS_INPUT_SCENE_DEPTH) != 0u;
-        AddCustomColorPass(pipeline, spec,
-            [&context, effectIndex = effect.index, outputSlot] {
-                ExecuteCustomPostProcessPass(context, effectIndex, outputSlot);
-            });
+        pipeline.AddPass<CustomPostProcessPass>(effect.name, effect.index, CustomPostProcessPass::Link{current, next, outputSlot});
         current = next;
     }
     return current;
@@ -197,7 +135,7 @@ void AddPostProcessPasses(RenderPipeline& pipeline, const RenderViewInputs& cont
     if (taaEnabled) {
         pipeline.AddPass<TaaPass>(velocityNeeded, phaseHistoryRegistered);
     }
-    current = AddCustomLdrPasses(pipeline, context, customEffects, current, output, outlineEnabled || fxaaEnabled);
+    current = AddCustomLdrPasses(pipeline, customEffects, current, output, outlineEnabled || fxaaEnabled);
     // 選択された物の輪郭 (アウトライン) は、FXAA の有無で出力先が変わる。
     if (outlineEnabled) {
         const std::string_view outlineOutput = fxaaEnabled ? resname::OUTLINE : output;
