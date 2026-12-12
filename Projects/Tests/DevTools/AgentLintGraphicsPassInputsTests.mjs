@@ -5,8 +5,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-    CheckPassInputsTree, FindDirectRenderPasses, FindFeaturesViewInputsReferences, FindPassHandlesTypes, FindViewInputsCasts,
-    FindViewInputsIncludes,
+    CheckPassInputsTree, FindDirectRenderPasses, FindFeaturesViewInputsReferences, FindPassHandlesTypes, FindRawPassRegistrations,
+    FindViewInputsCasts, FindViewInputsIncludes,
 } from '../../DevTools/AgentLint/graphicsPassInputs.mjs';
 import { LintContent } from '../../DevTools/AgentLint/lint.mjs';
 
@@ -88,15 +88,35 @@ test('a class that inherits IRenderPass directly is reported unless it is allowl
     assert.deepEqual(FindDirectRenderPasses(GRAPHICS_PASS, 'class ExamplePass final : public RenderPassWith<ExamplePass> {\n'), []);
 });
 
+test('a pass registered as a lambda is reported outside tests and the allowlist', () => {
+    const viewPasses = 'Projects/Graphics/src/Features/Pipeline/View/ViewPostProcessPasses.cpp';
+    assert.deepEqual(FindRawPassRegistrations(viewPasses, '        pipeline.AddRawPass("SelectionOutline", std::move(accesses),\n').map(v => v.line), [1],
+        '選択の輪郭は SelectionOutlinePass にしたので、ラムダでの登録は許さない');
+    assert.deepEqual(FindRawPassRegistrations(ENGINE_PASS, 'm_pipeline->AddRawPass(name, reads, writes, execute);\n').map(v => v.line), [1]);
+    assert.deepEqual(FindRawPassRegistrations(GRAPHICS_PASS, 'entries.push_back(std::make_unique<renderer::LambdaPass>(name, accesses, fn, true));\n').map(v => v.line), [1]);
+    assert.deepEqual(FindRawPassRegistrations(GRAPHICS_PASS, 'pipeline.AddPass<SelectionOutlinePass>(current, output);\n// AddRawPass(...) は使わない\n'), []);
+});
+
+test('tests, the LambdaPass definition and RayTracing may register lambdas', () => {
+    const source = 'pipeline.AddRawPass("Observer", {}, {"Output"}, [] {});\n';
+    assert.deepEqual(FindRawPassRegistrations('Projects/Tests/Graphics/Auto/Example.cpp', source), []);
+    assert.deepEqual(FindRawPassRegistrations('Projects/Graphics/src/Features/RayTracing/PathTracing/PathTracingPipeline.cpp', source), []);
+    assert.deepEqual(FindRawPassRegistrations('Projects/Graphics/include/Graphics/Features/Pipeline/RenderPipeline.hpp',
+        'm_entries.push_back(std::make_unique<LambdaPass>(name, std::move(accesses), fn, allowCulling));\n'), []);
+    assert.deepEqual(FindRawPassRegistrations('Projects/Graphics/src/Features/Pipeline/RenderPipeline.cpp', source).map(v => v.line), [1],
+        '定義のヘッダー以外の Pipeline は許可しない');
+});
+
 test('lint reports the include, handle and direct inheritance rules as errors', () => {
     const header = '/// @file    ExamplePass.hpp\n/// @brief   例。\n/// @author  Hasegawa Jin\n/// @date    2026-12-07\n';
-    const source = `${header}#pragma once\n${INCLUDE}struct ExamplePassHandles {};\nclass ExamplePass final : public IRenderPass {};\nvoid ExecuteExample(const RenderViewInputs& ctx);\n`;
+    const source = `${header}#pragma once\n${INCLUDE}struct ExamplePassHandles {};\nclass ExamplePass final : public IRenderPass {};\nvoid ExecuteExample(const RenderViewInputs& ctx);\ninline void Register(RenderPipeline& pipeline) { pipeline.AddRawPass("Example", {}, {}, [] {}); }\n`;
     const findings = LintContent(GRAPHICS_PASS.replace('.cpp', '.hpp'), source);
     const pick = rule => findings.filter(finding => finding.rule === rule).map(({ severity, line }) => [severity, line]);
     assert.deepEqual(pick('pass-view-inputs-include'), [['error', 6]]);
     assert.deepEqual(pick('pass-handles-type'), [['error', 7]]);
     assert.deepEqual(pick('pass-direct-irenderpass'), [['error', 8]]);
     assert.deepEqual(pick('features-view-inputs-param'), [['error', 9]]);
+    assert.deepEqual(pick('raw-pass-registration'), [['error', 10]]);
 });
 
 test('the source tree has no violations', () => {

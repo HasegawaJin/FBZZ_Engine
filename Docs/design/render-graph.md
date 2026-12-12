@@ -68,7 +68,7 @@ DX12 の `DX12StateTracker` がリソースごとの状態を追跡する。束�
 #### ビューをまたぐヒープの共有
 
 ヒープは 2 種類ある (`RenderGraphHeapLayout::shared`)。
-- **共有ヒープ**: Game View・Scene View・撮影など、同じグラフィックスキューへ順に提出されるビューが 1 組を使い回す。持ち主はビューではなく `TransientHeapPool` (`ResourceManager` ごとに 1 つ)。各ビューの計画が「自分の必要量」を申告し、ヒープの大きさは全ビューの必要量の最大。最大が変わったときだけ作り直し (前のヒープは GPU が使い終わるまで遅延解放)、そのヒープへ置いた各ビューの実体は、次の `TransientResources::Realize` が epoch の違いで気づいて置き直す。ビューの再計画 (`TransientResources::Reconcile` の置き直し) では申告者の番号を持ち続けて必要量だけを置き換えるので、ビューが 1 つだけでも、必要量の最大が変わらない再計画で共有ヒープは作り直されない。申告を取り下げるのは `TransientResources::Release` (ビューの破棄・解像度の変更) だけで、最後の申告者が去ると共有ヒープも返す。
+- **共有ヒープ**: Game View・Scene View・撮影など、同じグラフィックスキューへ順に提出されるビューが 1 組を使い回す。持ち主はビューではなく `TransientHeapPool` (`ResourceManager` ごとに 1 つ)。各ビューの計画が「自分の必要量」を申告し、ヒープの大きさは全ビューの必要量の最大。最大が変わったときだけ作り直し (前のヒープは GPU が使い終わるまで遅延解放)、そのヒープへ置いた各ビューの実体は、次の `TransientResources::Realize` が epoch の違いで気づいて置き直す。ビューの再計画 (`TransientResources::Reconcile` の置き直し) と解像度の変更 (`RenderPipeline::ReleaseForResize` → `TransientResources::ReleasePlacement`。パイプラインは作り直さずに持ち続ける) では、申告者の番号を持ち続けて必要量だけを置き換えるので、ビューが 1 つだけでも、必要量の最大が変わらなければ共有ヒープは作り直されない。申告を取り下げるのはビューの破棄 (`RenderPipeline::ReleaseViewResources` → `TransientResources::Release`) だけで、最後の申告者が去ると共有ヒープも返す。
 - **専用ヒープ**: `allowAliasing=false` の資源だけ。そのビューだけが使い、他の資源ともビューとも領域を共有しない。
 
 各ビューの配置は位置 0 から詰め、フレーム全体で寿命を解析し直すことはしない。ビューの境目では、共有ヒープの資源が最初の使用の前に毎フレーム aliasing barrier (と Discard) で活性化され、前のビューの資源から切り替わる。
@@ -83,16 +83,17 @@ GBuffer はグラフの外 (デバッグ表示・レイ反射・パストレー�
 
 `SchedulePolicy::MinimizeLifetimes` は同時生存数を減らす方向へ実行順を寄せるので、ヒープの最大使用量を下げる。
 
-### `LambdaPass` の全廃
+### `LambdaPass` の扱い
 
-**到達不可能なので目指さない。**
-選択輪郭の登録では、ホストから渡された `std::function` をラムダ経路へ渡す。ユーザーシェーダーの効果は、効果ごとの名前と添字をコンストラクター引数に持つ型付きパス (`CustomHdrPass`・`CustomPostProcessPass`、2026-12-12) にした。
+**描画パスの登録には使わない。** 名前や読み書きの先が実行時に決まるパスも、コンストラクター引数を持つ型付きパスで書ける。
+ユーザーシェーダーの効果は効果ごとの名前と添字を持つ `CustomHdrPass`・`CustomPostProcessPass`、選択の輪郭はチェーンの中の読む先・書く先を持つ `SelectionOutlinePass` にした (どちらも 2026-12-12)。
 Composite や FXAA などの型付きパスには、組み立て時に確定したリソース名を渡し、`Setup()` で申告する。
 LDR チェーンは、上書きで無効になった効果を外したあとに中継先と最終の書き手を決める。
 
-`LambdaPass` は移行中の足場ではなく **恒久的な第 2 の登録形式**。
+`LambdaPass` (`RenderPipeline::AddRawPass`) が残るのは、テストの観測用のパスと、移行待ちの RayTracing だけ。
+それ以外の場所でラムダ登録を書くと AgentLint の `raw-pass-registration` が ERROR にする (許可表は `Projects/DevTools/AgentLint/graphicsPassInputs.mjs`)。
 
-ただしエンジン自身のパスは型付き（`IRenderPass`）にする。理由は美意識ではない:
+型付きにする理由は美意識ではない:
 
 > ラムダで登録すると申告が `RenderSystem.cpp` に残り、本体のあるファイルから
 > 200 行以上離れる。本体が新しいテクスチャを読み始めても申告を直す場所が視界に入らない。

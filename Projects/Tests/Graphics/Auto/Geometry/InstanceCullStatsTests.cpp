@@ -1,5 +1,5 @@
 /// @file    InstanceCullStatsTests.cpp
-/// @brief   配置物のカリング統計を偽の描画器で検証する。GPU で判定したセットは Stats を要求したときだけ CPU で数え、間接描画の三角形数を配置の総数で掛けない。
+/// @brief   配置物と通常メッシュの GPU 束のカリング統計を偽の描画器で検証する。GPU で判定した描画は Stats を要求したときだけ CPU で数え、間接描画の三角形数を候補の総数で掛けない。
 /// @author  Hasegawa Jin
 /// @date    2026-12-12
 #include <TestKit/TestKit.hpp>
@@ -11,9 +11,12 @@
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
+#include <Graphics/Frame/Visibility/InstanceBatch.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Graphics/RHI/Geometry/RenderInstanceInput.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Math/Geometry/Frustum.hpp>
+#include <Math/LinearAlgebra/Matrix4.hpp>
 #include <array>
 #include <cstdint>
 #include <cstring>
@@ -120,7 +123,6 @@ protected:
     r::RenderViewResources m_viewResources; ///< ビューごとの資源 (定数バッファの置き場)。
     r::Camera m_camera; ///< 原点を正面から見る正射影のカメラ。映る範囲は x, y とも -5..5。
 
-private:
     /// @brief 標準 PBR・アルファクリップ (G-buffer へ描ける標準の材質) を持つ、三角形 2 枚の四角形の部品を作る。
     r::RenderMeshItem QuadMesh()
     {
@@ -241,6 +243,66 @@ TEST_F(InstanceCullStatsTest, MissingCullingFrustumDoesNotFrustumCullPlacements)
         EXPECT_EQ(outputs.statsTotalObjects, 100);
         EXPECT_EQ(outputs.statsFrustumCulled, 0);
         EXPECT_EQ(outputs.statsTriangleCount, 100 * QUAD_TRIANGLES);
+    }
+}
+
+/// @brief 通常のメッシュの束 (InstanceBatcher) を GPU で視錐台の外を省く間接描画で出すときも、三角形数を束の候補の数で掛けない。
+/// @note Stats を要求すると、束の境界球を GPU と同じ判定で数えた個数で数え、要求しないフレームは GPU-sized draws に数える (配置物と同じ規則)。
+TEST_F(InstanceCullStatsTest, GpuStaticMeshBatchCountsTrianglesFromTheEstimate)
+{
+    const auto mesh = QuadMesh();
+    const auto baseShader = m_resources.Shaders().Load("InstanceCullStatsBatch.hlsl");
+    const auto instancedShader = m_resources.Shaders().Load("InstanceCullStatsBatch.Instanced.hlsl");
+    constexpr uint32_t INSIDE = 60;
+    constexpr uint32_t OUTSIDE = 40;
+
+    for (const bool requested : {false, true}) {
+        SCOPED_TRACE(requested);
+        m_resources.Lifetime().AdvanceFrame();
+        r::RenderViewInputs context{{}, {m_device, m_resources, m_camera, m_settings, {}, UINT32_MAX}};
+        context.viewResources = &m_viewResources;
+        context.width = 128;
+        context.height = 128;
+        context.frustumCullingEnabled = true;
+        context.cullingStatsRequested = requested;
+        context.cullingView = r::MakeRenderCullingView(m_camera, nullptr, 0.0f, 0.0f);
+        ASSERT_TRUE(context.cullingView.frustum.has_value());
+        const math::Frustum frustum = *context.cullingView.frustum;
+        const r::GeometryDrawParts parts{r::PartReader{context}};
+
+        // 同じメッシュ・同じシェーダーの描画を 100 個積む。60 個は画面の中央、40 個は錐台の外 (x = 1000) に置く。束が 64 個以上なので GPU の選別の経路に入る。
+        r::RenderPassOutputs outputs;
+        r::InstanceBatcher batcher(parts.visibility, outputs, baseShader, instancedShader, false, &frustum);
+        r::DrawCall draw;
+        draw.shader = baseShader;
+        draw.vertexBuffer = mesh.Geometry().vertexBuffer;
+        draw.indexBuffer = mesh.Geometry().indexBuffer;
+        draw.vertexCount = QUAD_VERTICES;
+        draw.indexCount = QUAD_TRIANGLES * 3;
+        for (uint32_t index = 0; index < INSIDE + OUTSIDE; ++index) {
+            const bool visible = index < INSIDE;
+            const float x = visible ? static_cast<float>(index % 8) - 3.5f : 1000.0f;
+            const float y = static_cast<float>(index / 8 % 8) - 3.5f;
+            r::PerObjectCB object{};
+            object.world = math::Matrix4::Identity();
+            object.worldInvTranspose = math::Matrix4::Identity();
+            batcher.Add(draw, object, {x, y, 0.0f, 0.2f});
+        }
+        batcher.Flush();
+
+        // CPU で錐台の外を外してから束ねる経路 (statsInstancedBatches が増える) ではなく、GPU の選別の経路に入ったこと。
+        EXPECT_EQ(outputs.statsInstancedBatches, 0);
+        EXPECT_EQ(outputs.statsDrawCalls, 1);
+        if (requested) {
+            EXPECT_EQ(outputs.statsGpuDeterminedDrawCalls, 0);
+            EXPECT_EQ(outputs.statsTriangleCount, static_cast<int>(INSIDE) * QUAD_TRIANGLES);
+            EXPECT_EQ(outputs.statsVertexCount, static_cast<int>(INSIDE) * QUAD_VERTICES);
+        } else {
+            // 以前は束の候補の数 (100) × 2 = 200 を足していた。個数を CPU が知らないので足さない。
+            EXPECT_EQ(outputs.statsGpuDeterminedDrawCalls, 1);
+            EXPECT_EQ(outputs.statsTriangleCount, 0);
+            EXPECT_EQ(outputs.statsVertexCount, 0);
+        }
     }
 }
 } // namespace fbzz::tests

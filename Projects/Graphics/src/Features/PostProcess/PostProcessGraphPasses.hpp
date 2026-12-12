@@ -4,7 +4,9 @@
 /// @date    2026-11-28
 #pragma once
 #include <Graphics/Api.hpp>
+#include <Graphics/Features/Geometry/OutlineMaskResources.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
+#include <Graphics/Frame/View/Settings/SelectionSettings.hpp>
 #include <Graphics/Frame/Passes/IRenderPass.hpp>
 #include <Graphics/Frame/Passes/RenderPassWith.hpp>
 #include <Graphics/Frame/View/RenderPassNames.hpp>
@@ -232,5 +234,35 @@ private:
     uint32_t m_outputSlot; ///< 作業用の番号。作業用の数以上ならチェーンの出力先。
 };
 FBZZ_DECLARE_PASS_WITH(CustomPostProcessPass, FBZZ_GRAPHICS_API);
+
+/// @brief エディターで選択された物の輪郭を、選択マスクから描いて LDR のチェーンへ合成する。
+/// @note Plan を持たない。申告がパス自身の引数 (読む・書く論理名) を読み、TAA・カスタム効果・FXAA の有無で、同じ位置・同じ名前のまま読む先と書く先が変わる。
+/// @note       計画の省略の鍵 (型・名前・Plan の部品の中身) にパスの引数は入らないので、Plan を持つと古い申告を使い回しうる。計画は省かず毎フレーム Setup を呼ぶ。
+/// @note 登録する側 (AddPostProcessPasses) が、輪郭を描くビュー (selectionOutlineEnabled) で、ホストが選択マスクを描くときだけ載せる。
+class SelectionOutlinePass final : public RenderPassWith<SelectionOutlinePass> {
+public:
+    /// @brief 記録 (Run) が読む部品。
+    struct Inputs {
+        const ViewCore& core; ///< 描画の記録・資源の更新・申告済みの資源 (直前の結果が無いときの LDR・HDR の深度)。
+        const RenderViewLayout& layout; ///< 内部解像度と出力の解像度 (輪郭の太さを出力の画素で揃える)。
+        const SelectionSettings& selection; ///< 輪郭の色と太さ。
+        const CommonRenderResources& common; ///< 全画面描画のパイプライン状態。
+        const PostProcessResources& postProcessResources; ///< ポストプロセス定数バッファ。
+        const OutlineMaskResources& outline; ///< 輪郭のシェーダーと定数バッファ。
+    };
+
+    /// @param[in] input チェーンで一つ前の描画結果の論理名 (LDR かカスタム効果の出力)。
+    /// @param[in] output 輪郭を合成した色を書く論理名。FXAA が続くなら中継 (Outline)、続かなければチェーンの出力。
+    SelectionOutlinePass(std::string_view input, std::string_view output) : m_input(input), m_output(output) {}
+
+    std::string_view Name() const override { return "SelectionOutline"; }
+    void Setup(PassBuilder& builder) const;
+    void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
+
+private:
+    std::string m_input; ///< 読む色の論理名。
+    std::string m_output; ///< 書く色の論理名。
+};
+FBZZ_DECLARE_PASS_WITH(SelectionOutlinePass, FBZZ_GRAPHICS_API);
 
 } // namespace fbzz::renderer

@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 /// @note パスは読む部品を Plan / Inputs に型で書く (RenderPassWith)。ctx 全体を受け取る書き方へ戻ると、「パスが何を読むか」が型に出ず、計画の省略も正しく働かない。
-/// @note lint.mjs の規則 `pass-view-inputs-include` / `pass-view-inputs-cast` / `pass-handles-type` / `pass-direct-irenderpass` / `features-view-inputs-param` と、全ファイルを走査する CTest (GraphicsPassInputs) が同じ関数を使う。
+/// @note lint.mjs の規則 `pass-view-inputs-include` / `pass-view-inputs-cast` / `pass-handles-type` / `pass-direct-irenderpass` / `features-view-inputs-param` / `raw-pass-registration` と、全ファイルを走査する CTest (GraphicsPassInputs) が同じ関数を使う。
 /// @note 直接実行すると全ファイルを検査し、違反があれば一覧を出して終了コード 1 を返す。
 /// @see Docs/design/graphics-library.md パスの書き方 (RenderPassWith)
 
@@ -53,10 +53,21 @@ const FEATURES_VIEW_INPUTS_ALLOWED = [
     { prefix: 'Projects/Graphics/include/Graphics/Features/RayTracing/', reason: '開発保留中のレイトレーシングの宣言。段 6 で部品へ移す。' },
 ];
 
+/**
+ * @brief ラムダの登録 (AddRawPass・LambdaPass の生成) を書いてよい場所。理由を必ず書く。
+ * @note 描画パスは RenderPassWith で書き、申告を本体の隣 (Setup) に置く。ラムダで登録すると申告が登録側に残り、本体と離れる。
+ * @note テスト (Projects/Tests/) は観測用のパスを手早く足すために使ってよいので、規則の対象外。
+ */
+const RAW_PASS_ALLOWED = [
+    { prefix: 'Projects/Graphics/include/Graphics/Features/Pipeline/RenderPipeline.hpp', reason: 'LambdaPass と AddRawPass の定義そのもの (テストと移行待ちの RayTracing が使う)。' },
+    { prefix: 'Projects/Graphics/src/Features/RayTracing/', reason: '開発保留中のレイトレーシング (パストレースの色と解決、BLAS・TLAS の構築)。段 6 で型付きのパスへ移し、移したらこの行を消す。' },
+];
+
 const INCLUDE_PATTERN = /^[ \t]*#[ \t]*include[ \t]+[<"]([^>"]*RenderViewInputs\.hpp)[>"]/;
 const VIEW_INPUTS_REFERENCE_PATTERN = /\bRenderViewInputs\s*&(?!&)/;
 const VIEW_INPUTS_CAST_PATTERN = /static_cast\s*<\s*(?:const\s+)?(?:\w+::)*RenderViewInputs\s*&?\s*>/;
 const PASS_HANDLES_TYPE_PATTERN = /\b(?:struct|class)\s+(?:FBZZ_\w+\s+)?\w*PassHandles\b/;
+const RAW_PASS_PATTERN = /(?:\.|->)\s*AddRawPass\s*\(|make_unique\s*<\s*(?:\w+::)*LambdaPass\b/;
 const DIRECT_IRENDERPASS_PATTERN = /\b(?:class|struct)\s+(?:FBZZ_\w+\s+)?(\w+)\s+(?:final\s+)?:\s*(?:public\s+)?(?:\w+::)*IRenderPass\b(?!\w)/;
 
 /** @return リポジトリ相対パスが、コードの規則の対象 (.hpp / .cpp など) か。 */
@@ -127,6 +138,18 @@ export function FindDirectRenderPasses(repoPath, source) {
     });
 }
 
+/**
+ * @brief パスをラムダで登録している行 (AddRawPass の呼び出し・LambdaPass の生成) を返す。
+ * @param[in] repoPath ファイルのリポジトリ相対パス (区切りは /)。
+ * @param[in] source ファイルの中身。
+ * @return {{line:number, text:string}[]} 違反した行。テスト・Projects の外・許可表の場所・コメントだけの行は空。
+ */
+export function FindRawPassRegistrations(repoPath, source) {
+    if (!IsSource(repoPath) || !repoPath.startsWith('Projects/') || repoPath.startsWith('Projects/Tests/')) return [];
+    if (RAW_PASS_ALLOWED.some(({ prefix }) => repoPath.startsWith(prefix))) return [];
+    return MatchLines(source, (text) => RAW_PASS_PATTERN.test(StripLineComment(text)));
+}
+
 /** @return 指摘 1 件 (severity / rule / line / message / key)。key は行番号を含めない (行がずれても同じ指摘と見なすため)。 */
 function Finding(severity, rule, violation, message) {
     return { severity, rule, line: violation.line, message, key: `${rule}|${violation.text.replace(/\s+/g, ' ')}` };
@@ -154,6 +177,10 @@ export function LintGraphicsPassInputs(repoPath, source) {
     for (const v of FindDirectRenderPasses(repoPath, source)) {
         findings.push(Finding('error', 'pass-direct-irenderpass', v,
             `${v.name} inherits IRenderPass directly. Write new passes with RenderPassWith<Self> (Plan / Inputs). If it truly cannot move, add it to DIRECT_IRENDERPASS_ALLOWED in graphicsPassInputs.mjs with the reason`));
+    }
+    for (const v of FindRawPassRegistrations(repoPath, source)) {
+        findings.push(Finding('error', 'raw-pass-registration', v,
+            'Do not register a pass as a lambda (AddRawPass / LambdaPass). Write it as RenderPassWith<Self> so the declaration (Setup) sits next to the body; pass names and resource names that change per view can be constructor arguments (see SelectionOutlinePass). Tests may use AddRawPass'));
     }
     return findings;
 }

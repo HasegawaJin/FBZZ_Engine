@@ -88,31 +88,6 @@ public:
         }
     }
 
-    /// @brief 動的な名前と資源宣言を使う拡張パスを登録する。
-    /// @param[in] name グラフ上のパス名。
-    /// @param[in] accesses 読み書きする資源の宣言。
-    /// @param[in] execute 描画を記録する呼び出し可能オブジェクト。
-    /// @param[in] allowCulling false なら出力に届かなくてもカリングしない。
-    template<typename Fn>
-    void AddRawPass(std::string_view name, std::vector<renderer::RenderResourceAccess> accesses,
-                    Fn&& execute, bool allowCulling = true)
-    {
-        m_pipeline.AddRawPass(name, std::move(accesses), std::forward<Fn>(execute), allowCulling);
-    }
-
-    /// @brief 読む資源名と書く資源名の一覧で申告する形の AddRawPass。
-    /// @param[in] name グラフ上のパス名。
-    /// @param[in] reads 読む資源名。
-    /// @param[in] writes 書く資源名。
-    /// @param[in] execute 描画を記録する呼び出し可能オブジェクト。
-    /// @param[in] allowCulling false なら出力に届かなくてもカリングしない。
-    template<typename Fn>
-    void AddRawPass(std::string_view name, std::initializer_list<std::string_view> reads,
-                    std::initializer_list<std::string_view> writes, Fn&& execute, bool allowCulling = true)
-    {
-        m_pipeline.AddRawPass(name, reads, writes, std::forward<Fn>(execute), allowCulling);
-    }
-
 private:
     renderer::RenderPipeline& m_pipeline; ///< ビューの永続パイプライン。登録したパスのみスコープ終了時に破棄する。
     const RenderViewInputs& m_context; ///< このビューでスクリプトと描画パスが参照する文脈。

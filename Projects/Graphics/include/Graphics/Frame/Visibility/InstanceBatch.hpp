@@ -14,6 +14,8 @@
 #include <Graphics/Frame/Constants/ObjectConstantsCB.hpp>
 #include <Graphics/Frame/Constants/TerrainConstantsCB.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
+#include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace fbzz::renderer {
@@ -96,6 +98,11 @@ private:
     /// @brief 変形メッシュの束を GPU 視錐台カリング付きで出す。変形後の頂点バッファが使える状態で、描画を積めたら true。
     [[nodiscard]] bool TrySubmitGpuDeformed(const std::vector<PerObjectCB>& pending, const std::vector<math::Vector4>& bounds,
         const std::vector<ResourceHandle<BufferTag>>& vertices);
+    /// @brief GPU で視錐台の外を省く束のうち、GPU が描く個数を CPU で見積もる。統計 (三角形数・頂点数) のためだけに使う。
+    /// @param[in] bounds 束の各インスタンスのワールド空間の境界球。
+    /// @return Stats を要求したカメラ視点の束なら、m_gpuFrustum と交わる個数。影の束と、Stats を要求していないフレームは nullopt (数え直さない)。
+    /// @see Docs/design/view-culling.md §10・§11
+    [[nodiscard]] std::optional<uint32_t> EstimateGpuVisibleInstances(const std::vector<math::Vector4>& bounds) const;
     /// @brief b1 を更新する。直前に載せた内容と同じなら何もしない。
     FBZZ_GRAPHICS_API void BindObjectConstants(renderer::DrawCall& call, const PerObjectCB& object);
 

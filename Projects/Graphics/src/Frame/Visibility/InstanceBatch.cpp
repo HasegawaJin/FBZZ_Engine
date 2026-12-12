@@ -347,7 +347,8 @@ bool InstanceBatcher::TrySubmitGpuStatic(const std::vector<PerObjectCB>& pending
         return false;
     }
     // SubmitStatic が描画を積み終えているので、ここでは統計 (描画数・三角形数) だけを加算する。
-    AccumulateDrawStats(m_out, m_shadow, gpuCall);
+    // gpuCall.instanceCount は GPU が書く個数の上限 (束の候補の数) なので掛けない。見積もった個数があればその個数で数える。
+    AccumulateGpuSizedDrawStats(m_out, m_shadow, gpuCall, EstimateGpuVisibleInstances(bounds));
     return true;
 }
 
@@ -371,8 +372,26 @@ bool InstanceBatcher::TrySubmitGpuDeformed(const std::vector<PerObjectCB>& pendi
     if (!m_view.core.Resources().Lifetime().AcquireOwnedSystem<InstanceBatchGpu>().instanceCulling.SubmitDeformed(m_view.core.Commands(), m_view.core.Info(), m_view.core.Resources(), {*m_gpuFrustum, instances, bounds}, call)) {
         return false;
     }
-    AccumulateDrawStats(m_out, m_shadow, call);
+    // 静的メッシュの束と同じく、GPU が決める個数の上限では掛けず、見積もった個数で数える。
+    AccumulateGpuSizedDrawStats(m_out, m_shadow, call, EstimateGpuVisibleInstances(bounds));
     return true;
+}
+
+std::optional<uint32_t> InstanceBatcher::EstimateGpuVisibleInstances(const std::vector<math::Vector4>& bounds) const
+{
+    // GPU が視錐台で選別した個数は、CPU へ読み戻さない (待ちが生じるため)。三角形数を数えるには個数の見積もりが要る。
+    // Stats を表示しているフレームだけ、GPU の選別 (GpuDeformedInstanceCull.cs.hlsl の 6 平面と球の判定) と同じ判定で数え直す。
+    // 影は配置物の影の間接描画と同じく見積もらない。見積もらない描画は三角形数へ足さず、GPU-sized draws として数える (AccumulateGpuSizedDrawStats)。
+    if (m_shadow || !m_view.culling.cullingStatsRequested) {
+        return std::nullopt;
+    }
+    uint32_t visible = 0;
+    for (const auto& sphere : bounds) {
+        if (m_gpuFrustum->IntersectsSphere({sphere.x, sphere.y, sphere.z}, sphere.w)) {
+            ++visible;
+        }
+    }
+    return visible;
 }
 
 void InstanceBatcher::Flush()

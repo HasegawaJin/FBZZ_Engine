@@ -1309,7 +1309,8 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphWritesOutputWhenTheFinalEffectIsOverr
             options.customPostProcessIndices.push_back(0);
         }
         r::ViewPipelineExtensions extensions;
-        extensions.selectionOutline = [](r::PassResources&) {};
+        // 選択マスクを描くホストとして振る舞う (輪郭はマスクを描くホストのときだけ載る)。マスクのパス自体は登録しない。
+        extensions.selectionMask = [] {};
         r::BuildViewPipeline(view.pipeline, context, view, shared, options, extensions);
 
         Begin();

@@ -43,8 +43,7 @@ struct ViewPipelineExtensions {
     std::function<void()> setup; ///< 描画パス構築時にホスト側の設定を登録するフック。
     std::function<void(UserRenderPassInjectionPoint)> userPasses; ///< 指定した挿入位置にユーザーパスを登録するフック。
     std::function<void()> depthDebug; ///< 深度診断表示のパスを登録するフック。
-    std::function<void()> selectionMask; ///< 選択された物体のマスク描画を登録するフック。
-    std::function<void(PassResources&)> selectionOutline; ///< 選択マスクから輪郭線を合成する処理のフック。
+    std::function<void()> selectionMask; ///< 選択された物体のマスク描画を登録するフック。無ければ選択マスクも輪郭 (SelectionOutlinePass) も描かない。
     std::function<void(const char*)> overlayDebug; ///< 指定した描画段階に重ねる診断表示のフック。
     std::function<void()> ui; ///< ビューに重ねる UI の描画を登録するフック。
     /// @note 登録された拡張の一覧。呼び出しの間だけ借用し、保持しない。空なら拡張が足す処理は何も走らない。

@@ -126,7 +126,8 @@ void AddPostProcessPasses(RenderPipeline& pipeline, const RenderViewInputs& cont
     // 後段のどれが有効かを調べ、合成の出力先 (LDR の中継か、最終出力か) を決める。
     const auto customEffects = CollectCustomLdrEffects(context, options.customPostProcessIndices);
     const bool fxaaEnabled = settings.postProcess.fxaaEnabled && settings.IsPassEnabled("FXAA");
-    const bool outlineEnabled = context.selectionOutlineEnabled && extensions.selectionOutline
+    // 選択の輪郭は、ホストが描く選択マスクを読む。マスクを描くホスト (selectionMask のフックがある) のときだけ載せる。
+    const bool outlineEnabled = context.selectionOutlineEnabled && extensions.selectionMask
         && settings.IsPassEnabled("SelectionOutline");
     const bool needsLdr = taaEnabled || !customEffects.empty() || outlineEnabled || fxaaEnabled;
     std::string_view current = needsLdr ? resname::LDR : output;
@@ -140,15 +141,7 @@ void AddPostProcessPasses(RenderPipeline& pipeline, const RenderViewInputs& cont
     if (outlineEnabled) {
         const std::string_view outlineOutput = fxaaEnabled ? resname::OUTLINE : output;
         // 輪郭は直前の結果を読み (FXAA の入力へ書く)、チェーンの鎖の一員として登録順に並ぶ。
-        pipeline.AddRawPass("SelectionOutline", std::vector<RenderResourceAccess>{
-                {std::string(current), RenderResourceUsage::Read},
-                {std::string(resname::SELECTION_MASK), RenderResourceUsage::Read},
-                {std::string(resname::HDR), RenderResourceUsage::Read},
-                {BlackboardResourceName(bbkey::POST_PROCESS_INPUT.name), RenderResourceUsage::Read,
-                    RenderResourceAccessPurpose::OPTIONAL_READ},
-                {BlackboardResourceName(bbkey::FXAA_INPUT.name), RenderResourceUsage::Write},
-                {std::string(outlineOutput), RenderResourceUsage::Write}},
-            extensions.selectionOutline);
+        pipeline.AddPass<SelectionOutlinePass>(current, outlineOutput);
         current = outlineOutput;
     }
 

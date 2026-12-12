@@ -38,6 +38,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <utility>
 
 namespace fbzz::renderer {
 namespace {
@@ -115,22 +116,20 @@ struct ResizeSurvivors {
 };
 
 /// 画面サイズに依存する、ビューが所有する描画先 (GBuffer・遮蔽深度・アップスケール元) を、有効なものだけ解放する。IsValid は「まだ作られている」の確認。
-/// HDR・LDR・マスク・ブルーム・AO などの中間資源はレンダーグラフが所有するので、ここには無い (pipeline.ReleaseViewResources が返す)。
+/// HDR・LDR・マスク・ブルーム・AO などの中間資源はレンダーグラフが所有するので、ここには無い (pipeline.ReleaseViewResources・ReleaseForResize が返す)。
 void ReleaseScreenSizedTargets(RenderViewResources& targets, renderer::ResourceManager& resources)
 {
     ReleaseIfValid(resources, targets.gbuffer, targets.upscaleSrc);
     targets.occluderDepth.Release(resources);
 }
 
-/// @note Resize 前のネイティブリソースを ResourceManager から確実に解放する。
-void ReleaseRenderViewResources(RenderViewResources& targets, renderer::ResourceManager& resources)
+/// @note Resize 前・ビューの破棄の前のネイティブリソースを ResourceManager から確実に解放する。
+/// @pre 描画グラフ (targets.pipeline) の資源は、呼び出し側が先に返していること (破棄なら ReleaseViewResources、解像度の変更なら ReleaseForResize)。
+void ResetViewTargets(RenderViewResources& targets, renderer::ResourceManager& resources)
 {
-    // ビューが持つ描画資源 (描画先テクスチャ・計算用バッファなど) をすべて GPU から解放して、ビューの状態を初期値に戻す。
+    // ビューが持つ描画資源 (描画先テクスチャ・計算用バッファなど) をすべて GPU から解放して、ビューの状態を初期値に戻す。パイプラインも初期値に戻る。
     // 呼ばれる時期: 画面サイズが変わって作り直すとき、またはビューを破棄するとき。
     // 例外: 画面サイズに依存しない資源 (露出の順応、フロクセル霧の体積、前フレームの行列、定数バッファ) は、作り直すと見た目が乱れるので、いったん退避して戻す。
-    // transient RT も同じ Viewport 寿命に属するため、固定 RT より先に明示解放する。
-    // 描画グラフが持つ資源 (一時的な描画先を含む) を先に返す。
-    targets.pipeline.ReleaseViewResources(resources);
     targets.staticShadowAtlas.Release(resources);
     targets.staticPunctualShadowAtlas.Release(resources);
     targets.staticPunctualShadowReady = 0;
@@ -189,7 +188,12 @@ void RecreateScreenSizedTargets(RenderViewResources& view, renderer::ResourceMan
     uint32_t curW, uint32_t curH, bool needsStencil)
 {
     // いったん古い描画先をすべて返して、新しいサイズへ切り替える。
-    ReleaseRenderViewResources(view, resources);
+    // 描画グラフ (パイプライン) は捨てずに持ち続ける。一時資源の実体だけを先に返し、共有ヒープの申告は残す。
+    // 次の計画が新しい必要量で申告を置き換えるので、ビューが 1 つだけでも、必要量の最大が変わらなければ共有ヒープは作り直されない。
+    view.pipeline.ReleaseForResize(resources);
+    RenderPipeline pipeline = std::move(view.pipeline);
+    ResetViewTargets(view, resources);
+    view.pipeline = std::move(pipeline);
     // HDR のステンシルは、ここで決めた状態から始める。
     view.hdrStencil = needsStencil;
     view.width = curW;
@@ -426,7 +430,9 @@ void RenderResources::ReleaseView(uint32_t key)
     auto& view = found->second;
     view.output = {};
     ResourceManager& resources = Manager();
-    ReleaseRenderViewResources(view, resources);
+    // ビューの破棄。描画グラフの資源を先に返し、共有ヒープの申告も取り下げる (最後の申告者なら共有ヒープも返される)。
+    view.pipeline.ReleaseViewResources(resources);
+    ResetViewTargets(view, resources);
     resources.Release(view.advancedGraphicsCB);
     resources.Release(view.gbufferMaterialCB);
     resources.Release(view.exposureHistogram);

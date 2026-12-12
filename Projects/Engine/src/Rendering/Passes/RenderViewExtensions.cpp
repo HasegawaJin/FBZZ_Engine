@@ -44,9 +44,6 @@ renderer::ViewPipelineExtensions MakeViewPipelineExtensions(
 {
     renderer::ViewPipelineExtensions extensions;
     extensions.selectionMask = [&pipeline] { pipeline.AddPass<SelectionMaskPass>(); };
-    extensions.selectionOutline = [&context](renderer::PassResources& resources) {
-        ExecuteSelectionOutlinePass(resources, context);
-    };
     extensions.depthDebug = [&pipeline, &context, &gizmos] {
         CaptureScriptGizmos(context, gizmos);
         RegisterDepthDebugPasses(pipeline, gizmos);

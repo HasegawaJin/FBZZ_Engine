@@ -44,12 +44,10 @@ struct RenderViewInputs;
 struct RenderPassOutputs;
 class RenderPassCapture;
 
-/// @note ラムダ式で書かれたパスを IRenderPass 契約へ載せるアダプタ。
-/// @note 恒久的な «第 2 の登録形式»。スクリプト由来のパス (std::function) や名前が実行時
-/// @note に決まるパス (CustomHDR の連番など) はクラスに書けないため無くならない。
-/// @note それでもエンジン自身のパスを型付きにするのは、ラムダ登録だと申告が登録側
-/// @note (RenderSystem) に残り本体から離れ、実際に Terrain / DeferredLighting で
-/// @note «読んでいるのに申告していない» が起きたため。申告は本体の隣へ置く。
+/// @note ラムダ式で書かれたパスを IRenderPass 契約へ載せるアダプタ。使い手はテストの観測用のパスと、移行待ちの RayTracing だけ。
+/// @note 描画パスはラムダで登録しない (AgentLint の raw-pass-registration が止める)。ラムダ登録だと申告が登録側に残って本体から離れ、
+/// @note 実際に Terrain / DeferredLighting で «読んでいるのに申告していない» が起きたため。申告は本体の隣 (RenderPassWith の Setup) へ置く。
+/// @note 名前や読み書きの先が実行時に決まるパスも、引数を持つ型付きのパスで書ける (CustomPostProcessPass・SelectionOutlinePass)。
 class LambdaPass final : public IRenderPass {
 public:
     /// @note 申告した名前から実体を引く本体。移行の済んだパスはこちらを使う。
@@ -287,9 +285,16 @@ public:
     /// @note 差分を取れば «絵は同じだが実行順が変わった» を捕まえられる。
     const std::string& LastPlanDescription() const { return m_lastPlanDescription; }
 
-    /// @note 保持している GPU リソースを ResourceManager へ返す。
-    /// @note Viewport のリサイズなど、実体を直ちに破棄すべき境界で呼び出す。
+    /// @brief ビューを破棄するときに、保持している GPU リソースを ResourceManager へ返す。共有ヒープの申告も取り下げる。
+    /// @param[in,out] resources 返却先。
+    /// @note 実体が無くなるので、次の Execute は必ず計画から作り直す。
     FBZZ_GRAPHICS_API void ReleaseViewResources(renderer::ResourceManager& resources);
+
+    /// @brief 解像度を変えるときに、画面の大きさで決まる一時資源 (実体と専用ヒープ) を返す。共有ヒープの申告は持ち続ける。
+    /// @param[in,out] resources 返却先。
+    /// @note 次の Execute が計画から作り直し、新しい必要量で申告を置き換える。必要量の最大が変わらなければ、共有ヒープは作り直されない。
+    /// @note パイプライン自体 (計画の省略の記録・申告者の番号) は作り直さずに使い続ける。呼び出し側はパイプラインを捨てないこと。
+    FBZZ_GRAPHICS_API void ReleaseForResize(renderer::ResourceManager& resources);
 
 private:
     /// @note 契約は 1 つ。ラムダ式パスも LambdaPass として同じ列に並ぶ。

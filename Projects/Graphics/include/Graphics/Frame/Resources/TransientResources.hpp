@@ -65,8 +65,15 @@ public:
     /// @brief このフレームの記録が済んだことを伝える。以後、共有しない資源の活性化は省く。
     void OnFrameRecorded() { m_firstUse = false; }
 
-    /// @brief 実体とヒープをすべて返し、共有ヒープの申告も取り下げる。以後の Reconcile は作り直しから始まる。
+    /// @brief ビューを破棄するときに呼ぶ。実体とヒープをすべて返し、共有ヒープの申告も取り下げる (最後の申告者なら共有ヒープも返される)。
+    /// @param[in,out] resources 実体とヒープの返却先。
     FBZZ_GRAPHICS_API void Release(ResourceManager& resources);
+
+    /// @brief 解像度を変えるときと、再計画で置き直すときに呼ぶ。実体・専用ヒープ・配置の鍵を返し、共有ヒープの申告 (申告者の番号と必要量) は持ち続ける。
+    /// @param[in,out] resources 実体とヒープの返却先。
+    /// @note 次の Reconcile が新しい必要量で申告を置き換える。必要量の最大が変わらなければ、共有ヒープは作り直されない。
+    /// @note 申告を取り下げると、ビューが 1 つだけのとき申告者が 0 人になり、共有ヒープが返されて同じ大きさで作り直しになる。
+    FBZZ_GRAPHICS_API void ReleasePlacement(ResourceManager& resources);
 
     /// @brief 論理名の描画先を返す。無ければ無効なハンドル。
     [[nodiscard]] FBZZ_GRAPHICS_API ResourceHandle<RenderTargetTag> FindTarget(std::string_view name) const;
@@ -133,9 +140,6 @@ private:
     /// @param[in,out] resources 申告先 (TransientHeapPool) の持ち主。
     /// @param[in] needs 種類ごとの必要量。空なら共有ヒープを使わない。
     void RequestSharedHeaps(ResourceManager& resources, std::vector<TransientHeapPool::Need> needs);
-    /// @brief 実体・専用ヒープ・配置の鍵を返す。共有ヒープの申告は残す (Reconcile の置き直しで使う)。
-    /// @param[in,out] resources 実体とヒープの返却先。
-    void ReleasePlacement(ResourceManager& resources);
     void ReleaseItemsOn(ResourceManager& resources, size_t heapIndex);
     void CreateItem(ResourceManager& resources, Item& item);
     void BuildActivations(const RenderGraphExecutionReport& report);

@@ -14,6 +14,7 @@
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Frame/Passes/RenderPassWith.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/Blackboard/PostProcessBlackboardKeys.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/Frame/View/Camera.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
@@ -25,6 +26,7 @@
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -299,6 +301,43 @@ TEST_F(RenderPipelinePlanSkipTest, CustomEffectPassesHaveNoPlanAndDeclareFromCur
     EXPECT_FALSE(Declares(accesses, r::resname::HDR, r::RenderResourceUsage::Read));
     settings.postProcess.customEffects[0].inputs = r::CUSTOM_PASS_INPUT_SCENE_DEPTH;
     EXPECT_TRUE(Declares(DeclareOnce(ldrPass, context), r::resname::HDR, r::RenderResourceUsage::Read));
+}
+
+/// @brief 申告を、名前・使い方・目的の組の並びにする (順序も比べるため)。
+std::vector<std::tuple<std::string, r::RenderResourceUsage, r::RenderResourceAccessPurpose>> AccessRows(
+    const std::vector<r::RenderResourceAccess>& accesses)
+{
+    std::vector<std::tuple<std::string, r::RenderResourceUsage, r::RenderResourceAccessPurpose>> rows;
+    for (const auto& access : accesses) {
+        rows.emplace_back(access.name, access.usage, access.purpose);
+    }
+    return rows;
+}
+
+TEST_F(RenderPipelinePlanSkipTest, SelectionOutlinePassHasNoPlanAndDeclaresItsChainPosition)
+{
+    // 選択の輪郭は Plan を持たない。読む先・書く先はパス自身の引数で、TAA・カスタム効果・FXAA の有無により
+    // 同じ位置・同じ名前のまま変わるので、計画を省くと古い申告が残りうるため。
+    const r::SelectionOutlinePass viaFxaa{r::resname::LDR, r::resname::OUTLINE};
+    const r::SelectionOutlinePass toOutput{r::resname::CUSTOM_POST_TARGETS[1], r::resname::OUTPUT};
+    const r::IRenderPass& viaFxaaPass = viaFxaa;
+    EXPECT_FALSE(viaFxaaPass.HasPlanSnapshot()) << "計画を省かず、毎フレーム Setup を呼ぶ";
+
+    // 申告の中身と並びは、ラムダで登録していたとき (LambdaPass) と同じ。
+    using U = r::RenderResourceUsage;
+    using P = r::RenderResourceAccessPurpose;
+    const auto expected = [](std::string_view input, std::string_view output) {
+        return std::vector<std::tuple<std::string, U, P>>{
+            {std::string(input), U::Read, P::UNSPECIFIED},
+            {std::string(r::resname::SELECTION_MASK), U::Read, P::UNSPECIFIED},
+            {std::string(r::resname::HDR), U::Read, P::UNSPECIFIED},
+            {r::BlackboardResourceName(r::bbkey::POST_PROCESS_INPUT.name), U::Read, P::OPTIONAL_READ},
+            {r::BlackboardResourceName(r::bbkey::FXAA_INPUT.name), U::Write, P::UNSPECIFIED},
+            {std::string(output), U::Write, P::UNSPECIFIED}};
+    };
+    EXPECT_EQ(AccessRows(DeclareOnce(viaFxaaPass, context)), expected(r::resname::LDR, r::resname::OUTLINE));
+    EXPECT_EQ(AccessRows(DeclareOnce(toOutput, context)), expected(r::resname::CUSTOM_POST_TARGETS[1], r::resname::OUTPUT))
+        << "チェーンの位置 (引数) が変われば申告も変わる";
 }
 
 /// @brief 直近フレームの計測区間 name の合計 [ms]。

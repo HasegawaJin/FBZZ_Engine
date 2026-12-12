@@ -160,6 +160,41 @@ TEST_F(TransientHeapPoolTest, SingleViewReplanRebuildsSharedHeapOnlyWhenItsSizeC
     EXPECT_EQ(AliveHeaps(), 0u);
 }
 
+TEST_F(TransientHeapPoolTest, ResizeKeepsTheSharedClaimAndDestroyReturnsIt)
+{
+    // 解像度の変更 (ReleasePlacement) では実体だけを返し、共有ヒープの申告は持ち続ける。ビューの破棄 (Release) だけが申告を取り下げる。
+    // 以前は解像度の変更でも申告を取り下げ、ビューが 1 つだけだと共有ヒープが返されて、必要量が同じでも作り直していた。
+    r::TransientResources transients;
+    transients.Reconcile(resources, MakeSharedHeapReport(64, 4 * UNIT));
+    transients.Realize(resources);
+    ASSERT_EQ(device.m_heaps.size(), 1u) << "最初の計画で共有ヒープを 1 つ作る";
+    const auto* owned = resources.Lifetime().TryGetOwnedSystem<r::TransientHeapPool>();
+    ASSERT_NE(owned, nullptr);
+
+    // 解像度を変える: 実体は返すが、申告は残るので共有ヒープも残る。
+    transients.ReleasePlacement(resources);
+    EXPECT_FALSE(transients.FindTarget("Color").IsValid()) << "解像度の変更で、古い大きさの実体は返す";
+    EXPECT_EQ(owned->MemberCount(), 1u) << "解像度の変更では申告を取り下げない";
+    EXPECT_EQ(AliveHeaps(), 1u) << "申告者が残るので、共有ヒープは返さない";
+
+    // 新しい解像度の計画 (必要量は同じ) を受け取り、元の解像度へ戻す。どちらでも共有ヒープは作り直さない。
+    transients.Reconcile(resources, MakeSharedHeapReport(65, 4 * UNIT));
+    transients.Realize(resources);
+    EXPECT_TRUE(transients.FindTarget("Color").IsValid()) << "新しい大きさの実体を共有ヒープへ置き直す";
+    transients.ReleasePlacement(resources);
+    transients.Reconcile(resources, MakeSharedHeapReport(64, 4 * UNIT));
+    transients.Realize(resources);
+    EXPECT_EQ(device.m_heaps.size(), 1u) << "解像度を変えて戻しても、必要量が同じなら共有ヒープを作り直さない";
+    EXPECT_EQ(AliveHeaps(), 1u);
+    EXPECT_TRUE(transients.FindTarget("Color").IsValid());
+
+    // ビューを破棄する: 申告を取り下げ、最後の申告者なので共有ヒープも返す。
+    transients.Release(resources);
+    EXPECT_EQ(owned->MemberCount(), 0u) << "ビューの破棄では申告を取り下げる";
+    EXPECT_EQ(AliveHeaps(), 0u) << "最後の申告者が去ったので、共有ヒープを返す";
+    EXPECT_FALSE(transients.FindTarget("Color").IsValid());
+}
+
 TEST_F(TransientHeapPoolTest, HeapsAreKeptPerClass)
 {
     const uint64_t member = pool.Join();

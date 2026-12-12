@@ -64,8 +64,8 @@ private:
         const ComputeCall* selection, const VegetationCandidates& vegetation) const;
 
     /// @brief 貯めた Dispatch を記録し、貯めたセットを順に描いて空にする。
-    /// @return 資源が現在のままなら true。途中で世代かフレームが変われば false。
-    [[nodiscard]] bool SubmitPending();
+    /// @note 途中で資源の世代かフレームが変わったら、残りのセットは描かない (失効したバッファーを指すため)。描き切れたかは、呼び出し側が ResourcesCurrent() で確かめる。
+    void SubmitPending();
 
     /// @brief 入力 1 つを検査し、描く・貯める・捨てるのどれかを決める。
     /// @param[in] input 配置セット。

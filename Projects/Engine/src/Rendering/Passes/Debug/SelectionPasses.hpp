@@ -91,7 +91,4 @@ private:
     std::unordered_set<uint64_t> m_keys;
 };
 
-/// @note PassResources を先頭で受ける理由: RT は «申告した名前» からしか引けない。ctx の資源を直接触れる限り、申告と束縛は別々に書き換えられてしまう。
-FBZZ_ENGINE_API void ExecuteSelectionOutlinePass(renderer::PassResources& res, const RenderViewInputs& ctx);
-
 } // namespace fbzz::scene

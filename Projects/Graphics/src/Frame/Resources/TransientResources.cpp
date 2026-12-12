@@ -267,7 +267,7 @@ void TransientResources::ActivateBeforePass(size_t passIndex, IRenderContext& co
 
 void TransientResources::Release(ResourceManager& resources)
 {
-    // 実体と専用ヒープを返し、共有ヒープの申告も取り下げる。共有ヒープは持ち主 (TransientHeapPool) が持ち、最後の申告者が去ったときに返す。
+    // ビューの破棄。実体と専用ヒープを返し、共有ヒープの申告も取り下げる。共有ヒープは持ち主 (TransientHeapPool) が持ち、最後の申告者が去ったときに返す。
     ReleasePlacement(resources);
     RequestSharedHeaps(resources, {});
     m_owner = 0;
@@ -275,7 +275,8 @@ void TransientResources::Release(ResourceManager& resources)
 
 void TransientResources::ReleasePlacement(ResourceManager& resources)
 {
-    // 置いた資源を先に返し、そのあとで専用ヒープを手放す。共有ヒープの申告はここでは取り下げない。
+    // 解像度の変更と再計画の置き直し。置いた資源を先に返し、そのあとで専用ヒープを手放す。
+    // 共有ヒープの申告はここでは取り下げない。次の Reconcile が必要量を置き換えるので、最大が変わらなければ共有ヒープは作り直されない。
     for (auto& item : m_items) {
         if (item.target.IsValid()) {
             resources.Release(item.target);

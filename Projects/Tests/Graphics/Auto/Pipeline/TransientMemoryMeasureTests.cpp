@@ -656,6 +656,44 @@ TEST_F(TransientMemoryMeasureTest, SingleViewReplanRebuildsSharedHeapOnlyWhenIts
         needChanges, sameNeedReplans, rebuilds);
 }
 
+TEST_F(TransientMemoryMeasureTest, SingleViewResizeKeepsSharedHeapUntilTheViewIsDestroyed)
+{
+    // 1 ビューで解像度を変えて戻す。縦と横を入れ替えた解像度は各資源の画素数が同じなので、共有ヒープの必要量も変わらない。
+    // 解像度の変更では申告を持ち続けるので、必要量が同じなら共有ヒープは作り直さない (以前は申告を取り下げ、返して同じ大きさで作り直していた)。
+    // ビューを破棄すると申告を取り下げ、最後の申告者なので共有ヒープも返す。
+    const auto settings = MakeSettings(Quality::HIGH);
+    const auto gameView = MeasureView(1, SCREEN_WIDTH, SCREEN_HEIGHT, settings);
+    ASSERT_TRUE(gameView.ok);
+    auto& pool = resources.Lifetime().AcquireOwnedSystem<r::TransientHeapPool>();
+    ASSERT_EQ(pool.MemberCount(), 1u) << "ビューは Game View の 1 つだけ";
+    auto& rendering = resources.Lifetime().AcquireOwnedSystem<r::RenderResources>();
+    auto& view = rendering.View(gameView.key);
+    // Acquire は必要量が変わっていなければ作り直さず、今のヒープと epoch を返すだけ (作り直すと epoch が進む)。
+    const auto heapClass = static_cast<uint32_t>(r::ResourceHeapKind::ALL);
+    const uint64_t epoch = pool.Acquire(resources, heapClass).epoch;
+
+    // 解像度を変える (出力先の縦横を入れ替える)。ビューの描画先は作り直すが、共有ヒープはそのまま使う。
+    const auto transposed = resources.RenderTargets().Create(SCREEN_HEIGHT, SCREEN_WIDTH, r::RenderTargetDesc{1, r::Format::RGBA8, false});
+    ASSERT_TRUE(RunFrame(rendering, view, transposed, settings));
+    ASSERT_NE(view.width, gameView.width) << "前提: 解像度の変更 (描画先の作り直し) を通った";
+    ViewMeasure resized;
+    SummarizePlan(view.pipeline.LastReport(), resized);
+    ASSERT_EQ(resized.plannedSharedBytes, gameView.plannedSharedBytes) << "前提: 縦横を入れ替えても共有ヒープの必要量は同じ";
+    EXPECT_EQ(pool.MemberCount(), 1u) << "解像度の変更では申告を取り下げない";
+    EXPECT_EQ(pool.Acquire(resources, heapClass).epoch, epoch) << "必要量が同じなら、解像度を変えても共有ヒープを作り直さない";
+
+    // 元の解像度へ戻す。
+    ASSERT_TRUE(RunFrame(rendering, view, gameView.output, settings));
+    ASSERT_EQ(view.width, gameView.width);
+    EXPECT_EQ(pool.MemberCount(), 1u);
+    EXPECT_EQ(pool.Acquire(resources, heapClass).epoch, epoch) << "解像度を変えて戻しても、必要量が同じなら共有ヒープを作り直さない";
+
+    // ビューを破棄する。共有ヒープを持っているかは、持ち主が持つヒープの合計で確かめる。
+    rendering.ReleaseView(gameView.key);
+    EXPECT_EQ(pool.MemberCount(), 0u) << "ビューの破棄では申告を取り下げる";
+    EXPECT_EQ(pool.HeapBytes(), 0u) << "最後の申告者が去ったので、共有ヒープを返す";
+}
+
 TEST_F(TransientMemoryMeasureTest, MeasureDefaultQuality)
 {
     // 既定の描画設定 (Forward) で、1 ビューの実際の確保量・ヒープの配置・遷移の数を測る。

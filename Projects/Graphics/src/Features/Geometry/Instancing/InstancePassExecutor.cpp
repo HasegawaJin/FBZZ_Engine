@@ -83,16 +83,13 @@ void InstancePassExecutor::SubmitSet(const RenderInstanceInput& input,InstanceSo
     }
 }
 
-bool InstancePassExecutor::SubmitPending()
+void InstancePassExecutor::SubmitPending()
 {
     // 貯めておいた GPU カリングのコンピュート呼び出しを、まとめて実行し、そのあとで、各セットの描画を提出する関数。
     // GPU カリングは、先に全セットぶんを起動し、後で結果を使って描く方が、GPU の待ち時間が少ない。
-    // リソースが古ければ何もできないので false。
-    if (!ResourcesCurrent()) {
-        return false;
-    }
-    if (m_dispatches.empty()) {
-        return true;
+    // リソースが古ければ、貯めたセットは失効したバッファーを指すので何も描かない。描き切れたかは呼び出し側が ResourcesCurrent() で確かめる。
+    if (!ResourcesCurrent() || m_dispatches.empty()) {
+        return;
     }
     // 遮蔽のデータを使うカリングは、実行の前に、そのデータがまだ有効か確かめる。
     const bool needsProof=std::any_of(m_dispatches.begin(),m_dispatches.end(),&InstancePassExecutor::UsesOcclusion);
@@ -111,9 +108,9 @@ bool InstancePassExecutor::SubmitPending()
     }
     // セットごとに描画を提出する。GPU カリングを起動できたセットは、その結果を使う。起動できなかった、または遮蔽データが古くなったセットは、CPU で選んで描く (フォールバック)。
     for (const auto& set : m_pending) {
-        // リソースのフレームが無効になった後は、間接描画も、その代わりの描画も受け付けない。
+        // リソースのフレームが無効になった後は、間接描画も、その代わりの描画も受け付けない。残りのセットは描かない。
         if (!ResourcesCurrent()) {
-            return false;
+            return;
         }
         const ComputeCall* selection=nullptr;
         if (set.selection!=NO_SELECTION && recorded[set.selection]) {
@@ -130,7 +127,6 @@ bool InstancePassExecutor::SubmitPending()
     }
     m_dispatches.clear();
     m_pending.clear();
-    return ResourcesCurrent();
 }
 
 void InstancePassExecutor::Run()
@@ -180,6 +176,7 @@ void InstancePassExecutor::Run()
             return;
         }
     }
+    // 最後に、貯めたセットを描く。途中で資源が失効したら残りは描かれないが、このパスで続ける処理は無いので、確かめずに終える (入力の途中で失効したときと同じ扱い)。
     SubmitPending();
 }
 
@@ -293,7 +290,11 @@ bool InstancePassExecutor::ProcessInput(const RenderInstanceInput& input)
         return false;
     }
     // 配置元 (配置の位置や境界を持つデータ) を準備する。準備の途中で、貯めた描画を先に提出する必要が出ることがある。
-    auto* preparedSource = m_cache->PrepareSource(m_resources, out, input, [this](const InstanceSource&) { return SubmitPending(); });
+    // 提出の後で資源が失効していたら、配置元を置き換えずに打ち切らせる (false を返す)。
+    auto* preparedSource = m_cache->PrepareSource(m_resources, out, input, [this](const InstanceSource&) {
+        SubmitPending();
+        return ResourcesCurrent();
+    });
     if (!preparedSource || !ResourcesCurrent()) {
         return false;
     }

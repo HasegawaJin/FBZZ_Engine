@@ -261,12 +261,21 @@ void RenderPipeline::SetGpuProfilerHooks(std::function<void(std::string_view)> b
 
 void RenderPipeline::ReleaseViewResources(renderer::ResourceManager& resources)
 {
-    // このビューが持つ資源を返却する。
-    // 毒用の RT は呼び出し元 (ReleaseViewRenderTargets) がこの直後に RenderPipeline ごと
-    // 作り直すので、ここで返さないとハンドルを握ったまま消える。
+    // ビューの破棄。このビューが持つ資源を返却する。
+    // 毒用の RT は呼び出し元がこの直後に RenderPipeline ごと捨てるので、ここで返さないとハンドルを握ったまま消える。
     m_bindingPoisonRT.Release(resources);
-    // 一時資源 (ヒープに置いた中間テクスチャ) も返す。実体が無くなるので、次の Execute は必ず計画から作り直す。
+    // 一時資源 (ヒープに置いた中間テクスチャ) も返し、共有ヒープの申告も取り下げる。実体が無くなるので、次の Execute は必ず計画から作り直す。
     m_transients.Release(resources);
+    m_planValid = false;
+}
+
+void RenderPipeline::ReleaseForResize(renderer::ResourceManager& resources)
+{
+    // 解像度の変更。一時資源の実体と専用ヒープだけを返し、共有ヒープの申告は持ち続ける。
+    // 申告を取り下げると、ビューが 1 つだけのとき共有ヒープが返され、必要量が同じでも作り直しになる。
+    // 毒用の 1x1 の RT は解像度に関係せず、パイプラインも使い続けるので返さない。
+    m_transients.ReleasePlacement(resources);
+    // 資源の大きさが変わるので、次の Execute は計画から作り直し、新しい必要量で申告を置き換える。
     m_planValid = false;
 }
 
