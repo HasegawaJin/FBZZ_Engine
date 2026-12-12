@@ -15,7 +15,6 @@
 #include <Graphics/Frame/RenderGraph/RenderGraphTypes.hpp>
 #include <Graphics/Frame/Resources/TransientHeapPool.hpp>
 #include <Graphics/Frame/Resources/RenderResourceRegistry.hpp>
-#include <Graphics/RHI/IRenderContext.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Graphics/RHI/Resources/ResourceHeap.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
@@ -44,7 +43,6 @@ public:
     /// @note 配置が変わったときは実体を返して置き直す印を付ける。実体は次の Realize が作る。
     /// @note 共有するヒープの必要量は TransientHeapPool へ申告し直す (申告者の番号は持ち続ける)。
     /// @note 番号を持ち続けるのは、1 ビューだけのときに申告者が一瞬 0 人になって、共有ヒープが大きさの変わらない再計画のたびに作り直されるのを防ぐため。
-    /// @note 活性化の一覧 (どのパスの前にどの資源を使える状態にするか) は、配置が同じでも毎回作り直す (実行順が変わりうるため)。
     FBZZ_GRAPHICS_API void Reconcile(ResourceManager& resources, const RenderGraphExecutionReport& report);
 
     /// @brief 実体を揃える。まだ無い実体を作り、共有ヒープが (他のビューの申告で) 作り直されていたら、その上の実体を作り直す。毎フレーム呼ぶ。
@@ -54,16 +52,6 @@ public:
 
     /// @brief 実体を論理名へ束縛する。登録簿は毎フレーム作り直されるので、計画のあとに毎フレーム呼ぶ。
     FBZZ_GRAPHICS_API void Bind(RenderResourceRegistry& registry) const;
-
-    /// @brief 位置 passIndex のパスの直前に、そのパスが最初に使う資源を使える状態にする (aliasing barrier)。
-    /// @param[in] passIndex グラフの宣言順の添字 (RenderGraph::Execute が渡す値)。
-    /// @param[in,out] commands 記録先。
-    /// @param[in] resources 実体を引く資源管理。
-    /// @note 共有ヒープの資源は毎フレーム行う (別のビューが同じ領域を使うため)。専用ヒープの資源は作った直後の 1 フレームだけ。
-    FBZZ_GRAPHICS_API void ActivateBeforePass(size_t passIndex, IRenderContext& commands, ResourceManager& resources) const;
-
-    /// @brief このフレームの記録が済んだことを伝える。以後、共有しない資源の活性化は省く。
-    void OnFrameRecorded() { m_firstUse = false; }
 
     /// @brief ビューを破棄するときに呼ぶ。実体とヒープをすべて返し、共有ヒープの申告も取り下げる (最後の申告者なら共有ヒープも返される)。
     /// @param[in,out] resources 実体とヒープの返却先。
@@ -145,16 +133,13 @@ private:
     void RequestSharedHeaps(ResourceManager& resources, std::vector<TransientHeapPool::Need> needs);
     void ReleaseItemsOn(ResourceManager& resources, size_t heapIndex);
     void CreateItem(ResourceManager& resources, Item& item);
-    void BuildActivations(const RenderGraphExecutionReport& report);
 
     std::vector<HeapSlot> m_heaps; ///< 計画のヒープ (report.heaps と同じ並び)。
     uint64_t m_member = 0; ///< TransientHeapPool での申告者の番号。0 は申告していない。
     std::vector<Item> m_items; ///< 実体。
     std::vector<LayoutKey> m_keys; ///< 今の配置の鍵。
     std::vector<HeapKey> m_heapKeys; ///< 今のヒープの計画 (鍵の一部)。
-    std::vector<std::vector<uint32_t>> m_activations; ///< パスの宣言順の添字 → そのパスの直前に活性化する m_items の添字。
     uint64_t m_owner = 0; ///< 作った資源管理の識別子。別の管理へ移ったら作り直す。
-    bool m_firstUse = true; ///< 作った直後で、まだ 1 フレームも記録していないか。
 };
 
 } // namespace fbzz::renderer

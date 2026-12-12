@@ -85,9 +85,7 @@ void TransientResources::Reconcile(ResourceManager& resources, const RenderGraph
         m_heapKeys = std::move(heapKeys);
         m_owner = resources.GetInstanceId();
         PlanItems(resources, report);
-        m_firstUse = true;
     }
-    BuildActivations(report);
 }
 
 void TransientResources::PlanItems(ResourceManager& resources, const RenderGraphExecutionReport& report)
@@ -214,25 +212,6 @@ void TransientResources::CreateItem(ResourceManager& resources, Item& item)
                         : resources.RenderTargets().CreateComputeTexture(desc.width, desc.height);
 }
 
-void TransientResources::BuildActivations(const RenderGraphExecutionReport& report)
-{
-    // 資源ごとに「最初に使うパス」の直前へ活性化を置くため、実行順の位置 → パスの宣言順の添字を引いて並べ直す。
-    size_t passCount = 0;
-    for (const size_t passIndex : report.executionOrder) {
-        passCount = (std::max)(passCount, passIndex + 1);
-    }
-    m_activations.assign(passCount, {});
-    for (size_t itemIndex = 0; itemIndex < m_items.size(); ++itemIndex) {
-        const auto lifetime = std::find_if(report.lifetimes.begin(), report.lifetimes.end(),
-            [&](const RenderGraphResourceLifetime& candidate) { return candidate.name == m_items[itemIndex].name; });
-        if (lifetime == report.lifetimes.end() || lifetime->firstPass < 0
-            || static_cast<size_t>(lifetime->firstPass) >= report.executionOrder.size()) {
-            continue;
-        }
-        m_activations[report.executionOrder[lifetime->firstPass]].push_back(static_cast<uint32_t>(itemIndex));
-    }
-}
-
 void TransientResources::Bind(RenderResourceRegistry& registry) const
 {
     // 一時資源は計画の寿命 (名前) から作っているので、実体の種別に合わせて ID を作り直して束縛する。
@@ -242,26 +221,6 @@ void TransientResources::Bind(RenderResourceRegistry& registry) const
         }
         if (item.texture.IsValid()) {
             registry.BindTexture(GraphTextureId(item.name), item.texture);
-        }
-    }
-}
-
-void TransientResources::ActivateBeforePass(size_t passIndex, IRenderContext& commands, ResourceManager& resources) const
-{
-    if (passIndex >= m_activations.size()) {
-        return;
-    }
-    for (const uint32_t itemIndex : m_activations[passIndex]) {
-        const Item& item = m_items[itemIndex];
-        // 共有ヒープの資源は、同じビューの別の資源にも、別のビューにも領域を使われるので毎フレーム行う。専用ヒープの資源は、作った直後は未活性なので 1 度だけ行う。
-        if (!item.sharedHeap && !m_firstUse) {
-            continue;
-        }
-        if (item.target.IsValid()) {
-            commands.ActivatePlacedRenderTarget(item.target, resources);
-        }
-        if (item.texture.IsValid()) {
-            commands.ActivatePlacedTexture(item.texture, resources);
         }
     }
 }
@@ -293,8 +252,6 @@ void TransientResources::ReleasePlacement(ResourceManager& resources)
     m_heaps.clear();
     m_keys.clear();
     m_heapKeys.clear();
-    m_activations.clear();
-    m_firstUse = true;
 }
 
 ResourceHandle<RenderTargetTag> TransientResources::FindTarget(GraphTargetId id) const

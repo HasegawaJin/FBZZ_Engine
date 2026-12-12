@@ -6,6 +6,7 @@
 #pragma once
 #include "Graphics/RHI/Commands/ComputeCall.hpp"
 #include "Graphics/RHI/Commands/DrawCall.hpp"
+#include "Graphics/RHI/Commands/GraphBarrier.hpp"
 #include "Graphics/RHI/Resources/ResourceHandle.hpp"
 #include "Graphics/RHI/Resources/Textures/IRenderTarget.hpp"
 #include <Graphics/RHI/Resources/Format.hpp>
@@ -104,14 +105,14 @@ public:
     /// @pre GraphicsCapabilities::depthRegionClear が有効で、矩形が現在の深度ターゲット内に収まること。
     virtual void ClearDepthRegion(uint32_t, uint32_t, uint32_t, uint32_t) {}
 
-    /// @brief ヒープへ置いた描画先を «使える状態» にする。同じ領域を使っていた別の資源から切り替わる (aliasing barrier)。
-    /// @note 配置リソースは作った直後と、同じ領域の別の資源に使われたあとは中身が未定義。この呼び出しのあと、中身は未定義のまま (捨てた扱い) で描画先として使える。
-    /// @note 前の中身を読んではならない。最初のパスは全面を書くか、クリアすること。
-    /// @note 通常の (ヒープに置かない) 描画先に呼んでも何もしない。
-    /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d12/memory-aliasing-and-data-inheritance Memory Aliasing and Data Inheritance
-    virtual void ActivatePlacedRenderTarget(ResourceHandle<RenderTargetTag>, ResourceManager&) {}
-    /// @brief ヒープへ置いたテクスチャ (GPU が書く) を «使える状態» にする。ActivatePlacedRenderTarget のテクスチャ版。
-    virtual void ActivatePlacedTexture(ResourceHandle<TextureTag>, ResourceManager&) {}
+    /// @brief 描画グラフが計画で決めたバリアの並びを記録する。パスの直前と、グラフの最後に呼ばれる。
+    /// @param[in] barriers 順に出すバリア。資源は今フレームの実体のハンドル。
+    /// @param[in] resources ハンドルを解決する管理器。
+    /// @note ここで状態を決めた資源には、束縛のときの自動の遷移を出さない (グラフの外の資源だけを束縛のときに遷移させる)。
+    /// @note ヒープへ置いた資源の領域の切り替え (ALIASING) のあと、中身は未定義。前の中身を読んではならない。
+    /// @note 状態を持たないバックエンドは既定の no-op でよい。
+    /// @see https://microsoft.github.io/DirectX-Specs/d3d/D3D12EnhancedBarriers.html D3D12 Enhanced Barriers
+    virtual void SubmitGraphBarriers(std::span<const GraphBarrierCommand>, ResourceManager&) {}
 
     /// @note SetViewport — 現在の描画先の一部矩形だけへ描くようビューポートを絞る。
     /// @note カスケードシャドウはシャドウマップを 2x2 タイルに分け、カスケードごとに描き込む

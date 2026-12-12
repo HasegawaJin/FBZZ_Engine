@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
 namespace fbzz::renderer {
 
@@ -24,6 +25,9 @@ void DX12FrameDiagnostics::Configure()
     }
     if (const char* diagnostic = std::getenv("FBZZ_DX12_BINDLESS_INDICES_DIAGNOSTICS")) {
         bindingDiagnostics = std::strcmp(diagnostic, "1") == 0;
+    }
+    if (const char* barriers = std::getenv("FBZZ_DX12_BARRIER_DIAGNOSTICS")) {
+        barrierDiagnostics = std::strcmp(barriers, "1") == 0;
     }
     if (std::getenv("FBZZ_DX12_BINDING_SCAN_FUSION") || bindingDiagnostics) {
         std::fprintf(stderr, "DX12_BINDING_SCAN_CONFIG fused=%u diagnostic=%u\n",
@@ -83,6 +87,24 @@ void DX12FrameDiagnostics::Report(const DX12UploadArena& uploadArena, uint32_t f
         static_cast<unsigned long long>(recordedDraws), static_cast<unsigned long long>(recordedDispatches),
         static_cast<unsigned long long>(rejectedDrawPreparations),
         static_cast<unsigned long long>(rejectedDispatchPreparations));
+}
+
+void DX12FrameDiagnostics::ReportBarriers(const GpuBarrierStats& barriers, uint64_t physicalFrameSerial) const
+{
+    // バリアの数を、描画グラフの計画から出したもの (graph) と、束縛のたびに状態の追跡が出したもの (outside) に分けて 1 行に出す。
+    // undeclaredUses はグラフの資源を計画と違う使い方で束縛した回数で、0 でなければパスの申告が実際の使い方と食い違っている。
+    if (!barrierDiagnostics) {
+        return;
+    }
+    const auto tally = [](const GpuBarrierTally& value) {
+        char text[160];
+        std::snprintf(text, sizeof(text), "{\"transitions\":%u,\"aliasing\":%u,\"uav\":%u,\"discards\":%u,\"calls\":%u}",
+            value.transitions, value.aliasing, value.uav, value.discards, value.calls);
+        return std::string(text);
+    };
+    std::fprintf(stderr, "DX12_BARRIER_JSON {\"frame\":%llu,\"enhanced\":%s,\"graph\":%s,\"outside\":%s,\"undeclaredUses\":%u}\n",
+        static_cast<unsigned long long>(physicalFrameSerial), barriers.enhanced ? "true" : "false",
+        tally(barriers.graph).c_str(), tally(barriers.outside).c_str(), barriers.undeclaredUses);
 }
 
 } // namespace fbzz::renderer

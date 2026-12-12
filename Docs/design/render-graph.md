@@ -5,7 +5,7 @@
 
 # RenderGraph の依存解決と責務
 
-Engine が Scene を `RenderScene` へ抽出し、Graphics の `RenderPipeline` がパスを登録・実行する。`RenderGraph` は資源アクセスから実行計画を導く (宣言・計画・実行・ブラックボードの 4 クラスに分かれている: [graphics-library.md 6.2.3](graphics-library.md))。DX12 の資源状態と GPU への記録はバックエンドが扱う。 [RenderGraph](../../Projects/Graphics/include/Graphics/Frame/RenderGraph/RenderGraph.hpp) · [RenderPipeline](../../Projects/Graphics/src/Features/Pipeline/RenderPipeline.cpp) · [Graphics の境界](graphics-library.md)
+Engine が Scene を `RenderScene` へ抽出し、Graphics の `RenderPipeline` がパスを登録・実行する。`RenderGraph` は資源アクセスから実行計画とパスごとのバリアの並びを導く (宣言・計画・実行・ブラックボードの 4 クラスに分かれている: [graphics-library.md 6.2.3](graphics-library.md))。API のバリアへの変換・グラフの外の資源の状態・GPU への記録はバックエンドが扱う。 [RenderGraph](../../Projects/Graphics/include/Graphics/Frame/RenderGraph/RenderGraph.hpp) · [RenderPipeline](../../Projects/Graphics/src/Features/Pipeline/RenderPipeline.cpp) · [Graphics の境界](graphics-library.md)
 
 ---
 
@@ -97,23 +97,43 @@ FNV-1a 指紋が前フレームと一致すれば、依存解決・カリング�
 前フレームの結果を注入する。指紋に混ぜ忘れた項目は「変わっても同じ鍵」になり、
 古い実行順を使い回す故障になる。`RenderPipelineTests` が項目ごとに固定している。
 
----
+### バリアの事前計算 (T4、2026-12-12)
 
-## 意図的に作っていないこと
+バリアは計画が申告から決め、実行のときは決めた並びを描画器へ渡すだけにした。描画器は束縛のたびにグラフの資源の状態を決め直さない (二重に決めない)。
 
-### グラフ駆動のリソース状態遷移（バリア）
+**計画で作るもの** (`RenderGraphPlanner::PlanBarriers`、[RenderGraphBarriers.cpp](../../Projects/Graphics/src/Frame/RenderGraph/RenderGraphBarriers.cpp)。型は [GraphBarrier.hpp](../../Projects/Graphics/include/Graphics/RHI/Commands/GraphBarrier.hpp))
 
-DX12 の `DX12StateTracker` がリソースごとの状態を追跡する。束縛時に `QueueTransition` で集め、必要な時点で `ResourceBarrier` にまとめて発行する。 [DX12StateTracker](../../Projects/Graphics/src/RHI/Platform/DX12/Commands/DX12StateTracker.cpp)
+- `RenderGraphExecutionReport::passBarriers` (パスの添字 → そのパスの直前に出す並び) と `exitBarriers` (最後のパスの後)。資源は寿命の一覧の添字で指す。
+- 使い方 (`GraphResourceUse`) は申告から決まる。描画先は書くなら `RENDER_TARGET` (色は描画先、深度は深度の書き込み)、読むなら `SHADER_READ`。テクスチャは書くなら `UNORDERED_ACCESS`、読むなら `SHADER_READ`。`SHADER_READ` はどの段階 (ピクセル・コンピュート・レイ) が読んでも切り替え直さない形 (従来の状態ではピクセルとそれ以外の両方の読み取り)。
+- 並べ方: 前のパスが残した使い方と同じなら何も出さない (読み → 読み、描画先 → 描画先)。UAV → UAV の書き込みの順序は、Dispatch ごとに描画器が出す UAV バリアが受け持つ。同じパスの前の並びは 1 回の呼び出しで出す。
+- ヒープへ置いた資源 (一時資源) は、最初に使うパスの直前に `ALIASING` → `TRANSITION` (`UNDEFINED` → 最初の使い方) → `DISCARD` (最初の使い方が描画先のときだけ) の順で並ぶ。共有ヒープも専用ヒープも毎フレーム同じ並び (計画をフレームで変えないため。専用ヒープの資源の中身はグラフの中で書いてから読むので、毎フレーム捨ててよい)。
+- 加速構造はレイアウトを持たないので、遷移ではなく同期 (`AS_SYNC`) だけを並べる。`AS_WRITE` で構築したあと、`TRACE_READ` か `BUILD_INPUT` で読む最初のパスの直前に 1 本 (何本構築しても 1 本)。読まれないまま終わった構築は `exitBarriers` に 1 本。構築ごとに出していた UAV バリア (`DX12AccelerationStructure::Build`) は消した。
+- `exitBarriers` は、取り込んだ資源と専用ヒープの資源を外の状態 (`EXTERNAL`) へ返す。共有ヒープの資源は次の持ち主が領域を引き継ぐので返さない。
+- バッファ (頂点・インデックス・間接引数・構造化バッファ) は計画しない。申告なしに束縛されることが多く、状態も申告から決まらない (間接引数・頂点など) ので、状態の追跡 (`DX12StateTracker`) が束縛のたびに決める。
+- 計画の省略 (Plan のキャッシュ) で計画を使い回すフレームは、並びも作り直さずに使い回す (並びは report の一部)。構成テキストの `barriers <実行順の位置> ...` と `exit ...` の行で並びを確かめられる (`T:資源:前>後`・`A:資源`・`D:資源`・`S`)。
 
-非同期コンピュートへ渡すための一括 `COMMON` 遷移では、保留中の遷移を先に更新し、残りの追跡中リソースを一巡して追加する。既存遷移の順序を保ち、各リソースを処理するたびに保留列を探し直さない。
+**実行**
 
-グラフ駆動のバリアはこの上に乗る **最適化**（冗長な遷移の除去、split barrier、
-パス跨ぎのバッチ）であって、欠けている土台ではない。現状で正しく動いているものを
-二重化する利得が無いので作っていない。
+- `RenderPipeline::SubmitPlannedBarriers` が、パスの直前とグラフの最後に、資源の名前から今フレームの実体を引いて `IRenderContext::SubmitGraphBarriers` へ渡す。実体の無い資源は飛ばす。`ThreadedRenderer` は並びを写して描画スレッドへ積む。
+- DX12 (`DX12RendererBarriers.cpp`) は資源の面 (描画先は色の各面と深度) ごとに `DX12StateTracker` へ溜め、束縛で溜まっていた分を先に出してから、グラフの分を 1 回で出す。
+- Enhanced Barriers (`ID3D12GraphicsCommandList7::Barrier`) は `DX12DeviceFeatures::UsesEnhancedBarriers` が真の機械だけ。対応していても環境変数 `FBZZ_DX12_LEGACY_BARRIERS=1` で従来の `ResourceBarrier` に固定できる (起動ログ `DX12Context: Resource Heap Tier N / Enhanced Barriers=...` に出る)。
+- 従来のバリアと Enhanced Barriers を同じ資源に混ぜない ([仕様の Interop with legacy ResourceBarrier](https://microsoft.github.io/DirectX-Specs/d3d/D3D12EnhancedBarriers.html#interop-with-legacy-resourcebarrier))。Enhanced Barriers で切り替えるのは、`UNDEFINED`・`COMMON`・Enhanced のレイアウトにある資源 (主に一時資源) だけ。従来の状態にある取り込み資源は従来のバリアで切り替える。Enhanced のレイアウトにある資源へグラフの外の束縛・«全部 COMMON» が来たら、先に Enhanced Barrier で `COMMON` へ戻す。
+- 領域の引き継ぎは、従来のバリアでは面ごとの aliasing barrier・遷移・`DiscardResource`。Enhanced Barriers には aliasing barrier が無いので、全体の同期 (前の持ち主の書き込みの完了と書き戻し) 1 本と、`UNDEFINED` からの遷移 (`D3D12_TEXTURE_BARRIER_FLAG_DISCARD` つき) で表す ([Resource Aliasing](https://microsoft.github.io/DirectX-Specs/d3d/D3D12EnhancedBarriers.html#resource-aliasing))。加速構造の同期は、従来のバリアでは資源を指さない UAV バリア、Enhanced Barriers では全体の同期 (`SYNC_BUILD_RAYTRACING_ACCELERATION_STRUCTURE` / `ACCESS_RAYTRACING_ACCELERATION_STRUCTURE_WRITE` → `READ`)。
+- 前の状態は計画ではなく `DX12StateTracker` が追っている実際の状態から取る。非同期コンピュートやパスの完了フックの読み戻しがグラフの外から状態を変えても、正しく切り替える。
 
-やるとすれば `ExecutionReport` に遷移列を足し、DX12 側でそれを消費して
-`DX12StateTracker` の束縛時追跡を置き換える形になる。**着手の条件は
-「冗長なバリアが実測でフレーム時間に出ていること」**。
+**状態の追跡の役目** ([DX12StateTracker](../../Projects/Graphics/src/RHI/Platform/DX12/Commands/DX12StateTracker.hpp))
+
+- グラフの外の資源 (UI・ImGui・アップロード・グラフの外のパス・バッファ) は、従来どおり束縛のたびに遷移させる。
+- グラフが状態を決めた資源は «保持中» で、束縛のときは自動の遷移を出さない。計画の状態で使えない束縛は申告漏れとして数え (`undeclaredUses`)、資源ごとに 1 度だけ警告を出し、保持を外して従来どおり遷移させる (絵は壊さない)。グラフの最後の `EXTERNAL` で保持を外す。
+- 非同期コンピュートへ渡す前の «全部 COMMON» (`QueueTransitionAllToCommon`) は保持もすべて外す。区間の資源は次の計画のバリアが切り替え直す。キューをまたぐ受け渡しをグラフで扱うのは T5。
+
+**数え方**
+
+`DX12StateTracker` が 1 フレームのバリアを、計画から出したもの (graph) と束縛のたびに出したもの (outside) に分け、遷移・aliasing・UAV (加速構造の同期を含む)・Discard・呼び出し回数で数える (`GpuBarrierStats`)。GPU プロファイラーのスナップショットに載り、Analysis パネルの GPU の欄と AI バスの `profiler.snapshot` の `barriers` で見られる。`FBZZ_DX12_BARRIER_DIAGNOSTICS=1` なら毎フレーム `DX12_BARRIER_JSON` を標準エラーへ出す。
+
+**split barrier は使っていない**: 前の使い方を始めたパスと切り替えるパスの間が空いている切り替えは少なく (偽の描画器で 1 ビューあたり既定 3 本・高品質 10 本が上限。`Scratch/ReadabilityAudit/Measure-TransientBarriers.md` §6)、分けると呼び出しが増える。GPU の重なりは実機でしか測れないので、T5 (非同期コンピュート) の後に PIX で測ってから決める。
+
+**確かめ方**: `RenderGraphBarrierTest` (並びの中身・読み → 読みの省略・領域の引き継ぎの順序・加速構造の同期の数・構成テキスト)、`GraphBarrierSubmissionTest` (WARP のデバイスで、保持中の資源に自動の遷移が出ないこと・申告漏れの数え方・従来と Enhanced Barriers の出し分け)、`TransientMemoryMeasureTest` (実際のビューの構成で申告漏れが 0、計画の使い回しで並びも使い回すこと、バリアの数の前後)。
 
 ### 一時資源のヒープ配置 (オフセット詰め)
 
@@ -122,7 +142,7 @@ DX12 の `DX12StateTracker` がリソースごとの状態を追跡する。束�
 形や種類が違っても共有してよい。配置の単位は D3D12 の要求に合わせ 64KiB (MSAA は 4MiB)。
 ヒープは Tier 2 なら全種類をまとめて 1 つ、Tier 1 なら種類別 (RT/DS・非 RT/DS テクスチャ・バッファ) に 1 つずつ。
 実体 (`CreatePlacedResource`) とヒープは、計画の指紋 (資源の記述・出力・パスの構成) が変わったときだけ作り直す。毎フレームの確保は無い。
-共有する資源の最初の使用では、エイリアシングバリアを出し、描画先と深度は Discard してから使う。構成テキストの `heap=` / `offset=` / `placed=` / `shared` と `peak=` で配置を確かめられる。
+ヒープへ置いた資源の最初の使用の前には、計画のバリアの並びが領域の引き継ぎ (aliasing) を出し、描画先と深度は Discard してから使う (上の「バリアの事前計算」)。構成テキストの `heap=` / `offset=` / `placed=` / `shared` と `peak=` で配置を確かめられる。
 
 #### ビューをまたぐヒープの共有
 
@@ -141,6 +161,10 @@ DX12 の `DX12StateTracker` がリソースごとの状態を追跡する。束�
 GBuffer はグラフの外 (デバッグ表示・レイ反射・パストレース) からも読まれるので、ビューが所有し、必要な設定のときだけ確保する。
 
 `SchedulePolicy::MinimizeLifetimes` は同時生存数を減らす方向へ実行順を寄せるので、ヒープの最大使用量を下げる。
+
+---
+
+## 意図的に作っていないこと
 
 ### `LambdaPass` の扱い
 

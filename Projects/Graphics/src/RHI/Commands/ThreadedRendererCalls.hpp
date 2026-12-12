@@ -61,8 +61,7 @@ enum class RendererInterface : uint8_t {
     X(SetVSync, RECORD, FRAME_CONTROL) \
     X(ClearDepth, RECORD, RENDER_CONTEXT) \
     X(ClearDepthRegion, RECORD, RENDER_CONTEXT) \
-    X(ActivatePlacedRenderTarget, RECORD, RENDER_CONTEXT) \
-    X(ActivatePlacedTexture, RECORD, RENDER_CONTEXT) \
+    X(SubmitGraphBarriers, RECORD, RENDER_CONTEXT) \
     X(SetViewport, RECORD, RENDER_CONTEXT) \
     X(SetRenderTargetFace, RECORD, RENDER_CONTEXT) \
     X(GpuProfBeginFrame, RECORD, GPU_PROFILER) \

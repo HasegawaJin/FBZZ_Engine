@@ -44,6 +44,8 @@ bool RenderGraphPlanner::Plan(const RenderGraphDeclaration& declaration,
     // 決まった実行順と、その順で各リソースがどのパスからどのパスまで要るかを記録する。
     report.executionOrder = order;
     report.lifetimes      = AnalyzeLifetimes(declaration, order, report.heaps);
+    // 寿命と置き場所が決まったので、パスごとに出すバリアの並びを決める。計画を使い回すフレームは、この並びも使い回す。
+    PlanBarriers(declaration, report);
     return true;
 }
 

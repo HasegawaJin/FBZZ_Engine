@@ -225,17 +225,27 @@ void CollectViewResources(const r::RenderViewResources& view, ViewInventory& inv
     inventory.AddTarget("staticPunctualShadowAtlas", view.staticPunctualShadowAtlas.Handle(), true);
 }
 
+/// @brief バリアの種類ごとの数。DX12 の描画器 (DX12StateTracker) が数えるものと同じ分け方。
+struct BarrierTally {
+    size_t transitions = 0; ///< 遷移バリアの本数 (状態・レイアウトを切り替えた面の数)。
+    size_t aliasing = 0; ///< aliasing barrier の本数 (ヒープの同じ領域を使う資源への切り替え)。
+    size_t uav = 0; ///< UAV バリアの本数 (同じ UAV への書き込みの順序づけ)。
+    size_t discards = 0; ///< DiscardResource の回数 (使い回した描画先・深度の初期化)。
+    size_t calls = 0; ///< ResourceBarrier の呼び出し回数 (バリアを 1 本以上まとめて出した回数)。
+};
+
 /// @brief 偽の描画器の束縛の記録を、実描画器の状態追跡 (DX12StateTracker) と同じ規則でたどったときの数。
 struct TransitionStats {
-    size_t transitions = 0; ///< 溜めた遷移バリアの本数 (状態が変わった資源の数)。
-    size_t flushes = 0; ///< 遷移を 1 件以上溜めた状態で発行した回数 (ID3D12GraphicsCommandList::ResourceBarrier の呼び出し回数)。
+    BarrierTally graph; ///< 描画グラフの計画から出したバリア (SubmitGraphBarriers)。
+    BarrierTally outside; ///< 束縛のたびに状態追跡が出したバリア (グラフの外の判断)。
+    size_t undeclaredUses = 0; ///< グラフが状態を決めた資源を、計画と違う使い方で束縛した回数 (申告漏れ)。
     size_t targetBinds = 0; ///< 描画先の設定の回数。
     size_t draws = 0; ///< 描画の回数。
     size_t dispatches = 0; ///< Dispatch の回数。
 };
 
-/// @brief 資源の状態の種類。DX12StateTracker が覚える D3D12_RESOURCE_STATES のうち、束縛が要求するものだけ。
-enum class ResourceState { RENDER_TARGET, DEPTH_WRITE, PIXEL_SHADER_READ, NON_PIXEL_SHADER_READ, UNORDERED_ACCESS };
+/// @brief 資源の状態の種類。DX12StateTracker が覚える D3D12_RESOURCE_STATES のうち、束縛と計画が使うもの。
+enum class ResourceState { COMMON, RENDER_TARGET, DEPTH_WRITE, PIXEL_SHADER_READ, NON_PIXEL_SHADER_READ, ALL_SHADER_READ, UNORDERED_ACCESS };
 
 /// @brief 書く束縛が要求する状態。Dispatch の UAV は UNORDERED_ACCESS、描画先の深度面は DEPTH_WRITE、色の面は RENDER_TARGET。
 ResourceState WrittenState(bool compute, bool depth)
@@ -246,47 +256,292 @@ ResourceState WrittenState(bool compute, bool depth)
     return depth ? ResourceState::DEPTH_WRITE : ResourceState::RENDER_TARGET;
 }
 
-/// @brief 束縛の記録をたどり、from 件目以降の呼び出しが溜める遷移を数える。それ以前の呼び出しは状態を覚えるためだけにたどる。
-/// @note DX12StateTracker::QueueTransition と同じく、資源ごとに今の状態を覚え、要求が違うときだけ遷移を 1 本溜める。
-/// @note 初めて触る資源は、要求どおりの状態で作られたとみなして数えない (実描画器の初期状態は資源の種類ごとに違うため、少なめの見積もり)。
-/// @note 前提と限界: 偽の描画器が記録するのは描画のテクスチャ・Compute の SRV と UAV・構造化バッファ・描画先だけ。定数バッファと頂点・インデックス・間接引数のバッファは含まない。
-TransitionStats SimulateStateTracker(const std::vector<tk::ResourceTrackingRenderer::BindingEvent>& events, size_t from)
+/// @brief 計画の使い方に当たる状態 (DX12 の LegacyStateOf と同じ対応)。シェーダーの読み取りはピクセルとそれ以外の両方。
+ResourceState StateOfUse(r::GraphResourceUse use, bool depth)
 {
+    switch (use) {
+    case r::GraphResourceUse::RENDER_TARGET:
+        return depth ? ResourceState::DEPTH_WRITE : ResourceState::RENDER_TARGET;
+    case r::GraphResourceUse::SHADER_READ:
+        return ResourceState::ALL_SHADER_READ;
+    case r::GraphResourceUse::UNORDERED_ACCESS:
+        return ResourceState::UNORDERED_ACCESS;
+    default:
+        return ResourceState::COMMON;
+    }
+}
+
+/// @brief 束縛が求める状態に当たる計画の使い方 (DX12 の UseOfLegacyState と同じ対応)。
+r::GraphResourceUse UseOfState(ResourceState state)
+{
+    switch (state) {
+    case ResourceState::RENDER_TARGET:
+    case ResourceState::DEPTH_WRITE:
+        return r::GraphResourceUse::RENDER_TARGET;
+    case ResourceState::UNORDERED_ACCESS:
+        return r::GraphResourceUse::UNORDERED_ACCESS;
+    default:
+        return r::GraphResourceUse::SHADER_READ;
+    }
+}
+
+/// @brief Enhanced Barriers で領域を引き継ぐ前に出す全体の同期の本数 (DX12 の ALIASING_SYNC_BARRIERS と同じ)。
+constexpr size_t ALIASING_SYNC_BARRIERS = 3;
+
+/// @return current のままで required の使い方ができるか (DX12 の SatisfiesState と同じ。両方の読み取りはピクセルの読み取りもそれ以外も満たす)。
+bool Satisfies(ResourceState current, ResourceState required)
+{
+    if (current == required) {
+        return true;
+    }
+    return current == ResourceState::ALL_SHADER_READ
+        && (required == ResourceState::PIXEL_SHADER_READ || required == ResourceState::NON_PIXEL_SHADER_READ);
+}
+
+/// @brief 束縛とグラフのバリアの記録を DX12StateTracker の規則でたどる模型。面ごとの状態、グラフの保持、溜めたバリアを持つ。
+/// @note enhanced が true なら Enhanced Barriers の数え方 (領域の引き継ぎはパスごとに全体の同期 1 本、Discard は遷移のフラグ)、false なら従来のバリアの数え方。
+class BarrierModel {
+public:
     using Event = tk::ResourceTrackingRenderer::BindingEvent;
     using Key = tk::ResourceTrackingRenderer::BindingKey;
-    std::map<std::pair<const void*, uint32_t>, ResourceState> states;
-    TransitionStats stats;
-    for (size_t index = 0; index < events.size(); ++index) {
-        const bool counted = index >= from;
-        size_t pending = 0;
-        const auto queue = [&](const Key& key, ResourceState required) {
-            const auto id = std::make_pair(key.base, key.sub);
-            const auto found = states.find(id);
-            if (found == states.end()) {
-                states[id] = required;
-                return;
+    using Record = tk::ResourceTrackingRenderer::GraphBarrierRecord;
+
+    /// @param[in] enhanced Enhanced Barriers の数え方にするか。
+    explicit BarrierModel(bool enhanced) : m_enhanced(enhanced) {}
+
+    /// @brief 記録をたどり、from 件目以降の呼び出しが出すバリアを数える。それ以前の呼び出しは状態を覚えるためだけにたどる。
+    /// @note 初めて触る資源は、要求どおりの状態で作られたとみなして数えない (実描画器の初期状態は資源の種類ごとに違うため、少なめの見積もり)。
+    /// @note 前提と限界: 偽の描画器が記録するのは描画のテクスチャ・Compute の SRV と UAV・構造化バッファ・描画先だけ。定数バッファと頂点・インデックス・間接引数のバッファは含まない。
+    /// @note UAV バリアは Dispatch ごとに 1 回 (書いた資源の数だけ) と数える。Compute のバッチ (BeginComputeBatch) でまとめる分は区別しない。
+    TransitionStats Run(const std::vector<Event>& events, size_t from)
+    {
+        for (size_t index = 0; index < events.size(); ++index) {
+            m_counted = index >= from;
+            const Event& event = events[index];
+            if (event.kind == Event::Kind::GRAPH_BARRIERS) {
+                SubmitGraph(event.barriers);
+                continue;
             }
-            if (found->second == required) {
-                return;
-            }
-            found->second = required;
-            ++pending;
-            stats.transitions += counted ? 1 : 0;
-        };
-        const Event& event = events[index];
+            Bind(event);
+        }
+        return m_stats;
+    }
+
+private:
+    /// @brief 面 1 つの今の状態と、グラフが保持しているか。
+    struct Plane {
+        ResourceState state = ResourceState::COMMON; ///< 今の状態。
+        bool held = false; ///< グラフが状態を決めているか (束縛で自動の遷移を出さない)。
+        bool enhanced = false; ///< Enhanced Barriers のレイアウトで持っているか。
+        bool undefined = false; ///< 領域を引き継いだ直後で、中身もレイアウトも未定義か。
+        bool passWrites = false; ///< 計画が書く使い方で保持したか (そのパスの中の読み書きの切り替えを認める)。
+    };
+
+    /// @brief 溜めたバリア。Flush で tally へ数える。
+    struct Pending {
+        size_t legacy = 0; ///< 従来のバリアの本数。
+        size_t enhanced = 0; ///< Enhanced Barriers の本数 (全体の同期を含む)。
+        size_t discards = 0; ///< 従来のバリアのときの DiscardResource の回数。
+    };
+
+    /// @brief 束縛 1 回 (描画先の設定・描画・Dispatch) が求める状態へ切り替える (DX12StateTracker::QueueTransition)。
+    void Bind(const Event& event)
+    {
         const bool compute = event.kind == Event::Kind::DISPATCH;
         for (const auto& key : event.sampled) {
-            queue(key, compute ? ResourceState::NON_PIXEL_SHADER_READ : ResourceState::PIXEL_SHADER_READ);
+            QueueBind(key, compute ? ResourceState::NON_PIXEL_SHADER_READ : ResourceState::PIXEL_SHADER_READ);
         }
         for (const auto& key : event.written) {
-            queue(key, WrittenState(compute, key.sub == tk::ResourceTrackingRenderer::DEPTH_SUB));
+            QueueBind(key, WrittenState(compute, key.sub == tk::ResourceTrackingRenderer::DEPTH_SUB));
         }
-        stats.flushes += (counted && pending > 0) ? 1 : 0;
-        stats.targetBinds += (counted && event.kind == Event::Kind::SET_TARGET) ? 1 : 0;
-        stats.draws += (counted && event.kind == Event::Kind::DRAW) ? 1 : 0;
-        stats.dispatches += (counted && compute) ? 1 : 0;
+        Flush(m_stats.outside);
+        // Dispatch のあとは、書いた資源へ UAV バリアを 1 回でまとめて出す (DX12StateTracker::RecordUavBarriers)。
+        if (compute && !event.written.empty()) {
+            for (const auto& key : event.written) {
+                const Plane& plane = m_planes[std::make_pair(key.base, key.sub)];
+                (plane.held && plane.enhanced ? m_pending.enhanced : m_pending.legacy) += 1;
+                m_uavInPending += 1;
+            }
+            Flush(m_stats.outside);
+        }
+        m_stats.targetBinds += (m_counted && event.kind == Event::Kind::SET_TARGET) ? 1 : 0;
+        m_stats.draws += (m_counted && event.kind == Event::Kind::DRAW) ? 1 : 0;
+        m_stats.dispatches += (m_counted && compute) ? 1 : 0;
     }
-    return stats;
+
+    /// @brief 束縛 1 つの遷移。グラフが保持していて計画の状態で使えるなら何もしない。使えなければ申告漏れとして保持を外してから遷移する。
+    void QueueBind(const Key& key, ResourceState required)
+    {
+        const auto id = std::make_pair(key.base, key.sub);
+        const auto found = m_planes.find(id);
+        if (found == m_planes.end()) {
+            m_planes[id] = Plane{required, false, false, false, false};
+            return;
+        }
+        Plane& plane = found->second;
+        if (plane.held) {
+            if (Satisfies(plane.state, required)) {
+                return;
+            }
+            // パスが書く資源のパスの中の切り替え (DX12StateTracker::SwitchWithinPass)。保持は続ける。
+            if (plane.passWrites) {
+                const bool depth = key.sub == tk::ResourceTrackingRenderer::DEPTH_SUB;
+                (plane.enhanced ? m_pending.enhanced : m_pending.legacy) += 1;
+                m_transitionsInPending += 1;
+                plane.state = plane.enhanced ? StateOfUse(UseOfState(required), depth) : required;
+                return;
+            }
+            m_stats.undeclaredUses += m_counted ? 1 : 0;
+            Release(plane);
+        }
+        if (Satisfies(plane.state, required)) {
+            return;
+        }
+        plane.state = required;
+        ++m_pending.legacy;
+        m_transitionsInPending += 1;
+    }
+
+    /// @brief 保持を外す。Enhanced のレイアウトで持っていれば COMMON へ戻す Enhanced Barrier を 1 本溜める。
+    void Release(Plane& plane)
+    {
+        if (plane.enhanced) {
+            ++m_pending.enhanced;
+            m_transitionsInPending += 1;
+            plane.state = ResourceState::COMMON;
+        }
+        plane.held = false;
+        plane.enhanced = false;
+    }
+
+    /// @brief グラフのバリアの 1 回の受け渡し (DX12Renderer::SubmitGraphBarriers)。
+    void SubmitGraph(const std::vector<Record>& records)
+    {
+        for (size_t index = 0; index < records.size(); ++index) {
+            const Record& record = records[index];
+            const bool discard = index + 1 < records.size() && records[index + 1].kind == r::GraphBarrierKind::DISCARD
+                && records[index + 1].planes == record.planes;
+            switch (record.kind) {
+            case r::GraphBarrierKind::AS_SYNC:
+                (m_enhanced ? m_pending.enhanced : m_pending.legacy) += 1;
+                m_uavInPending += 1;
+                break;
+            case r::GraphBarrierKind::ALIASING:
+                Alias(record);
+                break;
+            case r::GraphBarrierKind::TRANSITION:
+                for (const auto& key : record.planes) {
+                    Transition(key, record.after, discard);
+                }
+                break;
+            case r::GraphBarrierKind::DISCARD:
+                break;
+            }
+        }
+        Flush(m_stats.graph);
+    }
+
+    /// @brief 領域の引き継ぎ。従来のバリアは面ごとに aliasing barrier 1 本、Enhanced Barriers は受け渡しごとに全体の同期 1 本。
+    void Alias(const Record& record)
+    {
+        for (const auto& key : record.planes) {
+            m_planes[std::make_pair(key.base, key.sub)] = Plane{ResourceState::COMMON, true, m_enhanced, true, false};
+            if (!m_enhanced) {
+                ++m_pending.legacy;
+                m_aliasingInPending += 1;
+            }
+        }
+        // Enhanced Barriers は書き込みの種類 (描画先・深度・UAV) ごとに 1 本、計 3 本の全体の同期 (DX12 の MakeAliasingSync)。
+        if (m_enhanced && !m_aliasingSync) {
+            m_aliasingSync = true;
+            ++m_pending.enhanced;
+            m_aliasingInPending += ALIASING_SYNC_BARRIERS;
+        }
+    }
+
+    /// @brief 計画の使い方への切り替え (DX12StateTracker::QueueGraphTransition)。EXTERNAL はグラフの外へ返す。
+    void Transition(const Key& key, r::GraphResourceUse after, bool discard)
+    {
+        const auto id = std::make_pair(key.base, key.sub);
+        const bool depth = key.sub == tk::ResourceTrackingRenderer::DEPTH_SUB;
+        const auto found = m_planes.find(id);
+        if (after == r::GraphResourceUse::EXTERNAL) {
+            if (found != m_planes.end() && found->second.held) {
+                Release(found->second);
+            }
+            return;
+        }
+        const ResourceState required = StateOfUse(after, depth);
+        // 初めて触る資源 (グラフの外から取り込んだもの) は、要求どおりの状態にあるとみなして数えない。
+        const bool passWrites = after == r::GraphResourceUse::RENDER_TARGET || after == r::GraphResourceUse::UNORDERED_ACCESS;
+        if (found == m_planes.end()) {
+            m_planes[id] = Plane{required, true, false, false, passWrites};
+            return;
+        }
+        Plane& plane = found->second;
+        // Enhanced Barriers は領域を引き継いだ直後か Enhanced のレイアウトにある面だけ。従来の状態にある面は従来のバリアで切り替える。
+        const bool enhanced = m_enhanced && (plane.enhanced || plane.undefined);
+        const bool needed = enhanced ? (plane.undefined || plane.state != required) : !Satisfies(plane.state, required);
+        if (needed) {
+            (enhanced ? m_pending.enhanced : m_pending.legacy) += 1;
+            m_transitionsInPending += 1;
+            m_pending.discards += (discard && !enhanced) ? 1 : 0;
+            m_discardsInPending += discard ? 1 : 0;
+        }
+        plane = Plane{required, true, enhanced, false, passWrites};
+    }
+
+    /// @brief 溜めたバリアを出し、tally へ数える。従来のバリアと Enhanced Barriers はそれぞれ 1 回の呼び出し。
+    void Flush(BarrierTally& tally)
+    {
+        if (m_counted) {
+            tally.transitions += m_transitionsInPending;
+            tally.aliasing += m_aliasingInPending;
+            tally.uav += m_uavInPending;
+            tally.discards += m_discardsInPending;
+            tally.calls += (m_pending.legacy > 0 ? 1 : 0) + (m_pending.enhanced > 0 ? 1 : 0);
+        }
+        m_pending = Pending{};
+        m_transitionsInPending = 0;
+        m_aliasingInPending = 0;
+        m_uavInPending = 0;
+        m_discardsInPending = 0;
+        m_aliasingSync = false;
+    }
+
+    std::map<std::pair<const void*, uint32_t>, Plane> m_planes; ///< 面ごとの状態。
+    TransitionStats m_stats; ///< 数えた結果。
+    Pending m_pending; ///< まだ出していないバリア。
+    size_t m_transitionsInPending = 0; ///< 溜めた遷移の本数。
+    size_t m_aliasingInPending = 0; ///< 溜めた領域の引き継ぎの本数。
+    size_t m_uavInPending = 0; ///< 溜めた UAV バリア (加速構造の同期を含む) の本数。
+    size_t m_discardsInPending = 0; ///< 溜めた中身の破棄の回数。
+    bool m_aliasingSync = false; ///< この受け渡しで Enhanced の全体の同期をもう溜めたか。
+    bool m_enhanced = false; ///< Enhanced Barriers の数え方にするか。
+    bool m_counted = false; ///< いまたどっている呼び出しを数えるか (2 フレーム目か)。
+};
+
+/// @brief 計画の切り替えのうち、前の使い方を始めたパスと切り替えるパスの間に 1 つ以上パスがあるもの (split barrier にできる候補の上限)。
+/// @note 前の使い方が間のパスでも続いている場合を含むので上限。split barrier を使う価値があるかの判断材料。
+size_t CountSplitCandidates(const r::RenderGraphExecutionReport& report)
+{
+    std::vector<int> since(report.lifetimes.size(), -1);
+    size_t candidates = 0;
+    for (size_t position = 0; position < report.executionOrder.size(); ++position) {
+        const size_t passIndex = report.executionOrder[position];
+        if (passIndex >= report.passBarriers.size()) {
+            continue;
+        }
+        for (const auto& barrier : report.passBarriers[passIndex]) {
+            if (barrier.kind != r::GraphBarrierKind::TRANSITION || barrier.resource >= since.size()) {
+                continue;
+            }
+            const bool fromPlannedUse = barrier.before != r::GraphResourceUse::UNDEFINED && barrier.before != r::GraphResourceUse::EXTERNAL;
+            candidates += (fromPlannedUse && since[barrier.resource] >= 0 && static_cast<int>(position) - since[barrier.resource] >= 2) ? 1 : 0;
+            since[barrier.resource] = static_cast<int>(position);
+        }
+    }
+    return candidates;
 }
 
 /// @brief 1 つのビューを 3 フレーム実行して測った結果。
@@ -312,7 +567,10 @@ struct ViewMeasure {
     size_t placedAllocations = 0; ///< 偽の描画器が受け取った、ヒープへ置いた資源の確保の数。
     size_t sharedCount = 0; ///< 領域を別の資源と共有する資源の数 (最初の使用の前に aliasing barrier が 1 本要る)。
     size_t extraAllocationsOnThirdFrame = 0; ///< 3 フレーム目 (計画が変わらない) で増えた確保とヒープの数。0 であること。
-    TransitionStats transitions; ///< 2 フレーム目の遷移の見積もり。
+    TransitionStats transitions; ///< 2 フレーム目のバリアの見積もり (従来のバリア)。
+    TransitionStats enhancedTransitions; ///< 2 フレーム目のバリアの見積もり (Enhanced Barriers)。
+    size_t splitCandidates = 0; ///< split barrier にできる候補の上限 (CountSplitCandidates)。
+    size_t plannedBarriers = 0; ///< 計画のバリアの本数 (passBarriers と exitBarriers の合計)。
 };
 
 /// @brief バイト数を MiB で表す。
@@ -336,6 +594,11 @@ void SummarizePlan(const r::RenderGraphExecutionReport& report, ViewMeasure& mea
 {
     measure.lifetimes = report.lifetimes;
     measure.heaps = report.heaps;
+    measure.splitCandidates = CountSplitCandidates(report);
+    measure.plannedBarriers = report.exitBarriers.size();
+    for (const auto& barriers : report.passBarriers) {
+        measure.plannedBarriers += barriers.size();
+    }
     for (const auto& heap : report.heaps) {
         measure.plannedHeapBytes += heap.sizeBytes;
         measure.plannedSharedBytes += heap.shared ? heap.sizeBytes : 0;
@@ -442,15 +705,30 @@ void ReportMemory(const char* quality, const Baseline& baseline, const ViewMeasu
     EXPECT_LT(Mib(actual), 2.0 * baseline.ownedMiB) << "実装前の 2 ビューより確保量が減った";
 }
 
-/// @brief 遷移の見積もりを出し、RecordProperty へ残す。
+/// @brief バリアの数を種類ごとに出し、RecordProperty へ残す。従来のバリアと Enhanced Barriers の 2 通りの数え方を並べる。
 void ReportTransitions(const char* quality, const char* viewName, const ViewMeasure& measure,
     std::function<void(const std::string&, double)> record)
 {
+    const auto print = [&](const char* mode, const char* origin, const BarrierTally& tally) {
+        std::printf("[Transient:%s] ## %s の 1 フレーム (2 フレーム目、シーンは空) %s %s: 遷移 %zu / aliasing %zu / UAV %zu / Discard %zu / 呼び出し %zu\n",
+            quality, viewName, mode, origin, tally.transitions, tally.aliasing, tally.uav, tally.discards, tally.calls);
+        const std::string prefix = std::string("Barriers.") + viewName + "." + mode + "." + origin + ".";
+        record(prefix + "Transitions", static_cast<double>(tally.transitions));
+        record(prefix + "Aliasing", static_cast<double>(tally.aliasing));
+        record(prefix + "Uav", static_cast<double>(tally.uav));
+        record(prefix + "Discards", static_cast<double>(tally.discards));
+        record(prefix + "Calls", static_cast<double>(tally.calls));
+    };
+    print("legacy", "graph", measure.transitions.graph);
+    print("legacy", "outside", measure.transitions.outside);
+    print("enhanced", "graph", measure.enhancedTransitions.graph);
+    print("enhanced", "outside", measure.enhancedTransitions.outside);
     const auto& stats = measure.transitions;
-    std::printf("[Transient:%s] ## %s の 1 フレーム (2 フレーム目、シーンは空): 遷移バリア %zu 本 / ResourceBarrier 呼び出し %zu 回 / 描画先の設定 %zu 回 / 描画 %zu 回 / Dispatch %zu 回\n",
-        quality, viewName, stats.transitions, stats.flushes, stats.targetBinds, stats.draws, stats.dispatches);
-    record(std::string("Transitions.") + viewName, static_cast<double>(stats.transitions));
-    record(std::string("ResourceBarrierCalls.") + viewName, static_cast<double>(stats.flushes));
+    std::printf("[Transient:%s] ## %s の 1 フレーム: 計画のバリア %zu 本 / split barrier の候補 (上限) %zu 本 / 申告漏れ %zu 回 / 描画先の設定 %zu 回 / 描画 %zu 回 / Dispatch %zu 回\n",
+        quality, viewName, measure.plannedBarriers, measure.splitCandidates, stats.undeclaredUses, stats.targetBinds, stats.draws,
+        stats.dispatches);
+    record(std::string("Barriers.") + viewName + ".SplitCandidates", static_cast<double>(measure.splitCandidates));
+    record(std::string("Barriers.") + viewName + ".UndeclaredUses", static_cast<double>(stats.undeclaredUses));
 }
 
 /// @brief 偽の描画器・資源管理・カメラを 1 組そろえ、ビューを 3 フレーム実行して測る土台。
@@ -491,7 +769,8 @@ protected:
         measure.inventory = inventory.Rows();
         const std::vector<tk::ResourceTrackingRenderer::BindingEvent> events(
             device.m_events.begin() + static_cast<std::ptrdiff_t>(eventsBegin), device.m_events.end());
-        measure.transitions = SimulateStateTracker(events, secondFrameBegin - eventsBegin);
+        measure.transitions = BarrierModel(false).Run(events, secondFrameBegin - eventsBegin);
+        measure.enhancedTransitions = BarrierModel(true).Run(events, secondFrameBegin - eventsBegin);
         // 3 フレーム目: 計画が変わらないので、確保もヒープの作成も起きてはならない。
         const size_t allocationsBefore = device.m_allocations.size() + device.m_heaps.size();
         measure.ok = RunFrame(rendering, view, output, settings);
@@ -527,7 +806,7 @@ protected:
         return view.pipeline.Execute(context, passOutputs);
     }
 
-    /// @brief 測定済みのビューを 1 フレーム進め、そのフレームに出した活性化 (aliasing barrier) の数を返す。失敗したら -1。
+    /// @brief 測定済みのビューを 1 フレーム進め、そのフレームにグラフが出した領域の引き継ぎ (ALIASING) の数を返す。失敗したら -1。
     int StepAndCountActivations(const ViewMeasure& measure, const r::RenderSettings& settings)
     {
         auto& rendering = resources.Lifetime().AcquireOwnedSystem<r::RenderResources>();
@@ -537,7 +816,9 @@ protected:
         }
         int activations = 0;
         for (size_t index = eventsBegin; index < device.m_events.size(); ++index) {
-            activations += device.m_events[index].kind == tk::ResourceTrackingRenderer::BindingEvent::Kind::ACTIVATE ? 1 : 0;
+            for (const auto& barrier : device.m_events[index].barriers) {
+                activations += barrier.kind == r::GraphBarrierKind::ALIASING ? 1 : 0;
+            }
         }
         return activations;
     }
@@ -569,14 +850,20 @@ protected:
         }
         EXPECT_EQ(pool->MemberCount(), 2u) << "Game View と Scene View の 2 つが共有ヒープを申告している";
         ReportMemory(name, baseline, sceneView, gameView, pool->HeapBytes(), aliveHeapBytes, aliveHeapCount, record);
-        // ビューの境目: Game → Scene → Game と 1 フレームずつ回す。確保は増えず、共有ヒープの資源は毎フレーム (別のビューが同じ領域を使うので) 活性化される。
+        // ビューの境目: Game → Scene → Game と 1 フレームずつ回す。確保は増えず、ヒープへ置いた資源は毎フレーム、最初の使用の前に領域を引き継ぐ
+        // (共有ヒープは別のビューが同じ領域を使うため。専用ヒープの資源も、計画を毎フレーム同じにするため同じく引き継ぐ)。
         const size_t allocationsBefore = device.m_allocations.size() + device.m_heaps.size();
-        EXPECT_EQ(StepAndCountActivations(gameView, settings), static_cast<int>(gameView.sharedItemCount));
-        EXPECT_EQ(StepAndCountActivations(sceneView, settings), static_cast<int>(sceneView.sharedItemCount));
-        EXPECT_EQ(StepAndCountActivations(gameView, settings), static_cast<int>(gameView.sharedItemCount));
+        EXPECT_EQ(StepAndCountActivations(gameView, settings), static_cast<int>(gameView.placedCount));
+        EXPECT_EQ(StepAndCountActivations(sceneView, settings), static_cast<int>(sceneView.placedCount));
+        EXPECT_EQ(StepAndCountActivations(gameView, settings), static_cast<int>(gameView.placedCount));
         EXPECT_EQ(device.m_allocations.size() + device.m_heaps.size(), allocationsBefore) << "ビューが交互に描いても、確保もヒープの作成もしない";
         ReportTransitions(name, "GameView", gameView, record);
         ReportTransitions(name, "SceneView", sceneView, record);
+        // グラフが状態を決めた資源を、パスが計画と違う使い方で束縛しない (申告と実際の束縛が一致し、状態の追跡が自動の遷移を出さない)。
+        for (const ViewMeasure* view : {&gameView, &sceneView}) {
+            EXPECT_EQ(view->transitions.undeclaredUses, 0u) << "申告と違う使い方で束縛したグラフの資源がある";
+            EXPECT_EQ(view->enhancedTransitions.undeclaredUses, 0u) << "申告と違う使い方で束縛したグラフの資源がある (Enhanced)";
+        }
     }
 
     tk::ResourceTrackingRenderer device; ///< 偽の描画器。確保の要求と束縛の呼び出しを記録する。
@@ -692,6 +979,38 @@ TEST_F(TransientMemoryMeasureTest, SingleViewResizeKeepsSharedHeapUntilTheViewIs
     rendering.ReleaseView(gameView.key);
     EXPECT_EQ(pool.MemberCount(), 0u) << "ビューの破棄では申告を取り下げる";
     EXPECT_EQ(pool.HeapBytes(), 0u) << "最後の申告者が去ったので、共有ヒープを返す";
+}
+
+/// @brief 計画を使い回すフレーム (構成が同じ) では、パスごとのバリアの並びも作り直さずに使い回し、同じ並びを描画器へ渡す。
+TEST_F(TransientMemoryMeasureTest, PlannedBarriersAreReusedWhileThePlanIsSkipped)
+{
+    // 既定の設定で測る。高品質は TAA の位相 (書く履歴) がフレームごとに変わり、構成が毎フレーム変わる。
+    const auto settings = MakeSettings(Quality::DEFAULT);
+    auto& rendering = resources.Lifetime().AcquireOwnedSystem<r::RenderResources>();
+    rendering.PrepareFrame(settings);
+    const auto output = resources.RenderTargets().Create(SCREEN_WIDTH, SCREEN_HEIGHT, r::RenderTargetDesc{1, r::Format::RGBA8, false});
+    auto& view = rendering.View(1);
+    // 1 フレームの間に描画器が受け取ったグラフのバリアを、受け取った順に集める。
+    const auto runAndCollect = [&] {
+        const size_t eventsBegin = device.m_events.size();
+        EXPECT_TRUE(RunFrame(rendering, view, output, settings));
+        // 実体 (面のアドレス) は前後フレームの履歴の入れ替えで変わるので、種類・前後の使い方・面の数で比べる。
+        std::vector<std::tuple<r::GraphBarrierKind, r::GraphResourceUse, r::GraphResourceUse, size_t>> submitted;
+        for (size_t index = eventsBegin; index < device.m_events.size(); ++index) {
+            for (const auto& barrier : device.m_events[index].barriers) {
+                submitted.emplace_back(barrier.kind, barrier.before, barrier.after, barrier.planes.size());
+            }
+        }
+        return submitted;
+    };
+    static_cast<void>(runAndCollect());
+    const auto second = runAndCollect();
+    const auto* plannedStorage = view.pipeline.LastReport().passBarriers.data();
+    const auto third = runAndCollect();
+
+    ASSERT_FALSE(second.empty());
+    EXPECT_EQ(view.pipeline.LastReport().passBarriers.data(), plannedStorage) << "計画を作り直した (並びを使い回していない)";
+    EXPECT_EQ(second, third) << "同じ構成のフレームで、描画器へ渡すバリアの並びが変わった";
 }
 
 TEST_F(TransientMemoryMeasureTest, MeasureDefaultQuality)

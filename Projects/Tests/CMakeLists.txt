@@ -407,6 +407,7 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Rendering/Pipeline/RenderGraphLifetimeTests.cpp
         Engine/Auto/Rendering/Pipeline/RenderGraphDeclarationTests.cpp
         Engine/Auto/Rendering/Pipeline/RenderGraphPlannerTests.cpp
+        Engine/Auto/Rendering/Pipeline/RenderGraphBarrierTests.cpp
         Engine/Auto/Rendering/Pipeline/RenderGraphExecutorTests.cpp
         Engine/Auto/Rendering/Pipeline/RenderGraphBundleTests.cpp
         Engine/Auto/Rendering/Pipeline/RenderSettingsTests.cpp
@@ -751,6 +752,7 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Pipeline/SettingFieldTests.cpp
         Graphics/Auto/Pipeline/TransientHeapPoolTests.cpp
         Graphics/Auto/Pipeline/TransientMemoryMeasureTests.cpp
+        Graphics/Auto/Pipeline/GraphBarrierSubmissionTests.cpp
         Graphics/Auto/Pipeline/ResolvedRenderPlanTests.cpp
         Graphics/Auto/RayTracing/RayEnvironmentTests.cpp
         Graphics/Auto/RayTracing/RayExtensionDemandsTests.cpp

@@ -6,6 +6,7 @@
 #pragma once
 
 #include <Graphics/Api.hpp>
+#include <Graphics/RHI/Commands/GraphBarrier.hpp>
 #include <Graphics/RHI/Resources/Format.hpp>
 #include <Graphics/Frame/RenderGraph/RenderGraphAccess.hpp>
 
@@ -118,6 +119,19 @@ struct RenderGraphHeapLayout {
     uint32_t resourceCount = 0; ///< このヒープへ置く資源の数。
 };
 
+/// @brief 計画が決めたバリア 1 本。資源は寿命の一覧 (RenderGraphExecutionReport::lifetimes) の添字で指す。
+/// @note 実行のときに資源の実体のハンドルへ引いて GraphBarrierCommand にし、描画器へ渡す (RenderPipeline)。
+struct RenderGraphBarrier {
+    static constexpr uint32_t NO_RESOURCE = UINT32_MAX; ///< 資源を指さない (AS_SYNC)。
+    GraphBarrierKind kind = GraphBarrierKind::TRANSITION; ///< 種類。
+    uint32_t resource = NO_RESOURCE; ///< lifetimes の添字。
+    GraphResourceUse before = GraphResourceUse::EXTERNAL; ///< 前の使い方。
+    GraphResourceUse after = GraphResourceUse::EXTERNAL; ///< 後の使い方。
+
+    /// @brief 全項目が等しいかを比較する。
+    bool operator==(const RenderGraphBarrier&) const = default;
+};
+
 /// @brief パス 1 つの計測結果。
 struct RenderGraphPassProfile {
     std::string name; ///< 診断に使う登録名。
@@ -132,6 +146,8 @@ struct RenderGraphExecutionReport {
     std::vector<size_t> culledPasses; ///< 出力への依存がなく除外した登録パスの添字列。
     std::vector<RenderGraphResourceLifetime> lifetimes; ///< 実行計画から求めた論理資源の寿命とヒープ上の配置。
     std::vector<RenderGraphHeapLayout> heaps; ///< ヒープの種類ごとの大きさ。lifetimes の heapIndex が指す。
+    std::vector<std::vector<RenderGraphBarrier>> passBarriers; ///< 登録したパスの添字 → そのパスの直前に出すバリアの並び。除外したパスは空。
+    std::vector<RenderGraphBarrier> exitBarriers; ///< 最後のパスの後に出すバリア。グラフの外とやり取りする資源を外の状態へ返す。
     std::vector<RenderGraphPassProfile> profiles; ///< パスごとの CPU と GPU の計測結果。
 };
 

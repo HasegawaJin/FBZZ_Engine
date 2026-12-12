@@ -27,7 +27,7 @@ public:
     /// @brief Init のヒープへ置く版。色の面を先頭から順に、続けて深度を、ヒープの offset から並べて置く。作った直後は未活性。
     /// @param[in] heap 置き先のヒープ。
     /// @param[in] offset ヒープ先頭からの位置 [byte]。QueryAllocation の alignment の倍数。
-    /// @note 最初に使う前に ActivatePlaced が要る (配置リソースは作った直後と、同じ領域の別の資源に使われたあとは中身が未定義)。
+    /// @note 最初に使う前に、描画グラフが領域の切り替えと初期化 (DX12StateTracker::QueueGraphAliasing と Discard) を出す (配置リソースは作った直後と、同じ領域の別の資源に使われたあとは中身が未定義)。
     /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12device-createplacedresource ID3D12Device::CreatePlacedResource
     FBZZ_GRAPHICS_API bool InitPlaced(DX12Context* context, DX12StateTracker* tracker, uint32_t width, uint32_t height,
                                       const RenderTargetDesc& desc, ID3D12Heap* heap, uint64_t offset);
@@ -37,11 +37,6 @@ public:
     /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12device-getresourceallocationinfo ID3D12Device::GetResourceAllocationInfo
     FBZZ_GRAPHICS_API static bool QueryAllocation(const DX12Context* context, uint32_t width, uint32_t height,
                                                   const RenderTargetDesc& desc, uint64_t& sizeBytes, uint64_t& alignment);
-    /// @brief 置いた描画先を使えるようにする。色と深度の資源ごとに aliasing barrier を出し、RT / DS の状態へ遷移して DiscardResource する。
-    /// @param[in,out] commands 発行先のコマンドリスト (DIRECT)。
-    /// @note DiscardResource は DIRECT キューでは RENDER_TARGET / DEPTH_WRITE 状態の資源にしか使えないので、遷移してから呼ぶ。
-    /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-discardresource ID3D12GraphicsCommandList::DiscardResource
-    FBZZ_GRAPHICS_API void ActivatePlaced(ID3D12GraphicsCommandList* commands);
     uint32_t GetWidth() const override { return m_width; }
     uint32_t GetHeight() const override { return m_height; }
     uint32_t GetColorCount() const override { return m_colorCount; }

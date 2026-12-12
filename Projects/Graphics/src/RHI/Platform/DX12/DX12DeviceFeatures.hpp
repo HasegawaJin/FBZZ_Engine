@@ -32,9 +32,11 @@ public:
     /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_resource_heap_tier D3D12_RESOURCE_HEAP_TIER
     D3D12_RESOURCE_HEAP_TIER GetResourceHeapTier() const { return m_resourceHeapTier; }
     /// @brief Enhanced Barriers (レイアウト・同期範囲・アクセス範囲を明示するバリア) が使えるか。
-    /// @note 今は照会してログに残すだけで、バリアの出し方は変えない。
     /// @see https://microsoft.github.io/DirectX-Specs/d3d/D3D12EnhancedBarriers.html D3D12 Enhanced Barriers
     bool SupportsEnhancedBarriers() const { return m_enhancedBarriersSupported; }
+    /// @brief 描画グラフのバリアを Enhanced Barriers で出すか。対応していても、環境変数 FBZZ_DX12_LEGACY_BARRIERS=1 なら従来の ResourceBarrier に落とす。
+    /// @note 対応している機械で、従来のバリアへの落とし先を確かめるための切り替え。
+    bool UsesEnhancedBarriers() const { return m_enhancedBarriersSupported && !m_legacyBarriersForced; }
     /// @brief Mesh Shader pipeline と bindless geometry bindings を使えるか。
     /// @note ジオメトリを ResourceDescriptorHeap 経由で読むため、Shader Model 6.6 とリソースバインディング Tier 3 が必要。
     bool SupportsMeshShaders() const {
@@ -67,6 +69,7 @@ private:
     D3D12_MESH_SHADER_TIER m_meshShaderTier = D3D12_MESH_SHADER_TIER_NOT_SUPPORTED; ///< メッシュシェーダーの機能レベル。
     D3D12_RESOURCE_HEAP_TIER m_resourceHeapTier = D3D12_RESOURCE_HEAP_TIER_1; ///< リソースヒープの機能レベル。
     bool m_enhancedBarriersSupported = false; ///< Enhanced Barriers に対応するか。
+    bool m_legacyBarriersForced = false; ///< 環境変数 FBZZ_DX12_LEGACY_BARRIERS で、対応していても従来のバリアを使うよう指定されたか。
 };
 
 } // namespace fbzz::renderer

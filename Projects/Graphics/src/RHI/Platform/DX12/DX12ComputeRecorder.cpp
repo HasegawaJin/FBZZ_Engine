@@ -41,20 +41,6 @@ using dx12_renderer_detail::ContainsBinding;
 namespace {
 /// PIX のキャプチャでコンピュート区間を見分けるためのイベント色 (ARGB)。
 constexpr uint32_t PIX_COMPUTE_COLOR = 0xff9d78c9u;
-/// @brief 同じコマンドリスト内で、先行 Dispatch の UAV 書き込みを後続のアクセスより前に確定する。
-void RecordUavBarriers(ID3D12GraphicsCommandList& commands, std::span<ID3D12Resource* const> writtenResources)
-{
-    // UAV バリアを記録する。
-    // UAV (順不同アクセスビュー) はシェーダーが読み書きできる資源のビュー。複数の Dispatch が同じ資源へ書くとき、
-    // 前の書き込みが終わる前に次が読み始めないよう、GPU に「書き込みの完了を待て」と伝えるのがこのバリア。
-    // 資源ごとに 1 つずつバリアを作って、まとめて 1 回で発行する。
-    std::vector<D3D12_RESOURCE_BARRIER> barriers(writtenResources.size());
-    for (size_t index = 0; index < writtenResources.size(); ++index) {
-        barriers[index].Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
-        barriers[index].UAV.pResource = writtenResources[index];
-    }
-    commands.ResourceBarrier(static_cast<UINT>(barriers.size()), barriers.data());
-}
 bool IsStructuredUavSlot(const ComputeCall& call, uint32_t slot)
 {
     // このスロット番号が、構造化バッファ用の UAV スロットの範囲内かを返す。
@@ -486,8 +472,10 @@ void DX12ComputeRecorder::SynchronizeComputeWrites(ID3D12GraphicsCommandList& co
     if (writtenResources.empty()) {
         return;
     }
+    // UAV (順不同アクセスビュー) はシェーダーが読み書きできる資源のビュー。複数の Dispatch が同じ資源へ書くとき、
+    // 前の書き込みが終わる前に次が読み始めないよう、GPU に「書き込みの完了を待て」と伝えるのが UAV バリア。状態の追跡がまとめて 1 回で出す。
     if (!m_computeBatchActive) {
-        RecordUavBarriers(commands, writtenResources);
+        m_stateTracker.RecordUavBarriers(&commands, writtenResources);
         return;
     }
 
@@ -547,7 +535,7 @@ void DX12ComputeRecorder::EndComputeBatch()
     if (m_context.GetFrameSync().IsFrameOpen() && !m_computeBatchWrittenResources.empty()) {
         // Dispatch を積んだリストへ、パス全体の書き込みを確定する UAV バリアを積む。
         if (auto* commands = m_targets.RecordingList()) {
-            RecordUavBarriers(*commands, m_computeBatchWrittenResources);
+            m_stateTracker.RecordUavBarriers(commands, m_computeBatchWrittenResources);
         }
     }
 

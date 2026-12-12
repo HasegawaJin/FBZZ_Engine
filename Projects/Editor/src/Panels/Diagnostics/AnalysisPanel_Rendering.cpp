@@ -291,13 +291,32 @@ void DrawGpuMetadata(const renderer::GpuProfilerViewMetadata& view, uint64_t phy
         static_cast<unsigned long long>(view.resourceEpoch), view.outputId, view.outputGeneration, view.width, view.height);
 }
 
+/// @brief 完了したフレームのバリアの数を、描画グラフの計画から出したものとグラフの外のものに分けて表示する。
+void DrawBarrierCounts(const renderer::GpuBarrierStats& barriers)
+{
+    if (!barriers.available) {
+        ImGui::TextDisabled("Barrier counts unavailable.");
+        return;
+    }
+    const auto row = [](const char* label, const renderer::GpuBarrierTally& tally) {
+        ImGui::Text("%s: %u transitions / %u aliasing / %u UAV / %u discards / %u calls", label, tally.transitions,
+            tally.aliasing, tally.uav, tally.discards, tally.calls);
+    };
+    ImGui::Text("Barriers (%s)", barriers.enhanced ? "Enhanced Barriers" : "legacy ResourceBarrier");
+    row("  Graph plan", barriers.graph);
+    row("  Outside graph", barriers.outside);
+    if (barriers.undeclaredUses != 0) {
+        ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f), "  Undeclared uses of graph resources: %u (see log)", barriers.undeclaredUses);
+    }
+}
+
 /// @note CPU パスにはビュー出自がないため、遅延 GPU 区間とは別表で表示する。
 void DrawAnalysisGpuPasses(ProfilerViewState& st, const renderer::RenderDebugOverlay::Snapshot& snap, uint64_t cpuSerial)
 {
     const auto& gpu = snap.gpuProfiler;
     const auto summary = detail::SummarizeGpuDisplay(gpu, cpuSerial);
     const float fontH = ImGui::GetFontSize();
-    ImGui::BeginChild("##gpuCaptureSummary", {0.0f, fontH * 15.0f});
+    ImGui::BeginChild("##gpuCaptureSummary", {0.0f, fontH * 19.0f});
     ImGui::TextDisabled("Live values; sort refresh 100 ms. Retained rows expire after 120 application frames.");
     if (!profiler::Profiler::IsEnabled()) {
         ImGui::TextDisabled("Recording stopped; displaying retained captures.");
@@ -333,6 +352,7 @@ void DrawAnalysisGpuPasses(ProfilerViewState& st, const renderer::RenderDebugOve
     if (!gpu.perQueueGpuTimeAvailable) {
         ImGui::TextDisabled("Per-queue GPU totals unavailable.");
     }
+    DrawBarrierCounts(gpu.barriers);
     ImGui::EndChild();
 
     ImGui::SetNextItemWidth(-FLT_MIN);

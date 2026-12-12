@@ -6,7 +6,7 @@
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <cstring>
-#include <type_traits>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -56,7 +56,7 @@ public:
         bool alive = true; ///< まだ解放されていないか。
     };
     std::vector<HeapRecord> m_heaps; ///< 作成順のヒープの記録。解放されたものも alive=false で残る。
-    size_t m_placedActivations = 0; ///< ActivatePlacedRenderTarget / ActivatePlacedTexture を受け取った累計回数。
+    size_t m_graphBarrierSubmissions = 0; ///< SubmitGraphBarriers を受け取った累計回数。
     /// @note 実描画器 (DX12) の確保量を GPU なしで数える測定テスト用。バイト数は記録から BytesPerPixel で求める。既定 (false) の挙動は変えない。
     bool m_measureAllocations = false; ///< true の間、描画先の色面の数を要求どおりに返し、Compute テクスチャ (2D) も作り、確保の要求を m_allocations へ記録する。
     std::vector<Allocation> m_allocations; ///< m_measureAllocations が true の間に確保した資源の要求を作成順に並べたもの。
@@ -67,12 +67,21 @@ public:
         bool operator==(const BindingKey&) const = default;
     };
     static constexpr uint32_t DEPTH_SUB = 0xFFFFu; ///< BindingKey::sub が深度面を指す値。
-    /// @brief 描画先の設定・描画・Dispatch を、実行順に 1 件ずつ記録したもの。
+    /// @brief SubmitGraphBarriers で受け取ったバリア 1 本を、資源の面の識別へ引いたもの。
+    struct GraphBarrierRecord {
+        renderer::GraphBarrierKind kind = renderer::GraphBarrierKind::TRANSITION; ///< 種類。
+        renderer::GraphResourceUse before = renderer::GraphResourceUse::EXTERNAL; ///< 計画が見込む前の使い方。
+        renderer::GraphResourceUse after = renderer::GraphResourceUse::EXTERNAL; ///< 後の使い方。
+        std::vector<BindingKey> planes; ///< 対象の面 (描画先は色の全面と深度、テクスチャは 1 枚)。AS_SYNC と実体の無い資源は空。
+        bool operator==(const GraphBarrierRecord&) const = default;
+    };
+    /// @brief 描画先の設定・描画・Dispatch・グラフのバリアを、実行順に 1 件ずつ記録したもの。
     struct BindingEvent {
-        enum class Kind { SET_TARGET, DRAW, DISPATCH, ACTIVATE }; ///< 記録した呼び出しの種別。ACTIVATE はヒープへ置いた資源の活性化 (written に対象の面)。
+        enum class Kind { SET_TARGET, DRAW, DISPATCH, GRAPH_BARRIERS }; ///< 記録した呼び出しの種別。GRAPH_BARRIERS は SubmitGraphBarriers (barriers に中身)。
         Kind kind = Kind::DRAW; ///< 記録した呼び出しの種別。
         std::vector<BindingKey> sampled; ///< 読む資源 (描画のテクスチャ、Dispatch の SRV)。
         std::vector<BindingKey> written; ///< 書く資源 (描画先の面、Dispatch の UAV)。
+        std::vector<GraphBarrierRecord> barriers; ///< GRAPH_BARRIERS で受け取ったバリアを、受け取った順に並べたもの。
     };
     /// @note 実描画器の状態追跡 (DX12StateTracker) が溜める遷移の数を GPU なしで見積もる測定テスト用。m_measureAllocations と m_supportRenderTargetTextures も true にして使う。
     bool m_recordBindings = false; ///< true の間、Submit・Dispatch・SetRenderTarget が触る資源を m_events へ記録する。
@@ -125,18 +134,11 @@ public:
         }
     }
     void ClearDepth() override {}
-    void ActivatePlacedRenderTarget(renderer::ResourceHandle<renderer::RenderTargetTag> handle, renderer::ResourceManager& resources) override
+    void SubmitGraphBarriers(std::span<const renderer::GraphBarrierCommand> barriers, renderer::ResourceManager& resources) override
     {
-        ++m_placedActivations;
+        ++m_graphBarrierSubmissions;
         if (m_recordBindings) {
-            RecordActivate(handle.IsValid() ? resources.Get(handle) : nullptr);
-        }
-    }
-    void ActivatePlacedTexture(renderer::ResourceHandle<renderer::TextureTag> handle, renderer::ResourceManager& resources) override
-    {
-        ++m_placedActivations;
-        if (m_recordBindings) {
-            RecordActivate(handle.IsValid() ? resources.Get(handle) : nullptr);
+            RecordGraphBarriers(barriers, resources);
         }
     }
     void SetViewport(uint32_t, uint32_t, uint32_t, uint32_t) override {}
@@ -195,42 +197,40 @@ private:
         }
         BindingEvent event;
         event.kind = BindingEvent::Kind::SET_TARGET;
+        event.written = TargetPlanes(target);
+        m_events.push_back(std::move(event));
+    }
+    /// @brief 描画先の面 (色の全面と、深度があれば深度) を並べる。深度の有無は確保の記録から引く。
+    std::vector<BindingKey> TargetPlanes(const renderer::IRenderTarget* target) const
+    {
+        std::vector<BindingKey> planes;
         for (uint32_t index = 0; index < target->GetColorCount(); ++index) {
-            event.written.push_back({target, index});
+            planes.push_back({target, index});
         }
         for (auto it = m_allocations.rbegin(); it != m_allocations.rend(); ++it) {
             if (it->native == target) {
                 if (it->desc.withDepth) {
-                    event.written.push_back({target, DEPTH_SUB});
+                    planes.push_back({target, DEPTH_SUB});
                 }
                 break;
             }
         }
-        m_events.push_back(std::move(event));
+        return planes;
     }
-    /// @brief 活性化を、対象の面 (描画先は色の全面と深度、テクスチャは単体) を書く資源として記録する。
-    template <typename Native>
-    void RecordActivate(const Native* native)
+    /// @brief グラフのバリアを、資源の面の識別へ引いて記録する。
+    void RecordGraphBarriers(std::span<const renderer::GraphBarrierCommand> barriers, renderer::ResourceManager& resources)
     {
-        if (!native) {
-            return;
-        }
         BindingEvent event;
-        event.kind = BindingEvent::Kind::ACTIVATE;
-        if constexpr (std::is_base_of_v<renderer::IRenderTarget, Native>) {
-            for (uint32_t index = 0; index < native->GetColorCount(); ++index) {
-                event.written.push_back({native, index});
+        event.kind = BindingEvent::Kind::GRAPH_BARRIERS;
+        for (const auto& barrier : barriers) {
+            GraphBarrierRecord record{barrier.kind, barrier.before, barrier.after, {}};
+            if (const auto* target = barrier.target.IsValid() ? resources.Get(barrier.target) : nullptr) {
+                record.planes = TargetPlanes(target);
             }
-            for (auto it = m_allocations.rbegin(); it != m_allocations.rend(); ++it) {
-                if (it->native == native) {
-                    if (it->desc.withDepth) {
-                        event.written.push_back({native, DEPTH_SUB});
-                    }
-                    break;
-                }
+            if (const auto* texture = barrier.texture.IsValid() ? resources.Get(barrier.texture) : nullptr) {
+                record.planes.push_back(KeyOfTexture(texture));
             }
-        } else {
-            event.written.push_back(KeyOfTexture(native));
+            event.barriers.push_back(std::move(record));
         }
         m_events.push_back(std::move(event));
     }

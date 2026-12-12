@@ -362,7 +362,8 @@ PSO (`ID3D12PipelineState`) のコンパイルは数十 ms かかり得る。決
 | `DX12PipelineResolver` | PSO の要求・作成・検索。要求と描画が同じ鍵を作る静的関数を持つ | `DX12PipelineResolver.hpp/.cpp` |
 | `DX12RenderTargetState` | 束縛中の描画先 (RT・色面・キューブ面)、ビューポート、シザー | `DX12RenderTargetState.hpp/.cpp` |
 | `DX12RootBindingCache` | ルート CBV / ルートシグネチャ / PSO / ヒープの冗長設定の記憶、フレーム共通の既定の束縛アドレス | `DX12RootBindingCache.hpp` |
-| `DX12DeviceHost` / `DX12DeviceFeatures` | DXGI ファクトリー・デバイスの作成と GPU 検証の設定 / デバイスの機能判定 (SM・DXR・Mesh Shader・bindless) | `DX12DeviceHost.hpp/.cpp`、`DX12DeviceFeatures.hpp/.cpp` |
+| `DX12DeviceHost` / `DX12DeviceFeatures` | DXGI ファクトリー・デバイスの作成と GPU 検証の設定 / デバイスの機能判定 (SM・DXR・Mesh Shader・bindless・Resource Heap Tier・Enhanced Barriers) | `DX12DeviceHost.hpp/.cpp`、`DX12DeviceFeatures.hpp/.cpp` |
+| `DX12StateTracker` | 資源の状態の追跡とバリアの記録。描画グラフが計画したバリア (Enhanced Barriers か従来のバリア) と、グラフの外の束縛のたびの遷移を同じ列から出し、種類ごとに数える | `Commands/DX12StateTracker.hpp/.cpp`、変換は `Commands/DX12BarrierTranslation.hpp/.cpp` |
 
 `DX12Renderer` に残るのは Draw / Compute の記録と、資源・描画先の遷移の調整である (`DX12Renderer*.cpp`)。
 
@@ -375,7 +376,7 @@ PSO (`ID3D12PipelineState`) のコンパイルは数十 ms かかり得る。決
 
 GPU 定数レイアウト、機能別資源、View 状態、入力データを別の型へ分ける。Graphics のパス文脈は GraphicsContext、RenderView、RenderScene の読み取り専用入力と、申告済み PassResources だけを提供する。Scene / physics::World / Component / Asset Model は含めない。
 
-巨大だった旧 RenderPassHandles を単に別ディレクトリへ移さず、影・画面空間・水・VFX 等の機能別資源に分ける。パスの Setup と Execute は同じファイルで維持し、未申告の資源アクセスを許さない。GPU バリア・キュー・フェンスは現行どおりバックエンドが担当する。
+巨大だった旧 RenderPassHandles を単に別ディレクトリへ移さず、影・画面空間・水・VFX 等の機能別資源に分ける。パスの Setup と Execute は同じファイルで維持し、未申告の資源アクセスを許さない。グラフの資源のバリアは計画が申告から決め (8.14)、キュー・フェンスとグラフの外の資源の遷移はバックエンドが担当する。
 
 実装は 8.6 に記す。旧 `RenderPassHandles` は機能別の基底型 (分割時は 10 個。スキニング・選択・VFX の 3 型は、資源を持ち主 (`SkinningComputeResources`・`OutlineMaskResources`・`DecalResources`・`ParticleResources`・`TrailResources`) と `RenderViewResources` へ戻して削除した)、`RenderViewInputs` は入力・バインド・ビュー配置・カリング・遮蔽・画面空間・レイトレ・水・影・環境・スキニング・粒子・統計の基底型 14 個を束ねる。`ctx.xxx` の名前と型は変えていない。`RenderPassHandles` と `CommonPassHandles` は段 4 で削除し、フレーム・オブジェクト・ライトの定数と既定 PSO は `CommonRenderResources`、ビューごとの値 (`advancedGraphicsCB` など) は `RenderViewResources` が持つ。パスや補助関数の引数を必要な基底型だけへ絞る作業は終わった。パスは読む部品を `RenderPassWith` の Plan / Inputs に型で並べて受け取る (6.2.5)。
 
@@ -774,6 +775,17 @@ Engine をリンクしない `FBZZTestsGraphicsStandalone` を追加した。Eng
 - 供給者の列挙: `RenderScreenSpaceState::specularProvider` (`RASTER`・`RAY_TRACED`。旧 `externalReflectionPlanned`)、`aoProvider` (`NONE`・`SSAO`・`GTAO`。旧 `ssaoEnabled`・`gtaoActive`)、`RenderShadowState::directionalProvider` (`NONE`・`SHADOW_MAP`。RenderSystem の `SubmitViewLighting` が書き、影の強さの 0 落としが読む)。どれも組み立てで 1 回だけ書く。RT の新しい値 (RAY_TRACED の影・AO) は効果を実装する段で足す (書き手の無い値を置かない)。`RenderEnvironmentState::diffuseIndirectProvider` は置いていない (IBL とプローブの選択は画素ごとにシェーダーが決めており、ビュー単位の値が今の挙動に無い)。
 - 見送り (理由は RayTracing.md「RT-1 の判断」): 設定の節 `RayTracingSettings` と `[render.rayTracing]` への移行、`MakeRayTracingSelection`、資源集合 ID。
 - 検証: `RayTracingSceneTest` (GraphicsAuto、偽のデバイス) が、フレーム × レイヤー集合ごとに 1 回の準備・構築のパスの順と 2 つ目のビューに構築が入らないこと・AS がヒープへ置かれないこと・作る AS と表の中身・拒まれた構築の作り直しを固定する。
+
+### 8.14 バリアの事前計算 (T4、2026-12-12)
+
+バリアを計画の段階で決め、実行のときはその並びを出すだけにした。詳細は [render-graph.md「バリアの事前計算」](render-graph.md)。
+
+- 計画: `RenderGraphPlanner::PlanBarriers` がパスごとの並び (`passBarriers`) と最後の受け渡し (`exitBarriers`) を作る。描画先とテクスチャの使い方の切り替え、一時資源の領域の引き継ぎ (`ALIASING` → `UNDEFINED` からの遷移 → `DISCARD`)、加速構造の同期 (`AS_SYNC`、読むパスごとに 1 本) を 1 つの並びに入れる。API に依らない形 (`GraphBarrier.hpp` の使い方・同期・アクセス・レイアウト) で持ち、DX12 の層 (`DX12BarrierTranslation`) が変換する。
+- 実行: `RenderPipeline::SubmitPlannedBarriers` → `IRenderContext::SubmitGraphBarriers` (旧 `ActivatePlacedRenderTarget`・`ActivatePlacedTexture` を置き換え) → `DX12Renderer` が `DX12StateTracker` へ面ごとに溜めて 1 回で出す。Enhanced Barriers が使える機械は `Barrier`、使えない機械 (と `FBZZ_DX12_LEGACY_BARRIERS=1`) は `ResourceBarrier`。
+- 二重管理の解消: グラフが状態を決めた資源は `DX12StateTracker` が «保持中» として束縛のときの自動の遷移を出さない。計画と違う束縛は申告漏れとして数えて警告する (検証役)。`TransientResources` の活性化の一覧 (`ActivateBeforePass`・`OnFrameRecorded`)、`DX12RenderTarget::ActivatePlaced`、`DX12StateTracker::ActivateAliased`、加速構造の構築ごとの UAV バリアを消した。Dispatch 後の UAV バリアは `DX12StateTracker::RecordUavBarriers` に移し、数える。
+- 計測: `GpuProfilerSnapshot::barriers` (`GpuBarrierStats`) を Analysis パネルと `profiler.snapshot` に出す。前後の数は `Scratch/ReadabilityAudit/Measure-TransientBarriers.md`。
+- 振る舞いの変化: 専用ヒープの一時資源も毎フレーム領域を引き継ぐ (以前は作った直後の 1 フレームだけ)。グラフのシェーダー読み取りは、ピクセルとそれ以外の両方の読み取り状態にする。
+- 見送り: バッファの状態の計画 (申告から状態が決まらない)、split barrier (候補が少ない。実機で測ってから)、キューをまたぐ受け渡し (T5)。
 
 ## 9. 検証と受け入れ基準
 

@@ -48,8 +48,9 @@ void DX12Renderer::BeginFrame()
         return;
     }
 
-    // 診断用のカウンターを 0 に戻す。
+    // 診断用のカウンターとバリアの数を 0 に戻す。
     m_diagnostics.ResetFrame();
+    m_stateTracker.ResetFrameStats();
     BeginPreparedSkinningFrame(m_preparedSkinningPool);
     // GPU 計測のためフレームの測定領域を開く。
     m_gpuProfiler.BeginFrame();
@@ -119,8 +120,9 @@ void DX12Renderer::EndFrame()
     const uint64_t submittedFence = m_context.EndFrame();
     // 提出のフェンスを、変形済み頂点の再利用とクエリの読み戻しの基準にする。
     EndPreparedSkinningFrame(m_preparedSkinningPool, submittedFence);
-    m_gpuProfiler.OnFrameSubmitted(submittedFence);
+    m_gpuProfiler.OnFrameSubmitted(submittedFence, m_stateTracker.GetFrameStats());
     m_diagnostics.Report(m_uploadArena, frameIndex, m_gpuProfiler.GetPhysicalFrameSerial());
+    m_diagnostics.ReportBarriers(m_stateTracker.GetFrameStats(), m_gpuProfiler.GetPhysicalFrameSerial());
 }
 
 void DX12Renderer::Resize(uint32_t width, uint32_t height)

@@ -6,6 +6,9 @@
 
 #include <Core/Logger/Logger.hpp>
 
+#include <cstdlib>
+#include <cstring>
+
 namespace fbzz::renderer {
 
 void DX12DeviceFeatures::Query(ID3D12Device* device)
@@ -68,6 +71,9 @@ void DX12DeviceFeatures::Query(ID3D12Device* device)
     D3D12_FEATURE_DATA_D3D12_OPTIONS12 barrierOptions{};
     m_enhancedBarriersSupported = SUCCEEDED(device->CheckFeatureSupport(
         D3D12_FEATURE_D3D12_OPTIONS12, &barrierOptions, sizeof(barrierOptions))) && barrierOptions.EnhancedBarriersSupported;
+    // 対応している機械でも従来のバリアへの落とし先を確かめられるよう、環境変数で従来のバリアに固定できる。
+    const char* const legacyBarriers = std::getenv("FBZZ_DX12_LEGACY_BARRIERS");
+    m_legacyBarriersForced = legacyBarriers != nullptr && std::strcmp(legacyBarriers, "1") == 0;
 }
 
 bool DX12DeviceFeatures::ValidateRequired() const
@@ -87,10 +93,11 @@ bool DX12DeviceFeatures::ValidateRequired() const
     FBZZ_LOG_INFO("DX12Context: Mesh Shader Tier %u / MeshShaders=%s",
                   static_cast<unsigned int>(m_meshShaderTier),
                   SupportsMeshShaders() ? "supported" : "unsupported");
-    // 今は使わない。一時資源の使い回し (ヒープの置き方) とバリアの作り方を決める材料として、実機の対応状況をログに残す。
+    // 一時資源のヒープの置き方 (Tier) と、描画グラフのバリアの出し方 (Enhanced Barriers か従来のバリアか) を残す。
+    const char* const barrierMode = UsesEnhancedBarriers() ? "supported (used)"
+        : (m_enhancedBarriersSupported ? "supported (legacy forced by FBZZ_DX12_LEGACY_BARRIERS)" : "unsupported (legacy ResourceBarrier)");
     FBZZ_LOG_INFO("DX12Context: Resource Heap Tier %u / Enhanced Barriers=%s",
-                  static_cast<unsigned int>(m_resourceHeapTier),
-                  m_enhancedBarriersSupported ? "supported" : "unsupported");
+                  static_cast<unsigned int>(m_resourceHeapTier), barrierMode);
     // このエンジンのシェーダーは SM 6.8 を前提にしているため、満たさない GPU / ドライバーでは起動を止める。
     if (m_highestShaderModel < D3D_SHADER_MODEL_6_8) {
         FBZZ_LOG_ERROR("DX12Context: this engine requires DXC / SM 6.8. "

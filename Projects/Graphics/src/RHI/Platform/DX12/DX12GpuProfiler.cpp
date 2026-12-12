@@ -130,11 +130,11 @@ void DX12GpuProfiler::EndFrameRecording()
     m_pixViewName.clear();
 }
 
-void DX12GpuProfiler::OnFrameSubmitted(uint64_t submittedFence)
+void DX12GpuProfiler::OnFrameSubmitted(uint64_t submittedFence, const GpuBarrierStats& barriers)
 {
-    // コマンドを GPU へ提出した後に呼ぶ。このフレームの結果がいつ読めるようになるかを示すフェンス値を台帳へ結び付ける。
+    // コマンドを GPU へ提出した後に呼ぶ。このフレームの結果がいつ読めるようになるかを示すフェンス値と、出したバリアの数を台帳へ結び付ける。
     if (m_submitPending) {
-        m_ledger.SubmitFrame(m_frameSlot, submittedFence);
+        m_ledger.SubmitFrame(m_frameSlot, submittedFence, barriers);
     }
     m_submitPending = false;
 }

@@ -412,28 +412,6 @@ PlacedAllocationInfo DX12Renderer::QueryNativeComputeTextureAllocation(uint32_t 
     return info;
 }
 
-void DX12Renderer::ActivatePlacedRenderTarget(ResourceHandle<RenderTargetTag> target, ResourceManager& resources)
-{
-    // ヒープへ置いた描画先を使える状態にする。フレームの記録中だけ意味がある。
-    if (!m_context.GetFrameSync().IsFrameOpen()) {
-        return;
-    }
-    if (auto* const rt = static_cast<DX12RenderTarget*>(resources.Get(target))) {
-        rt->ActivatePlaced(m_context.GetFrameSync().GetCommandList());
-    }
-}
-
-void DX12Renderer::ActivatePlacedTexture(ResourceHandle<TextureTag> texture, ResourceManager& resources)
-{
-    // ヒープへ置いたテクスチャ (GPU が書く) を使える状態にする。中身を初期化する決まりは無いので、aliasing barrier だけ出す。
-    if (!m_context.GetFrameSync().IsFrameOpen()) {
-        return;
-    }
-    if (auto* const tex = static_cast<DX12Texture*>(resources.Get(texture))) {
-        m_stateTracker.ActivateAliased(m_context.GetFrameSync().GetCommandList(), tex->GetResource());
-    }
-}
-
 std::unique_ptr<ITexture> DX12Renderer::CreateNativeComputeTexture3D(
     uint32_t width, uint32_t height, uint32_t depth)
 {

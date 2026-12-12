@@ -87,6 +87,8 @@ bool DX12Renderer::Init(HWND hwnd, uint32_t width, uint32_t height)
         FBZZ_LOG_ERROR("DX12Renderer::Init: DX12Context initialization failed");
         return false;
     }
+    // 描画グラフのバリアの出し方を決める。Enhanced Barriers が使えれば Barrier、使えなければ従来の ResourceBarrier。
+    m_stateTracker.SetEnhancedBarriers(m_context.GetFeatures().UsesEnhancedBarriers());
     // アップロード用メモリ (CPU から書けて GPU から読める) をフレーム数ぶん確保する。
     // フレームごとに別の領域を使うのは、GPU がまだ読んでいる前のフレームの領域を上書きしないため。
     if (!m_uploadArena.Initialize(m_context.GetDevice(), uploadSizing.bytesPerFrame)) {

@@ -132,6 +132,10 @@ private:
 
     /// @note 置く資源の大きさを問い合わせ、寿命が重ならない資源どうしが領域を共有するよう位置を決める (RenderGraphPacking.hpp)。
     void PlaceLifetimes(std::vector<RenderGraphResourceLifetime>& lifetimes, std::vector<RenderGraphHeapLayout>& heaps) const;
+    /// @brief 実行順・寿命・置き場所から、パスごとに出すバリアの並び (passBarriers) と最後に出すバリア (exitBarriers) を求める (RenderGraphBarriers.cpp)。
+    /// @param[in] declaration 申告を読む宣言。
+    /// @param[in,out] report executionOrder・lifetimes・heaps を読み、passBarriers と exitBarriers を書く。
+    static void PlanBarriers(const RenderGraphDeclaration& declaration, RenderGraphExecutionReport& report);
 
     RenderGraphAllocationFn m_allocation; ///< 資源の置く大きさの問い合わせ。空なら EstimateAllocation の見積もり。
     DebugLogFn m_debugLog; ///< 実行計画を作れない場合に診断を受け取るフック。

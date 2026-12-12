@@ -3,6 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #pragma once
+#include <Graphics/RHI/Diagnostics/GpuProfiler.hpp>
+
 #include <cstdint>
 
 namespace fbzz::renderer {
@@ -14,6 +16,7 @@ class DX12UploadArena;
 struct DX12FrameDiagnostics {
     bool bindingFusionEnabled = false; ///< 一度の走査で描画用資源の遷移と添字取得を行うか。
     bool bindingDiagnostics = false; ///< 描画用ディスクリプタ束縛の計測とログ出力を有効にするか。
+    bool barrierDiagnostics = false; ///< フレームごとのバリアの数を 1 行の JSON で出すか (環境変数 FBZZ_DX12_BARRIER_DIAGNOSTICS=1)。
     uint64_t bindingDraws = 0; ///< 今フレームで描画用 b14 の準備に入った回数。
     uint64_t bindingUploads = 0; ///< 実データを持つ描画用 b14 を転送した回数。
     uint64_t emptyBindingReuses = 0; ///< 全スロットが未使用のため共通の b14 を使った回数。
@@ -36,6 +39,10 @@ struct DX12FrameDiagnostics {
     /// @param[in] frameIndex 使用量を参照する転送領域のフレームスロット番号。
     /// @param[in] physicalFrameSerial 計測ツールが追跡する物理フレーム番号。
     void Report(const DX12UploadArena& uploadArena, uint32_t frameIndex, uint64_t physicalFrameSerial) const;
+    /// @brief 診断モードなら、フレームのバリアの数 (グラフ由来とグラフ外、種類ごと) を 1 行の JSON で出す。
+    /// @param[in] barriers 状態の追跡 (DX12StateTracker) が数えたこのフレームの数。
+    /// @param[in] physicalFrameSerial 計測ツールが追跡する物理フレーム番号。
+    void ReportBarriers(const GpuBarrierStats& barriers, uint64_t physicalFrameSerial) const;
 };
 
 } // namespace fbzz::renderer

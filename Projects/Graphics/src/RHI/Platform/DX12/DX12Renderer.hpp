@@ -5,7 +5,7 @@
 ///
 /// @note 実装は IRenderer の境界ごとのファイルに分けてある。DX12Renderer.cpp: 生成・初期化・終了。DX12RendererFrame.cpp: フレーム境界・寸法・垂直同期。
 /// @note       DX12RendererDebugPreview.cpp: デバッグ用プレビュー。DX12RendererPipelines.cpp: PSO の要求。DX12RendererResources.cpp: 資源の生成・読み戻し。
-/// @note       DX12RendererProfiler.cpp: GPU 計測。
+/// @note       DX12RendererProfiler.cpp: GPU 計測。DX12RendererBarriers.cpp: 描画グラフが計画したバリア。
 #pragma once
 #include <Graphics/Api.hpp>
 
@@ -59,8 +59,7 @@ public:
     void Clear(const math::Vector4& color) override { m_targets.Clear(color); }
     void ClearDepth() override { m_targets.ClearDepth(); }
     void ClearDepthRegion(uint32_t x, uint32_t y, uint32_t width, uint32_t height) override { m_targets.ClearDepthRegion(x, y, width, height); }
-    FBZZ_GRAPHICS_API void ActivatePlacedRenderTarget(ResourceHandle<RenderTargetTag> target, ResourceManager& resources) override;
-    FBZZ_GRAPHICS_API void ActivatePlacedTexture(ResourceHandle<TextureTag> texture, ResourceManager& resources) override;
+    FBZZ_GRAPHICS_API void SubmitGraphBarriers(std::span<const GraphBarrierCommand> barriers, ResourceManager& resources) override;
     void Submit(const DrawCall& call, ResourceManager& resources) override { (void)m_draw.TrySubmit(call, resources); }
     FBZZ_GRAPHICS_API bool RenderDebugPreview(const DrawCall& call, ResourceHandle<RenderTargetTag> target,
                             ResourceManager& resources) override;

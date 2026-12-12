@@ -16,6 +16,7 @@
 #include <Graphics/Features/Pipeline/View/ResolvedRenderPlan.hpp>
 #include <Graphics/RHI/Diagnostics/GpuProfiler.hpp>
 #include <Graphics/RHI/IGpuProfiler.hpp>
+#include <Graphics/RHI/IRenderContext.hpp>
 #include <Graphics/Frame/RenderGraph/GraphResourceId.hpp>
 #include <Graphics/Frame/RenderGraph/RenderGraph.hpp>
 #include <Graphics/Frame/Resources/TransientResources.hpp>
@@ -29,6 +30,7 @@
 #include <initializer_list>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <typeinfo>
@@ -311,6 +313,15 @@ private:
 
     FBZZ_GRAPHICS_API const renderer::RenderPassOverride* FindOverride(std::string_view name) const;
 
+    /// @brief 計画のバリアの並びを、今フレームの実体のハンドルへ引いて描画器へ渡す。パスの直前と、グラフの最後に呼ぶ。
+    /// @param[in] planned 計画のバリア (RenderGraphExecutionReport の passBarriers の 1 つか exitBarriers)。
+    /// @param[in] registry 論理名 → 今フレームの実体の登録簿。履歴の入れ替えなどで実体はフレームごとに変わるので毎回引く。
+    /// @param[in,out] commands 記録先。
+    /// @param[in] resources ハンドルの解決元。
+    /// @note 実体の無い資源 (この構成で束縛されなかったもの) のバリアは飛ばす。
+    void SubmitPlannedBarriers(std::span<const renderer::RenderGraphBarrier> planned, const renderer::RenderResourceRegistry& registry,
+                               renderer::IRenderContext& commands, renderer::ResourceManager& resources);
+
     /// @brief 計画の省略 (HasPlanSnapshot が true のパス) のために、前フレームの «入力と結果» を位置ごとに覚えておく表。
     /// @note 省略してよい根拠: pass オブジェクトは毎フレーム作り直され状態を持たない。IsEnabled と Setup は Plan の部品だけから決まる。
     /// @note よって «同じ型・同じ名前・Plan のバイト列が同じ・パイプライン側の条件が同じ» なら、前フレームの結果と必ず同じになる。
@@ -390,6 +401,7 @@ private:
     uint64_t m_lastGraphFingerprint = 0; ///< 前回の実行計画を作った資源とパス宣言のハッシュ。
     bool m_planValid = false; ///< 前回の実行計画を後続フレームで再利用できるかどうか。
     std::vector<std::byte> m_snapshotScratch; ///< Plan のバイト列の書き込み先。パスごとに使い回し、容量を残して確保を避ける。
+    std::vector<renderer::GraphBarrierCommand> m_barrierCommands; ///< SubmitPlannedBarriers が実体へ引いたバリアの並び。容量を残して毎フレームの確保を避ける。
     uint64_t m_gpuProfilePlanGeneration = 0; ///< GPU 計測で別の描画構成を区別する計画世代。
     ResolvedRenderPlan m_gpuProfileRenderPlan; ///< GPU 計測の世代番号を決めた解決済みのビュー構成。
     bool m_gpuProfileRenderPlanValid = false; ///< GPU 計測用の比較元となるビュー構成を保持しているかどうか。

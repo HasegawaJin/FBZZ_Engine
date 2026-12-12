@@ -44,7 +44,8 @@ public:
     FBZZ_GRAPHICS_API void EndFrameRecording();
     /// @brief フレームの最終提出が済んだ後に、台帳へ提出フェンスを結び付ける。
     /// @param[in] submittedFence 最終提出のフェンス値。0 は提出なし。
-    FBZZ_GRAPHICS_API void OnFrameSubmitted(uint64_t submittedFence);
+    /// @param[in] barriers このフレームに出したバリアの数。完了したフレームの計測結果と一緒に公開する。
+    FBZZ_GRAPHICS_API void OnFrameSubmitted(uint64_t submittedFence, const GpuBarrierStats& barriers);
     /// @brief 完了したフェンスの読み戻しを台帳へ回収する。
     FBZZ_GRAPHICS_API void Collect();
     /// @}

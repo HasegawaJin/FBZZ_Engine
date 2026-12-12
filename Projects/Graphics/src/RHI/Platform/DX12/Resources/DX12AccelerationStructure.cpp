@@ -373,14 +373,8 @@ bool DX12AccelerationStructure::Build(ID3D12GraphicsCommandList4& commands,
     }
     // 実際に加速構造を構築する命令。ここで GPU に構築を依頼する。
     commands.BuildRaytracingAccelerationStructure(&build, 0, nullptr);
-    // 加速構造は構築後も専用の状態のままなので、状態切り替えではなく UAV バリアで「構築の書き込み完了」を待たせる。
-    // これで、後続の TLAS (上位の加速構造) の構築や光線追跡が完成した内容を読める。
-    /// @see https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html#synchronizing-acceleration-structure-memory-writesreads AS synchronization
-    // UAV バリア: 構築の書き込みが終わるまで、後続の命令が加速構造を読まないよう待たせる。
-    D3D12_RESOURCE_BARRIER barrier{};
-    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
-    barrier.UAV.pResource = m_result.Get();
-    commands.ResourceBarrier(1, &barrier);
+    // 構築の書き込み完了を後の読み (TLAS の構築・レイの追跡) に待たせる同期は、ここでは出さない。
+    // 構築のパスは描画グラフの中にあり、読むパスの直前に計画が同期を 1 本だけ置く (何本構築しても 1 本。RenderGraphBarriers.cpp)。
     m_built = true;
     return true;
 }

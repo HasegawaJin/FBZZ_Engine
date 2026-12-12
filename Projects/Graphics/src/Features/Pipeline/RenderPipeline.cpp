@@ -648,6 +648,34 @@ bool RenderPipeline::BeginGpuProfilerView(const GpuViewRecording* gpuView, bool 
     return gpuViewAccepted;
 }
 
+void RenderPipeline::SubmitPlannedBarriers(std::span<const renderer::RenderGraphBarrier> planned,
+                                           const renderer::RenderResourceRegistry& registry,
+                                           renderer::IRenderContext& commands, renderer::ResourceManager& resources)
+{
+    // 計画は資源を寿命の一覧の添字で指している。名前から今フレームの実体を引き、描画器が読める形 (GraphBarrierCommand) にする。
+    const auto& lifetimes = m_graph.GetLastReport().lifetimes;
+    m_barrierCommands.clear();
+    for (const renderer::RenderGraphBarrier& barrier : planned) {
+        renderer::GraphBarrierCommand command{barrier.kind, barrier.before, barrier.after, {}, {}};
+        // 加速構造の同期は資源を指さないので、そのまま渡す。
+        if (barrier.resource != renderer::RenderGraphBarrier::NO_RESOURCE && barrier.resource < lifetimes.size()) {
+            const renderer::RenderGraphResourceLifetime& lifetime = lifetimes[barrier.resource];
+            if (lifetime.desc.kind == renderer::RenderGraphResourceKind::RenderTarget) {
+                command.target = registry.Target(renderer::GraphTargetId(lifetime.name));
+            } else {
+                command.texture = registry.Texture(renderer::GraphTextureId(lifetime.name));
+            }
+            if (!command.target.IsValid() && !command.texture.IsValid()) {
+                continue;
+            }
+        }
+        m_barrierCommands.push_back(command);
+    }
+    if (!m_barrierCommands.empty()) {
+        commands.SubmitGraphBarriers(m_barrierCommands, resources);
+    }
+}
+
 bool RenderPipeline::Execute(RenderViewInputs& ctx, RenderPassOutputs& out, RenderPassCapture* capture, const GpuViewRecording* gpuView)
 {
     // 1 ビューぶんの描画グラフを実行する。成功したら true。
@@ -707,8 +735,12 @@ bool RenderPipeline::Execute(RenderViewInputs& ctx, RenderPassOutputs& out, Rend
             const size_t index = enabledNow[passIndex];
             auto& pass = *m_entries[index];
             const auto& setup = m_setups[index];
-            // このパスが最初に使う一時資源を、使える状態にする (領域を共有していた別の資源から切り替わる)。
-            m_transients.ActivateBeforePass(passIndex, ctx.commands, ctx.resources);
+            // 計画で決めたこのパスの直前のバリア (使い方の切り替え・領域の引き継ぎと初期化・加速構造の同期) を出す。
+            // ここで状態を決めた資源には、パスの中の束縛で描画器が自動の遷移を出さない。
+            const auto& plannedBarriers = graph.GetLastReport().passBarriers;
+            if (passIndex < plannedBarriers.size()) {
+                SubmitPlannedBarriers(plannedBarriers[passIndex], ctx.resourceRegistry, ctx.commands, ctx.resources);
+            }
             if (poisonBindings) {
                 ctx.commands.SetRenderTarget(poison, ctx.resources);
             }
@@ -726,7 +758,8 @@ bool RenderPipeline::Execute(RenderViewInputs& ctx, RenderPassOutputs& out, Rend
             ctx.passResources = nullptr;
         });
     }
-    m_transients.OnFrameRecorded();
+    // グラフの外とやり取りする資源 (取り込んだ資源・グラフの後に読まれる資源) を、外の状態へ返す。
+    SubmitPlannedBarriers(graph.GetLastReport().exitBarriers, ctx.resourceRegistry, ctx.commands, ctx.resources);
     // GPU 計測を閉じて、フックを元に戻す。
     if (gpuViewAccepted) {
         gpuView->profiler.GpuProfEndRecordedView();

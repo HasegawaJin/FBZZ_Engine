@@ -35,7 +35,7 @@ private:
     {
         return std::make_unique<NullResourceHeap>(desc);
     }
-    /// @note ヒープの offset へ描画先を置く。作った直後は «未活性» で、最初に使う前に ActivatePlaced* が要る。offset は QueryNativeRenderTargetAllocation の alignment の倍数。
+    /// @note ヒープの offset へ描画先を置く。作った直後は «未活性» で、最初に使う前に領域の切り替え (IRenderContext::SubmitGraphBarriers の ALIASING) が要る。offset は QueryNativeRenderTargetAllocation の alignment の倍数。
     virtual std::unique_ptr<IRenderTarget> CreateNativePlacedRenderTarget(uint32_t width, uint32_t height,
                                                                            const RenderTargetDesc& desc,
                                                                            IResourceHeap&, uint64_t)

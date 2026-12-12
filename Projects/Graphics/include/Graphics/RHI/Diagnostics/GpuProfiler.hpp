@@ -50,6 +50,28 @@ struct GpuPassProfile {
     bool available = false;  ///< GPU 時間を取得できたか。
 };
 
+/// @brief 1 フレームに出したバリアの、種類ごとの数。
+/// @note バリア 1 本は資源の面 1 つ分。呼び出し回数はまとめて出した回数 (ResourceBarrier または Barrier)。
+struct GpuBarrierTally {
+    uint32_t transitions = 0; ///< 状態 (レイアウト) の切り替え。
+    uint32_t aliasing = 0; ///< ヒープの同じ領域を使う別の資源への切り替え。Enhanced Barriers では切り替えのあるパスごとに全体の同期 1 本。
+    uint32_t uav = 0; ///< UAV の書き込みの順序づけと、加速構造の構築の完了待ち。
+    uint32_t discards = 0; ///< 領域を引き継いだ描画先・深度の中身の破棄 (初期化)。
+    uint32_t calls = 0; ///< バリアを出した API の呼び出し回数。
+
+    /// @brief 全項目が等しいかを比較する。
+    bool operator==(const GpuBarrierTally&) const = default;
+};
+
+/// @brief 1 フレームのバリアの数。描画グラフが計画で決めたものと、グラフの外で状態の追跡が決めたものを分けて数える。
+struct GpuBarrierStats {
+    bool available = false; ///< バックエンドが数えたか。
+    bool enhanced = false; ///< Enhanced Barriers で出したか。false は従来の ResourceBarrier。
+    GpuBarrierTally graph; ///< 描画グラフの計画から出したもの。
+    GpuBarrierTally outside; ///< グラフの外 (UI・ImGui・アップロード・グラフの外のパス) で、束縛のたびに状態の追跡が出したもの。
+    uint32_t undeclaredUses = 0; ///< グラフが状態を決めている資源を、計画と違う使い方で束縛した回数 (申告漏れ)。0 であること。
+};
+
 /// @note 最後に完了した物理フレーム一件だけを表し、複数フレームのパスを混ぜない。
 /// @note complete は要求したビュー内パス区間の完全性であり、GPU フレーム全体の測定完了ではない。
 /// @note 全体・AS 準備・別キュー時間は未計測。パス時間の合計をそれらの代用にしない。
@@ -66,6 +88,7 @@ struct GpuProfilerSnapshot {
     bool preparationGpuTimeAvailable = false;  ///< 準備処理の GPU 時間を取得できたか。
     bool perQueueGpuTimeAvailable = false;  ///< キューごとの GPU 時間を取得できたか。
     std::vector<GpuPassProfile> passes;  ///< パスごとの計測結果。
+    GpuBarrierStats barriers;  ///< このフレームに出したバリアの数。
 };
 
 } // namespace fbzz::renderer

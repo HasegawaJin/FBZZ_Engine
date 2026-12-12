@@ -400,26 +400,6 @@ bool DX12RenderTarget::QueryAllocation(const DX12Context* context, uint32_t widt
     return sizeBytes != 0;
 }
 
-// 置いた描画先を使えるようにする。色の面ごと・深度ごとに aliasing barrier を出し、描画先の状態へ遷移してから DiscardResource で
-// 「中身は要らない」と GPU へ伝える (配置リソースは、活性化したあとにクリア・Discard・コピーのどれかで初期化してから使う決まり)。
-void DX12RenderTarget::ActivatePlaced(ID3D12GraphicsCommandList* commands)
-{
-    if (!m_tracker || !commands) {
-        return;
-    }
-    for (uint32_t index = 0; index < m_colorCount; ++index) {
-        ID3D12Resource* const color = m_colors[index].Get();
-        m_tracker->ActivateAliased(commands, color);
-        m_tracker->Transition(commands, color, D3D12_RESOURCE_STATE_RENDER_TARGET);
-        commands->DiscardResource(color, nullptr);
-    }
-    if (m_depth) {
-        m_tracker->ActivateAliased(commands, m_depth.Get());
-        m_tracker->Transition(commands, m_depth.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE);
-        commands->DiscardResource(m_depth.Get(), nullptr);
-    }
-}
-
 // index 番目の RTV のハンドル (ディスクリプターヒープ内の位置) を返す。先頭から index x 増分バイト進めた位置になる。
 D3D12_CPU_DESCRIPTOR_HANDLE DX12RenderTarget::GetRtv(uint32_t index) const
 {

@@ -156,8 +156,9 @@ public:
     }
 
     /// @note actualFence は query Resolve を含む最後の command list を提出した後の Signal 値。
+    /// @param[in] barriers このフレームに出したバリアの数。GPU が終えたときに、パスの時間と一緒に公開する。
     /// @return fence 0 / UINT64_MAX は提出失敗として領域を破棄し false。以前の公開結果は維持する。
-    bool SubmitFrame(uint32_t slot, uint64_t actualFence)
+    bool SubmitFrame(uint32_t slot, uint64_t actualFence, const GpuBarrierStats& barriers = {})
     {
         if (slot >= m_frames.size() || m_frames[slot].state != State::FINISHED) {
             return false;
@@ -168,6 +169,7 @@ public:
             return false;
         }
         frame.fence = actualFence;
+        frame.barriers = barriers;
         frame.state = State::SUBMITTED;
         return true;
     }
@@ -196,6 +198,7 @@ public:
                 candidate.deviceEpoch = m_deviceEpoch;
                 candidate.recordedPassCount = frame.count;
                 candidate.droppedPassCount = frame.dropped;
+                candidate.barriers = frame.barriers;
                 candidate.passes.reserve(frame.count);
                 for (uint32_t pass = 0; pass < frame.count; ++pass) {
                     GpuPassProfile profile;
@@ -236,6 +239,7 @@ private:
         uint64_t fence = 0;  ///< 提出後に完了を待つフェンス値。
         uint32_t count = 0;  ///< 記録したパス数。
         uint32_t dropped = 0;  ///< 上限超過で記録できなかったパス数。
+        GpuBarrierStats barriers;  ///< このフレームに出したバリアの数。
         State state = State::EMPTY;  ///< フレームの記録状態。
         bool complete = false;  ///< 全パスの結果が揃ったか。
         bool viewOpen = false;  ///< ビューの区間が開いているか。

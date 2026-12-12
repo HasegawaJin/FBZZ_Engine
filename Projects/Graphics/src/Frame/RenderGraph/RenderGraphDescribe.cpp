@@ -8,11 +8,85 @@
 
 #include <algorithm>
 #include <limits>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 
-
 namespace fbzz::renderer {
+namespace {
+
+/// @brief 資源の使い方の表示名。
+const char* DescribeUse(GraphResourceUse use)
+{
+    switch (use) {
+    case GraphResourceUse::UNDEFINED:
+        return "UNDEFINED";
+    case GraphResourceUse::EXTERNAL:
+        return "EXTERNAL";
+    case GraphResourceUse::RENDER_TARGET:
+        return "RENDER_TARGET";
+    case GraphResourceUse::SHADER_READ:
+        return "SHADER_READ";
+    case GraphResourceUse::UNORDERED_ACCESS:
+        return "UNORDERED_ACCESS";
+    }
+    return "?";
+}
+
+/// @brief バリア 1 本を短い字句にして足す。T:資源:前>後 (切り替え)、A:資源 (領域の引き継ぎ)、D:資源 (初期化)、S (加速構造の同期)。
+void AppendBarrier(std::string& out, const RenderGraphBarrier& barrier, const std::vector<RenderGraphResourceLifetime>& lifetimes)
+{
+    out += ' ';
+    const std::string_view name = barrier.resource < lifetimes.size() ? std::string_view(lifetimes[barrier.resource].name) : std::string_view();
+    switch (barrier.kind) {
+    case GraphBarrierKind::TRANSITION:
+        out += "T:";
+        out += name;
+        out += ':';
+        out += DescribeUse(barrier.before);
+        out += '>';
+        out += DescribeUse(barrier.after);
+        return;
+    case GraphBarrierKind::ALIASING:
+        out += "A:";
+        out += name;
+        return;
+    case GraphBarrierKind::DISCARD:
+        out += "D:";
+        out += name;
+        return;
+    case GraphBarrierKind::AS_SYNC:
+        out += 'S';
+        return;
+    }
+}
+
+/// @brief パスごとのバリアの並び (実行順の位置で示す) と、最後に出すバリアを 1 行ずつ足す。
+void AppendBarrierLines(std::string& out, const RenderGraphExecutionReport& report)
+{
+    for (size_t position = 0; position < report.executionOrder.size(); ++position) {
+        const size_t passIndex = report.executionOrder[position];
+        if (passIndex >= report.passBarriers.size() || report.passBarriers[passIndex].empty()) {
+            continue;
+        }
+        out += "barriers ";
+        out += std::to_string(position);
+        for (const RenderGraphBarrier& barrier : report.passBarriers[passIndex]) {
+            AppendBarrier(out, barrier, report.lifetimes);
+        }
+        out += '\n';
+    }
+    if (report.exitBarriers.empty()) {
+        return;
+    }
+    out += "exit";
+    for (const RenderGraphBarrier& barrier : report.exitBarriers) {
+        AppendBarrier(out, barrier, report.lifetimes);
+    }
+    out += '\n';
+}
+
+} // namespace
 
 std::string RenderGraphPlanner::Describe(const RenderGraphDeclaration& declaration,
                                          const RenderGraphExecutionReport& report) const
@@ -125,6 +199,8 @@ std::string RenderGraphPlanner::Describe(const RenderGraphDeclaration& declarati
         out += '\n';
     }
 
+    // パスの直前に出すバリアの並び。申告を直して切り替えが増減したことを差分で確かめられる。
+    AppendBarrierLines(out, report);
     return out;
 }
 

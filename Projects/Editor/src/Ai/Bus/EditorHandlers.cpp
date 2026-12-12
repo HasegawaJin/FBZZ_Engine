@@ -405,6 +405,28 @@ OpResult DoConsoleLogs(const editor::EditorContext& ctx, const JsonValue& payloa
     return OkJson(std::move(result));
 }
 
+/// @brief 完了したフレームのバリアの数を JSON にする。graph は描画グラフの計画から、outside は束縛のたびに状態の追跡が出したもの。
+JsonValue BarrierStatsJson(const renderer::GpuBarrierStats& barriers)
+{
+    const auto tally = [](const renderer::GpuBarrierTally& value) {
+        JsonValue object = JsonValue::MakeObject();
+        object.Set("transitions", JsonValue(static_cast<std::int64_t>(value.transitions)));
+        object.Set("aliasing", JsonValue(static_cast<std::int64_t>(value.aliasing)));
+        object.Set("uav", JsonValue(static_cast<std::int64_t>(value.uav)));
+        object.Set("discards", JsonValue(static_cast<std::int64_t>(value.discards)));
+        object.Set("calls", JsonValue(static_cast<std::int64_t>(value.calls)));
+        return object;
+    };
+    JsonValue result = JsonValue::MakeObject();
+    result.Set("available", JsonValue(barriers.available));
+    result.Set("enhanced", JsonValue(barriers.enhanced));
+    result.Set("graph", tally(barriers.graph));
+    result.Set("outside", tally(barriers.outside));
+    // グラフの資源を計画と違う使い方で束縛した回数。0 でなければパスの申告漏れ (ログに資源ごとの警告が出る)。
+    result.Set("undeclaredUses", JsonValue(static_cast<std::int64_t>(barriers.undeclaredUses)));
+    return result;
+}
+
 OpResult DoProfilerSnapshot(editor::EditorContext& ctx, const JsonValue& payload)
 {
     const JsonValue* limitValue = payload.Find("limit");
@@ -557,6 +579,7 @@ OpResult DoProfilerSnapshot(editor::EditorContext& ctx, const JsonValue& payload
     gpuStatus.Set("queue", JsonValue("direct"));
     gpuStatus.Set("sampleKind", JsonValue("completed-asynchronous-view-passes"));
     result.Set("gpuProfiler", std::move(gpuStatus));
+    result.Set("barriers", BarrierStatsJson(gpu.barriers));
     if (ctx.memorySystem != nullptr) {
         const core::MemoryStats memory = ctx.memorySystem->GetTracker().GetTotalStats();
         JsonValue memoryJson = JsonValue::MakeObject();
