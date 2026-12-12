@@ -163,8 +163,8 @@ void ObjectMaskPass::Run(PassResources&, const Inputs& in, RenderPassOutputs& ou
 
 void ObjectMaskPass::Setup(PassBuilder& builder, const Plan&) const
 {
-    // HDR を読み、マスクのテクスチャへ書くことを宣言する。
-    builder.Read(resname::HDR).Write(resname::OBJECT_MASK);
+    // HDR の深度を読み (隠れた部分をマスクから外す)、マスクのテクスチャへ書くことを宣言する。
+    builder.Read(resname::HDR, PassBuilder::Purpose::DEPTH_READ).Write(resname::OBJECT_MASK);
 }
 
 bool ObjectMaskPass::IsEnabled(const Plan& plan) const

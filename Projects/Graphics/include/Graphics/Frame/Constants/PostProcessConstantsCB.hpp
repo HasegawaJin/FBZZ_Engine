@@ -56,6 +56,8 @@ static_assert(sizeof(TaaCycleCB) == 16);
 /// @note 1080p で 5 段なら最小段は 33px 相当 = 全解像度で半径およそ 100px のにじみになる。
 /// @note 増やすほど広がるが、画面全体がぼんやりする方向へ倒れる。
 inline constexpr uint32_t kBloomMipCount = 5;
+/// @brief Bloom の足し戻し連鎖 (BLOOM_UP_CHAIN) の段数。最小段は縮小の結果をそのまま足し戻しの始まりに使うので、足し戻し用の段を持たない。
+inline constexpr uint32_t kBloomUpChainCount = kBloomMipCount - 1;
 
 /// @brief Bloom のミップ連鎖の、指定した段の一辺 (幅または高さ) を返す。
 /// @param[in] fullSize ビューの内部解像度の幅または高さ [px]。

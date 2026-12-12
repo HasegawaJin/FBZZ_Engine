@@ -82,7 +82,7 @@ void MotionBlurPass::Setup(PassBuilder& builder) const
     // 速度の生成を省くビューでは深度再投影を使う。
     // 速度テクスチャを生成するビューでだけ、それを読むと申告する。
     if (m_readsVelocity) {
-        builder.Read(resname::VELOCITY);
+        builder.Read(resname::VELOCITY, PassBuilder::Purpose::COLOR_READ);
     }
 }
 

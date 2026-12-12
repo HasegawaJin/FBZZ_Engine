@@ -8,6 +8,7 @@
 #pragma once
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
 
+#include <cstddef>
 #include <cstdint>
 
 namespace fbzz::renderer {
@@ -21,11 +22,15 @@ enum class GraphResourceUse : uint8_t {
     UNORDERED_ACCESS, ///< シェーダーが UAV として読み書きする。
 };
 
-/// @brief 資源の面。描画先の色と深度は、同期の段階もレイアウトも違う。
+/// @brief 資源の面。描画先の色と深度は、同期の段階もレイアウトも違うので、計画は面ごとに使い方を追う。
+/// @note 描画先の色の面が複数 (MRT) あっても、まとめて 1 つの COLOR として扱う (どのパスも色の面をそろえて使う)。
 enum class GraphResourcePlane : uint8_t {
-    COLOR, ///< 色の面、またはテクスチャ。
+    COLOR, ///< 描画先の色の面 (全部)、またはテクスチャ。
     DEPTH, ///< 描画先の深度の面。
 };
+
+/// @brief 面の種類の数 (COLOR と DEPTH)。面ごとの表の大きさに使う。
+inline constexpr size_t GRAPH_RESOURCE_PLANE_COUNT = 2;
 
 /// @brief バリアの前に終わるのを待つ、またはバリアの後で待たせる GPU の処理段階。
 enum class GraphSync : uint8_t {
@@ -100,12 +105,14 @@ enum class GraphBarrierKind : uint8_t {
 
 /// @brief 実行のときに描画器へ渡すバリア 1 本。計画のバリアの資源を、今フレームの実体のハンドルへ引いたもの。
 /// @note target と texture のどちらか 1 つだけが有効。AS_SYNC はどちらも無効。
+/// @note 1 本は資源の面 1 つを指す。描画先の色と深度を両方切り替えるときは、面ごとに 1 本ずつ並ぶ。
 struct GraphBarrierCommand {
     GraphBarrierKind kind = GraphBarrierKind::TRANSITION; ///< 種類。
     GraphResourceUse before = GraphResourceUse::EXTERNAL; ///< 計画が見込む前の使い方。描画器は実際に追っている状態を優先する。
     GraphResourceUse after = GraphResourceUse::EXTERNAL; ///< 切り替えた後の使い方。
-    ResourceHandle<RenderTargetTag> target; ///< 描画先 (色の全面と深度の面)。
+    ResourceHandle<RenderTargetTag> target; ///< 描画先。
     ResourceHandle<TextureTag> texture; ///< テクスチャ。
+    GraphResourcePlane plane = GraphResourcePlane::COLOR; ///< 対象の面。描画先は色の全面か深度の面、テクスチャは COLOR。
 };
 
 } // namespace fbzz::renderer

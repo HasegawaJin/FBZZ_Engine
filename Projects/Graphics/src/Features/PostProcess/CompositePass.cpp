@@ -20,6 +20,7 @@
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
+#include <Graphics/Features/Geometry/Surfaces/WaterOpticsReads.hpp>
 #include "../SkyAtmosphereConstants.hpp"
 #include "UnderwaterPassHelpers.hpp"
 #include "PostProcessGraphPasses.hpp"
@@ -144,9 +145,8 @@ void CompositePass::Setup(PassBuilder& builder, const Inputs& in) const
         && in.water.waterInterfacePlanned && in.access.resourceRegistry.Target(resname::WATER_MEDIUM_ATLAS).IsValid()
         && in.access.resourceRegistry.Target(resname::WATER_INTERFACE).IsValid();
     if (sharedWaterOptics) {
-        builder.Read(resname::WATER_MEDIUM_ATLAS).Read(resname::WATER_INTERFACE)
-               .ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED)
-               .ReadBlackboardIfWritten(bbkey::WATER_INTERFACE_INVALIDATED);
+        DeclareWaterMediumRead(builder);
+        DeclareWaterInterfaceRead(builder);
     }
     if (ReadsVolumetricResult(in, sceneHasOpticalWater, sharedWaterOptics)) {
         builder.Read(resname::VOLUMETRIC_RESULT);

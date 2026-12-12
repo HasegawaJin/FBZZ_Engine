@@ -211,8 +211,8 @@ void ExecuteDecalPass(const GeometryDrawParts& parts, RenderPassOutputs& out) {
 
 void DecalDepthCopyPass::Setup(PassBuilder& builder, const Plan& plan) const
 {
-    // デカール用の深度コピーが、シーンの深度 (Deferred なら G-buffer、そうでなければ HDR) を読み、デカール用の深度へ書くことを、レンダーグラフへ宣言する。
-    builder.Read(plan.layout.isDeferred ? resname::GBUFFER : resname::HDR).Write(resname::DECAL_DEPTH);
+    // デカール用の深度コピーが、シーンの深度 (Deferred なら G-buffer、そうでなければ HDR) の深度の面だけを読み、デカール用の深度へ書くことを、レンダーグラフへ宣言する。
+    builder.Read(plan.layout.isDeferred ? resname::GBUFFER : resname::HDR, PassBuilder::Purpose::DEPTH_READ).Write(resname::DECAL_DEPTH);
 }
 
 void DecalDepthCopyPass::Run(PassResources&, const Inputs& in, RenderPassOutputs&)
@@ -240,11 +240,23 @@ void DecalDepthCopyPass::Run(PassResources&, const Inputs& in, RenderPassOutputs
 
 FBZZ_DEFINE_PASS_WITH(DecalDepthCopyPass, FBZZ_GRAPHICS_API);
 
-void DecalPass::Setup(PassBuilder& builder) const
+void DecalPass::Setup(PassBuilder& builder, const Inputs& in) const
 {
     // デカールのパスが、デカール用の深度を読み、HDR バッファーを読み書き (重ねて描く) することを宣言する。
+    builder.Read(resname::DECAL_DEPTH).ReadWrite(resname::HDR);
     // 受けるレイヤーを絞るデカール用のマスク (DECAL_MASK) は、このパスの中で描いて、このパスの中で読む一時資源。
-    builder.Read(resname::DECAL_DEPTH).Write(resname::DECAL_MASK).ReadWrite(resname::HDR);
+    // 絞るデカールが 1 つも無ければマスクを描かない (ExecuteDecalPass の anyFiltered) ので、申告もしない (使わない描画先を切り替えない)。
+    // ここでは描画を許すレイヤーや遮蔽で除く前の一覧を見る。描くときに絞るデカールが残らなくても、申告が多めになるだけで食い違いはしない。
+    const auto& renderInputs = in.core.PassInputs().renderInputs;
+    if (!renderInputs) {
+        return;
+    }
+    const auto& decals = renderInputs->View().decals;
+    const bool anyFiltered = std::any_of(decals.begin(), decals.end(),
+        [](const RenderDecalInput& decal) { return decal.projection.receiverLayerMask != ~0u; });
+    if (anyFiltered) {
+        builder.Write(resname::DECAL_MASK);
+    }
 }
 
 void DecalPass::Run(PassResources&, const Inputs& in, RenderPassOutputs& out)

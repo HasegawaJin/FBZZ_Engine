@@ -188,7 +188,7 @@ void DeclareCustomColorAccess(PassBuilder& builder, const CustomColorAccess& acc
 {
     builder.Read(access.input);
     if (access.readsSceneDepth) {
-        builder.Read(resname::HDR);
+        builder.Read(resname::HDR, PassBuilder::Purpose::DEPTH_READ);
     }
     if (access.readsObjectMask) {
         builder.Read(resname::OBJECT_MASK);

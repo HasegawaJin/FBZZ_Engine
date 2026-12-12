@@ -43,54 +43,68 @@ void ReleaseLightCookieCache()
     }
 }
 
+namespace {
+
+/// @return このフレームで使う Cookie の数。配列の範囲外を読まないよう 0 から上限の間に丸める。
+int ActiveCookieCount(const LightCookiePass::Inputs& in)
+{
+    return std::clamp(in.passInputs.Lighting().lightCookieViewCount, 0, kMaxLightCookies);
+}
+
+/// @return 前回焼いた内容 (`s_baked`) と違うスロットが 1 つでもあるか。
+/// @note パス・テクスチャ・sRGB 指定のどれかが違う、または回転角が微小量 (1e-4 rad) を超えて違えば焼き直しが要る。
+/// @note 回転角は float なので、== ではなく小さな許容差で比べて、誤差だけの違いで毎フレーム焼き直すのを防ぐ。
+bool AnyCookieChanged(const LightCookiePass::Inputs& in, int count)
+{
+    const auto& lighting = in.passInputs.Lighting();
+    for (int i = 0; i < count; ++i) {
+        const LightCookieView& view = lighting.lightCookieViews[i];
+        const BakedCookie& baked = s_baked[i];
+        if (!baked.valid || baked.path != view.sourcePath || baked.texture != view.sourceTexture || baked.srgb != view.srgb
+            || std::abs(baked.rotationRad - view.rotationRad) > 1.0e-4f) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
 /// @note 前回焼いた内容 (`s_baked`) と一致するスロットは焼き直さない。ライトの追加・削除や
 /// @note Inspector でのパス・回転変更だけが再焼き対象になる。
+/// @note 焼き直さないフレームはパスをグラフへ載せない。アトラスを描画先へ切り替えず、読むパスの前の読み取りへの切り替えも出ない。
+bool LightCookiePass::IsEnabled(const Inputs& in) const
+{
+    // Cookie を使うライトが無ければ、アトラスを触る必要が無い。
+    const int count = ActiveCookieCount(in);
+    if (count == 0) {
+        return false;
+    }
+    // アトラス本体・転写用シェーダー・定数バッファー・PSO (描画設定の一式をまとめた GPU 用オブジェクト) のどれかが未作成なら描けない。
+    if (!in.access.resourceRegistry.Target(resname::LIGHT_COOKIE_ATLAS).IsValid() || !in.shadow.cookieBlitShader.IsValid()
+        || !in.shadow.cookieBlitCB.IsValid() || !in.common.postprocPSO.IsValid()) {
+        return false;
+    }
+    // 全スロットが前回のままなら、アトラスはすでに正しい内容なので焼かない。
+    return AnyCookieChanged(in, count);
+}
+
 void LightCookiePass::Run(PassResources&, const Inputs& in, RenderPassOutputs&)
 {
     // ライト Cookie (ライトの前に置く模様入りのマスク画像) を、1 枚の大きなテクスチャ (アトラス) の小さな区画 (タイル) へ書き写すパス。
-    // 描画の流れでは、ライティングがアトラスを読む前に毎フレーム呼ばれるが、変化が無ければ何もしないで戻る。
+    // IsEnabled が «焼き直しが要る» と判断したフレームだけ呼ばれる。
     // コマンドリスト (GPU への命令を貯める窓口)・リソース管理・パスハンドルを短い名前で受ける。
     auto& renderer  = in.core.Commands();
     auto& resources = in.core.Resources();
     const auto& lighting = in.passInputs.Lighting();
     const PassResources passResources = in.core.Res();
+    const int count = ActiveCookieCount(in);
 
-    // このフレームで使う Cookie の数。配列の範囲外を読まないよう 0 から上限の間に丸める。
-    const int count = std::clamp(lighting.lightCookieViewCount, 0, kMaxLightCookies);
-
-    // 使わなくなったスロットの記録は捨てる。同じスロットが別の Cookie へ割り当て
-    // 直されたとき、たまたま前回と同じパスでも「焼き直し済み」と誤判定しないため。
+    // 使わなくなったスロットの記録は捨てる。アトラスは下で全面を消すので、そのスロットのタイルの中身も無くなる。
+    // 同じスロットが別の Cookie へ割り当て直されたとき、たまたま前回と同じパスでも「焼き直し済み」と誤判定しないため。
+    // 焼かないフレームはアトラスの中身が変わらないので、記録も残してよい (記録があるスロットのタイルは、記録どおりの絵を持ち続ける)。
     for (int i = count; i < kMaxLightCookies; ++i) {
         s_baked[i] = BakedCookie{};
-    }
-
-    // Cookie を使うライトが無ければ、アトラスを触る必要が無い。
-    if (count == 0) {
-        return;
-    }
-    // アトラス本体・転写用シェーダー・定数バッファー・PSO (描画設定の一式をまとめた GPU 用オブジェクト) のどれかが未作成なら描けないので戻る。
-    if (!passResources.Target(resname::LIGHT_COOKIE_ATLAS).IsValid() || !in.shadow.cookieBlitShader.IsValid()
-        || !in.shadow.cookieBlitCB.IsValid() || !in.common.postprocPSO.IsValid()) {
-        return;
-    }
-
-    // 焼き直しが要るスロットだけ集める。1 枚も無ければ RT を触らずに帰る。
-    bool anyDirty = false;
-    for (int i = 0; i < count; ++i) {
-        // このスロットの現在の要求 (元画像・回転・sRGB か) を取り出し、前回の記録と見比べる。
-        const LightCookieView& view = lighting.lightCookieViews[i];
-        const BakedCookie&     baked = s_baked[i];
-        // パス・テクスチャ・sRGB 指定のどれかが違う、または回転角が微小量 (1e-4 rad) を超えて違う場合は焼き直しが必要。
-        // 回転角は float なので、== ではなく小さな許容差で比べて、誤差だけの違いで毎フレーム焼き直すのを防ぐ。
-        if (!baked.valid || baked.path != view.sourcePath || baked.texture != view.sourceTexture || baked.srgb != view.srgb
-            || std::abs(baked.rotationRad - view.rotationRad) > 1.0e-4f) {
-            anyDirty = true;
-            break;
-        }
-    }
-    // 全スロットが前回のままなら、アトラスはすでに正しい内容なので何もしない。
-    if (!anyDirty) {
-        return;
     }
 
     // 描画先 (レンダーターゲット) を Cookie アトラスに切り替える。これ以降の描画はアトラスへ書き込まれる。
@@ -152,9 +166,10 @@ void LightCookiePass::Run(PassResources&, const Inputs& in, RenderPassOutputs&)
 }
 
 
-void LightCookiePass::Setup(PassBuilder& builder, const Plan&) const
+void LightCookiePass::Setup(PassBuilder& builder) const
 {
     // パスが使うリソースの宣言。アトラスへ書き込むことを登録し、パスの実行順の決定 (依存関係) に使われる。
+    // 焼かないフレームは IsEnabled が false を返すので、この申告もグラフに載らない。
     builder.Write(resname::LIGHT_COOKIE_ATLAS);
 }
 

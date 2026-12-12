@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 #include <Graphics/Features/Geometry/Lighting/ClusterLightResources.hpp>
+#include <Graphics/Features/Geometry/Surfaces/WaterOpticsReads.hpp>
 
 namespace fbzz::renderer {
 
@@ -347,13 +348,13 @@ void VolumetricLightPass::Setup(PassBuilder& builder, const Inputs& in) const
         builder.Read(resname::PUNCTUAL_SHADOW_MAP);
     }
     if (registry.Target(resname::LIGHT_COOKIE_ATLAS).IsValid()) {
-        builder.Read(resname::LIGHT_COOKIE_ATLAS);
+        builder.Read(resname::LIGHT_COOKIE_ATLAS, PassBuilder::Purpose::COLOR_READ);
     }
     if (registry.Target(resname::WATER_MEDIUM_ATLAS).IsValid()) {
-        builder.Read(resname::WATER_MEDIUM_ATLAS).ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED);
+        DeclareWaterMediumRead(builder);
     }
     if (registry.Target(resname::WATER_INTERFACE).IsValid()) {
-        builder.Read(resname::WATER_INTERFACE).ReadBlackboardIfWritten(bbkey::WATER_INTERFACE_INVALIDATED);
+        DeclareWaterInterfaceRead(builder);
     }
     builder.ReadWrite(resname::HDR);
 }

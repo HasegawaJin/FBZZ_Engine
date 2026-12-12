@@ -21,6 +21,7 @@
 #include <Graphics/Features/Geometry/Lighting/ClusterLightResources.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include <Graphics/Features/Geometry/Lighting/LightAtlasReads.hpp>
 
 namespace fbzz::renderer {
 
@@ -260,7 +261,7 @@ void FroxelFogPass::Run(PassResources& res, const Inputs& in, RenderPassOutputs&
 void FroxelFogPass::Setup(PassBuilder& builder) const
 {
     // レンダーグラフ (パスの読み書きから実行順を決める仕組み) への申告: 影テクスチャとライトクッキーのアトラスを読む。
-    builder.Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP).Read(resname::LIGHT_COOKIE_ATLAS);
+    DeclareLightAtlasReads(builder);
 }
 
 FBZZ_DEFINE_PASS_WITH(FroxelFogPass, FBZZ_GRAPHICS_API);

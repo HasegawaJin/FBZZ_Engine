@@ -178,11 +178,13 @@ void BloomPass::Run(PassResources& res, const Inputs& in, RenderPassOutputs&)
 
 void BloomPass::Setup(PassBuilder& builder) const
 {
-    // レンダーグラフ (パスの読み書きから実行順を決める仕組み) への申告: HDR を読み、BLOOM へ書く。
-    // ミップ連鎖 (ダウンサンプル用と足し戻し用) も一時資源で、このパスの間だけ生きる。
-    builder.Read(resname::HDR).Write(resname::BLOOM);
+    // レンダーグラフ (パスの読み書きから実行順を決める仕組み) への申告: HDR の色を読み、BLOOM へ書く。HDR の深度は読まない。
+    // ミップ連鎖 (ダウンサンプル用と足し戻し用) も一時資源で、このパスの間だけ生きる。足し戻し用は最小段を持たない (kBloomUpChainCount 段)。
+    builder.Read(resname::HDR, PassBuilder::Purpose::COLOR_READ).Write(resname::BLOOM);
     for (uint32_t i = 0; i < kBloomMipCount; ++i) {
         builder.Write(resname::BLOOM_CHAIN.At(i));
+    }
+    for (uint32_t i = 0; i < kBloomUpChainCount; ++i) {
         builder.Write(resname::BLOOM_UP_CHAIN.At(i));
     }
 }

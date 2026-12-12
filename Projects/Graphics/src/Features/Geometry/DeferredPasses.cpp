@@ -33,6 +33,8 @@
 #include <Graphics/Features/Geometry/GBufferPass.hpp>
 #include <Graphics/Features/Geometry/Lighting/ShadowConstants.hpp>
 #include <Graphics/Features/Geometry/ScreenSpaceOcclusionReads.hpp>
+#include <Graphics/Features/Geometry/Lighting/LightAtlasReads.hpp>
+#include <Graphics/Features/Geometry/Surfaces/WaterOpticsReads.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <algorithm>
 #include <array>
@@ -52,8 +54,8 @@ namespace {
 void DeclareTransparentReads(PassBuilder& builder, const ForwardTransparentPlan& plan, bool readsGBuffer)
 {
     // 影・ライトクッキーを読み、HDR を読み書きすることを宣言する。GBuffer の深度が使えるときは、屈折や画面空間の遮蔽の読み取りも宣言する。
-    builder.Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP).Read(resname::LIGHT_COOKIE_ATLAS)
-           .ReadWrite(resname::HDR);
+    DeclareLightAtlasReads(builder);
+    builder.ReadWrite(resname::HDR);
     if (plan.screenSpace.gbufferDepthReady) {
         if (readsGBuffer) {
             builder.Read(resname::GBUFFER, PassBuilder::Purpose::SHADER_READ);
@@ -61,7 +63,7 @@ void DeclareTransparentReads(PassBuilder& builder, const ForwardTransparentPlan&
         DeclareScreenSpaceOcclusionReads(builder, plan.screenSpace, plan.contactShadow);
     }
     if (plan.water.waterMediumPlanned) {
-        builder.Read(resname::WATER_MEDIUM_ATLAS).ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED);
+        DeclareWaterMediumRead(builder);
     }
 }
 
@@ -71,10 +73,10 @@ void DeclareTransparentReads(PassBuilder& builder, const ForwardTransparentPlan&
 void DeclareLightingReads(PassBuilder& builder, const DeferredLightingPlan& plan)
 {
     // GBuffer・影・ライトクッキーを読み、HDR を読み書きすることを宣言する。
-    builder.Read(resname::GBUFFER).ReadWrite(resname::HDR)
-           .Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP).Read(resname::LIGHT_COOKIE_ATLAS);
+    builder.Read(resname::GBUFFER).ReadWrite(resname::HDR);
+    DeclareLightAtlasReads(builder);
     if (plan.water.waterMediumPlanned) {
-        builder.Read(resname::WATER_MEDIUM_ATLAS).ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED);
+        DeclareWaterMediumRead(builder);
     }
     DeclareScreenSpaceOcclusionReads(builder, plan.screenSpace, plan.contactShadow);
 }
@@ -115,7 +117,7 @@ void GBufferPass::Run(PassResources&, const Inputs& in, RenderPassOutputs& out)
 void DepthNormalPrepassPass::Setup(PassBuilder& builder, const Plan& plan) const
 {
     // Forward のプリパスだけが影と Cookie を読む。
-    builder.Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP).Read(resname::LIGHT_COOKIE_ATLAS);
+    DeclareLightAtlasReads(builder);
     if (plan.gpuOcclusion.gpuOcclusionEnabled) {
         // 間接引数は使わないが、遮蔽深度に描いた項目の列を GBuffer 描画の選別が読む。
         bbkey::DeclareOcclusionWorkspaceUse(builder);
@@ -133,8 +135,8 @@ void DepthNormalPrepassPass::Run(PassResources&, const Inputs& in, RenderPassOut
 
 void DeferredDepthCopyPass::Setup(PassBuilder& builder) const
 {
-    // GBuffer を読み、HDR へ書くことを宣言する。
-    builder.Read(resname::GBUFFER).Write(resname::HDR);
+    // GBuffer の深度を読み、HDR へ書く (深度を写す) ことを宣言する。GBuffer の色の面は読まない。
+    builder.Read(resname::GBUFFER, PassBuilder::Purpose::DEPTH_READ).Write(resname::HDR);
 }
 
 void DeferredDepthCopyPass::Run(PassResources&, const Inputs& in, RenderPassOutputs&)
@@ -146,14 +148,14 @@ void DeferredDepthCopyPass::Run(PassResources&, const Inputs& in, RenderPassOutp
 void DeferredForwardOpaquePass::Setup(PassBuilder& builder, const Plan& plan) const
 {
     // 影・ライトクッキーを読み、HDR を読み書きすることを宣言する。GPU 遮蔽や水の媒質を使うときは、その資源の読み取りも宣言する。
-    builder.Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP).Read(resname::LIGHT_COOKIE_ATLAS)
-           .ReadWrite(resname::HDR);
+    DeclareLightAtlasReads(builder);
+    builder.ReadWrite(resname::HDR);
     if (plan.gpuOcclusion.gpuOcclusionEnabled) {
         builder.Read(OCCLUSION_DRAW_ARGUMENTS).ReadBlackboardIfWritten(bbkey::OCCLUSION_ARGUMENTS_BUFFER);
         bbkey::DeclareOcclusionWorkspaceUse(builder);
     }
     if (plan.water.waterMediumPlanned) {
-        builder.Read(resname::WATER_MEDIUM_ATLAS).ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED);
+        DeclareWaterMediumRead(builder);
     }
 }
 

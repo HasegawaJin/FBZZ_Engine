@@ -245,7 +245,7 @@ void TaaPass::Setup(PassBuilder& builder, const Inputs& in) const
     // レンダーグラフ (パスの読み書きから実行順を決める仕組み) への申告。
     // 読み書き: LDR (合成後の画像。履歴との混合結果で上書きする)。読む: HDR の深度、ブラックボード (他パスの結果の合図)、GBuffer、速度、位相履歴。
     // HDR の深度を、速度の無い画素での再投影に使う。
-    builder.ReadWrite(resname::LDR).Read(resname::HDR);
+    builder.ReadWrite(resname::LDR).Read(resname::HDR, PassBuilder::Purpose::DEPTH_READ);
     // 履歴の照合 (PrepareTaaProviderHistory) と速度の束縛が読む、前段の結果。
     builder.ReadBlackboardIfWritten(bbkey::VELOCITY_WRITTEN)
            .ReadBlackboardIfWritten(bbkey::SSR_CONTRIBUTION_SUBMITTED)
@@ -257,7 +257,7 @@ void TaaPass::Setup(PassBuilder& builder, const Inputs& in) const
         builder.Read(resname::GBUFFER);
     }
     if (m_readsVelocity) {
-        builder.Read(resname::VELOCITY);
+        builder.Read(resname::VELOCITY, PassBuilder::Purpose::COLOR_READ);
     }
     // 位相ごとの履歴テクスチャのうち、今フレームが書く 1 枚は「書く」、残りは「読む」と申告する。
     if (m_phaseHistoryRegistered) {

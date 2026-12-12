@@ -31,6 +31,8 @@
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
+#include <Graphics/Features/Geometry/Lighting/LightAtlasReads.hpp>
+#include <Graphics/Features/Geometry/Surfaces/WaterOpticsReads.hpp>
 namespace fbzz::renderer {
 namespace {
 /// @brief 描画するビュー内の水面のうち、少なくとも 1 つが視錐台に入るか。
@@ -430,9 +432,10 @@ void WaterRenderPass::Setup(PassBuilder& builder, const Plan& plan) const
     // 他のパスからは見えない。元の HDR は下の ReadWrite で押さえてある。
     // SetAutoTarget は呼ばない。屈折用のコピーを作る間に束縛を 3 回切り替えるので、
     // 描き先は Run の中で自分で張る。
-    builder.ReadWrite(resname::HDR).Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP).Read(resname::LIGHT_COOKIE_ATLAS);
+    builder.ReadWrite(resname::HDR);
+    DeclareLightAtlasReads(builder);
     if (plan.water.waterMediumPlanned) {
-        builder.Read(resname::WATER_MEDIUM_ATLAS).ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED);
+        DeclareWaterMediumRead(builder);
     }
 }
 

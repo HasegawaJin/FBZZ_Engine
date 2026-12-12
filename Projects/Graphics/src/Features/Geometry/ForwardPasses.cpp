@@ -22,6 +22,8 @@
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
+#include <Graphics/Features/Geometry/Lighting/LightAtlasReads.hpp>
+#include <Graphics/Features/Geometry/Surfaces/WaterOpticsReads.hpp>
 
 namespace fbzz::renderer {
 namespace {
@@ -236,7 +238,8 @@ void ForwardOpaquePass::Run(PassResources&, const Inputs& in, RenderPassOutputs&
 void ForwardOpaquePass::Setup(PassBuilder& builder, const Plan& plan) const
 {
     // 影・ライトクッキーを読み、HDR へ書くことを宣言する。GPU 遮蔽を使うときは Hi-Z と間接引数も読む。
-    builder.Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP).Read(resname::LIGHT_COOKIE_ATLAS).Write(resname::HDR);
+    DeclareLightAtlasReads(builder);
+    builder.Write(resname::HDR);
     if (plan.gpuOcclusion.gpuOcclusionEnabled) {
         builder.Read(OCCLUSION_HIZ, PassBuilder::Purpose::SHADER_READ).Read(OCCLUSION_DRAW_ARGUMENTS)
                .ReadBlackboardIfWritten(bbkey::OCCLUSION_HIZ_BUFFER).ReadBlackboardIfWritten(bbkey::OCCLUSION_ARGUMENTS_BUFFER);
@@ -248,7 +251,7 @@ void ForwardOpaquePass::Setup(PassBuilder& builder, const Plan& plan) const
         DeclareScreenSpaceOcclusionReads(builder, plan.screenSpace, plan.contactShadow);
     }
     if (plan.water.waterMediumPlanned) {
-        builder.Read(resname::WATER_MEDIUM_ATLAS).ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED);
+        DeclareWaterMediumRead(builder);
     }
 }
 

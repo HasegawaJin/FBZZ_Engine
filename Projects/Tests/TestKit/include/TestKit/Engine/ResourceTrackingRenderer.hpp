@@ -72,7 +72,7 @@ public:
         renderer::GraphBarrierKind kind = renderer::GraphBarrierKind::TRANSITION; ///< 種類。
         renderer::GraphResourceUse before = renderer::GraphResourceUse::EXTERNAL; ///< 計画が見込む前の使い方。
         renderer::GraphResourceUse after = renderer::GraphResourceUse::EXTERNAL; ///< 後の使い方。
-        std::vector<BindingKey> planes; ///< 対象の面 (描画先は色の全面と深度、テクスチャは 1 枚)。AS_SYNC と実体の無い資源は空。
+        std::vector<BindingKey> planes; ///< 対象の面の識別 (描画先の色の面なら色の全面、深度の面なら深度、テクスチャは 1 枚)。AS_SYNC と実体の無い資源は空。
         bool operator==(const GraphBarrierRecord&) const = default;
     };
     /// @brief 描画先の設定・描画・Dispatch・グラフのバリアを、実行順に 1 件ずつ記録したもの。
@@ -225,7 +225,13 @@ private:
         for (const auto& barrier : barriers) {
             GraphBarrierRecord record{barrier.kind, barrier.before, barrier.after, {}};
             if (const auto* target = barrier.target.IsValid() ? resources.Get(barrier.target) : nullptr) {
-                record.planes = TargetPlanes(target);
+                // バリアが指す面 (色の全面か深度) だけを残す。
+                const bool depthPlane = barrier.plane == renderer::GraphResourcePlane::DEPTH;
+                for (const BindingKey& key : TargetPlanes(target)) {
+                    if ((key.sub == DEPTH_SUB) == depthPlane) {
+                        record.planes.push_back(key);
+                    }
+                }
             }
             if (const auto* texture = barrier.texture.IsValid() ? resources.Get(barrier.texture) : nullptr) {
                 record.planes.push_back(KeyOfTexture(texture));

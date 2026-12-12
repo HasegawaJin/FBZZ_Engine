@@ -120,6 +120,7 @@ struct RenderGraphHeapLayout {
 };
 
 /// @brief 計画が決めたバリア 1 本。資源は寿命の一覧 (RenderGraphExecutionReport::lifetimes) の添字で指す。
+/// @note 1 本は資源の面 1 つを指す (描画先の色と深度は別々に切り替える)。テクスチャと AS_SYNC の面は COLOR。
 /// @note 実行のときに資源の実体のハンドルへ引いて GraphBarrierCommand にし、描画器へ渡す (RenderPipeline)。
 struct RenderGraphBarrier {
     static constexpr uint32_t NO_RESOURCE = UINT32_MAX; ///< 資源を指さない (AS_SYNC)。
@@ -127,6 +128,7 @@ struct RenderGraphBarrier {
     uint32_t resource = NO_RESOURCE; ///< lifetimes の添字。
     GraphResourceUse before = GraphResourceUse::EXTERNAL; ///< 前の使い方。
     GraphResourceUse after = GraphResourceUse::EXTERNAL; ///< 後の使い方。
+    GraphResourcePlane plane = GraphResourcePlane::COLOR; ///< 対象の面。
 
     /// @brief 全項目が等しいかを比較する。
     bool operator==(const RenderGraphBarrier&) const = default;

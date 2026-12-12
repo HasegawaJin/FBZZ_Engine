@@ -109,7 +109,9 @@ struct GraphAccessPurpose {
 
 /// @brief 申告の目的の一覧。PassBuilder::Purpose::SHADER_READ のように書く。各目的に使える種別は IsGraphAccessAllowed が決める。
 struct GraphAccessPurposes {
-    static constexpr GraphAccessPurpose<RenderResourceAccessPurpose::SHADER_READ> SHADER_READ{}; ///< シェーダーが読む (SRV)。描画先・テクスチャ・バッファ。
+    static constexpr GraphAccessPurpose<RenderResourceAccessPurpose::SHADER_READ> SHADER_READ{}; ///< シェーダーが読む (SRV)。描画先・テクスチャ・バッファ。描画先は色と深度の両方の面。
+    static constexpr GraphAccessPurpose<RenderResourceAccessPurpose::COLOR_READ> COLOR_READ{}; ///< 描画先の色の面だけをシェーダーが読む。深度の面は切り替えない。描画先だけ。
+    static constexpr GraphAccessPurpose<RenderResourceAccessPurpose::DEPTH_READ> DEPTH_READ{}; ///< 描画先の深度の面だけをシェーダーが読む。色の面は切り替えない。描画先だけ。
     static constexpr GraphAccessPurpose<RenderResourceAccessPurpose::UAV> UAV{}; ///< Compute が書く (UAV)。テクスチャ・バッファ。
     static constexpr GraphAccessPurpose<RenderResourceAccessPurpose::TRACE_READ> TRACE_READ{}; ///< レイを飛ばして読む。加速構造だけ。
     static constexpr GraphAccessPurpose<RenderResourceAccessPurpose::AS_WRITE> AS_WRITE{}; ///< 構築して書く。加速構造だけ。
@@ -126,6 +128,7 @@ template<class Tag>
     // 種別と向きを、判定に使う形へ分ける。
     const bool writes = usage != RenderResourceUsage::Read;
     const bool isAccel = std::is_same_v<Tag, AccelerationStructureTag>;
+    const bool isTarget = std::is_same_v<Tag, RenderTargetTag>;
     const bool isTexture = std::is_same_v<Tag, TextureTag>;
     const bool isBuffer = std::is_same_v<Tag, BufferTag> || std::is_same_v<Tag, StructuredBufferTag>;
 
@@ -135,6 +138,10 @@ template<class Tag>
         return !isAccel;
     case RenderResourceAccessPurpose::SHADER_READ:
         return !writes && !isAccel;
+    case RenderResourceAccessPurpose::COLOR_READ:
+    case RenderResourceAccessPurpose::DEPTH_READ:
+        // 面を選んで読めるのは、色と深度の 2 つの面を持つ描画先だけ。
+        return !writes && isTarget;
     case RenderResourceAccessPurpose::UAV:
         return writes && (isTexture || isBuffer);
     case RenderResourceAccessPurpose::TRACE_READ:

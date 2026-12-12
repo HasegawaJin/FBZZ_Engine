@@ -68,10 +68,13 @@ void DeclareBloomTextures(RenderPipeline& pipeline, const RenderViewResources& v
 {
     pipeline.DeclareTransientTexture(resname::BLOOM, TransientTextureDesc(view.width, view.height));
     // 段 i の大きさは 1/2, 1/4, 1/8, 1/16, 1/32 (最小 1)。式は Bloom パスと共有する。
+    // 足し戻しの連鎖は最小段を持たない (kBloomUpChainCount 段)。
     for (uint32_t i = 0; i < kBloomMipCount; ++i) {
         const auto desc = TransientTextureDesc(BloomMipExtent(view.width, i), BloomMipExtent(view.height, i));
         pipeline.DeclareTransientTexture(resname::BLOOM_CHAIN.At(i), desc);
-        pipeline.DeclareTransientTexture(resname::BLOOM_UP_CHAIN.At(i), desc);
+        if (i < kBloomUpChainCount) {
+            pipeline.DeclareTransientTexture(resname::BLOOM_UP_CHAIN.At(i), desc);
+        }
     }
     pipeline.DeclareTransientTexture(resname::LENS_FLARE_SOURCE,
         TransientTextureDesc(BloomMipExtent(view.width, 0), BloomMipExtent(view.height, 0)));

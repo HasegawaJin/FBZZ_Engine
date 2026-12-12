@@ -319,14 +319,14 @@ TEST_F(RenderPipelinePlanSkipTest, SelectionOutlinePassHasNoPlanAndDeclaresItsCh
     const r::IRenderPass& viaFxaaPass = viaFxaa;
     EXPECT_FALSE(viaFxaaPass.HasPlanSnapshot()) << "計画を省かず、毎フレーム Setup を呼ぶ";
 
-    // 申告の中身と並びは、ラムダで登録していたとき (LambdaPass) と同じ。
+    // 申告の中身と並びは、ラムダで登録していたとき (LambdaPass) と同じ。HDR は深度の面だけを読む (T4b で面を選ぶ申告にした)。
     using U = r::RenderResourceUsage;
     using P = r::RenderResourceAccessPurpose;
     const auto expected = [](r::GraphTargetId input, r::GraphTargetId output) {
         return std::vector<std::tuple<std::string, U, P>>{
             {std::string(input.Name()), U::Read, P::UNSPECIFIED},
             {std::string(r::resname::SELECTION_MASK.Name()), U::Read, P::UNSPECIFIED},
-            {std::string(r::resname::HDR.Name()), U::Read, P::UNSPECIFIED},
+            {std::string(r::resname::HDR.Name()), U::Read, P::DEPTH_READ},
             {r::BlackboardResourceName(r::bbkey::POST_PROCESS_INPUT.name), U::Read, P::OPTIONAL_READ},
             {r::BlackboardResourceName(r::bbkey::FXAA_INPUT.name), U::Write, P::UNSPECIFIED},
             {std::string(output.Name()), U::Write, P::UNSPECIFIED}};

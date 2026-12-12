@@ -22,7 +22,7 @@ void RayReflectionReconstructionPass::Setup(PassBuilder& builder) const
         builder.Read(resname::RAY_REFLECTION_HALF_RAW, Purpose::SHADER_READ);
     }
     if (m_state.reconstruction.constantsData.hasGBuffer) {
-        builder.Read(resname::GBUFFER, Purpose::SHADER_READ);
+        builder.Read(resname::GBUFFER, Purpose::COLOR_READ);
     }
     if (m_spatial) {
         builder.Read(resname::RAY_REFLECTION_HISTORY.Current(), Purpose::SHADER_READ);

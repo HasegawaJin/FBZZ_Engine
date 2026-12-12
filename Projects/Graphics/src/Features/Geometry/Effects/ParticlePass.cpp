@@ -15,6 +15,7 @@
 #include <limits>
 #include <vector>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
+#include <Graphics/Features/Geometry/Lighting/LightAtlasReads.hpp>
 
 namespace fbzz::renderer {
 namespace {
@@ -124,8 +125,8 @@ void ExecuteParticlePass(const GeometryDrawParts& parts, particle_draw::Particle
 void ParticlePass::Setup(PassBuilder& builder) const
 {
     // パーティクルが読むもの (デカールの深度・影・ライト Cookie) と、読み書きするもの (HDR)、描画記録の書き込みを宣言する。
-    builder.Read(resname::DECAL_DEPTH).Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP)
-           .Read(resname::LIGHT_COOKIE_ATLAS).ReadWrite(resname::HDR)
+    DeclareLightAtlasReads(builder);
+    builder.Read(resname::DECAL_DEPTH).ReadWrite(resname::HDR)
            .WriteBlackboard(bbkey::PARTICLE_VIEW_DRAWS);
 }
 

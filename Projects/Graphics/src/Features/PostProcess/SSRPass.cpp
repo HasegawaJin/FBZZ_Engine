@@ -20,6 +20,7 @@
 #include "../../RHI/Commands/QueuedComputeComposite.hpp"
 #include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 #include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
+#include <Graphics/Features/Geometry/Surfaces/WaterOpticsReads.hpp>
 
 namespace fbzz::renderer {
 
@@ -66,7 +67,7 @@ void SSRPass::Setup(PassBuilder& builder, const Plan& plan) const
         builder.Write(resname::SSR_RESULT).Read(resname::HDR);
     }
     if (!plan.screenSpace.externalReflectionResolvePlanned && plan.water.waterMediumPlanned) {
-        builder.Read(resname::WATER_MEDIUM_ATLAS).ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED);
+        DeclareWaterMediumRead(builder);
     }
 }
 

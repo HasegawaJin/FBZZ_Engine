@@ -22,7 +22,7 @@ void SelectionOutlinePass::Setup(PassBuilder& builder) const
     // 書いた結果は FXAA_INPUT で後段 (FXAA またはコピー) へ渡す。
     builder.Read(m_input)
         .Read(resname::SELECTION_MASK)
-        .Read(resname::HDR)
+        .Read(resname::HDR, PassBuilder::Purpose::DEPTH_READ)
         .ReadBlackboardIfWritten(bbkey::POST_PROCESS_INPUT)
         .WriteBlackboard(bbkey::FXAA_INPUT)
         .Write(m_output);

@@ -16,18 +16,28 @@
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Features/Pipeline/View/ViewPipeline.hpp>
 #include <Graphics/Features/Pipeline/View/ViewPreparation.hpp>
+#include <Graphics/Frame/Passes/Context/RenderShadowState.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
+#include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
+#include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/Frame/Resources/TransientHeapPool.hpp>
 #include <Graphics/Frame/View/Camera.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Graphics/RHI/Resources/Format.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Math/LinearAlgebra/Vector3.hpp>
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <cstdio>
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <sstream>
 #include <string>
 #include <tuple>
@@ -89,6 +99,32 @@ r::RenderSettings MakeSettings(Quality quality)
         settings.autoExposure.enabled = true;
     }
     return settings;
+}
+
+/// @brief 測るシーンの中身。
+enum class SceneContent {
+    EMPTY, ///< 物も光源も無い。描画が無いので、読むと申告した影やクッキーのアトラスを束縛しない (束縛しない分だけ «前» の数が少なく出る)。
+    SHADOWED_OBJECTS, ///< 影を落とす不透明の物と、影を落とす太陽、影とクッキーを持つスポットライトを置く。描画が影とクッキーのアトラスを毎フレーム束縛する。
+};
+
+/// @brief シーンの中身の表示名。
+const char* SceneLabel(SceneContent scene)
+{
+    return scene == SceneContent::EMPTY ? "シーンは空" : "影とクッキーを使う物あり";
+}
+
+/// @brief 標準 PBR・不透明の材質を項目に入れる。前方描画と GBuffer の両方で描かれる最小の材質。
+void SetOpaqueStandardMaterial(r::RenderMeshItem& item, r::ResourceHandle<r::ShaderTag> shader)
+{
+    item.material.valid = true;
+    item.material.shader = shader;
+    item.material.capabilities.gbufferEquivalentShader = true;
+    item.material.shaderCapabilities.vertex = r::ShaderVertexContract::STANDARD_SURFACE;
+    item.material.shaderCapabilities.surface = r::ShaderSurfaceContract::STANDARD_PBR;
+    item.material.shaderCapabilities.opacity = r::ShaderOpacityContract::OPAQUE_OUTPUT;
+    item.material.shaderCapabilities.variants = r::ShaderVariantSet::STANDARD_SURFACE;
+    const float alpha = 1;
+    std::memcpy(item.material.gbufferParams.data() + 12, &alpha, sizeof(alpha));
 }
 
 /// @brief 偽の描画器が記録した確保 1 件のバイト数。実描画器の確保と同じ式 (色 + 深度) で求める。
@@ -242,6 +278,8 @@ struct TransitionStats {
     size_t targetBinds = 0; ///< 描画先の設定の回数。
     size_t draws = 0; ///< 描画の回数。
     size_t dispatches = 0; ///< Dispatch の回数。
+    /// @note 申告しているのに束縛しない資源の棚卸しに使う。番号は 2 フレーム目の受け渡しの順で、構成テキストの barriers 行の順と同じ。
+    std::map<size_t, size_t> unusedSwitches; ///< 計画の受け渡しの番号 → 計画が切り替えたのに、次に切り替えるまで一度も束縛しなかった面の数。
 };
 
 /// @brief 資源の状態の種類。DX12StateTracker が覚える D3D12_RESOURCE_STATES のうち、束縛と計画が使うもの。
@@ -298,16 +336,37 @@ bool Satisfies(ResourceState current, ResourceState required)
         && (required == ResourceState::PIXEL_SHADER_READ || required == ResourceState::NON_PIXEL_SHADER_READ);
 }
 
+/// @brief バリアを数える規則。
+enum class BarrierRules {
+    BEFORE_PLAN, ///< T4 の前の規則。グラフは一時資源の領域の引き継ぎだけを出し (旧 ActivatePlaced*)、ほかの状態は束縛のたびに状態の追跡が決める。
+    LEGACY, ///< 計画の並び (SubmitGraphBarriers) と、従来のバリア (ResourceBarrier)。
+    ENHANCED, ///< 計画の並びと、Enhanced Barriers (領域の引き継ぎはパスごとに全体の同期、Discard は遷移のフラグ)。
+};
+
+/// @brief 規則の表示名。
+const char* RulesName(BarrierRules rules)
+{
+    switch (rules) {
+    case BarrierRules::BEFORE_PLAN:
+        return "before";
+    case BarrierRules::LEGACY:
+        return "legacy";
+    case BarrierRules::ENHANCED:
+        return "enhanced";
+    }
+    return "?";
+}
+
 /// @brief 束縛とグラフのバリアの記録を DX12StateTracker の規則でたどる模型。面ごとの状態、グラフの保持、溜めたバリアを持つ。
-/// @note enhanced が true なら Enhanced Barriers の数え方 (領域の引き継ぎはパスごとに全体の同期 1 本、Discard は遷移のフラグ)、false なら従来のバリアの数え方。
+/// @note BEFORE_PLAN は T4 の前のコードを動かさずに同じ記録から «前» の数を出すための規則。空のシーンで、T4 の前のコードで測った数 (Measure-TransientBarriers.md §6) と一致することを確かめてある。
 class BarrierModel {
 public:
     using Event = tk::ResourceTrackingRenderer::BindingEvent;
     using Key = tk::ResourceTrackingRenderer::BindingKey;
     using Record = tk::ResourceTrackingRenderer::GraphBarrierRecord;
 
-    /// @param[in] enhanced Enhanced Barriers の数え方にするか。
-    explicit BarrierModel(bool enhanced) : m_enhanced(enhanced) {}
+    /// @param[in] rules 数える規則。
+    explicit BarrierModel(BarrierRules rules) : m_beforePlan(rules == BarrierRules::BEFORE_PLAN), m_enhanced(rules == BarrierRules::ENHANCED) {}
 
     /// @brief 記録をたどり、from 件目以降の呼び出しが出すバリアを数える。それ以前の呼び出しは状態を覚えるためだけにたどる。
     /// @note 初めて触る資源は、要求どおりの状態で作られたとみなして数えない (実描画器の初期状態は資源の種類ごとに違うため、少なめの見積もり)。
@@ -316,14 +375,25 @@ public:
     TransitionStats Run(const std::vector<Event>& events, size_t from)
     {
         for (size_t index = 0; index < events.size(); ++index) {
-            m_counted = index >= from;
+            const bool counted = index >= from;
+            m_submission = (counted && !m_counted) ? 0 : m_submission;
+            m_counted = counted;
             const Event& event = events[index];
+            if (event.kind == Event::Kind::GRAPH_BARRIERS && m_beforePlan) {
+                ActivateLikeBeforePlan(event.barriers);
+                continue;
+            }
             if (event.kind == Event::Kind::GRAPH_BARRIERS) {
                 SubmitGraph(event.barriers);
                 continue;
             }
             Bind(event);
         }
+        // 最後まで束縛しなかった切り替えも数える。
+        for (const auto& [id, submission] : m_unboundSince) {
+            m_stats.unusedSwitches[submission] += 1;
+        }
+        m_unboundSince.clear();
         return m_stats;
     }
 
@@ -373,6 +443,7 @@ private:
     void QueueBind(const Key& key, ResourceState required)
     {
         const auto id = std::make_pair(key.base, key.sub);
+        m_unboundSince.erase(id);
         const auto found = m_planes.find(id);
         if (found == m_planes.end()) {
             m_planes[id] = Plane{required, false, false, false, false};
@@ -417,6 +488,7 @@ private:
     /// @brief グラフのバリアの 1 回の受け渡し (DX12Renderer::SubmitGraphBarriers)。
     void SubmitGraph(const std::vector<Record>& records)
     {
+        ++m_submission;
         for (size_t index = 0; index < records.size(); ++index) {
             const Record& record = records[index];
             const bool discard = index + 1 < records.size() && records[index + 1].kind == r::GraphBarrierKind::DISCARD
@@ -439,6 +511,32 @@ private:
             }
         }
         Flush(m_stats.graph);
+    }
+
+    /// @brief T4 の前の領域の引き継ぎ (旧 ActivatePlacedRenderTarget / ActivatePlacedTexture)。計画のほかの切り替えは出さない。
+    /// @note 面ごとに aliasing barrier を 1 回の呼び出しで出す。最初の使い方が描画先の面は、さらに描画先の状態への遷移を 1 回の呼び出しで出して中身を捨てる。
+    /// @note テクスチャの面は aliasing だけで、UAV への遷移は最初の束縛が出す。どの面もグラフは保持しない (束縛のたびに状態の追跡が決める)。
+    void ActivateLikeBeforePlan(const std::vector<Record>& records)
+    {
+        for (size_t index = 0; index < records.size(); ++index) {
+            const Record& record = records[index];
+            if (record.kind != r::GraphBarrierKind::ALIASING) {
+                continue;
+            }
+            const bool target = index + 1 < records.size() && records[index + 1].kind == r::GraphBarrierKind::TRANSITION
+                && records[index + 1].planes == record.planes && records[index + 1].after == r::GraphResourceUse::RENDER_TARGET;
+            for (const auto& key : record.planes) {
+                const bool depth = key.sub == tk::ResourceTrackingRenderer::DEPTH_SUB;
+                const ResourceState state = target ? WrittenState(false, depth) : ResourceState::COMMON;
+                m_planes[std::make_pair(key.base, key.sub)] = Plane{state, false, false, false, false};
+                if (m_counted) {
+                    m_stats.graph.aliasing += 1;
+                    m_stats.graph.transitions += target ? 1 : 0;
+                    m_stats.graph.discards += target ? 1 : 0;
+                    m_stats.graph.calls += target ? 2 : 1;
+                }
+            }
+        }
     }
 
     /// @brief 領域の引き継ぎ。従来のバリアは面ごとに aliasing barrier 1 本、Enhanced Barriers は受け渡しごとに全体の同期 1 本。
@@ -487,8 +585,21 @@ private:
             m_transitionsInPending += 1;
             m_pending.discards += (discard && !enhanced) ? 1 : 0;
             m_discardsInPending += discard ? 1 : 0;
+            WatchUntilBound(id);
         }
         plane = Plane{required, true, enhanced, false, passWrites};
+    }
+
+    /// @brief 計画が切り替えた面を、束縛されるまで見張る。前の切り替えから一度も束縛されていなければ、その切り替えを «使わない切り替え» として数える。
+    void WatchUntilBound(const std::pair<const void*, uint32_t>& id)
+    {
+        if (!m_counted) {
+            return;
+        }
+        if (const auto found = m_unboundSince.find(id); found != m_unboundSince.end()) {
+            m_stats.unusedSwitches[found->second] += 1;
+        }
+        m_unboundSince[id] = m_submission;
     }
 
     /// @brief 溜めたバリアを出し、tally へ数える。従来のバリアと Enhanced Barriers はそれぞれ 1 回の呼び出し。
@@ -517,8 +628,11 @@ private:
     size_t m_uavInPending = 0; ///< 溜めた UAV バリア (加速構造の同期を含む) の本数。
     size_t m_discardsInPending = 0; ///< 溜めた中身の破棄の回数。
     bool m_aliasingSync = false; ///< この受け渡しで Enhanced の全体の同期をもう溜めたか。
+    bool m_beforePlan = false; ///< T4 の前の規則で数えるか。
     bool m_enhanced = false; ///< Enhanced Barriers の数え方にするか。
     bool m_counted = false; ///< いまたどっている呼び出しを数えるか (2 フレーム目か)。
+    size_t m_submission = 0; ///< 2 フレーム目の、いまのグラフの受け渡しの番号 (1 から)。
+    std::map<std::pair<const void*, uint32_t>, size_t> m_unboundSince; ///< 計画が切り替えてから、まだ束縛されていない面 → 切り替えた受け渡しの番号。
 };
 
 /// @brief 計画の切り替えのうち、前の使い方を始めたパスと切り替えるパスの間に 1 つ以上パスがあるもの (split barrier にできる候補の上限)。
@@ -567,6 +681,7 @@ struct ViewMeasure {
     size_t placedAllocations = 0; ///< 偽の描画器が受け取った、ヒープへ置いた資源の確保の数。
     size_t sharedCount = 0; ///< 領域を別の資源と共有する資源の数 (最初の使用の前に aliasing barrier が 1 本要る)。
     size_t extraAllocationsOnThirdFrame = 0; ///< 3 フレーム目 (計画が変わらない) で増えた確保とヒープの数。0 であること。
+    TransitionStats beforePlanTransitions; ///< 2 フレーム目のバリアの見積もり (T4 の前の規則)。
     TransitionStats transitions; ///< 2 フレーム目のバリアの見積もり (従来のバリア)。
     TransitionStats enhancedTransitions; ///< 2 フレーム目のバリアの見積もり (Enhanced Barriers)。
     size_t splitCandidates = 0; ///< split barrier にできる候補の上限 (CountSplitCandidates)。
@@ -705,28 +820,69 @@ void ReportMemory(const char* quality, const Baseline& baseline, const ViewMeasu
     EXPECT_LT(Mib(actual), 2.0 * baseline.ownedMiB) << "実装前の 2 ビューより確保量が減った";
 }
 
-/// @brief バリアの数を種類ごとに出し、RecordProperty へ残す。従来のバリアと Enhanced Barriers の 2 通りの数え方を並べる。
-void ReportTransitions(const char* quality, const char* viewName, const ViewMeasure& measure,
+/// @brief 使わない切り替え (計画が切り替えたのに、次に切り替えるまで束縛しなかった面) を、どのパスの直前の切り替えかで並べた 1 行にする。
+/// @param[in] description 構成テキスト。「pass 位置 名前」と「barriers 位置 ...」の行から、受け渡しの番号をパスの名前へ引く。
+/// @param[in] unused 受け渡しの番号 (1 から、barriers 行の順。最後の番号の次は exit 行) → 面の数。
+std::string DescribeUnusedSwitches(const std::string& description, const std::map<size_t, size_t>& unused)
+{
+    std::map<std::string, std::string> passNames;
+    std::vector<std::string> barrierPositions;
+    std::istringstream lines(description);
+    std::string line;
+    while (std::getline(lines, line)) {
+        std::istringstream words(line);
+        std::string head;
+        std::string position;
+        std::string name;
+        words >> head >> position >> name;
+        if (head == "pass") {
+            passNames[position] = name;
+        }
+        if (head == "barriers") {
+            barrierPositions.push_back(position);
+        }
+    }
+    std::string text;
+    for (const auto& [submission, count] : unused) {
+        const bool known = submission >= 1 && submission <= barrierPositions.size();
+        const std::string pass = known ? passNames[barrierPositions[submission - 1]] : std::string("exit");
+        text += " " + pass + "x" + std::to_string(count);
+    }
+    return text.empty() ? std::string(" なし") : text;
+}
+
+/// @brief バリアの数を種類ごとに出し、RecordProperty へ残す。T4 の前の規則・従来のバリア・Enhanced Barriers の 3 通りの数え方を並べる。
+/// @param[in] quality 品質の組の表示名。
+/// @param[in] viewName ビューの表示名。
+/// @param[in] sceneLabel 測ったシーンの説明 (空のシーンか、物を置いたシーンか)。
+/// @param[in] measure 測った結果。
+/// @param[in] record RecordProperty へ残す関数。
+void ReportTransitions(const char* quality, const char* viewName, const char* sceneLabel, const ViewMeasure& measure,
     std::function<void(const std::string&, double)> record)
 {
-    const auto print = [&](const char* mode, const char* origin, const BarrierTally& tally) {
-        std::printf("[Transient:%s] ## %s の 1 フレーム (2 フレーム目、シーンは空) %s %s: 遷移 %zu / aliasing %zu / UAV %zu / Discard %zu / 呼び出し %zu\n",
-            quality, viewName, mode, origin, tally.transitions, tally.aliasing, tally.uav, tally.discards, tally.calls);
-        const std::string prefix = std::string("Barriers.") + viewName + "." + mode + "." + origin + ".";
+    const auto print = [&](BarrierRules rules, const char* origin, const BarrierTally& tally) {
+        std::printf("[Transient:%s] ## %s の 1 フレーム (2 フレーム目、%s) %s %s: 遷移 %zu / aliasing %zu / UAV %zu / Discard %zu / 呼び出し %zu\n",
+            quality, viewName, sceneLabel, RulesName(rules), origin, tally.transitions, tally.aliasing, tally.uav, tally.discards,
+            tally.calls);
+        const std::string prefix = std::string("Barriers.") + viewName + "." + RulesName(rules) + "." + origin + ".";
         record(prefix + "Transitions", static_cast<double>(tally.transitions));
         record(prefix + "Aliasing", static_cast<double>(tally.aliasing));
         record(prefix + "Uav", static_cast<double>(tally.uav));
         record(prefix + "Discards", static_cast<double>(tally.discards));
         record(prefix + "Calls", static_cast<double>(tally.calls));
     };
-    print("legacy", "graph", measure.transitions.graph);
-    print("legacy", "outside", measure.transitions.outside);
-    print("enhanced", "graph", measure.enhancedTransitions.graph);
-    print("enhanced", "outside", measure.enhancedTransitions.outside);
+    print(BarrierRules::BEFORE_PLAN, "graph", measure.beforePlanTransitions.graph);
+    print(BarrierRules::BEFORE_PLAN, "outside", measure.beforePlanTransitions.outside);
+    print(BarrierRules::LEGACY, "graph", measure.transitions.graph);
+    print(BarrierRules::LEGACY, "outside", measure.transitions.outside);
+    print(BarrierRules::ENHANCED, "graph", measure.enhancedTransitions.graph);
+    print(BarrierRules::ENHANCED, "outside", measure.enhancedTransitions.outside);
     const auto& stats = measure.transitions;
-    std::printf("[Transient:%s] ## %s の 1 フレーム: 計画のバリア %zu 本 / split barrier の候補 (上限) %zu 本 / 申告漏れ %zu 回 / 描画先の設定 %zu 回 / 描画 %zu 回 / Dispatch %zu 回\n",
-        quality, viewName, measure.plannedBarriers, measure.splitCandidates, stats.undeclaredUses, stats.targetBinds, stats.draws,
-        stats.dispatches);
+    std::printf("[Transient:%s] ## %s の 1 フレーム (%s): 計画のバリア %zu 本 / split barrier の候補 (上限) %zu 本 / 申告漏れ %zu 回 / 描画先の設定 %zu 回 / 描画 %zu 回 / Dispatch %zu 回\n",
+        quality, viewName, sceneLabel, measure.plannedBarriers, measure.splitCandidates, stats.undeclaredUses, stats.targetBinds,
+        stats.draws, stats.dispatches);
+    std::printf("[Transient:%s] ## %s の 1 フレーム (%s): 切り替えたのに束縛しなかった面 (切り替えたパス x 面の数):%s\n", quality, viewName,
+        sceneLabel, DescribeUnusedSwitches(measure.description, stats.unusedSwitches).c_str());
     record(std::string("Barriers.") + viewName + ".SplitCandidates", static_cast<double>(measure.splitCandidates));
     record(std::string("Barriers.") + viewName + ".UndeclaredUses", static_cast<double>(stats.undeclaredUses));
 }
@@ -769,8 +925,9 @@ protected:
         measure.inventory = inventory.Rows();
         const std::vector<tk::ResourceTrackingRenderer::BindingEvent> events(
             device.m_events.begin() + static_cast<std::ptrdiff_t>(eventsBegin), device.m_events.end());
-        measure.transitions = BarrierModel(false).Run(events, secondFrameBegin - eventsBegin);
-        measure.enhancedTransitions = BarrierModel(true).Run(events, secondFrameBegin - eventsBegin);
+        measure.beforePlanTransitions = BarrierModel(BarrierRules::BEFORE_PLAN).Run(events, secondFrameBegin - eventsBegin);
+        measure.transitions = BarrierModel(BarrierRules::LEGACY).Run(events, secondFrameBegin - eventsBegin);
+        measure.enhancedTransitions = BarrierModel(BarrierRules::ENHANCED).Run(events, secondFrameBegin - eventsBegin);
         // 3 フレーム目: 計画が変わらないので、確保もヒープの作成も起きてはならない。
         const size_t allocationsBefore = device.m_allocations.size() + device.m_heaps.size();
         measure.ok = RunFrame(rendering, view, output, settings);
@@ -797,6 +954,9 @@ protected:
         context.outputHeight = view.nativeHeight;
         context.chainOutputRT = output;
         context.renderInputs = std::make_shared<r::RenderInputs>();
+        if (scene == SceneContent::SHADOWED_OBJECTS) {
+            PlaceShadowedObjects(context);
+        }
         context.frameStamp = resources.Lifetime().FrameStamp();
         r::PrepareAdvancedConstants(context, view, {});
         if (!r::PrepareViewRenderPlan(resources, device, settings, view, {shared}).IsValid()) {
@@ -806,7 +966,76 @@ protected:
         return view.pipeline.Execute(context, passOutputs);
     }
 
-    /// @brief 測定済みのビューを 1 フレーム進め、そのフレームにグラフが出した領域の引き継ぎ (ALIASING) の数を返す。失敗したら -1。
+    /// @brief 影を落とす不透明の立方体 3 つと、影を落とす太陽、影とクッキーを持つスポットライト 1 つを、ビューの入力へ入れる。
+    /// @note バリアの数に効くのは «描画が影とクッキーのアトラスを束縛するか» と «クッキーを焼き直すか» なので、物の形と光の向きは最小限にする。
+    /// @note クッキーは 1 フレーム目に焼き、内容が変わらない 2 フレーム目 (測るフレーム) は焼き直さない。
+    void PlaceShadowedObjects(r::RenderViewInputs& context)
+    {
+        if (!shadowedObjects) {
+            shadowedObjects = MakeShadowedObjects();
+            const std::array<uint8_t, 16> white{255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255};
+            cookieTexture = resources.Textures().Create(white.data(), 2, 2);
+        }
+        context.renderInputs = shadowedObjects;
+        context.frustumCullingEnabled = false;
+        context.directionalProvider = r::DirectionalShadowProvider::SHADOW_MAP;
+        auto& lighting = context.Lighting();
+        lighting.punctualShadowViewCount = 1;
+        lighting.punctualShadowResolution = 512;
+        lighting.legacyShadowSlots[0] = 0;
+        lighting.legacyCookieSlots[0] = 0;
+        lighting.lightCookieViewCount = 1;
+        lighting.lightCookieViews[0].sourcePath = "MeasureCookie.png";
+        lighting.lightCookieViews[0].sourceTexture = cookieTexture;
+        lighting.lightCookieViews[0].rotationRad = cookieRotation;
+    }
+
+    /// @brief 影を落として受ける不透明の立方体 3 つと、それに貼るデカール 1 枚の描画入力を作る。
+    /// @note デカールを置くのは、デカールの深度のコピーを読む束縛 (Decal パス) を «前» の数え方でも出させるため。置かないと、申告しているのに束縛しない読みが 1 本残る。
+    std::shared_ptr<r::RenderInputs> MakeShadowedObjects()
+    {
+        std::array<r::Vertex, 8> vertices{};
+        const std::array<fbzz::math::Vector3, 8> corners{{
+            {-1, -1, -1}, {1, -1, -1}, {1, 1, -1}, {-1, 1, -1}, {-1, -1, 1}, {1, -1, 1}, {1, 1, 1}, {-1, 1, 1}}};
+        for (size_t index = 0; index < vertices.size(); ++index) {
+            vertices[index].position = corners[index];
+        }
+        const std::array<uint32_t, 36> indices{0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5, 0, 1, 5, 0, 5, 4,
+            3, 7, 6, 3, 6, 2};
+        const auto vertexBuffer = resources.Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(r::Vertex));
+        const auto indexBuffer = resources.Buffers().CreateIndex(indices.data(), static_cast<uint32_t>(indices.size()));
+        const auto shader = resources.Shaders().Load("TransientMeasureFixture.hlsl");
+        auto inputs = std::make_shared<r::RenderInputs>();
+        inputs->sceneGeneration = 1;
+        inputs->snapshotSerial = 1;
+        for (uint32_t index = 0; index < 3; ++index) {
+            r::RenderObject object;
+            object.colorEligible = true;
+            object.castShadows = true;
+            object.firstItem = index;
+            object.itemCount = 1;
+            object.boundsCenter = {static_cast<float>(index) * 3.0f, 0, 10};
+            object.boundsRadius = std::sqrt(3.0f);
+            object.world.m[0][3] = object.boundsCenter.x;
+            object.world.m[2][3] = object.boundsCenter.z;
+            inputs->geometry.EditObjects().push_back(object);
+            r::RenderMeshItem item;
+            item.EditGeometry().objectIndex = index;
+            item.EditGeometry().vertexBuffer = vertexBuffer;
+            item.EditGeometry().indexBuffer = indexBuffer;
+            item.EditGeometry().indexCount = static_cast<uint32_t>(indices.size());
+            item.EditGeometry().vertexCount = static_cast<uint32_t>(vertices.size());
+            SetOpaqueStandardMaterial(item, shader);
+            inputs->items.push_back(item);
+        }
+        r::RenderDecalInput decal;
+        decal.projection.invDecalWorld = fbzz::math::Matrix4::Identity();
+        inputs->EditView().decals.push_back(decal);
+        return inputs;
+    }
+
+    /// @brief 測定済みのビューを 1 フレーム進め、そのフレームにグラフが領域を引き継いだ (ALIASING を出した) 資源の数を返す。失敗したら -1。
+    /// @note 引き継ぎは面ごとに出る (描画先の色と深度で 2 本) ので、面の実体 (描画先・テクスチャのアドレス) の違うものだけを数える。
     int StepAndCountActivations(const ViewMeasure& measure, const r::RenderSettings& settings)
     {
         auto& rendering = resources.Lifetime().AcquireOwnedSystem<r::RenderResources>();
@@ -814,13 +1043,15 @@ protected:
         if (!RunFrame(rendering, rendering.View(measure.key), measure.output, settings)) {
             return -1;
         }
-        int activations = 0;
+        std::set<const void*> activated;
         for (size_t index = eventsBegin; index < device.m_events.size(); ++index) {
             for (const auto& barrier : device.m_events[index].barriers) {
-                activations += barrier.kind == r::GraphBarrierKind::ALIASING ? 1 : 0;
+                if (barrier.kind == r::GraphBarrierKind::ALIASING && !barrier.planes.empty()) {
+                    activated.insert(barrier.planes.front().base);
+                }
             }
         }
-        return activations;
+        return static_cast<int>(activated.size());
     }
 
     /// @brief 品質の組 1 つ分の測定を行って出力する。Game View と Scene View を同じ資源管理の上で順に測り、最後にビューの境目を確かめる。
@@ -857,10 +1088,33 @@ protected:
         EXPECT_EQ(StepAndCountActivations(sceneView, settings), static_cast<int>(sceneView.placedCount));
         EXPECT_EQ(StepAndCountActivations(gameView, settings), static_cast<int>(gameView.placedCount));
         EXPECT_EQ(device.m_allocations.size() + device.m_heaps.size(), allocationsBefore) << "ビューが交互に描いても、確保もヒープの作成もしない";
-        ReportTransitions(name, "GameView", gameView, record);
-        ReportTransitions(name, "SceneView", sceneView, record);
+        ReportTransitions(name, "GameView", "シーンは空", gameView, record);
+        ReportTransitions(name, "SceneView", "シーンは空", sceneView, record);
         // グラフが状態を決めた資源を、パスが計画と違う使い方で束縛しない (申告と実際の束縛が一致し、状態の追跡が自動の遷移を出さない)。
         for (const ViewMeasure* view : {&gameView, &sceneView}) {
+            EXPECT_EQ(view->transitions.undeclaredUses, 0u) << "申告と違う使い方で束縛したグラフの資源がある";
+            EXPECT_EQ(view->enhancedTransitions.undeclaredUses, 0u) << "申告と違う使い方で束縛したグラフの資源がある (Enhanced)";
+        }
+    }
+
+    /// @brief 影とクッキーを使う物を置いたシーンで、Game View と Scene View のバリアの数を出す。確保の量はシーンに依らないので測らない。
+    void MeasureShadowedScene(Quality quality)
+    {
+        scene = SceneContent::SHADOWED_OBJECTS;
+        const auto settings = MakeSettings(quality);
+        const char* name = QualityName(quality);
+        const auto gameView = MeasureView(1, SCREEN_WIDTH, SCREEN_HEIGHT, settings);
+        const auto sceneView = MeasureView(2, SCENE_VIEW_WIDTH, SCENE_VIEW_HEIGHT, settings);
+        ASSERT_TRUE(gameView.ok);
+        ASSERT_TRUE(sceneView.ok);
+        std::printf("[Transient:%s] ## 構成テキスト (Game View、%s)\n%s", name, SceneLabel(scene), gameView.description.c_str());
+        const auto record = [&](const std::string& key, double value) {
+            RecordProperty(key + "." + name + ".Shadowed", std::to_string(value));
+        };
+        ReportTransitions(name, "GameView", SceneLabel(scene), gameView, record);
+        ReportTransitions(name, "SceneView", SceneLabel(scene), sceneView, record);
+        for (const ViewMeasure* view : {&gameView, &sceneView}) {
+            EXPECT_GT(view->transitions.draws, 0u) << "物を置いたのに描画が無い";
             EXPECT_EQ(view->transitions.undeclaredUses, 0u) << "申告と違う使い方で束縛したグラフの資源がある";
             EXPECT_EQ(view->enhancedTransitions.undeclaredUses, 0u) << "申告と違う使い方で束縛したグラフの資源がある (Enhanced)";
         }
@@ -869,6 +1123,10 @@ protected:
     tk::ResourceTrackingRenderer device; ///< 偽の描画器。確保の要求と束縛の呼び出しを記録する。
     r::ResourceManager resources; ///< 資源管理。
     r::Camera camera; ///< 入力が借りるカメラ。
+    SceneContent scene = SceneContent::EMPTY; ///< RunFrame がビューへ入れるシーン。
+    std::shared_ptr<r::RenderInputs> shadowedObjects; ///< SHADOWED_OBJECTS のときの描画入力。最初に使うときに作る。
+    r::ResourceHandle<r::TextureTag> cookieTexture; ///< スポットライトのクッキーの元テクスチャ。
+    float cookieRotation = 0.0f; ///< スポットライトのクッキーの回転角 [rad]。変えると LightCookie のパスが焼き直す。
 };
 
 /// @return 2 つの計画で、ヒープへ置いた資源の名前と位置の並びが違うか (一時資源を置き直す再計画か)。
@@ -1023,6 +1281,66 @@ TEST_F(TransientMemoryMeasureTest, MeasureHighQuality)
 {
     // 画面空間の効果 (Deferred・TAA・SSR・モーションブラー・体積光・フロクセル霧・接触影・ブルーム) を有効にした設定で同じ測定をする。
     MeasureQuality(Quality::HIGH, BASELINE_HIGH);
+}
+
+TEST_F(TransientMemoryMeasureTest, MeasureDefaultQualityWithShadowedObjects)
+{
+    // 空のシーンの偏り (描画が無く、影やクッキーのアトラスを束縛しない) を除くため、物と光源を置いてバリアの数を測る。
+    MeasureShadowedScene(Quality::DEFAULT);
+}
+
+TEST_F(TransientMemoryMeasureTest, MeasureHighQualityWithShadowedObjects)
+{
+    // 高品質の設定で、物と光源を置いてバリアの数を測る。
+    MeasureShadowedScene(Quality::HIGH);
+}
+
+/// @brief クッキーを焼き直すフレームだけ LightCookie のパスがアトラスへ書くと申告し、計画の省略をまたいでも並びが申告どおりになる。
+/// @note 1 フレーム目に焼く → 2・3 フレーム目は焼かない (3 フレーム目は計画を省略する) → 4 フレーム目に回転を変えて焼き直す。
+TEST_F(TransientMemoryMeasureTest, CookieAtlasIsSwitchedOnlyOnBakeFramesAcrossSkippedPlans)
+{
+    scene = SceneContent::SHADOWED_OBJECTS;
+    const auto settings = MakeSettings(Quality::DEFAULT);
+    auto& rendering = resources.Lifetime().AcquireOwnedSystem<r::RenderResources>();
+    rendering.PrepareFrame(settings);
+    const auto output = resources.RenderTargets().Create(SCREEN_WIDTH, SCREEN_HEIGHT, r::RenderTargetDesc{1, r::Format::RGBA8, false});
+    auto& view = rendering.View(1);
+    // 1 フレームの計画で、クッキーのアトラスを描画先へ切り替える本数・LightCookie のパスが載ったか・並びの置き場所。
+    struct FramePlan {
+        size_t atlasToTarget = 0; ///< アトラスの面を描画先へ切り替えるバリアの本数。
+        bool cookiePass = false; ///< LightCookie のパスが計画に載ったか。
+        const void* storage = nullptr; ///< 計画の並びの置き場所。計画を省略したフレームは前のフレームと同じ。
+    };
+    const auto step = [&] {
+        EXPECT_TRUE(RunFrame(rendering, view, output, settings));
+        const auto& report = view.pipeline.LastReport();
+        FramePlan plan;
+        plan.storage = report.passBarriers.data();
+        plan.cookiePass = view.pipeline.LastPlanDescription().find(" LightCookie\n") != std::string::npos;
+        for (const auto& barriers : report.passBarriers) {
+            for (const auto& barrier : barriers) {
+                const bool atlas = barrier.resource < report.lifetimes.size()
+                    && report.lifetimes[barrier.resource].name == r::resname::LIGHT_COOKIE_ATLAS.Name();
+                const bool toTarget = barrier.kind == r::GraphBarrierKind::TRANSITION && barrier.after == r::GraphResourceUse::RENDER_TARGET;
+                plan.atlasToTarget += (atlas && toTarget) ? 1 : 0;
+            }
+        }
+        return plan;
+    };
+    const FramePlan bake = step();
+    const FramePlan keep = step();
+    const FramePlan skipped = step();
+    cookieRotation = 0.5f;
+    const FramePlan rebake = step();
+
+    EXPECT_TRUE(bake.cookiePass);
+    EXPECT_GT(bake.atlasToTarget, 0u) << "焼くフレームにアトラスを描画先へ切り替えていない";
+    EXPECT_FALSE(keep.cookiePass) << "焼かないフレームに LightCookie のパスが載った";
+    EXPECT_EQ(keep.atlasToTarget, 0u) << "焼かないフレームにアトラスを描画先へ切り替えた";
+    EXPECT_EQ(skipped.storage, keep.storage) << "同じ申告のフレームで計画を作り直した";
+    EXPECT_EQ(skipped.atlasToTarget, 0u);
+    EXPECT_TRUE(rebake.cookiePass) << "クッキーを変えたフレームに焼き直していない";
+    EXPECT_GT(rebake.atlasToTarget, 0u);
 }
 
 } // namespace

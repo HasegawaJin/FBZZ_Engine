@@ -18,6 +18,7 @@
 #include <Graphics/RHI/Resources/Textures/TextureFileDecoder.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/RHI/Geometry/GeometryRoute.hpp>
+#include <Graphics/Features/Geometry/Surfaces/WaterOpticsReads.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
 #include <cmath>
@@ -291,10 +292,10 @@ void WaterCausticsPass::Setup(PassBuilder& builder, const Plan& plan) const
     // HDR を読み書きし、影を読むことを宣言する。水の媒質や境界が計画されているときは、そのテクスチャの読み取りも宣言する。
     builder.ReadWrite(resname::HDR).Read(resname::SHADOW_MAP);
     if (plan.water.waterMediumPlanned) {
-        builder.Read(resname::WATER_MEDIUM_ATLAS).ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED);
+        DeclareWaterMediumRead(builder);
     }
     if (plan.water.waterInterfacePlanned) {
-        builder.Read(resname::WATER_INTERFACE).ReadBlackboardIfWritten(bbkey::WATER_INTERFACE_INVALIDATED);
+        DeclareWaterInterfaceRead(builder);
     }
 }
 

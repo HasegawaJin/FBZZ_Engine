@@ -13,6 +13,7 @@
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Frame/View/Camera.hpp>
+#include <Graphics/Features/Geometry/Surfaces/WaterOpticsReads.hpp>
 namespace fbzz::renderer {
 void WaterInterfacePass::Setup(PassBuilder& builder, const Plan& plan) const
 {
@@ -20,8 +21,8 @@ void WaterInterfacePass::Setup(PassBuilder& builder, const Plan& plan) const
     if (!plan.water.waterMediumPlanned || !plan.water.waterInterfacePlanned) {
         return;
     }
-    builder.Read(resname::HDR).Read(resname::WATER_MEDIUM_ATLAS).Write(resname::WATER_INTERFACE)
-           .ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED)
+    DeclareWaterMediumRead(builder);
+    builder.Read(resname::HDR, PassBuilder::Purpose::DEPTH_READ).Write(resname::WATER_INTERFACE)
            .WriteBlackboard(bbkey::WATER_INTERFACE_INVALIDATED);
 }
 

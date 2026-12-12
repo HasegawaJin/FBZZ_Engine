@@ -65,8 +65,8 @@ void ContactShadowsPass::Setup(PassBuilder& builder, const Plan&) const
     // HDR は申告しない。本体は gbufferDepthReady が false のときだけ HDR の
     // 深度へ落ちるが、このパスが載るのは «GBuffer が揃う» 経路だけ。申告すると
     // 本描画前の HDR へ偽の依存が張られる。
-    // GBuffer (深度を含む) を読み、接触影の結果を書く、と申告する。
-    builder.Read(resname::GBUFFER).Write(resname::CONTACT_SHADOW_RESULT);
+    // GBuffer の深度の面だけを読み、接触影の結果を書く、と申告する。
+    builder.Read(resname::GBUFFER, PassBuilder::Purpose::DEPTH_READ).Write(resname::CONTACT_SHADOW_RESULT);
 }
 
 bool ContactShadowsPass::IsEnabled(const Plan& plan) const

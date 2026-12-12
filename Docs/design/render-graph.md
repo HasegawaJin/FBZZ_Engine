@@ -50,7 +50,9 @@ ID → 実ハンドルの対応は `RenderPipeline::DeclareTarget` / `DeclareTex
 | 目的 | 向き | 使える種別 |
 |---|---|---|
 | 書かない | 読む・書く・読み書き | 加速構造以外 |
-| `SHADER_READ` | 読む | 描画先・テクスチャ・バッファ |
+| `SHADER_READ` | 読む | 描画先・テクスチャ・バッファ (描画先は色と深度の両方の面) |
+| `COLOR_READ` | 読む | 描画先だけ。色の面だけを読む (深度の面は切り替えない) |
+| `DEPTH_READ` | 読む | 描画先だけ。深度の面だけを読む (色の面は切り替えない) |
 | `UAV` | 書く・読み書き | テクスチャ・バッファ |
 | `TRACE_READ` | 読む | 加速構造 |
 | `BUILD_INPUT` | 読む | バッファ・加速構造 (TLAS が読む BLAS) |
@@ -105,17 +107,28 @@ FNV-1a 指紋が前フレームと一致すれば、依存解決・カリング�
 
 - `RenderGraphExecutionReport::passBarriers` (パスの添字 → そのパスの直前に出す並び) と `exitBarriers` (最後のパスの後)。資源は寿命の一覧の添字で指す。
 - 使い方 (`GraphResourceUse`) は申告から決まる。描画先は書くなら `RENDER_TARGET` (色は描画先、深度は深度の書き込み)、読むなら `SHADER_READ`。テクスチャは書くなら `UNORDERED_ACCESS`、読むなら `SHADER_READ`。`SHADER_READ` はどの段階 (ピクセル・コンピュート・レイ) が読んでも切り替え直さない形 (従来の状態ではピクセルとそれ以外の両方の読み取り)。
+- **面ごとに追う (T4b、2026-12-12)**: 計画は資源の面 (`GraphResourcePlane` の `COLOR`・`DEPTH`) ごとに使い方を追い、バリア 1 本 (`RenderGraphBarrier`・`GraphBarrierCommand`) は面 1 つを指す。描画先の色の面が複数 (MRT) でも 1 つの `COLOR` として扱う。資源が持つ面は宣言から決まる (`colorCount` が 0 なら深度だけ、`withDepth` が無ければ色だけ、テクスチャは `COLOR` だけ)。
+  - 読む申告は目的で面を選べる。`Read(id, Purpose::COLOR_READ)` は色の面だけ、`Read(id, Purpose::DEPTH_READ)` は深度の面だけを読み取りへ切り替え、もう片方の面は前のパスが残した使い方のまま。目的を書かない読み (と `SHADER_READ`) は両方の面。例: ブルームは HDR の色だけ、TAA・デカールの深度のコピーは HDR の深度だけを読むので、HDR の深度の面は描画先のまま残り、次に HDR へ描くパスの前で戻す切り替えが要らない。
+  - 書く申告は面を選べない。描画先を束縛すると色と深度の両方が出力になるため。
+  - 同じパスが同じ面を何度か申告したら 1 つにまとめ、書く使い方を優先する (色だけ読む + 深度だけ読む = 両方の面を読む)。
+  - 影のアトラスとライトクッキーのアトラスを読む申告は `DeclareLightAtlasReads` (`Features/Geometry/Lighting/LightAtlasReads.hpp`)、水の媒質のアトラスと水面の境界のマスクは `DeclareWaterMediumRead`・`DeclareWaterInterfaceRead` (`Features/Geometry/Surfaces/WaterOpticsReads.hpp`) の 1 か所にまとめた。クッキー・水のアトラスは色の面だけを読む。
+- **使わない申告を出さない (T4b)**: 計画は申告どおりに切り替えるので、束縛しない資源の申告はそのまま無駄なバリアになる。条件によって使わない資源は、その条件で申告を分ける。
+  - `LightCookiePass` は焼き直しが要るフレームだけグラフに載る (`IsEnabled(const Inputs&)`)。焼き直しの要否は前回焼いた内容との比較で決まり Plan の部品に置けないので、Plan を持たず毎フレーム判断する。焼かないフレームはクッキーのアトラスを描画先へ切り替えない。
+  - `DecalPass` は、受けるレイヤーを絞るデカールがあるときだけ `DECAL_MASK` を書くと申告する (Inputs のデカールの一覧を見る)。
+  - ブルームの足し戻しの連鎖は最小段を使わないので、`kBloomUpChainCount` (= `kBloomMipCount - 1`) 段だけを宣言・申告する。
+  - 申告の変化は計画の指紋 (accesses の目的を含む) に入るので、申告が変わったフレームは計画を作り直し、同じ申告が続くフレームは計画を省く。`TransientMemoryMeasureTest.CookieAtlasIsSwitchedOnlyOnBakeFramesAcrossSkippedPlans` が «焼く → 焼かない (作り直す) → 焼かない (省く) → 焼き直す» を固定する。
+  - 影のアトラスは影のパスが毎フレーム消去で束縛し、読むパスも描くものがあれば束縛するので、条件を付けずに申告する。空のシーンでは読むパスが束縛しないので切り替えが無駄になるが、これは描画が無いときだけの偏り。
 - 並べ方: 前のパスが残した使い方と同じなら何も出さない (読み → 読み、描画先 → 描画先)。UAV → UAV の書き込みの順序は、Dispatch ごとに描画器が出す UAV バリアが受け持つ。同じパスの前の並びは 1 回の呼び出しで出す。
 - ヒープへ置いた資源 (一時資源) は、最初に使うパスの直前に `ALIASING` → `TRANSITION` (`UNDEFINED` → 最初の使い方) → `DISCARD` (最初の使い方が描画先のときだけ) の順で並ぶ。共有ヒープも専用ヒープも毎フレーム同じ並び (計画をフレームで変えないため。専用ヒープの資源の中身はグラフの中で書いてから読むので、毎フレーム捨ててよい)。
 - 加速構造はレイアウトを持たないので、遷移ではなく同期 (`AS_SYNC`) だけを並べる。`AS_WRITE` で構築したあと、`TRACE_READ` か `BUILD_INPUT` で読む最初のパスの直前に 1 本 (何本構築しても 1 本)。読まれないまま終わった構築は `exitBarriers` に 1 本。構築ごとに出していた UAV バリア (`DX12AccelerationStructure::Build`) は消した。
 - `exitBarriers` は、取り込んだ資源と専用ヒープの資源を外の状態 (`EXTERNAL`) へ返す。共有ヒープの資源は次の持ち主が領域を引き継ぐので返さない。
 - バッファ (頂点・インデックス・間接引数・構造化バッファ) は計画しない。申告なしに束縛されることが多く、状態も申告から決まらない (間接引数・頂点など) ので、状態の追跡 (`DX12StateTracker`) が束縛のたびに決める。
-- 計画の省略 (Plan のキャッシュ) で計画を使い回すフレームは、並びも作り直さずに使い回す (並びは report の一部)。構成テキストの `barriers <実行順の位置> ...` と `exit ...` の行で並びを確かめられる (`T:資源:前>後`・`A:資源`・`D:資源`・`S`)。
+- 計画の省略 (Plan のキャッシュ) で計画を使い回すフレームは、並びも作り直さずに使い回す (並びは report の一部)。構成テキストの `barriers <実行順の位置> ...` と `exit ...` の行で並びを確かめられる (`T:面:前>後`・`A:面`・`D:面`・`S`。面は色なら資源名、深度なら `資源名.depth`)。
 
 **実行**
 
 - `RenderPipeline::SubmitPlannedBarriers` が、パスの直前とグラフの最後に、資源の名前から今フレームの実体を引いて `IRenderContext::SubmitGraphBarriers` へ渡す。実体の無い資源は飛ばす。`ThreadedRenderer` は並びを写して描画スレッドへ積む。
-- DX12 (`DX12RendererBarriers.cpp`) は資源の面 (描画先は色の各面と深度) ごとに `DX12StateTracker` へ溜め、束縛で溜まっていた分を先に出してから、グラフの分を 1 回で出す。
+- DX12 (`DX12RendererBarriers.cpp`) は、バリアが指す面の D3D12 の資源 (色の面なら色の各面の資源、深度の面なら深度の資源) ごとに `DX12StateTracker` へ溜め、束縛で溜まっていた分を先に出してから、グラフの分を 1 回で出す。この描画器は描画先の色と深度を別々の D3D12 の資源として作るので、面の切り替えはその資源の全サブリソース (従来の `ALL_SUBRESOURCES`、Enhanced の全範囲) への切り替えになる。深度の資源のステンシルも深度の面に含む。
 - Enhanced Barriers (`ID3D12GraphicsCommandList7::Barrier`) は `DX12DeviceFeatures::UsesEnhancedBarriers` が真の機械だけ。対応していても環境変数 `FBZZ_DX12_LEGACY_BARRIERS=1` で従来の `ResourceBarrier` に固定できる (起動ログ `DX12Context: Resource Heap Tier N / Enhanced Barriers=...` に出る)。
 - 従来のバリアと Enhanced Barriers を同じ資源に混ぜない ([仕様の Interop with legacy ResourceBarrier](https://microsoft.github.io/DirectX-Specs/d3d/D3D12EnhancedBarriers.html#interop-with-legacy-resourcebarrier))。Enhanced Barriers で切り替えるのは、`UNDEFINED`・`COMMON`・Enhanced のレイアウトにある資源 (主に一時資源) だけ。従来の状態にある取り込み資源は従来のバリアで切り替える。Enhanced のレイアウトにある資源へグラフの外の束縛・«全部 COMMON» が来たら、先に Enhanced Barrier で `COMMON` へ戻す。
 - 領域の引き継ぎは、従来のバリアでは面ごとの aliasing barrier・遷移・`DiscardResource`。Enhanced Barriers には aliasing barrier が無いので、全体の同期 (前の持ち主の書き込みの完了と書き戻し) 1 本と、`UNDEFINED` からの遷移 (`D3D12_TEXTURE_BARRIER_FLAG_DISCARD` つき) で表す ([Resource Aliasing](https://microsoft.github.io/DirectX-Specs/d3d/D3D12EnhancedBarriers.html#resource-aliasing))。加速構造の同期は、従来のバリアでは資源を指さない UAV バリア、Enhanced Barriers では全体の同期 (`SYNC_BUILD_RAYTRACING_ACCELERATION_STRUCTURE` / `ACCESS_RAYTRACING_ACCELERATION_STRUCTURE_WRITE` → `READ`)。
@@ -133,7 +146,7 @@ FNV-1a 指紋が前フレームと一致すれば、依存解決・カリング�
 
 **split barrier は使っていない**: 前の使い方を始めたパスと切り替えるパスの間が空いている切り替えは少なく (偽の描画器で 1 ビューあたり既定 3 本・高品質 10 本が上限。`Scratch/ReadabilityAudit/Measure-TransientBarriers.md` §6)、分けると呼び出しが増える。GPU の重なりは実機でしか測れないので、T5 (非同期コンピュート) の後に PIX で測ってから決める。
 
-**確かめ方**: `RenderGraphBarrierTest` (並びの中身・読み → 読みの省略・領域の引き継ぎの順序・加速構造の同期の数・構成テキスト)、`GraphBarrierSubmissionTest` (WARP のデバイスで、保持中の資源に自動の遷移が出ないこと・申告漏れの数え方・従来と Enhanced Barriers の出し分け)、`TransientMemoryMeasureTest` (実際のビューの構成で申告漏れが 0、計画の使い回しで並びも使い回すこと、バリアの数の前後)。
+**確かめ方**: `RenderGraphBarrierTest` (並びの中身・読み → 読みの省略・色だけ / 深度だけを読むパスでもう片方の面を切り替えないこと・同じパスの面の申告のまとめ方・触った面だけを外へ返すこと・面を選ぶ目的は描画先の読みだけ・領域の引き継ぎの順序・加速構造の同期の数・構成テキスト)、`GraphBarrierSubmissionTest` (WARP のデバイスで、保持中の資源に自動の遷移が出ないこと・申告漏れの数え方・従来と Enhanced Barriers の出し分け)、`TransientMemoryMeasureTest` (実際のビューの構成で申告漏れが 0、計画の使い回しで並びも使い回すこと、クッキーを焼くフレームだけアトラスを切り替えること、バリアの数の前後。空のシーンと、影とクッキーを使う物を置いたシーンの両方で、T4 の前の規則・従来のバリア・Enhanced Barriers の 3 通りに数え、«切り替えたのに束縛しなかった面» をパスごとに出す)。
 
 ### 一時資源のヒープ配置 (オフセット詰め)
 

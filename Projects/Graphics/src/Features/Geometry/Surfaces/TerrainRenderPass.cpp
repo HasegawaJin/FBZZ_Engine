@@ -35,6 +35,8 @@
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Features/Geometry/Lighting/LightAtlasReads.hpp>
+#include <Graphics/Features/Geometry/Surfaces/WaterOpticsReads.hpp>
 
 namespace fbzz::renderer {
 
@@ -57,7 +59,7 @@ void TerrainGBufferPass::Setup(PassBuilder& builder) const
     // Deferred でも申告から抜けないのは、依存辺が張られないと
     // «同じ GBuffer を書く DeferredGBuffer が先に走るから» という偶然でしか順序が保たれないため。
     // 影・点光源の影・ライトクッキーを読むと宣言する。
-    builder.Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP).Read(resname::LIGHT_COOKIE_ATLAS);
+    DeclareLightAtlasReads(builder);
     // GBuffer へ書けば DeferredLighting/GTAO/SSAO/SSR/ContactShadows に地形が含まれる。
     builder.ReadWrite(resname::GBUFFER).SetAutoTarget(resname::GBUFFER);
 }
@@ -65,10 +67,10 @@ void TerrainGBufferPass::Setup(PassBuilder& builder) const
 void TerrainForwardPass::Setup(PassBuilder& builder, const Plan& plan) const
 {
     // 影・点光源の影・ライトクッキーを読み、HDR へ直接ライティング結果を描くと宣言する。
-    builder.Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP).Read(resname::LIGHT_COOKIE_ATLAS);
+    DeclareLightAtlasReads(builder);
     builder.ReadWrite(resname::HDR).SetAutoTarget(resname::HDR);
     if (plan.water.waterMediumPlanned) {
-        builder.Read(resname::WATER_MEDIUM_ATLAS).ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED);
+        DeclareWaterMediumRead(builder);
     }
 }
 

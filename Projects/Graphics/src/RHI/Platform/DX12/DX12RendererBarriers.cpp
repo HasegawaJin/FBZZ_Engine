@@ -11,24 +11,29 @@
 namespace fbzz::renderer {
 namespace {
 
-/// @brief バリア 1 本が指す資源の面 (描画先は色の各面と深度、テクスチャは 1 枚) ごとに visit を呼ぶ。
+/// @brief バリア 1 本が指す面の D3D12 の資源ごとに visit を呼ぶ。描画先の色の面は色の各面 (MRT) の資源、深度の面は深度の資源、テクスチャは 1 枚。
 /// @param[in] barrier 計画のバリア。
 /// @param[in] resources ハンドルを実体へ引く管理器。
-/// @param[in] visit (ID3D12Resource*, GraphResourcePlane) を受け取る関数。
+/// @param[in] visit (ID3D12Resource*) を受け取る関数。
+/// @note この描画器は描画先の色と深度を別々の D3D12 の資源として作るので、面の切り替えはその資源の全サブリソースへの切り替えになる (従来の ALL_SUBRESOURCES、Enhanced の全範囲)。深度の資源のステンシルも深度の面に含む。
+/// @see https://learn.microsoft.com/en-us/windows/win32/direct3d12/subresources Subresources (plane slices)
 template<typename Visit>
-void ForEachPlane(const GraphBarrierCommand& barrier, ResourceManager& resources, Visit&& visit)
+void ForEachResourceOfPlane(const GraphBarrierCommand& barrier, ResourceManager& resources, Visit&& visit)
 {
     if (auto* const target = barrier.target.IsValid() ? static_cast<DX12RenderTarget*>(resources.Get(barrier.target)) : nullptr) {
-        for (uint32_t index = 0; index < target->GetColorCount(); ++index) {
-            visit(target->GetColorResource(index), GraphResourcePlane::COLOR);
+        if (barrier.plane == GraphResourcePlane::DEPTH) {
+            if (target->HasDepth()) {
+                visit(target->GetDepthResource());
+            }
+            return;
         }
-        if (target->HasDepth()) {
-            visit(target->GetDepthResource(), GraphResourcePlane::DEPTH);
+        for (uint32_t index = 0; index < target->GetColorCount(); ++index) {
+            visit(target->GetColorResource(index));
         }
         return;
     }
     if (auto* const texture = barrier.texture.IsValid() ? static_cast<DX12Texture*>(resources.Get(barrier.texture)) : nullptr) {
-        visit(texture->GetResource(), GraphResourcePlane::COLOR);
+        visit(texture->GetResource());
     }
 }
 
@@ -40,7 +45,8 @@ bool FollowedByDiscard(std::span<const GraphBarrierCommand> barriers, size_t ind
     }
     const GraphBarrierCommand& current = barriers[index];
     const GraphBarrierCommand& next = barriers[index + 1];
-    return next.kind == GraphBarrierKind::DISCARD && next.target == current.target && next.texture == current.texture;
+    return next.kind == GraphBarrierKind::DISCARD && next.target == current.target && next.texture == current.texture
+        && next.plane == current.plane;
 }
 
 } // namespace
@@ -65,20 +71,20 @@ void DX12Renderer::SubmitGraphBarriers(std::span<const GraphBarrierCommand> barr
             m_stateTracker.QueueAccelerationStructureSync();
             break;
         case GraphBarrierKind::ALIASING:
-            // ヒープの領域を前の持ち主から引き継ぐ。面ごとに置いた資源なので、面ごとに引き継ぐ。
-            ForEachPlane(barrier, resources, [&](ID3D12Resource* resource, GraphResourcePlane) {
+            // ヒープの領域を前の持ち主から引き継ぐ。面ごとに置いた資源なので、計画も面ごとに引き継ぐ。
+            ForEachResourceOfPlane(barrier, resources, [&](ID3D12Resource* resource) {
                 m_stateTracker.QueueGraphAliasing(resource);
             });
             break;
         case GraphBarrierKind::TRANSITION: {
             // 使い方の切り替え。EXTERNAL はグラフの外へ返す (Enhanced のレイアウトで持っていれば COMMON へ戻す)。
             const bool discard = FollowedByDiscard(barriers, index);
-            ForEachPlane(barrier, resources, [&](ID3D12Resource* resource, GraphResourcePlane plane) {
+            ForEachResourceOfPlane(barrier, resources, [&](ID3D12Resource* resource) {
                 if (barrier.after == GraphResourceUse::EXTERNAL) {
                     m_stateTracker.QueueGraphRelease(resource);
                     return;
                 }
-                m_stateTracker.QueueGraphTransition(resource, plane, barrier.after, discard);
+                m_stateTracker.QueueGraphTransition(resource, barrier.plane, barrier.after, discard);
             });
             break;
         }

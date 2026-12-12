@@ -2,13 +2,15 @@
 /// @brief   計画 (RenderGraphPlanner) がパスごとに作るバリアの並びを、申告から GPU なしで検証する。
 /// @author  Hasegawa Jin
 /// @date    2026-12-12
-/// @note 並びの中身 (種類・資源・前後の使い方)、読み → 読みの省略、領域の引き継ぎの順序、加速構造の同期の数、グラフの最後の受け渡しを固定する。
+/// @note 並びの中身 (種類・資源・面・前後の使い方)、読み → 読みの省略、面ごとの切り替え (色だけ・深度だけを読むパス)、領域の引き継ぎの順序、加速構造の同期の数、グラフの最後の受け渡しを固定する。
 #include <TestKit/TestKit.hpp>
 
+#include <Graphics/Frame/RenderGraph/GraphResourceId.hpp>
 #include <Graphics/Frame/RenderGraph/RenderGraphDeclaration.hpp>
 #include <Graphics/Frame/RenderGraph/RenderGraphPlanner.hpp>
 
 #include <algorithm>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -17,6 +19,7 @@ namespace fbzz::tests {
 namespace {
 
 using renderer::GraphBarrierKind;
+using renderer::GraphResourcePlane;
 using renderer::GraphResourceUse;
 using renderer::RenderGraphBarrier;
 using renderer::RenderGraphDeclaration;
@@ -38,6 +41,14 @@ RenderGraphResourceDesc TransientTarget()
 RenderGraphResourceDesc TransientTexture()
 {
     RenderGraphResourceDesc desc{RenderGraphResourceKind::Texture, 64, 64, renderer::Format::RGBA16F, 1, false, false, true};
+    return desc;
+}
+
+/// @brief グラフが持ち、ヒープへ置く深度だけの描画先 (色の面を持たない)。
+RenderGraphResourceDesc TransientDepthTarget()
+{
+    RenderGraphResourceDesc desc = TransientTarget();
+    desc.colorCount = 0;
     return desc;
 }
 
@@ -85,6 +96,16 @@ const std::vector<RenderGraphBarrier>& BarriersOf(const RenderGraphExecutionRepo
     return report.passBarriers.at(passIndex);
 }
 
+/// @return 資源 resource の面 plane を指すバリアの並び (パスの並びの中の順)。
+std::vector<RenderGraphBarrier> BarriersOfPlane(const std::vector<RenderGraphBarrier>& barriers, uint32_t resource,
+    GraphResourcePlane plane)
+{
+    std::vector<RenderGraphBarrier> found;
+    std::copy_if(barriers.begin(), barriers.end(), std::back_inserter(found),
+        [&](const RenderGraphBarrier& barrier) { return barrier.resource == resource && barrier.plane == plane; });
+    return found;
+}
+
 /// @return 種類 kind のバリアの数。
 size_t CountKind(const std::vector<RenderGraphBarrier>& barriers, GraphBarrierKind kind)
 {
@@ -114,15 +135,20 @@ TEST_F(RenderGraphBarrierTest, PassBarriersFollowTheDeclarations)
     const uint32_t bloom = IndexOf(report, "Bloom");
     const uint32_t output = IndexOf(report, "Output");
 
-    // Geometry: ヒープの領域を引き継ぎ、UNDEFINED から描画先へ切り替えて中身を捨てる。
+    // Geometry: 色と深度の面ごとに、ヒープの領域を引き継ぎ、UNDEFINED から描画先へ切り替えて中身を捨てる。
+    const GraphResourcePlane depth = GraphResourcePlane::DEPTH;
     const std::vector<RenderGraphBarrier> geometry{
         {GraphBarrierKind::ALIASING, hdr, GraphResourceUse::UNDEFINED, GraphResourceUse::UNDEFINED},
         {GraphBarrierKind::TRANSITION, hdr, GraphResourceUse::UNDEFINED, GraphResourceUse::RENDER_TARGET},
-        {GraphBarrierKind::DISCARD, hdr, GraphResourceUse::RENDER_TARGET, GraphResourceUse::RENDER_TARGET}};
+        {GraphBarrierKind::DISCARD, hdr, GraphResourceUse::RENDER_TARGET, GraphResourceUse::RENDER_TARGET},
+        {GraphBarrierKind::ALIASING, hdr, GraphResourceUse::UNDEFINED, GraphResourceUse::UNDEFINED, depth},
+        {GraphBarrierKind::TRANSITION, hdr, GraphResourceUse::UNDEFINED, GraphResourceUse::RENDER_TARGET, depth},
+        {GraphBarrierKind::DISCARD, hdr, GraphResourceUse::RENDER_TARGET, GraphResourceUse::RENDER_TARGET, depth}};
     EXPECT_EQ(BarriersOf(report, 0), geometry);
-    // Bloom: HDR を読み取りへ、Bloom は領域を引き継いで UAV へ。テクスチャ (UAV) の最初の使用は Discard しない。
+    // Bloom: 面を選ばない読みなので、HDR の色と深度を両方とも読み取りへ。Bloom は領域を引き継いで UAV へ。テクスチャ (UAV) の最初の使用は Discard しない。
     const std::vector<RenderGraphBarrier> bloomPass{
         {GraphBarrierKind::TRANSITION, hdr, GraphResourceUse::RENDER_TARGET, GraphResourceUse::SHADER_READ},
+        {GraphBarrierKind::TRANSITION, hdr, GraphResourceUse::RENDER_TARGET, GraphResourceUse::SHADER_READ, depth},
         {GraphBarrierKind::ALIASING, bloom, GraphResourceUse::UNDEFINED, GraphResourceUse::UNDEFINED},
         {GraphBarrierKind::TRANSITION, bloom, GraphResourceUse::UNDEFINED, GraphResourceUse::UNORDERED_ACCESS}};
     EXPECT_EQ(BarriersOf(report, 1), bloomPass);
@@ -162,8 +188,8 @@ TEST_F(RenderGraphBarrierTest, ReadAfterReadEmitsNoTransition)
             hdrToRead += hdrRead ? 1 : 0;
         }
     }
-    // 3 つのパスが読むが、読み取りへの切り替えは最初の 1 回だけ。
-    EXPECT_EQ(hdrToRead, 1u);
+    // 3 つのパスが読むが、読み取りへの切り替えは最初の 1 回だけ (色と深度の面で 1 本ずつ)。
+    EXPECT_EQ(hdrToRead, 2u);
     for (const RenderGraphBarrier& barrier : report.passBarriers.at(2)) {
         EXPECT_NE(barrier.resource, hdr) << "2 つ目の読みのパスに HDR の切り替えがある";
     }
@@ -265,9 +291,119 @@ TEST_F(RenderGraphBarrierTest, DescriptionListsThePlannedBarriers)
     RenderGraphExecutionReport report;
     ASSERT_TRUE(planner.Plan(declaration, report));
     const std::string text = planner.Describe(declaration, report);
-    EXPECT_NE(text.find("barriers 0 A:HDR T:HDR:UNDEFINED>RENDER_TARGET D:HDR\n"), std::string::npos) << text;
-    EXPECT_NE(text.find("barriers 1 T:HDR:RENDER_TARGET>SHADER_READ T:Output:EXTERNAL>RENDER_TARGET\n"), std::string::npos) << text;
+    // 深度の面は資源名に ".depth" を付けて書く。
+    EXPECT_NE(text.find("barriers 0 A:HDR T:HDR:UNDEFINED>RENDER_TARGET D:HDR A:HDR.depth T:HDR.depth:UNDEFINED>RENDER_TARGET D:HDR.depth\n"),
+        std::string::npos) << text;
+    EXPECT_NE(text.find("barriers 1 T:HDR:RENDER_TARGET>SHADER_READ T:HDR.depth:RENDER_TARGET>SHADER_READ T:Output:EXTERNAL>RENDER_TARGET\n"),
+        std::string::npos) << text;
     EXPECT_NE(text.find("exit T:Output:RENDER_TARGET>EXTERNAL\n"), std::string::npos) << text;
+}
+
+/// @brief 描画先の色だけを読むパスの前後で深度の面を切り替えず、深度だけを読むパスの前後で色の面を切り替えない。
+TEST_F(RenderGraphBarrierTest, PlaneReadsSwitchOnlyTheReadPlane)
+{
+    using U = RenderResourceUsage;
+    using P = RenderResourceAccessPurpose;
+    RenderGraphDeclaration declaration;
+    declaration.DeclareResource("HDR", TransientTarget());
+    declaration.DeclareResource("Bloom", TransientTexture());
+    declaration.DeclareResource("DepthCopy", TransientDepthTarget());
+    declaration.DeclareResource("Output", ImportedTarget());
+    declaration.AddPass("Geometry", {{"HDR", U::Write}}, [] {});
+    declaration.AddPass("Bloom", {{"HDR", U::Read, P::COLOR_READ}, {"Bloom", U::Write}}, [] {});
+    declaration.AddPass("DepthCopy", {{"HDR", U::Read, P::DEPTH_READ}, {"DepthCopy", U::Write}}, [] {});
+    declaration.AddPass("Decal", {{"DepthCopy", U::Read}, {"HDR", U::ReadWrite}}, [] {});
+    declaration.AddPass("Composite", {{"HDR", U::Read, P::COLOR_READ}, {"Bloom", U::Read}, {"Output", U::Write}}, [] {});
+    declaration.SetOutputs({"Output"});
+
+    const RenderGraphExecutionReport report = PlanOf(declaration);
+    const uint32_t hdr = IndexOf(report, "HDR");
+    const uint32_t depthCopy = IndexOf(report, "DepthCopy");
+    const auto color = GraphResourcePlane::COLOR;
+    const auto depth = GraphResourcePlane::DEPTH;
+    const auto transition = [&](GraphResourceUse before, GraphResourceUse after, GraphResourcePlane plane) {
+        return std::vector<RenderGraphBarrier>{{GraphBarrierKind::TRANSITION, hdr, before, after, plane}};
+    };
+    // Bloom は色だけを読む: 色の面だけを読み取りへ切り替え、深度の面は描画先のまま。
+    EXPECT_EQ(BarriersOfPlane(BarriersOf(report, 1), hdr, color),
+        transition(GraphResourceUse::RENDER_TARGET, GraphResourceUse::SHADER_READ, color));
+    EXPECT_TRUE(BarriersOfPlane(BarriersOf(report, 1), hdr, depth).empty()) << "色だけを読むパスで深度の面を切り替えた";
+    // DepthCopy は深度だけを読む: 深度の面だけを読み取りへ。色の面は Bloom が残した読み取りのまま。
+    EXPECT_TRUE(BarriersOfPlane(BarriersOf(report, 2), hdr, color).empty()) << "深度だけを読むパスで色の面を切り替えた";
+    EXPECT_EQ(BarriersOfPlane(BarriersOf(report, 2), hdr, depth),
+        transition(GraphResourceUse::RENDER_TARGET, GraphResourceUse::SHADER_READ, depth));
+    // 深度だけの描画先には色の面のバリアを出さない。
+    EXPECT_TRUE(BarriersOfPlane(BarriersOf(report, 2), depthCopy, color).empty());
+    EXPECT_FALSE(BarriersOfPlane(BarriersOf(report, 2), depthCopy, depth).empty());
+    // Decal は描画先として書く: 両方の面を描画先へ戻す。
+    EXPECT_EQ(BarriersOfPlane(BarriersOf(report, 3), hdr, color),
+        transition(GraphResourceUse::SHADER_READ, GraphResourceUse::RENDER_TARGET, color));
+    EXPECT_EQ(BarriersOfPlane(BarriersOf(report, 3), hdr, depth),
+        transition(GraphResourceUse::SHADER_READ, GraphResourceUse::RENDER_TARGET, depth));
+    // Composite は色だけを読む: 深度の面は描画先のまま終わる。
+    EXPECT_EQ(BarriersOfPlane(BarriersOf(report, 4), hdr, color),
+        transition(GraphResourceUse::RENDER_TARGET, GraphResourceUse::SHADER_READ, color));
+    EXPECT_TRUE(BarriersOfPlane(BarriersOf(report, 4), hdr, depth).empty());
+}
+
+/// @brief 同じパスが色だけと深度だけを別々に読むと、両方の面を読み取りへ切り替える。読みと書きが重なる面は書く使い方になる。
+TEST_F(RenderGraphBarrierTest, PlaneReadsOfOnePassAreMergedPerPlane)
+{
+    using U = RenderResourceUsage;
+    using P = RenderResourceAccessPurpose;
+    RenderGraphDeclaration declaration;
+    declaration.DeclareResource("HDR", TransientTarget());
+    declaration.DeclareResource("Output", ImportedTarget());
+    declaration.AddPass("Geometry", {{"HDR", U::Write}}, [] {});
+    declaration.AddPass("Both", {{"HDR", U::Read, P::COLOR_READ}, {"HDR", U::Read, P::DEPTH_READ}}, [] {}, false);
+    declaration.AddPass("Overwrite", {{"HDR", U::Read, P::DEPTH_READ}, {"HDR", U::Write}}, [] {}, false);
+    declaration.AddPass("Composite", {{"HDR", U::Read}, {"Output", U::Write}}, [] {});
+    declaration.SetOutputs({"Output"});
+
+    const RenderGraphExecutionReport report = PlanOf(declaration);
+    const uint32_t hdr = IndexOf(report, "HDR");
+    const std::vector<RenderGraphBarrier> both{
+        {GraphBarrierKind::TRANSITION, hdr, GraphResourceUse::RENDER_TARGET, GraphResourceUse::SHADER_READ},
+        {GraphBarrierKind::TRANSITION, hdr, GraphResourceUse::RENDER_TARGET, GraphResourceUse::SHADER_READ, GraphResourcePlane::DEPTH}};
+    EXPECT_EQ(BarriersOf(report, 1), both);
+    const std::vector<RenderGraphBarrier> overwrite{
+        {GraphBarrierKind::TRANSITION, hdr, GraphResourceUse::SHADER_READ, GraphResourceUse::RENDER_TARGET},
+        {GraphBarrierKind::TRANSITION, hdr, GraphResourceUse::SHADER_READ, GraphResourceUse::RENDER_TARGET, GraphResourcePlane::DEPTH}};
+    EXPECT_EQ(BarriersOf(report, 2), overwrite);
+}
+
+/// @brief 取り込んだ描画先の面は、触った面だけをグラフの最後に外の状態へ返す。
+TEST_F(RenderGraphBarrierTest, ExitReturnsOnlyTheTouchedPlanes)
+{
+    using U = RenderResourceUsage;
+    using P = RenderResourceAccessPurpose;
+    RenderGraphResourceDesc importedWithDepth = ImportedTarget();
+    importedWithDepth.withDepth = true;
+    RenderGraphDeclaration declaration;
+    declaration.DeclareResource("Atlas", importedWithDepth);
+    declaration.DeclareResource("Output", ImportedTarget());
+    declaration.AddPass("Shade", {{"Atlas", U::Read, P::COLOR_READ}, {"Output", U::Write}}, [] {});
+    declaration.SetOutputs({"Output"});
+
+    const RenderGraphExecutionReport report = PlanOf(declaration);
+    const uint32_t atlas = IndexOf(report, "Atlas");
+    EXPECT_EQ(BarriersOfPlane(report.exitBarriers, atlas, GraphResourcePlane::COLOR).size(), 1u);
+    EXPECT_TRUE(BarriersOfPlane(report.exitBarriers, atlas, GraphResourcePlane::DEPTH).empty()) << "触っていない深度の面を返した";
+}
+
+/// @brief 面を選ぶ読み (COLOR_READ・DEPTH_READ) は、描画先の読みにだけ使える。
+TEST_F(RenderGraphBarrierTest, PlanePurposesAreOnlyForReadingTargets)
+{
+    using renderer::IsGraphAccessAllowed;
+    using U = RenderResourceUsage;
+    using P = RenderResourceAccessPurpose;
+    static_assert(IsGraphAccessAllowed<renderer::RenderTargetTag>(U::Read, P::COLOR_READ));
+    static_assert(IsGraphAccessAllowed<renderer::RenderTargetTag>(U::Read, P::DEPTH_READ));
+    static_assert(!IsGraphAccessAllowed<renderer::RenderTargetTag>(U::Write, P::COLOR_READ));
+    static_assert(!IsGraphAccessAllowed<renderer::RenderTargetTag>(U::ReadWrite, P::DEPTH_READ));
+    static_assert(!IsGraphAccessAllowed<renderer::TextureTag>(U::Read, P::COLOR_READ));
+    static_assert(!IsGraphAccessAllowed<renderer::BufferTag>(U::Read, P::DEPTH_READ));
+    SUCCEED();
 }
 
 } // namespace fbzz::tests

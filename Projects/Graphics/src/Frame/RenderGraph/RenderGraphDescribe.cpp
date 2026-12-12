@@ -8,7 +8,6 @@
 
 #include <algorithm>
 #include <limits>
-#include <string_view>
 #include <unordered_map>
 #include <utility>
 
@@ -33,15 +32,26 @@ const char* DescribeUse(GraphResourceUse use)
     return "?";
 }
 
-/// @brief バリア 1 本を短い字句にして足す。T:資源:前>後 (切り替え)、A:資源 (領域の引き継ぎ)、D:資源 (初期化)、S (加速構造の同期)。
+/// @brief バリアが指す資源の面の名前を足す。色の面 (とテクスチャ) は資源名だけ、深度の面は資源名に ".depth" を付ける。
+void AppendPlaneName(std::string& out, const RenderGraphBarrier& barrier, const std::vector<RenderGraphResourceLifetime>& lifetimes)
+{
+    if (barrier.resource >= lifetimes.size()) {
+        return;
+    }
+    out += lifetimes[barrier.resource].name;
+    if (barrier.plane == GraphResourcePlane::DEPTH) {
+        out += ".depth";
+    }
+}
+
+/// @brief バリア 1 本を短い字句にして足す。T:面:前>後 (切り替え)、A:面 (領域の引き継ぎ)、D:面 (初期化)、S (加速構造の同期)。面は «資源名» か «資源名.depth»。
 void AppendBarrier(std::string& out, const RenderGraphBarrier& barrier, const std::vector<RenderGraphResourceLifetime>& lifetimes)
 {
     out += ' ';
-    const std::string_view name = barrier.resource < lifetimes.size() ? std::string_view(lifetimes[barrier.resource].name) : std::string_view();
     switch (barrier.kind) {
     case GraphBarrierKind::TRANSITION:
         out += "T:";
-        out += name;
+        AppendPlaneName(out, barrier, lifetimes);
         out += ':';
         out += DescribeUse(barrier.before);
         out += '>';
@@ -49,11 +59,11 @@ void AppendBarrier(std::string& out, const RenderGraphBarrier& barrier, const st
         return;
     case GraphBarrierKind::ALIASING:
         out += "A:";
-        out += name;
+        AppendPlaneName(out, barrier, lifetimes);
         return;
     case GraphBarrierKind::DISCARD:
         out += "D:";
-        out += name;
+        AppendPlaneName(out, barrier, lifetimes);
         return;
     case GraphBarrierKind::AS_SYNC:
         out += 'S';

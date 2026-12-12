@@ -23,6 +23,8 @@
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
+#include <Graphics/Features/Geometry/Lighting/LightAtlasReads.hpp>
+#include <Graphics/Features/Geometry/Surfaces/WaterOpticsReads.hpp>
 namespace fbzz::renderer {
 
 using fiber_detail::AdvanceFiberHistory;
@@ -571,9 +573,10 @@ void FiberRenderPass::Setup(PassBuilder& builder, const Plan& plan) const
 {
     // フレームグラフへ、このパスが読み書きする資源を宣言する。HDR は読み書き、影・点光源影・ライトクッキーは読み取り。
     // 水媒質が計画されていれば水のアトラスも読み、画面空間のオクルージョン (AO) の読み取りも宣言する。
-    builder.ReadWrite(resname::HDR).Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP).Read(resname::LIGHT_COOKIE_ATLAS);
+    builder.ReadWrite(resname::HDR);
+    DeclareLightAtlasReads(builder);
     if (plan.water.waterMediumPlanned) {
-        builder.Read(resname::WATER_MEDIUM_ATLAS).ReadBlackboardIfWritten(bbkey::WATER_MEDIUM_INVALIDATED);
+        DeclareWaterMediumRead(builder);
     }
     DeclareScreenSpaceOcclusionReads(builder, plan.screenSpace, plan.contactShadow);
 }

@@ -124,8 +124,8 @@ void AutoExposurePass::Run(PassResources& res, const Inputs& in, RenderPassOutpu
 
 void AutoExposurePass::Setup(PassBuilder& builder, const Plan&) const
 {
-    // レンダーグラフへの申告: HDR を読む。結果のバッファは Composite が直接参照する。
-    builder.Read(resname::HDR);
+    // レンダーグラフへの申告: HDR の色を読む (明るさの分布を数える)。結果のバッファは Composite が直接参照する。
+    builder.Read(resname::HDR, PassBuilder::Purpose::COLOR_READ);
 }
 
 bool AutoExposurePass::IsEnabled(const Plan& plan) const

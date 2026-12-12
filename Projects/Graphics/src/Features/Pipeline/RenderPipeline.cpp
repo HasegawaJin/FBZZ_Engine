@@ -656,7 +656,7 @@ void RenderPipeline::SubmitPlannedBarriers(std::span<const renderer::RenderGraph
     const auto& lifetimes = m_graph.GetLastReport().lifetimes;
     m_barrierCommands.clear();
     for (const renderer::RenderGraphBarrier& barrier : planned) {
-        renderer::GraphBarrierCommand command{barrier.kind, barrier.before, barrier.after, {}, {}};
+        renderer::GraphBarrierCommand command{barrier.kind, barrier.before, barrier.after, {}, {}, barrier.plane};
         // 加速構造の同期は資源を指さないので、そのまま渡す。
         if (barrier.resource != renderer::RenderGraphBarrier::NO_RESOURCE && barrier.resource < lifetimes.size()) {
             const renderer::RenderGraphResourceLifetime& lifetime = lifetimes[barrier.resource];

@@ -19,6 +19,10 @@ enum class RenderResourceAccessPurpose {
     AS_WRITE,
     TRACE_READ,
     SHADER_READ,
+    /// 描画先の色の面だけをシェーダーが読む。深度の面は前のパスが残した使い方のまま (描画先として深度テストに使える)。
+    COLOR_READ,
+    /// 描画先の深度の面だけをシェーダーが読む。色の面は前のパスが残した使い方のまま。
+    DEPTH_READ,
     UAV,
     /// 書き手が居なくても Plan を失敗させない読み (ブラックボードの任意読み)。書き手が有れば順序は守る。
     OPTIONAL_READ
