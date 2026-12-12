@@ -73,11 +73,11 @@ std::vector<CustomLdrEffect> CollectCustomLdrEffects(const RenderViewInputs& con
     return effects;
 }
 
-std::string_view AddCustomLdrPasses(RenderPipeline& pipeline, const std::vector<CustomLdrEffect>& effects,
-    std::string_view current, std::string_view output, bool hasNextEffect)
+GraphTargetId AddCustomLdrPasses(RenderPipeline& pipeline, const std::vector<CustomLdrEffect>& effects,
+    GraphTargetId current, GraphTargetId output, bool hasNextEffect)
 {
     // LDR のカスタム効果を、設定の順にパスとして登録する。中間の 2 枚の描画先を交互に使い、最後の効果だけ、チェーンの出力へ直接書く。
-    // 戻り値は、最後の効果の出力の名前 (次のパスの入力になる)。何を読むか (物体マスク・速度・深度) はパスの申告が決める。
+    // 戻り値は、最後の効果の出力 (次のパスの入力になる)。何を読むか (物体マスク・速度・深度) はパスの申告が決める。
     // 残った効果だけで中間ターゲットを交互に使う。末尾の効果はチェーン終端へ直接描く。
     constexpr uint32_t OUTPUT_SLOT = static_cast<uint32_t>(resname::CUSTOM_POST_TARGETS.size());
     for (size_t position = 0; position < effects.size(); ++position) {
@@ -97,7 +97,7 @@ void AddPostProcessPasses(RenderPipeline& pipeline, const RenderViewInputs& cont
     const ViewPipelineOptions& options, const ViewPipelineExtensions& extensions,
     const PostProcessChainTarget& chain)
 {
-    const std::string_view output = chain.output;
+    const GraphTargetId output = chain.output;
     const bool phaseHistoryRegistered = chain.phaseHistoryRegistered;
     // ポストプロセスのパスを、実行順に登録する。
     // 順序: 速度 -> モーションブラー -> レンズフレア -> ブルーム -> 合成 (Composite) -> TAA -> カスタム効果 (LDR) -> 選択の輪郭 -> FXAA またはコピー。
@@ -130,7 +130,7 @@ void AddPostProcessPasses(RenderPipeline& pipeline, const RenderViewInputs& cont
     const bool outlineEnabled = context.selectionOutlineEnabled && extensions.selectionMask
         && settings.IsPassEnabled("SelectionOutline");
     const bool needsLdr = taaEnabled || !customEffects.empty() || outlineEnabled || fxaaEnabled;
-    std::string_view current = needsLdr ? resname::LDR : output;
+    GraphTargetId current = needsLdr ? resname::LDR : output;
     pipeline.AddPass<CompositePass>(current);
 
     if (taaEnabled) {
@@ -139,7 +139,7 @@ void AddPostProcessPasses(RenderPipeline& pipeline, const RenderViewInputs& cont
     current = AddCustomLdrPasses(pipeline, customEffects, current, output, outlineEnabled || fxaaEnabled);
     // 選択された物の輪郭 (アウトライン) は、FXAA の有無で出力先が変わる。
     if (outlineEnabled) {
-        const std::string_view outlineOutput = fxaaEnabled ? resname::OUTLINE : output;
+        const GraphTargetId outlineOutput = fxaaEnabled ? resname::OUTLINE : output;
         // 輪郭は直前の結果を読み (FXAA の入力へ書く)、チェーンの鎖の一員として登録順に並ぶ。
         pipeline.AddPass<SelectionOutlinePass>(current, outlineOutput);
         current = outlineOutput;

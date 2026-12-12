@@ -46,6 +46,7 @@
 #include <vector>
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
+#include <Graphics/Frame/Resources/ResourceNames.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -300,8 +301,8 @@ protected:
         context.width = context.height = context.outputWidth = context.outputHeight = EXTENT;
         context.frustumCullingEnabled = true;
         context.occlusionCullingEnabled = false;
-        context.resourceRegistry.BindTarget("HDR", m_rasterTarget);
-        context.resourceRegistry.BindTarget("ShadowMap", m_shadowTarget);
+        context.resourceRegistry.BindTarget(renderer::resname::HDR, m_rasterTarget);
+        context.resourceRegistry.BindTarget(renderer::resname::SHADOW_MAP, m_shadowTarget);
         const renderer::LightConstantsCB light{};
         const renderer::ShadowConstantsCB shadow{};
         const renderer::AdvancedGraphicsCB advanced{};

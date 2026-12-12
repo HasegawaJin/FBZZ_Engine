@@ -12,8 +12,8 @@
 #include <Graphics/RHI/Resources/Buffers/IStructuredBuffer.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <cstdint>
+#include <optional>
 #include <utility>
-#include <string_view>
 
 namespace fbzz::renderer {
 
@@ -30,40 +30,40 @@ namespace fbzz::renderer {
 
 /// @brief 構造化バッファを、要素数と要素の大きさから容量を決めて申告する。
 /// @param[in,out] pipeline 申告先。
-/// @param[in] name 資源名。
+/// @param[in] id 資源の ID。
 /// @param[in] handle 申告するバッファ。
 /// @param[in] count 要素数。
 /// @param[in] stride 要素 1 つの大きさ [byte]。
-inline void DeclareImportedRecords(RenderPipeline& pipeline, std::string_view name,
+inline void DeclareImportedRecords(RenderPipeline& pipeline, GraphStructuredBufferId id,
     ResourceHandle<StructuredBufferTag> handle, uint64_t count, uint64_t stride)
 {
     auto desc = MakeImportedDesc();
     desc.byteSize = count * stride;
     desc.stride = static_cast<uint32_t>(stride);
-    pipeline.DeclareStructuredBuffer(name, handle, desc);
+    pipeline.DeclareStructuredBuffer(id, handle, desc);
 }
 
-/// @brief TLAS の申告に使う資源名の組。
+/// @brief TLAS の申告に使う資源の ID の組。
 struct RayGraphSceneNames {
-    std::string_view tlas;          ///< TLAS の資源名。
-    std::string_view hitRecords;    ///< ヒット表の資源名。
-    std::string_view materials;     ///< 表面材質表の資源名。空なら申告しない。
-    std::string_view bufferPrefix;  ///< 読み取り元バッファの資源名の前置き (添字が付く)。
+    GraphAccelId tlas;                                ///< TLAS。
+    GraphStructuredBufferId hitRecords;               ///< ヒット表。
+    std::optional<GraphStructuredBufferId> materials; ///< 表面材質表。無ければ申告しない。
+    GraphResourceSeries<BufferTag> readBuffers;       ///< 表の背後にある読み取り元バッファの並び。番号は RaySceneGpu::readBuffers の添字。
 };
 
 /// @brief TLAS・ヒット表・表面材質表と、表の背後にある読み取り元バッファを申告する。
 /// @param[in,out] pipeline 申告先。
 /// @param[in] resources バッファの大きさを引く Manager。
 /// @param[in] gpu 申告する GPU 公開結果。
-/// @param[in] names 資源名。materials が空なら表面材質表は申告しない。
+/// @param[in] names 資源の ID。materials が無ければ表面材質表は申告しない。
 /// @note 読み取り元テクスチャは呼び出し側ごとに宣言の形が違うので、ここでは申告しない。
 inline void DeclareRaySceneBuffers(RenderPipeline& pipeline, ResourceManager& resources,
     const RaySceneGpu& gpu, const RayGraphSceneNames& names)
 {
     pipeline.DeclareAccelerationStructure(names.tlas, gpu.topLevel, MakeImportedDesc());
     DeclareImportedRecords(pipeline, names.hitRecords, gpu.hitRecords, gpu.instanceCount, sizeof(RayHitRecord));
-    if (!names.materials.empty()) {
-        DeclareImportedRecords(pipeline, names.materials, gpu.surfaceMaterials, gpu.instanceCount, sizeof(RaySurfaceRecord));
+    if (names.materials) {
+        DeclareImportedRecords(pipeline, *names.materials, gpu.surfaceMaterials, gpu.instanceCount, sizeof(RaySurfaceRecord));
     }
     // 描画パスから直接見えない bindless 参照も、表と一緒にグラフへ取り込む。
     for (size_t i = 0; i < gpu.readBuffers.size(); ++i) {
@@ -71,23 +71,23 @@ inline void DeclareRaySceneBuffers(RenderPipeline& pipeline, ResourceManager& re
         auto desc = MakeImportedDesc();
         desc.byteSize = buffer ? buffer->GetSize() : 0;
         desc.stride = buffer ? buffer->GetStride() : 0;
-        pipeline.DeclareBuffer(IndexedResourceName(names.bufferPrefix, i), gpu.readBuffers[i], desc);
+        pipeline.DeclareBuffer(names.readBuffers.At(i), gpu.readBuffers[i], desc);
     }
 }
 
-/// @brief パストレーシングのライト表 (発光体・デルタライト・形状ライト・環境分布表) の資源名の組。
+/// @brief パストレーシングのライト表 (発光体・デルタライト・形状ライト・環境分布表) の資源の ID の組。
 struct RayPathLightNames {
-    std::string_view emitters;          ///< 発光体の表。
-    std::string_view deltaLights;       ///< デルタライトの表。
-    std::string_view shapes;            ///< 形状ライトの表。
-    std::string_view environmentTable;  ///< 環境分布表。
+    GraphStructuredBufferId emitters;          ///< 発光体の表。
+    GraphStructuredBufferId deltaLights;       ///< デルタライトの表。
+    GraphStructuredBufferId shapes;            ///< 形状ライトの表。
+    GraphStructuredBufferId environmentTable;  ///< 環境分布表。
 };
 
 /// @brief パス状態が持つライト表 4 つを申告する。
 /// @tparam State pathScene・emitters・deltaLights・shapes・environmentDistribution・environmentTable を持つ状態。
 /// @param[in,out] pipeline 申告先。
 /// @param[in] state ライト表を持つ状態。
-/// @param[in] names 資源名。
+/// @param[in] names 資源の ID。
 template<class State>
 void DeclareRayPathLightBuffers(RenderPipeline& pipeline, const State& state, const RayPathLightNames& names)
 {

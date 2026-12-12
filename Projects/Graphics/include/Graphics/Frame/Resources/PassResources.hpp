@@ -7,7 +7,7 @@
 /// @note «パス本体が実ハンドルを束縛する» 層が独立していて、両者を同期させる仕組みが
 /// @note 無かった。実際に食い違いが起き、Output を誰も書かないフレームが出た。
 
-/// @note ここで «名前» を唯一の正本にする。
+/// @note ここで «名前» を唯一の正本にする。パスが書くのは種別つきの ID (GraphResourceId) で、名前は ID から取り出す。
 /// @note - RenderResourceRegistry … (RenderResourceRegistry.hpp) 名前 → 実ハンドル。埋めるのはパイプラインを組む側
 /// @note - PassBuilder            … (Frame/RenderGraph/PassBuilder.hpp) パスが読む/書くものを申告する (Setup)
 /// @note - PassResources          … 申告した名前からだけ実体を引ける (Execute)
@@ -28,7 +28,7 @@
 
 namespace fbzz::renderer {
 
-/// @note Execute から実体を引く口。申告していない名前は引けない。
+/// @note Execute から実体を引く口。申告していない資源は引けない。ID の種別に合う口 (Target・Texture など) だけが使える。
 
 /// @note 未申告アクセスは «最初は警告» にしてある。いきなり落とすとエディタが起動しなく
 /// @note なるため。ログが空になってから assert へ昇格させる (計画 Phase 4.4)。
@@ -41,54 +41,54 @@ public:
                   RenderBlackboard* blackboard)
         : m_registry(registry), m_accesses(accesses), m_passName(passName), m_blackboard(blackboard) {}
 
-    /// @brief 申告済みのレンダーターゲットのハンドルを名前で引く。未申告なら警告する。
-    /// @param[in] name リソース名。
+    /// @brief 申告済みのレンダーターゲットのハンドルを ID で引く。未申告なら警告する。
+    /// @param[in] id 資源の ID。種別の違う ID は渡せない。
     /// @return 束縛済みのハンドル。未束縛なら無効なハンドル。
     [[nodiscard]] renderer::ResourceHandle<renderer::RenderTargetTag>
-    Target(std::string_view name) const
+    Target(GraphTargetId id) const
     {
-        WarnIfUndeclared(name);
-        return m_registry.Target(name);
+        WarnIfUndeclared(id.Name());
+        return m_registry.Target(id);
     }
 
-    /// @brief 申告済みのテクスチャのハンドルを名前で引く。未申告なら警告する。
-    /// @param[in] name リソース名。
+    /// @brief 申告済みのテクスチャのハンドルを ID で引く。未申告なら警告する。
+    /// @param[in] id 資源の ID。種別の違う ID は渡せない。
     /// @return 束縛済みのハンドル。未束縛なら無効なハンドル。
     [[nodiscard]] renderer::ResourceHandle<renderer::TextureTag>
-    Texture(std::string_view name) const
+    Texture(GraphTextureId id) const
     {
-        WarnIfUndeclared(name);
-        return m_registry.Texture(name);
+        WarnIfUndeclared(id.Name());
+        return m_registry.Texture(id);
     }
 
-    /// @brief 申告済みのバッファのハンドルを名前で引く。未申告なら警告する。
-    /// @param[in] name リソース名。
+    /// @brief 申告済みのバッファのハンドルを ID で引く。未申告なら警告する。
+    /// @param[in] id 資源の ID。種別の違う ID は渡せない。
     /// @return 束縛済みのハンドル。未束縛なら無効なハンドル。
     [[nodiscard]] renderer::ResourceHandle<renderer::BufferTag>
-    Buffer(std::string_view name) const
+    Buffer(GraphBufferId id) const
     {
-        WarnIfUndeclared(name);
-        return m_registry.Buffer(name);
+        WarnIfUndeclared(id.Name());
+        return m_registry.Buffer(id);
     }
 
-    /// @brief 申告済みの構造化バッファのハンドルを名前で引く。未申告なら警告する。
-    /// @param[in] name リソース名。
+    /// @brief 申告済みの構造化バッファのハンドルを ID で引く。未申告なら警告する。
+    /// @param[in] id 資源の ID。種別の違う ID は渡せない。
     /// @return 束縛済みのハンドル。未束縛なら無効なハンドル。
     [[nodiscard]] renderer::ResourceHandle<renderer::StructuredBufferTag>
-    StructuredBuffer(std::string_view name) const
+    StructuredBuffer(GraphStructuredBufferId id) const
     {
-        WarnIfUndeclared(name);
-        return m_registry.StructuredBuffer(name);
+        WarnIfUndeclared(id.Name());
+        return m_registry.StructuredBuffer(id);
     }
 
-    /// @brief 申告済みの加速構造のハンドルを名前で引く。未申告なら警告する。
-    /// @param[in] name リソース名。
+    /// @brief 申告済みの加速構造のハンドルを ID で引く。未申告なら警告する。
+    /// @param[in] id 資源の ID。種別の違う ID は渡せない。
     /// @return 束縛済みのハンドル。未束縛なら無効なハンドル。
     [[nodiscard]] renderer::ResourceHandle<renderer::AccelerationStructureTag>
-    AccelerationStructure(std::string_view name) const
+    AccelerationStructure(GraphAccelId id) const
     {
-        WarnIfUndeclared(name);
-        return m_registry.AccelerationStructure(name);
+        WarnIfUndeclared(id.Name());
+        return m_registry.AccelerationStructure(id);
     }
 
     /// @brief ブラックボードの値への参照を返す。申告していないキーは警告する。
@@ -101,16 +101,19 @@ public:
         return m_blackboard->Get(key);
     }
 
-    /// @brief リソース名をこのパスが申告しているかを調べる。
-    /// @param[in] name リソース名。
+    /// @brief 資源をこのパスが申告しているかを調べる。
+    /// @param[in] id 資源の ID。
     /// @return 申告済みなら true。
-    [[nodiscard]] FBZZ_GRAPHICS_API bool IsDeclared(std::string_view name) const;
+    template<class Tag>
+    [[nodiscard]] bool IsDeclared(GraphResourceId<Tag> id) const { return IsNameDeclared(id.Name()); }
 
     /// @brief ブラックボードのキーを申告しているかどうか。
     /// @param[in] keyName BlackboardKey::name。
     [[nodiscard]] FBZZ_GRAPHICS_API bool IsBlackboardDeclared(std::string_view keyName) const;
 
 private:
+    /// @brief 資源名をこのパスが申告しているか。申告は名前で記録されているので、名前で照合する。
+    [[nodiscard]] FBZZ_GRAPHICS_API bool IsNameDeclared(std::string_view name) const;
     FBZZ_GRAPHICS_API void WarnIfUndeclared(std::string_view name) const;
     FBZZ_GRAPHICS_API void WarnIfUndeclaredBlackboard(std::string_view keyName) const;
 

@@ -88,6 +88,7 @@
 #include <thread>
 #include <vector>
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
+#include <Graphics/Frame/Resources/ResourceNames.hpp>
 
 namespace fbzz::bench {
 namespace {
@@ -1086,11 +1087,11 @@ Result LandscapeCase(LandscapePass pass, const std::string& scenario, uint32_t c
         ctx.frustumCullingEnabled = true;
         ctx.cullingView.frustum = frustum;
         if (shadow) {
-            ctx.resourceRegistry.BindTarget("ShadowMap", target);
+            ctx.resourceRegistry.BindTarget(renderer::resname::SHADOW_MAP, target);
             ConfigureLandscapeShadows(ctx, offset);
         }
         if (grass) {
-            ctx.resourceRegistry.BindTarget("GBuffer", target);
+            ctx.resourceRegistry.BindTarget(renderer::resname::GBUFFER, target);
         }
         if (prior) {
             ctx.renderInputs = prior;

@@ -41,6 +41,7 @@
 #include <vector>
 #include "../../Fixtures/EmptyOwnerFixture.hpp"
 #include <Graphics/Features/Geometry/Lighting/ProbeCaptureResources.hpp>
+#include <Graphics/Frame/Resources/ResourceNames.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -200,9 +201,9 @@ protected:
         context.InheritLightingTextures(m_environment);
         context.viewResources = &m_resources->Lifetime().AcquireOwnedSystem<r::RenderResources>().View(0);
         context.renderInputs = m_scene;
-        context.resourceRegistry.BindTarget("ShadowMap", m_shadow);
-        context.resourceRegistry.BindTarget("PunctualShadowMap", m_punctual);
-        context.resourceRegistry.BindTarget("LightCookieAtlas", m_cookie);
+        context.resourceRegistry.BindTarget(renderer::resname::SHADOW_MAP, m_shadow);
+        context.resourceRegistry.BindTarget(renderer::resname::PUNCTUAL_SHADOW_MAP, m_punctual);
+        context.resourceRegistry.BindTarget(renderer::resname::LIGHT_COOKIE_ATLAS, m_cookie);
         context.screenAoTexture = context.screenContactShadowTexture = m_screen;
         context.Lighting().lightData = {};
         context.Lighting().lightData.lightDir = {0, 0, 1};
@@ -713,18 +714,18 @@ TEST_F(ReflectionProbeCaptureTest, AuxiliaryViewsShareOnePassWithIndependentTarg
 {
     auto context = Context();
     context.Lighting().legacyShapedLightCount = 0;
-    std::vector<r::AuxiliaryRenderView> views(3);
-    views[0].targetName = "LeftEye";
-    views[0].target = m_resources->RenderTargets().Create(64, 16, 1);
-    views[0].camera.m_aspect = 4.0f;
-    views[0].camera.m_fovY = 20.0f;
-    views[1].targetName = "RightEye";
-    views[1].target = m_resources->RenderTargets().Create(32, 16, 1);
-    views[1].camera.m_aspect = 2.0f;
-    views[1].camera.m_fovY = 20.0f;
-    views[2] = views[1];
-    views[2].targetName = "ExcludedRear";
-    views[2].target = m_resources->RenderTargets().Create(32, 16, 1);
+    constexpr r::GraphTargetId LEFT_EYE{"LeftEye"};
+    constexpr r::GraphTargetId RIGHT_EYE{"RightEye"};
+    constexpr r::GraphTargetId EXCLUDED_REAR{"ExcludedRear"};
+    // 描画先 (幅 width、高さ 16) と、縦の画角 20 度・縦横比 aspect のカメラを持つ補助ビューを作る。
+    const auto makeView = [&](r::GraphTargetId id, uint32_t width, float aspect) {
+        r::AuxiliaryRenderView view{id, m_resources->RenderTargets().Create(width, 16, 1), {}, {}};
+        view.camera.m_aspect = aspect;
+        view.camera.m_fovY = 20.0f;
+        return view;
+    };
+    std::vector<r::AuxiliaryRenderView> views{makeView(LEFT_EYE, 64, 4.0f), makeView(RIGHT_EYE, 32, 2.0f),
+        makeView(EXCLUDED_REAR, 32, 2.0f)};
     views[2].excludedIndices = {7};
 
     r::RenderPipeline pipeline;
@@ -732,7 +733,7 @@ TEST_F(ReflectionProbeCaptureTest, AuxiliaryViewsShareOnePassWithIndependentTarg
     duplicate[1].target = duplicate[0].target;
     EXPECT_FALSE(r::AddAuxiliaryViewPass(pipeline, *m_resources, "RearViews", std::move(duplicate), {}));
     ASSERT_TRUE(r::AddAuxiliaryViewPass(pipeline, *m_resources, "RearViews", views, {}));
-    pipeline.SetOutputs({"LeftEye", "RightEye", "ExcludedRear"});
+    pipeline.SetOutputs(LEFT_EYE, RIGHT_EYE, EXCLUDED_REAR);
     ASSERT_EQ(pipeline.RegisteredPassNames().size(), 1u);
 
     Begin();
@@ -760,13 +761,11 @@ TEST_F(ReflectionProbeCaptureTest, AuxiliaryViewPassReplansWhenTargetNamesChange
 {
     auto context = Context();
     context.Lighting().legacyShapedLightCount = 0;
-    std::vector<r::AuxiliaryRenderView> mirror(1);
-    mirror[0].targetName = "Mirror";
-    mirror[0].target = m_resources->RenderTargets().Create(32, 16, 1);
+    std::vector<r::AuxiliaryRenderView> mirror{{r::GraphTargetId{"Mirror"}, m_resources->RenderTargets().Create(32, 16, 1), {}, {}}};
     mirror[0].camera.m_aspect = 2.0f;
     mirror[0].camera.m_fovY = 20.0f;
     auto portal = mirror;
-    portal[0].targetName = "Portal";
+    portal[0].targetId = r::GraphTargetId{"Portal"};
     portal[0].target = m_resources->RenderTargets().Create(32, 16, 1);
 
     ProbeMaterialConstants emitter;
@@ -779,7 +778,7 @@ TEST_F(ReflectionProbeCaptureTest, AuxiliaryViewPassReplansWhenTargetNamesChange
         if (!r::AddAuxiliaryViewPass(pipeline, *m_resources, "AuxiliaryViews", views, {})) {
             return false;
         }
-        pipeline.SetOutputs({views[0].targetName});
+        pipeline.SetOutputs(views[0].targetId);
         Begin();
         m_resources->Update(m_material, &emitter, sizeof(emitter));
         r::RenderPassOutputs outputs;

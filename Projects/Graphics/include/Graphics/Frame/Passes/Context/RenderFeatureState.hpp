@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-06
 #pragma once
+#include <Graphics/Frame/RenderGraph/GraphResourceId.hpp>
 #include <Graphics/Frame/View/Lighting/RenderLightingInput.hpp>
 #include <Graphics/RHI/Geometry/SurfacePatchLod.hpp>
 #include <Graphics/RHI/Resources/ResourceEpoch.hpp>
@@ -13,6 +14,7 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -55,8 +57,8 @@ struct RenderScreenSpaceState {
     renderer::ResourceHandle<renderer::TextureTag> screenAoTexture; ///< 前方描画に渡す SSAO または GTAO の出力。無効なら束縛しない。
     renderer::ResourceHandle<renderer::TextureTag> screenContactShadowTexture; ///< 前方描画に渡す画面空間接触影。無効なら束縛しない。
     /// @note AO・接触影の実体はレンダーグラフの一時資源で、計画のあとで決まる。計画の前は「どの論理名を渡すか」だけを持ち、計画のあとに上の 2 つへ引き当てる。
-    std::string_view screenAoResource; ///< 前方描画へ渡す AO の論理名 (resname)。空なら渡さない。
-    std::string_view screenContactShadowResource; ///< 前方描画へ渡す接触影の論理名 (resname)。空なら渡さない。
+    std::optional<GraphTextureId> screenAoResource; ///< 前方描画へ渡す AO の資源 (resname::GTAO_RESULT か SSAO)。無ければ渡さない。
+    std::optional<GraphTextureId> screenContactShadowResource; ///< 前方描画へ渡す接触影の資源 (resname::CONTACT_SHADOW_RESULT)。無ければ渡さない。
     /// @note 生きた SSR 資源と pass override を確認した当該ビューの graph 宣言条件。
     [[nodiscard]] bool IsScreenFirstReflectionPlanned() const { return externalReflectionResolvePlanned && ssrPassPlanned; }
 };

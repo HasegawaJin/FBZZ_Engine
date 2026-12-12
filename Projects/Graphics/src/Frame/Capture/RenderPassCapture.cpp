@@ -40,8 +40,14 @@ static_assert(sizeof(PreviewConstants) == 32);
 bool IsCameraDepthTarget(const std::string& name)
 {
     // 名前の RT の深度が「カメラの深度」か (遠クリップで正規化した線形深度として見せてよいか) を返す。
-    return name == resname::HDR || name == resname::GBUFFER || name == resname::DECAL_DEPTH
-        || name == resname::VELOCITY || name == resname::SELECTION_MASK || name == resname::OBJECT_MASK;
+    // 撮影は名前で資源を扱う (パスビューアが選んだ名前) ので、ID から名前を取り出して比べる。
+    for (const GraphTargetId cameraDepth : {resname::HDR, resname::GBUFFER, resname::DECAL_DEPTH, resname::VELOCITY,
+             resname::SELECTION_MASK, resname::OBJECT_MASK}) {
+        if (name == cameraDepth.Name()) {
+            return true;
+        }
+    }
+    return false;
 }
 
 } // namespace
@@ -130,11 +136,12 @@ void RenderPassCapture::CollectImages(const RenderViewInputs& ctx, const std::st
     };
 
     // 名前が RT として登録されていれば、その各面を集める。RT でなければ、テクスチャとして探す。
-    const auto target = ctx.resourceRegistry.Target(name);
+    // パスビューアが選んだ名前から、その場だけ使う ID を作って登録簿を引く (ID は名前を借りるだけなので保存しない)。
+    const auto target = ctx.resourceRegistry.Target(GraphTargetId(name));
     if (auto* rt = ctx.resources.Get(target)) {
         for (uint32_t slot = 0; slot < rt->GetColorCount(); ++slot) {
             std::string label = name + " / Color " + std::to_string(slot);
-            if (name == resname::GBUFFER) {
+            if (name == resname::GBUFFER.Name()) {
                 label += slot == 0 ? " (Albedo / Roughness)" : " (Normal / Metallic)";
             }
             addTexture(std::move(label), ctx.resources.RenderTargets().GetColorTexture(target, slot), false, false);
@@ -144,7 +151,7 @@ void RenderPassCapture::CollectImages(const RenderViewInputs& ctx, const std::st
                        IsCameraDepthTarget(name));
         }
     } else {
-        addTexture(name, ctx.resourceRegistry.Texture(name), false, false);
+        addTexture(name, ctx.resourceRegistry.Texture(GraphTextureId(name)), false, false);
     }
 }
 

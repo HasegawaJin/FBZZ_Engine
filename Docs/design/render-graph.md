@@ -24,12 +24,60 @@ Engine が Scene を `RenderScene` へ抽出し、Graphics の `RenderPipeline` 
 RAW / WAW / WAR はリソースの「世代」の上で張り分ける。生存判定（デッドパスカリング）は
 **RAW だけ**を辿る — WAW / WAR は順序の制約であって必要性ではないため。
 
-### 申告と実体を同じ名前で結ぶ
+### 申告と実体を同じ ID で結ぶ
 
-`PassBuilder`（Setup）で申告した名前だけが `PassResources`（Execute）から引ける。
-名前 → 実ハンドルの対応は `RenderPipeline::DeclareTarget` / `DeclareTexture` が
+資源は種別つきの ID (`GraphResourceId<Tag>`、[GraphResourceId.hpp](../../Projects/Graphics/include/Graphics/Frame/RenderGraph/GraphResourceId.hpp)) で指す。
+`PassBuilder`（Setup）で申告した ID だけが `PassResources`（Execute）から引ける。
+ID → 実ハンドルの対応は `RenderPipeline::DeclareTarget` / `DeclareTexture` などが
 申告と一緒に受け取り、`Execute()` の冒頭で登録簿へ流す。
 **申告と実体を別々に書く経路は残っていない。**
+グラフの内部 (宣言・計画・寿命・構成テキスト) はこれまでどおり ID の名前で照合するので、型付きにしても計画の結果は変わらない。
+
+#### ID の種別と口
+
+種別は実体のハンドルと同じタグで表す。宣言の口と取り出し口は、種別の合う ID だけを受ける (テクスチャの口にバッファの ID を渡すとコンパイルが止まる)。
+
+| 種別 | ID の型 | 宣言 (RenderPipeline) | 取り出し (PassResources・登録簿) |
+|---|---|---|---|
+| 描画先 | `GraphTargetId` | `DeclareTarget`・`DeclareTransientTarget` | `Target` |
+| テクスチャ | `GraphTextureId` | `DeclareTexture`・`DeclareTransientTexture` | `Texture` |
+| バッファ | `GraphBufferId` | `DeclareBuffer` | `Buffer` |
+| 構造化バッファ | `GraphStructuredBufferId` | `DeclareStructuredBuffer` | `StructuredBuffer` |
+| 加速構造 | `GraphAccelId` | `DeclareAccelerationStructure` | `AccelerationStructure` |
+
+申告 (`Read`・`Write`・`ReadWrite`) はどの種別も受けるが、目的 (`PassBuilder::Purpose`) は種別に合うものだけを受ける (`IsGraphAccessAllowed`)。
+
+| 目的 | 向き | 使える種別 |
+|---|---|---|
+| 書かない | 読む・書く・読み書き | 加速構造以外 |
+| `SHADER_READ` | 読む | 描画先・テクスチャ・バッファ |
+| `UAV` | 書く・読み書き | テクスチャ・バッファ |
+| `TRACE_READ` | 読む | 加速構造 |
+| `BUILD_INPUT` | 読む | バッファ・加速構造 (TLAS が読む BLAS) |
+| `AS_WRITE` | 書く | 加速構造 |
+
+`SetAutoTarget` は `GraphTargetId` だけを受ける (加速構造やテクスチャを描画先にできない)。`SetOutputs(a, b, ...)` は種別の混ざった ID を並べられる。
+
+#### ID の作り方
+
+- **名前付きの定数にする**: `inline constexpr GraphTextureId BLOOM{"Bloom"};` のように 1 か所に置き、使う側は定数を渡す。ビュー共通は `resname::` ([ResourceNames.hpp](../../Projects/Graphics/include/Graphics/Frame/Resources/ResourceNames.hpp))、レイ追跡は [RayResourceNames.hpp](../../Projects/Graphics/include/Graphics/Features/RayTracing/RayResourceNames.hpp)、1 ファイルだけで使う資源はそのファイルの `constexpr` 定数。呼び出しの場で `GraphTextureId{"..."}` と書くと AgentLint の `graph-resource-literal` が ERROR にする (テストは対象外)。
+- **実行時に数が決まる資源は番号付きの並び**: `GraphResourceSeries<Tag>` (`BLOOM_CHAIN`・`TAA_PHASE_HISTORIES`・`RAY_READ_BUFFERS`・`RAY_BOTTOM_LEVELS` など)。`At(i)` が `"BloomChain3"` のような名前の ID を返す。番号ごとに別の資源として宣言・申告するので、宣言の数は今までと同じ。名前はプロセスの終わりまで生きる表に登録されるので、返った ID は保存してよい。
+- **前フレームの面と組になる資源**: `GraphHistoryId<Tag>` (`RAY_REFLECTION_SURFACE`・`RAY_REFLECTION_HISTORY`・`RAY_GAME_HISTORY`)。`Current()` が今フレームに書く面、`Previous()` が前フレームに書いた面。2 つは別の資源として宣言し、毎フレームの入れ替えは実体の持ち主が行う (名前は入れ替えない)。
+- ID は名前を借りるだけで持たない (`std::string_view` と同じ)。定数と番号付きの並びの名前は消えないので保存してよい。外部から受け取った文字列 (Render Pass Viewer が選んだ名前など) から作る ID は、その場で使い切る。
+- ID から名前を取り出す口は `Name()` だけ。名前で扱う外部 (Render Pass Viewer・撮影・構成テキスト・保存されたパスの上書きの `extraReads`) はこれを使う。
+
+```cpp
+// 宣言 (ビューを組む側)
+pipeline.DeclareTransientTexture(resname::BLOOM, desc);
+for (uint32_t i = 0; i < mips; ++i) {
+    pipeline.DeclareTransientTexture(resname::BLOOM_CHAIN.At(i), mipDesc);
+}
+// 申告 (Setup)
+builder.Read(resname::HDR).Write(resname::BLOOM);
+builder.Read(resname::RAY_SCENE_TLAS, PassBuilder::Purpose::TRACE_READ);
+// 取り出し (Execute)
+const auto bloom = resources.Texture(resname::BLOOM);
+```
 
 ### Plan のキャッシュ
 
@@ -91,6 +139,7 @@ Composite や FXAA などの型付きパスには、組み立て時に確定し�
 LDR チェーンは、上書きで無効になった効果を外したあとに中継先と最終の書き手を決める。
 
 `LambdaPass` (`RenderPipeline::AddRawPass`) が残るのは、テストの観測用のパスと、移行待ちの RayTracing だけ。
+申告は型付きのパスと同じ `PassBuilder` へ書く関数で渡す (`AddRawPass(name, [](PassBuilder& builder) { builder.Read(...); }, body)`)。文字列の並びで申告する口は無い。
 それ以外の場所でラムダ登録を書くと AgentLint の `raw-pass-registration` が ERROR にする (許可表は `Projects/DevTools/AgentLint/graphicsPassInputs.mjs`)。
 
 型付きにする理由は美意識ではない:

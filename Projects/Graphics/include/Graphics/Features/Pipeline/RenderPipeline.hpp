@@ -8,7 +8,7 @@
 /// @note 追加順が RenderGraph 上の優先度になる (依存関係が同一の場合のタイブレーク)。
 
 /// @note GPU 実体の所有権は呼び出し側に残る。Declare 系 API が記述と型付きハンドルを同時に受け取る。
-/// @note Execute() の冒頭で登録簿へ流し、パスは PassResources から名前で引く。
+/// @note Execute() の冒頭で登録簿へ流し、パスは PassResources から同じ ID (GraphResourceId) で引く。
 #pragma once
 #include <Graphics/Api.hpp>
 #include <Core/Util/Fnv1a.hpp>
@@ -16,6 +16,7 @@
 #include <Graphics/Features/Pipeline/View/ResolvedRenderPlan.hpp>
 #include <Graphics/RHI/Diagnostics/GpuProfiler.hpp>
 #include <Graphics/RHI/IGpuProfiler.hpp>
+#include <Graphics/Frame/RenderGraph/GraphResourceId.hpp>
 #include <Graphics/Frame/RenderGraph/RenderGraph.hpp>
 #include <Graphics/Frame/Resources/TransientResources.hpp>
 #include <Graphics/Frame/View/RenderSettings.hpp>
@@ -50,30 +51,32 @@ class RenderPassCapture;
 /// @note 名前や読み書きの先が実行時に決まるパスも、引数を持つ型付きのパスで書ける (CustomPostProcessPass・SelectionOutlinePass)。
 class LambdaPass final : public IRenderPass {
 public:
-    /// @note 申告した名前から実体を引く本体。移行の済んだパスはこちらを使う。
+    /// @note 申告した資源から実体を引く本体。
     using PassFn = std::function<void(PassResources&)>;
+    /// @note 申告を書く関数。型付きのパスの Setup と同じ PassBuilder を受けるので、資源は種別つきの ID で申告する。空なら何も申告しない。
+    using SetupFn = std::function<void(PassBuilder&)>;
 
     LambdaPass(std::string_view name,
-               std::vector<renderer::RenderResourceAccess> accesses,
+               SetupFn setup,
                PassFn fn,
                bool allowCulling)
-        : m_name(name), m_accesses(std::move(accesses)),
+        : m_name(name), m_setup(std::move(setup)),
           m_fn(std::move(fn)), m_allowCulling(allowCulling) {}
 
-    /// @note 旧来の «引数なし» 本体。ctx を直接読むパスがまだ多いので受け皿を残す。
+    /// @note «引数なし» の本体 (テストの観測用のパスなど、資源を引かないもの)。
     LambdaPass(std::string_view name,
-               std::vector<renderer::RenderResourceAccess> accesses,
+               SetupFn setup,
                renderer::RenderGraphExecuteFn fn,
                bool allowCulling)
-        : LambdaPass(name, std::move(accesses),
+        : LambdaPass(name, std::move(setup),
                      PassFn{ [fn = std::move(fn)](PassResources&) { fn(); } }, allowCulling) {}
 
     std::string_view Name() const override { return m_name; }
 
     void Setup(PassBuilder& builder, const RenderViewInputs&) const override
     {
-        for (const auto& access : m_accesses) {
-            builder.Declare(access);
+        if (m_setup) {
+            m_setup(builder);
         }
     }
 
@@ -84,7 +87,7 @@ public:
 
 private:
     std::string                                        m_name; ///< グラフ登録とパス上書きに使う名前の所有文字列。
-    std::vector<renderer::RenderResourceAccess> m_accesses; ///< 外部から登録されたパスが読み書きする論理資源の一覧。
+    SetupFn                                            m_setup; ///< 外部から登録されたパスの申告を書く関数。空なら何も申告しない。
     PassFn                                             m_fn; ///< パス実行時に呼び出す処理本体。
     bool                                               m_allowCulling = true; ///< 出力から到達しない場合にパスを省略できるかどうか。
 };
@@ -162,43 +165,20 @@ public:
         m_entries.push_back(std::make_unique<T>(std::forward<Args>(args)...));
     }
 
-    /// @note ラムダ式パス。申告の書き方 (reads/writes ・ initializer_list ・ vector) だけが違い、
-    /// @note 本体は «引数なし» と «PassResources を受け取る» の両方を受け付ける。
-    /// @note オーバーロードを本体の型で分けないのは、std::function の変換制約で引数なしの
-    /// @note ラムダは PassFn、PassResources を取るラムダは ExecuteFn へしか «変換できない»
-    /// @note ため。契約は LambdaPass のコンストラクタ選択で決まる。
-
-    /// @note reads + writes を `initializer_list<string_view>` で指定
+    /// @brief ラムダ式のパスを末尾に追加する。使い手はテストの観測用のパスと、移行待ちの RayTracing だけ (LambdaPass の注記)。
+    /// @param[in] name パス名。
+    /// @param[in] setup 申告を書く関数。型付きのパスの Setup と同じく、PassBuilder へ種別つきの ID で申告する。何も申告しないなら {}。
+    /// @param[in] fn 本体。«引数なし» と «PassResources を受け取る» の両方を受け付ける。
+    /// @param[in] allowCulling 出力へ寄与しないときに刈ってよいか。
+    /// @note 本体の型でオーバーロードを分けないのは、std::function の変換制約で引数なしのラムダは PassFn、PassResources を取るラムダは
+    /// @note RenderGraphExecuteFn へしか «変換できない» ため。契約は LambdaPass のコンストラクタ選択で決まる。
     template<typename Fn>
     void AddRawPass(std::string_view name,
-                    std::initializer_list<std::string_view> reads,
-                    std::initializer_list<std::string_view> writes,
+                    LambdaPass::SetupFn setup,
                     Fn&& fn,
                     bool allowCulling = true)
     {
-        Emplace(name, MakeAccesses(reads, writes), std::forward<Fn>(fn), allowCulling);
-    }
-
-    /// @note accesses を `initializer_list<ResourceAccess>` で指定 — ReadWrite 混在時
-    template<typename Fn>
-    void AddRawPass(std::string_view name,
-                    std::initializer_list<renderer::RenderResourceAccess> accesses,
-                    Fn&& fn,
-                    bool allowCulling = true)
-    {
-        Emplace(name,
-                std::vector<renderer::RenderResourceAccess>(accesses.begin(), accesses.end()),
-                std::forward<Fn>(fn), allowCulling);
-    }
-
-    /// @note accesses を `vector<ResourceAccess>` で指定する。実行時に組み立てた資源宣言を渡す呼び出し側向け。
-    template<typename Fn>
-    void AddRawPass(std::string_view name,
-                    std::vector<renderer::RenderResourceAccess> accesses,
-                    Fn&& fn,
-                    bool allowCulling = true)
-    {
-        Emplace(name, std::move(accesses), std::forward<Fn>(fn), allowCulling);
+        m_entries.push_back(std::make_unique<LambdaPass>(name, std::move(setup), std::forward<Fn>(fn), allowCulling));
     }
 
     /// @note 論理リソースを «申告» と «実体» を揃えて登録する。
@@ -207,21 +187,21 @@ public:
     /// @note 実体が無い» が静かに成立した。同じ引数列に並べ片方だけ書けなくする。
     /// @note 束縛は Execute() の冒頭でまとめて登録簿へ流す。実体を差し替えるパス
     /// @note (TAA の ping-pong) はその後で上書きすればよい。
-    FBZZ_GRAPHICS_API void DeclareTarget(std::string_view name,
+    FBZZ_GRAPHICS_API void DeclareTarget(renderer::GraphTargetId id,
                        renderer::ResourceHandle<renderer::RenderTargetTag> handle,
                        renderer::RenderGraphResourceDesc desc);
-    FBZZ_GRAPHICS_API void DeclareTexture(std::string_view name,
+    FBZZ_GRAPHICS_API void DeclareTexture(renderer::GraphTextureId id,
                         renderer::ResourceHandle<renderer::TextureTag> handle,
                         renderer::RenderGraphResourceDesc desc);
 
     /// @brief グラフが所有する一時の描画先を宣言する。実体は持たない。計画が決めた置き場所へ、グラフが作る。
-    /// @param[in] name 論理名。パスは PassResources::Target(name) で実体を引く。
+    /// @param[in] id 資源の ID。パスは PassResources::Target(id) で実体を引く。
     /// @param[in] desc 形 (寸法・形式・色の数・深度)。kind と owned はこの関数が決める。
     /// @note 宣言しただけでは確保しない。実行されるパスが触る資源だけが、計画の結果として確保される (使わない効果のぶんは確保しない)。
     /// @note 実体を呼び出し側が持つ資源 (履歴・出力先) は DeclareTarget を使う。
-    FBZZ_GRAPHICS_API void DeclareTransientTarget(std::string_view name, renderer::RenderGraphResourceDesc desc);
+    FBZZ_GRAPHICS_API void DeclareTransientTarget(renderer::GraphTargetId id, renderer::RenderGraphResourceDesc desc);
     /// @brief グラフが所有する一時の Compute 用テクスチャ (UAV で書ける 2D) を宣言する。DeclareTransientTarget のテクスチャ版。
-    FBZZ_GRAPHICS_API void DeclareTransientTexture(std::string_view name, renderer::RenderGraphResourceDesc desc);
+    FBZZ_GRAPHICS_API void DeclareTransientTexture(renderer::GraphTextureId id, renderer::RenderGraphResourceDesc desc);
 
     /// @brief 実行計画のあと、パスが走る前に呼ぶ関数を設定する。BeginBuild で消える。
     /// @note 計画後に実体が決まるもの (一時資源) を、パスの入力 (RenderViewInputs) へ配るために使う。
@@ -231,22 +211,25 @@ public:
     [[nodiscard]] const renderer::TransientResources& Transients() const { return m_transients; }
 
     /// @note 実体の所有権は呼び出し側に残る。stride は頂点幅 [byte]、raw / index Buffer では 0。
-    FBZZ_GRAPHICS_API void DeclareBuffer(std::string_view name,
+    FBZZ_GRAPHICS_API void DeclareBuffer(renderer::GraphBufferId id,
                        renderer::ResourceHandle<renderer::BufferTag> handle,
                        renderer::RenderGraphResourceDesc desc);
     /// @note StructuredBuffer も ResourceKind::Buffer とし、byteSize / stride で記述する。
-    FBZZ_GRAPHICS_API void DeclareBuffer(std::string_view name,
-                       renderer::ResourceHandle<renderer::StructuredBufferTag> handle,
-                       renderer::RenderGraphResourceDesc desc);
-    FBZZ_GRAPHICS_API void DeclareStructuredBuffer(std::string_view name,
+    FBZZ_GRAPHICS_API void DeclareStructuredBuffer(renderer::GraphStructuredBufferId id,
                                  renderer::ResourceHandle<renderer::StructuredBufferTag> handle,
                                  renderer::RenderGraphResourceDesc desc);
     /// @note AS は transient 宣言でも alias しない。状態と build 同期は backend の契約。
-    FBZZ_GRAPHICS_API void DeclareAccelerationStructure(std::string_view name,
+    FBZZ_GRAPHICS_API void DeclareAccelerationStructure(renderer::GraphAccelId id,
                                       renderer::ResourceHandle<renderer::AccelerationStructureTag> handle,
                                       renderer::RenderGraphResourceDesc desc);
 
-    FBZZ_GRAPHICS_API void SetOutputs(std::initializer_list<std::string_view> outputs);
+    /// @brief グラフの最終出力を設定する。出力へ寄与しないパスは刈られる。
+    /// @param[in] outputs 最終出力の資源。種別は混ざってよい (描画先とバッファなど)。
+    template<class... Tags>
+    void SetOutputs(renderer::GraphResourceId<Tags>... outputs)
+    {
+        SetOutputNames({outputs.Name()...});
+    }
 
     /// @note エディターからのパス単位の上書き。BeginBuild では消えない (登録ではなく設定)。
 
@@ -307,19 +290,8 @@ private:
     /// @note 契約は 1 つ。ラムダ式パスも LambdaPass として同じ列に並ぶ。
     using Entry = std::unique_ptr<IRenderPass>;
 
-    FBZZ_GRAPHICS_API static std::vector<renderer::RenderResourceAccess>
-    MakeAccesses(std::initializer_list<std::string_view> reads,
-                 std::initializer_list<std::string_view> writes);
-
-    template<typename Fn>
-    void Emplace(std::string_view name,
-                 std::vector<renderer::RenderResourceAccess> accesses,
-                 Fn&& fn,
-                 bool allowCulling)
-    {
-        m_entries.push_back(std::make_unique<LambdaPass>(
-            name, std::move(accesses), std::forward<Fn>(fn), allowCulling));
-    }
+    /// @brief 最終出力の名前を設定する。SetOutputs が ID から名前を取り出して呼ぶ。
+    FBZZ_GRAPHICS_API void SetOutputNames(std::initializer_list<std::string_view> outputs);
 
     /// @note 宣言された実体を登録簿へ流す。パス本体が名前から引けるのはここを通ったものだけ。
     FBZZ_GRAPHICS_API void BindDeclaredResources(RenderViewInputs& ctx) const;

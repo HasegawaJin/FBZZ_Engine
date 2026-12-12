@@ -38,7 +38,7 @@ namespace r = renderer;
 /// @brief 遮蔽物の役割 (MESH_FORWARD) を宣言する、名前 "ForwardOpaque" のパス。遮蔽の準備は名前ではなく役割で遮蔽物を決める。
 class ForwardOccluderRolePass final : public r::IRenderPass {
 public:
-    static constexpr std::string_view SOURCE = "OccluderSource"; ///< このパスが書き、観測パスが読む資源の名前。
+    static constexpr r::GraphBufferId SOURCE{"OccluderSource"}; ///< このパスが書き、観測パスが読む資源。
 
     std::string_view Name() const override { return r::passname::FORWARD_OPAQUE; }
     r::OcclusionDepthRole GetOcclusionDepthRole() const override { return r::OcclusionDepthRole::MESH_FORWARD; }
@@ -413,7 +413,7 @@ TEST_F(OcclusionCameraTest, ReusedPlansStillPrepareOcclusionFromTheCurrentCullin
     const std::array<float, 4> payload{};
     const auto buffer = m_resources.Buffers().CreateVertex(payload.data(), sizeof(payload), sizeof(float));
     ASSERT_TRUE(buffer.IsValid());
-    constexpr std::string_view OUTPUT = "ObserverOutput";
+    static constexpr r::GraphBufferId OUTPUT{"ObserverOutput"};
     r::RenderPipeline pipeline;
     const bool frames[]{true, true, false, false, true};
     for (size_t frame = 0; frame < std::size(frames); ++frame) {
@@ -428,11 +428,13 @@ TEST_F(OcclusionCameraTest, ReusedPlansStillPrepareOcclusionFromTheCurrentCullin
         desc.stride = sizeof(float);
         pipeline.DeclareBuffer(ForwardOccluderRolePass::SOURCE, buffer, desc);
         pipeline.DeclareBuffer(OUTPUT, buffer, desc);
-        pipeline.SetOutputs({OUTPUT});
+        pipeline.SetOutputs(OUTPUT);
         pipeline.AddPass<ForwardOccluderRolePass>();
         int observerRuns = 0;
         bool occluded = false;
-        pipeline.AddRawPass("OcclusionObserver", {ForwardOccluderRolePass::SOURCE}, {OUTPUT}, [&] {
+        pipeline.AddRawPass("OcclusionObserver", [](r::PassBuilder& builder) {
+            builder.Read(ForwardOccluderRolePass::SOURCE).Write(OUTPUT);
+        }, [&] {
             ++observerRuns;
             occluded = r::IsViewOccluded(r::ViewVisibility{context}, target.boundsCenter, target.boundsRadius);
         }, false);

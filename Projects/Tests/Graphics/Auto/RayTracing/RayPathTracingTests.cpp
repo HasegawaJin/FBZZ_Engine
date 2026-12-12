@@ -28,6 +28,8 @@
 #include <memory>
 #include <vector>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
+#include <Graphics/Frame/Resources/ResourceNames.hpp>
+#include <Graphics/Features/RayTracing/RayResourceNames.hpp>
 #include "../../Fixtures/RaySceneDeviceFixture.hpp"
 
 namespace fbzz::tests {
@@ -295,38 +297,38 @@ protected:
         imported.external = true;
         imported.transient = imported.allowAliasing = false;
         imported.width = imported.height = 1;
-        pipeline.DeclareTexture("RayPathResult", m_state.output, imported);
-        pipeline.DeclareTexture("RayPathSurface", m_state.firstSurface, imported);
-        pipeline.DeclareTexture("RayPathMaterial", m_state.firstMaterial, imported);
-        pipeline.DeclareTexture("RayPathGeometry", m_state.firstGeometry, imported);
-        pipeline.DeclareTexture("RayPathEnvironment", {}, imported);
+        pipeline.DeclareTexture(renderer::resname::RAY_PATH_RESULT, m_state.output, imported);
+        pipeline.DeclareTexture(renderer::resname::RAY_PATH_SURFACE, m_state.firstSurface, imported);
+        pipeline.DeclareTexture(renderer::resname::RAY_PATH_MATERIAL, m_state.firstMaterial, imported);
+        pipeline.DeclareTexture(renderer::resname::RAY_PATH_GEOMETRY, m_state.firstGeometry, imported);
+        pipeline.DeclareTexture(renderer::resname::RAY_PATH_ENVIRONMENT, {}, imported);
         imported.byteSize = imported.stride = sizeof(renderer::RayPathHistoryRecord);
-        pipeline.DeclareStructuredBuffer("RayPathHistory", m_state.historyBuffer, imported);
-        pipeline.DeclareStructuredBuffer("RayPathIds", m_state.idsBuffer, imported);
+        pipeline.DeclareStructuredBuffer(renderer::resname::RAY_PATH_HISTORY, m_state.historyBuffer, imported);
+        pipeline.DeclareStructuredBuffer(renderer::resname::RAY_PATH_IDS, m_state.idsBuffer, imported);
         imported.stride = sizeof(renderer::RayPathEmitterRecord);
         imported.byteSize = constants.emitterCount * sizeof(renderer::RayPathEmitterRecord);
-        pipeline.DeclareStructuredBuffer("RayPathEmitters", m_state.emitters, imported);
+        pipeline.DeclareStructuredBuffer(renderer::resname::RAY_PATH_EMITTERS, m_state.emitters, imported);
         imported.stride = sizeof(renderer::RayPathDeltaRecord);
         imported.byteSize = constants.deltaLightCount * sizeof(renderer::RayPathDeltaRecord);
-        pipeline.DeclareStructuredBuffer("RayPathDeltaLights", m_state.deltaLights, imported);
+        pipeline.DeclareStructuredBuffer(renderer::resname::RAY_PATH_DELTA_LIGHTS, m_state.deltaLights, imported);
         imported.stride = sizeof(renderer::RayPathShapeRecord);
         imported.byteSize = constants.shapeLightCount * sizeof(renderer::RayPathShapeRecord);
-        pipeline.DeclareStructuredBuffer("RayPathShapes", m_state.shapes, imported);
+        pipeline.DeclareStructuredBuffer(renderer::resname::RAY_PATH_SHAPES, m_state.shapes, imported);
         imported.stride = sizeof(renderer::RayEnvironmentRecord);
         imported.byteSize = 0;
-        pipeline.DeclareStructuredBuffer("RayPathEnvironmentTable", {}, imported);
+        pipeline.DeclareStructuredBuffer(renderer::resname::RAY_PATH_ENVIRONMENT_TABLE, {}, imported);
         if (m_state.gpu.instanceCount) {
-            pipeline.DeclareAccelerationStructure("RaySceneTLAS", m_state.gpu.topLevel, imported);
+            pipeline.DeclareAccelerationStructure(renderer::resname::RAY_SCENE_TLAS, m_state.gpu.topLevel, imported);
             imported.stride = sizeof(renderer::RayHitRecord);
             imported.byteSize = m_state.gpu.instanceCount * imported.stride;
-            pipeline.DeclareStructuredBuffer("RayHitRecords", m_state.gpu.hitRecords, imported);
+            pipeline.DeclareStructuredBuffer(renderer::resname::RAY_HIT_RECORDS, m_state.gpu.hitRecords, imported);
             imported.stride = sizeof(renderer::RaySurfaceRecord);
             imported.byteSize = m_state.gpu.instanceCount * imported.stride;
-            pipeline.DeclareStructuredBuffer("RaySurfaceMaterials", m_state.gpu.surfaceMaterials, imported);
+            pipeline.DeclareStructuredBuffer(renderer::resname::RAY_SURFACE_MATERIALS, m_state.gpu.surfaceMaterials, imported);
             for (size_t i = 0; i < m_state.gpu.readBuffers.size(); ++i) {
                 imported.byteSize = resources.Get(m_state.gpu.readBuffers[i])->GetSize();
                 imported.stride = sizeof(renderer::Vertex);
-                pipeline.DeclareBuffer("RayReadBuffer" + std::to_string(i), m_state.gpu.readBuffers[i], imported);
+                pipeline.DeclareBuffer(renderer::resname::RAY_READ_BUFFERS.At(i), m_state.gpu.readBuffers[i], imported);
             }
             for (size_t i = 0; i < m_state.gpu.readTextures.size(); ++i) {
                 const auto* texture = resources.Get(m_state.gpu.readTextures[i]);
@@ -334,54 +336,56 @@ protected:
                 description.width = texture ? texture->GetWidth() : 0;
                 description.height = texture ? texture->GetHeight() : 0;
                 description.format = renderer::Format::RGBA8;
-                pipeline.DeclareTexture("RayReadTexture" + std::to_string(i), m_state.gpu.readTextures[i], description);
+                pipeline.DeclareTexture(renderer::resname::RAY_READ_TEXTURES.At(i), m_state.gpu.readTextures[i], description);
             }
         }
         if (!m_exactCameraRay) {
             pipeline.AddPass<renderer::RayPathTracePass>(m_state, m_shader);
         } else {
             // 計測時の FP32 カメラ値のビットを保持するため、この検証では通常のカメラ基底の再構成を省く。
+            // 申告は本物のパス (RayPathTracePass) の Setup をそのまま使い、本体だけを差し替える。
             renderer::RayPathTracePass declaration(m_state, m_shader);
-            renderer::PassBuilder builder;
-            static_cast<const renderer::IRenderPass&>(declaration).Setup(builder, context);
-            pipeline.AddRawPass("RayPathExactCameraRay", builder.Accesses(), [&](renderer::PassResources& passResources) {
+            pipeline.AddRawPass("RayPathExactCameraRay", [&declaration, &context](renderer::PassBuilder& builder) {
+                static_cast<const renderer::IRenderPass&>(declaration).Setup(builder, context);
+            }, [&](renderer::PassResources& passResources) {
                 constants.width = constants.height = 1;
                 constants.instanceCount = m_state.gpu.instanceCount;
                 resources.Update(m_state.constants, &constants, sizeof(constants));
                 renderer::ComputeCall call;
                 call.shader = m_shader;
                 call.constantBuffers[0] = m_state.constants;
-                call.uavOutputs[0] = passResources.Texture("RayPathResult");
-                call.uavOutputs[1] = passResources.Texture("RayPathSurface");
-                call.uavOutputs[4] = passResources.Texture("RayPathMaterial");
-                call.uavOutputs[5] = passResources.Texture("RayPathGeometry");
-                call.uavBuffers[0] = passResources.StructuredBuffer("RayPathHistory");
-                call.uavBuffers[1] = passResources.StructuredBuffer("RayPathIds");
-                call.srvInputs[4] = passResources.Texture("RayPathEnvironment");
+                call.uavOutputs[0] = passResources.Texture(renderer::resname::RAY_PATH_RESULT);
+                call.uavOutputs[1] = passResources.Texture(renderer::resname::RAY_PATH_SURFACE);
+                call.uavOutputs[4] = passResources.Texture(renderer::resname::RAY_PATH_MATERIAL);
+                call.uavOutputs[5] = passResources.Texture(renderer::resname::RAY_PATH_GEOMETRY);
+                call.uavBuffers[0] = passResources.StructuredBuffer(renderer::resname::RAY_PATH_HISTORY);
+                call.uavBuffers[1] = passResources.StructuredBuffer(renderer::resname::RAY_PATH_IDS);
+                call.srvInputs[4] = passResources.Texture(renderer::resname::RAY_PATH_ENVIRONMENT);
                 if (constants.emitterCount) {
-                    call.srvBuffers[3] = passResources.StructuredBuffer("RayPathEmitters");
+                    call.srvBuffers[3] = passResources.StructuredBuffer(renderer::resname::RAY_PATH_EMITTERS);
                 }
                 if (constants.deltaLightCount) {
-                    call.srvBuffers[5] = passResources.StructuredBuffer("RayPathDeltaLights");
+                    call.srvBuffers[5] = passResources.StructuredBuffer(renderer::resname::RAY_PATH_DELTA_LIGHTS);
                 }
                 if (constants.shapeLightCount) {
-                    call.srvBuffers[6] = passResources.StructuredBuffer("RayPathShapes");
+                    call.srvBuffers[6] = passResources.StructuredBuffer(renderer::resname::RAY_PATH_SHAPES);
                 }
                 if (constants.instanceCount) {
-                    call.accelerationStructures[0] = passResources.AccelerationStructure("RaySceneTLAS");
-                    call.srvBuffers[1] = passResources.StructuredBuffer("RayHitRecords");
-                    call.srvBuffers[2] = passResources.StructuredBuffer("RaySurfaceMaterials");
+                    call.accelerationStructures[0] = passResources.AccelerationStructure(renderer::resname::RAY_SCENE_TLAS);
+                    call.srvBuffers[1] = passResources.StructuredBuffer(renderer::resname::RAY_HIT_RECORDS);
+                    call.srvBuffers[2] = passResources.StructuredBuffer(renderer::resname::RAY_SURFACE_MATERIALS);
                     for (size_t i = 0; i < m_state.gpu.readBuffers.size(); ++i)
-                        call.indirectReadBuffers.push_back(passResources.Buffer("RayReadBuffer" + std::to_string(i)));
+                        call.indirectReadBuffers.push_back(passResources.Buffer(renderer::resname::RAY_READ_BUFFERS.At(i)));
                     for (size_t i = 0; i < m_state.gpu.readTextures.size(); ++i)
-                        call.indirectReadTextures.push_back(passResources.Texture("RayReadTexture" + std::to_string(i)));
+                        call.indirectReadTextures.push_back(passResources.Texture(renderer::resname::RAY_READ_TEXTURES.At(i)));
                 }
                 device.Dispatch(call, resources);
                 m_state.dispatchSucceeded = m_state.history.Commit(constants.samplesPerDispatch);
                 passResources.Blackboard(fbzz::renderer::bbkey::RAY_PATH_DISPATCHED) = m_state.dispatchSucceeded;
             }, false);
         }
-        pipeline.SetOutputs({"RayPathResult", "RayPathHistory", "RayPathSurface", "RayPathIds"});
+        pipeline.SetOutputs(renderer::resname::RAY_PATH_RESULT, renderer::resname::RAY_PATH_HISTORY, renderer::resname::RAY_PATH_SURFACE,
+            renderer::resname::RAY_PATH_IDS);
         EXPECT_TRUE(pipeline.Execute(context, outputs));
         EXPECT_TRUE(m_state.dispatchSucceeded && pipeline.Blackboard().Value(fbzz::renderer::bbkey::RAY_PATH_DISPATCHED));
         auto texture = auxiliary.IsValid() ? auxiliary : m_state.output;

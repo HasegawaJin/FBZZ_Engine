@@ -35,6 +35,9 @@
 namespace fbzz::scene {
 namespace {
 
+/// @brief まとめて撮る面撮影の描画先。番号は反射プローブの実体の番号 (EntityID::index)。
+constexpr renderer::GraphResourceSeries<renderer::RenderTargetTag> SURFACE_CAPTURE_TARGETS{"SurfaceCapture"};
+
 constexpr uint32_t MIN_PROBE_RESOLUTION = 32;
 constexpr uint32_t MAX_PROBE_RESOLUTION = 1024;
 constexpr uint32_t SURFACE_RESOLUTION_STEP = 8;
@@ -467,7 +470,7 @@ void ExecuteSurfaceCapturePass(RenderViewInputs& context, const renderer::Advanc
         // 撮影の実行: バッチ撮影は補助ビューの列へ積んで後でまとめて撮り、通常は今すぐ撮影する。
         if (batched) {
             camera.m_aspect = probe->surfaceAspect;
-            auxiliaryViews.push_back({"SurfaceCapture" + std::to_string(id.index), probe->surfaceTarget.Get(), camera,
+            auxiliaryViews.push_back({SURFACE_CAPTURE_TARGETS.At(id.index), probe->surfaceTarget.Get(), camera,
                 std::move(excluded)});
             batchedProbes.push_back(id);
             continue;

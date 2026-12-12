@@ -35,6 +35,8 @@
 #include <memory>
 #include <vector>
 #include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
+#include <Graphics/Frame/Resources/ResourceNames.hpp>
+#include <Graphics/Features/RayTracing/RayResourceNames.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -321,16 +323,16 @@ protected:
         context.taaJitterNdcX = data.currentJitterX;
         context.taaJitterNdcY = data.currentJitterY;
         context.Res().Blackboard(fbzz::renderer::bbkey::RAY_REFLECTION_DISPATCHED) = true;
-        context.resourceRegistry.BindTexture("RayReflectionRaw", view.output);
+        context.resourceRegistry.BindTexture(renderer::resname::EXTERNAL_REFLECTION_RAW, view.output);
         if (halfRawValues)
-            context.resourceRegistry.BindTexture("RayReflectionHalfRaw", m_resources->RenderTargets().GetColorTexture(m_halfRaw, 0));
-        context.resourceRegistry.BindTarget("GBuffer", m_gbuffer);
-        context.resourceRegistry.BindTexture("RayReflectionResult", reconstruction.output);
-        context.resourceRegistry.BindStructuredBuffer("RayReflectionSurface", currentSurface);
-        context.resourceRegistry.BindStructuredBuffer("RayReflectionSurfacePrevious",
+            context.resourceRegistry.BindTexture(renderer::resname::RAY_REFLECTION_HALF_RAW, m_resources->RenderTargets().GetColorTexture(m_halfRaw, 0));
+        context.resourceRegistry.BindTarget(renderer::resname::GBUFFER, m_gbuffer);
+        context.resourceRegistry.BindTexture(renderer::resname::EXTERNAL_REFLECTION_RESULT, reconstruction.output);
+        context.resourceRegistry.BindStructuredBuffer(renderer::GraphStructuredBufferId{"RayReflectionSurface"}, currentSurface);
+        context.resourceRegistry.BindStructuredBuffer(renderer::GraphStructuredBufferId{"RayReflectionSurfacePrevious"},
             reconstruction.surfaces[reconstruction.surfaceReadIndex]);
-        context.resourceRegistry.BindStructuredBuffer("RayReflectionHistory", reconstruction.histories[reconstruction.surfaceReadIndex ^ 1u]);
-        context.resourceRegistry.BindStructuredBuffer("RayReflectionHistoryPrevious", reconstruction.histories[reconstruction.surfaceReadIndex]);
+        context.resourceRegistry.BindStructuredBuffer(renderer::GraphStructuredBufferId{"RayReflectionHistory"}, reconstruction.histories[reconstruction.surfaceReadIndex ^ 1u]);
+        context.resourceRegistry.BindStructuredBuffer(renderer::GraphStructuredBufferId{"RayReflectionHistoryPrevious"}, reconstruction.histories[reconstruction.surfaceReadIndex]);
         const auto temporalShader = failure == StageFailure::MISSING_TEMPORAL
             ? renderer::ResourceHandle<renderer::ShaderTag>{}
             : failure == StageFailure::NON_COMPUTE_TEMPORAL ? m_copyShader : m_reconstructionShader;
@@ -689,9 +691,9 @@ TEST_F(RayReflectionReconstructionTest, HybridGlassSubsetPreparesTypedGraphAndRe
     imported.colorCount = renderer::GBUFFER_COLOR_COUNT;
     imported.withDepth = imported.external = true;
     imported.transient = imported.allowAliasing = false;
-    pipeline.DeclareTarget("GBuffer", gbuffer, imported);
+    pipeline.DeclareTarget(renderer::resname::GBUFFER, gbuffer, imported);
     renderer::BuildRayReflectionPipeline(pipeline, renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared);
-    pipeline.SetOutputs({"RayReflectionResult"});
+    pipeline.SetOutputs(renderer::resname::EXTERNAL_REFLECTION_RESULT);
     ASSERT_TRUE(pipeline.Execute(context, outputs));
     EXPECT_EQ(pipeline.LastReport().profiles.size(), 3u);
     EXPECT_FALSE(pipeline.Blackboard().Value(fbzz::renderer::bbkey::RAY_REFLECTION_DISPATCHED));

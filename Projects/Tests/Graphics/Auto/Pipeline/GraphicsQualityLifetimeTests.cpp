@@ -44,6 +44,7 @@
 #include <utility>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
+#include <Graphics/Frame/Resources/ResourceNames.hpp>
 namespace fbzz::tests {
 namespace {
 struct GBufferParameterTrace {
@@ -521,7 +522,7 @@ TEST_F(GraphicsQualityShaderTest, GBufferGroupsEqualValuesWithoutMutatingInstanc
         context.isDeferred = true;
         context.frustumCullingEnabled = false;
         context.renderInputs = scene;
-        context.resourceRegistry.BindTarget("GBuffer", output);
+        context.resourceRegistry.BindTarget(renderer::resname::GBUFFER, output);
         r::GBufferPass concretePass;
         r::IRenderPass& pass = concretePass;
         r::PassBuilder builder;
@@ -721,7 +722,7 @@ TEST_F(GraphicsQualityShaderTest, TerrainRendersWhenManagersAlternateAndOneReset
         context.isDeferred = true;
         context.frustumCullingEnabled = false;
         context.renderInputs = scene;
-        context.resourceRegistry.BindTarget("GBuffer", output);
+        context.resourceRegistry.BindTarget(renderer::resname::GBUFFER, output);
         r::TerrainGBufferPass concretePass;
         r::IRenderPass& pass = concretePass;
         r::PassBuilder builder;
@@ -809,7 +810,7 @@ TEST_F(GraphicsQualityShaderTest, ForwardSkinnedSurfaceReceivesEnvironmentSpecul
     context.frustumCullingEnabled = false;
     context.Lighting().shadowStrength = 0;
     context.Lighting().lightData.lightIntensity = 0;
-    context.resourceRegistry.BindTarget("HDR", hdr);
+    context.resourceRegistry.BindTarget(renderer::resname::HDR, hdr);
     m_data.iblIntensity = 1;
     m_data.iblDiffuseScale = 0;
     m_data.iblSpecularScale = 1;
@@ -860,9 +861,9 @@ TEST_F(GraphicsQualityShaderTest, TaaIgnoresOldVelocityUntilTheCurrentViewWrites
     context.viewResources = &viewRes;
     context.width = context.height = 8;
     context.viewResources = &view;
-    context.resourceRegistry.BindTarget("HDR", hdr);
-    context.resourceRegistry.BindTarget("LDR", m_delta);
-    context.resourceRegistry.BindTarget("Velocity", velocity);
+    context.resourceRegistry.BindTarget(renderer::resname::HDR, hdr);
+    context.resourceRegistry.BindTarget(renderer::resname::LDR, m_delta);
+    context.resourceRegistry.BindTarget(renderer::resname::VELOCITY, velocity);
     // TAA を使うかはビューを組む側が決める (RenderSettings::IsTaaActive)。ここでは設定どおり使う状態を直接置く。
     context.taaActive = settings.IsTaaActive();
     r::TaaPass pass{true, false};
@@ -940,8 +941,8 @@ TEST_F(GraphicsQualityShaderTest, MovingCutoutVelocityPreservesTextureAndMateria
     r::RenderPassOutputs outputs;
     context.renderInputs = scene;
     context.frustumCullingEnabled = false;
-    context.resourceRegistry.BindTarget("HDR", hdr);
-    context.resourceRegistry.BindTarget("Velocity", velocity);
+    context.resourceRegistry.BindTarget(renderer::resname::HDR, hdr);
+    context.resourceRegistry.BindTarget(renderer::resname::VELOCITY, velocity);
     m_data.prevViewProjection = m_camera.GetGpuViewProjection();
     ASSERT_TRUE(item.Geometry().vertexBuffer && item.Geometry().indexBuffer && alphaTexture && hdr && velocity && velocityRes.velocityShader);
 
@@ -1040,8 +1041,8 @@ TEST_F(GraphicsQualityShaderTest, MotionBlurRemovesRasterJitterAndPreservesCamer
     r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u}};
     context.viewResources = &viewRes;
     context.width = context.height = 8;
-    context.resourceRegistry.BindTarget("HDR", hdr);
-    context.resourceRegistry.BindTexture("MotionBlurResult", motionBlurResult);
+    context.resourceRegistry.BindTarget(renderer::resname::HDR, hdr);
+    context.resourceRegistry.BindTexture(renderer::resname::MOTION_BLUR_RESULT, motionBlurResult);
     m_data.motionBlurStrength = 1;
     m_data.motionBlurSamples = 32;
     m_data.screenWidth = m_data.screenHeight = 8;
@@ -1100,9 +1101,9 @@ TEST_F(GraphicsQualityShaderTest, MotionBlurIgnoresOldVelocityUntilTheCurrentVie
     r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u}};
     context.viewResources = &viewRes;
     context.width = context.height = 8;
-    context.resourceRegistry.BindTarget("HDR", hdr);
-    context.resourceRegistry.BindTarget("Velocity", velocity);
-    context.resourceRegistry.BindTexture("MotionBlurResult", motionBlurResult);
+    context.resourceRegistry.BindTarget(renderer::resname::HDR, hdr);
+    context.resourceRegistry.BindTarget(renderer::resname::VELOCITY, velocity);
+    context.resourceRegistry.BindTexture(renderer::resname::MOTION_BLUR_RESULT, motionBlurResult);
     m_data.motionBlurStrength = 1;
     m_data.motionBlurSamples = 32;
     m_data.screenWidth = m_data.screenHeight = 8;
@@ -1237,8 +1238,8 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphDescribesAllocatedTargetsForSampledLi
             return {};
         }
         // LDR と体積光の実体はグラフが所有する。計画のあとに論理名で引く。
-        const auto* colorTarget = m_resources->Get(view.pipeline.Transients().FindTarget("LDR"));
-        const auto* volumeTexture = m_resources->Get(view.pipeline.Transients().FindTexture("VolumetricRaw"));
+        const auto* colorTarget = m_resources->Get(view.pipeline.Transients().FindTarget(renderer::resname::LDR));
+        const auto* volumeTexture = m_resources->Get(view.pipeline.Transients().FindTexture(renderer::resname::VOLUMETRIC_RAW));
         if (!colorTarget || !volumeTexture) {
             return {};
         }
@@ -1444,8 +1445,8 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphDeclaresWaterResourcesForTheFirstWate
 
     ASSERT_TRUE(buildFrame());
     ASSERT_TRUE(executeFrame());
-    EXPECT_FALSE(context.resourceRegistry.Target("WaterMediumAtlas").IsValid());
-    EXPECT_FALSE(context.resourceRegistry.Target("WaterInterface").IsValid());
+    EXPECT_FALSE(context.resourceRegistry.Target(renderer::resname::WATER_MEDIUM_ATLAS).IsValid());
+    EXPECT_FALSE(context.resourceRegistry.Target(renderer::resname::WATER_INTERFACE).IsValid());
 
     r::RenderWaterInput water;
     water.constants.worldMatrix = math::Matrix4::Identity();
@@ -1472,8 +1473,8 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphDeclaresWaterResourcesForTheFirstWate
     ASSERT_TRUE(context.waterInterfacePlanned);
     ASSERT_TRUE(view.waterMediumAtlasRT.IsValid());
     ASSERT_TRUE(view.waterInterfaceRT.IsValid());
-    EXPECT_FALSE(context.resourceRegistry.Target("WaterMediumAtlas").IsValid());
-    EXPECT_FALSE(context.resourceRegistry.Target("WaterInterface").IsValid());
+    EXPECT_FALSE(context.resourceRegistry.Target(renderer::resname::WATER_MEDIUM_ATLAS).IsValid());
+    EXPECT_FALSE(context.resourceRegistry.Target(renderer::resname::WATER_INTERFACE).IsValid());
     ASSERT_TRUE(executeFrame());
 }
 
@@ -1503,7 +1504,7 @@ TEST_F(GraphicsQualityShaderTest, AutoExposureResumesAtCurrentBrightnessAfterSet
             r::RenderViewInputs context{{}, {*m_bundle.renderer, *m_resources, m_camera, settings, m_output, ~0u}};
             context.width = context.height = 8;
             context.viewResources = &view;
-            context.resourceRegistry.BindTarget("HDR", hdr);
+            context.resourceRegistry.BindTarget(renderer::resname::HDR, hdr);
             Begin();
             m_bundle.renderer->SetRenderTarget(hdr, *m_resources);
             const float brightness = step == 0 ? 0.25f : 4.0f;
@@ -1564,7 +1565,7 @@ TEST_F(GraphicsQualityShaderTest, BrdfBakeAndCustomBlendRemainValidAcrossManager
         r::RenderViewInputs context{{}, {*m_bundle.renderer, resources, m_camera, settings, target, ~0u}};
         context.width = context.height = 8;
         context.renderInputs = scene;
-        context.resourceRegistry.BindTarget("HDR", target);
+        context.resourceRegistry.BindTarget(renderer::resname::HDR, target);
         resources.Lifetime().AdvanceFrame();
         m_bundle.renderer->BeginFrame();
         m_open = true;
@@ -1667,7 +1668,7 @@ public:
         return takeOver;
     }
     void AddPresentationDiagnostics(r::RenderPipeline&, r::RenderViewInputs&, r::RenderViewResources&,
-        r::CommonRenderResources&, std::string_view) override
+        r::CommonRenderResources&, r::GraphTargetId) override
     {
         calls.emplace_back("AddPresentationDiagnostics");
     }

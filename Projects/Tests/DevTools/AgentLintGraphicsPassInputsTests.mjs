@@ -5,8 +5,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-    CheckPassInputsTree, FindDirectRenderPasses, FindFeaturesViewInputsReferences, FindPassHandlesTypes, FindRawPassRegistrations,
-    FindViewInputsCasts, FindViewInputsIncludes,
+    CheckPassInputsTree, FindDirectRenderPasses, FindFeaturesViewInputsReferences, FindGraphResourceLiterals, FindPassHandlesTypes,
+    FindRawPassRegistrations, FindViewInputsCasts, FindViewInputsIncludes,
 } from '../../DevTools/AgentLint/graphicsPassInputs.mjs';
 import { LintContent } from '../../DevTools/AgentLint/lint.mjs';
 
@@ -102,7 +102,7 @@ test('a pass registered as a lambda is reported outside tests and the allowlist'
 });
 
 test('tests, the LambdaPass definition and the BLAS/TLAS build may register lambdas', () => {
-    const source = 'pipeline.AddRawPass("Observer", {}, {"Output"}, [] {});\n';
+    const source = 'pipeline.AddRawPass("Observer", [](PassBuilder& builder) { builder.Write(OUTPUT); }, [] {});\n';
     assert.deepEqual(FindRawPassRegistrations('Projects/Tests/Graphics/Auto/Example.cpp', source), []);
     assert.deepEqual(FindRawPassRegistrations('Projects/Graphics/src/Features/RayTracing/Scene/RayGeometryCache.cpp', source), []);
     assert.deepEqual(FindRawPassRegistrations('Projects/Graphics/src/Features/RayTracing/PathTracing/PathTracingPipeline.cpp', source).map(v => v.line), [1],
@@ -113,9 +113,28 @@ test('tests, the LambdaPass definition and the BLAS/TLAS build may register lamb
         '定義のヘッダー以外の Pipeline は許可しない');
 });
 
+test('a graph resource ID built from a string literal at the call site is reported', () => {
+    assert.deepEqual(FindGraphResourceLiterals(GRAPHICS_PASS, 'builder.Read(GraphTextureId{"Bloom"});\n').map(v => v.line), [1]);
+    assert.deepEqual(FindGraphResourceLiterals(GRAPHICS_PASS, 'pipeline.DeclareTarget(renderer::GraphTargetId("HDR"), handle, desc);\n').map(v => v.line), [1]);
+    assert.deepEqual(FindGraphResourceLiterals(ENGINE_PASS, 'res.Texture(renderer::GraphResourceSeries<renderer::TextureTag>{"Chain"}.At(0));\n').map(v => v.line), [1]);
+    assert.deepEqual(FindGraphResourceLiterals(GRAPHICS_PASS, 'const auto id = GraphResourceId<BufferTag>{ "Table" };\n').map(v => v.line), [1],
+        'constexpr でないローカル変数も、名前付きの定数ではないので止める');
+});
+
+test('named constexpr constants, comments and tests may build an ID from a literal', () => {
+    assert.deepEqual(FindGraphResourceLiterals('Projects/Graphics/include/Graphics/Frame/Resources/ResourceNames.hpp',
+        'inline constexpr GraphTargetId HDR{"HDR"}; ///< HDR。\n'), []);
+    assert.deepEqual(FindGraphResourceLiterals(GRAPHICS_PASS, 'constexpr renderer::GraphResourceSeries<renderer::RenderTargetTag> CAPTURES{"Capture"};\n'), []);
+    assert.deepEqual(FindGraphResourceLiterals(GRAPHICS_PASS,
+        'inline constexpr GraphHistoryId<StructuredBufferTag> HISTORY{\n    GraphStructuredBufferId{"History"}, GraphStructuredBufferId{"HistoryPrevious"}};\nbuilder.Read(GraphTextureId{"Late"});\n').map(v => v.line), [3],
+        '複数行の constexpr の宣言は `;` までが定数。その後の行は対象');
+    assert.deepEqual(FindGraphResourceLiterals(GRAPHICS_PASS, '/// 例: builder.Read(GraphTextureId{"Bloom"})\n'), []);
+    assert.deepEqual(FindGraphResourceLiterals('Projects/Tests/Graphics/Auto/Example.cpp', 'builder.Read(renderer::GraphTextureId{"Bloom"});\n'), []);
+});
+
 test('lint reports the include, handle and direct inheritance rules as errors', () => {
     const header = '/// @file    ExamplePass.hpp\n/// @brief   例。\n/// @author  Hasegawa Jin\n/// @date    2026-12-07\n';
-    const source = `${header}#pragma once\n${INCLUDE}struct ExamplePassHandles {};\nclass ExamplePass final : public IRenderPass {};\nvoid ExecuteExample(const RenderViewInputs& ctx);\ninline void Register(RenderPipeline& pipeline) { pipeline.AddRawPass("Example", {}, {}, [] {}); }\n`;
+    const source = `${header}#pragma once\n${INCLUDE}struct ExamplePassHandles {};\nclass ExamplePass final : public IRenderPass {};\nvoid ExecuteExample(const RenderViewInputs& ctx);\ninline void Register(RenderPipeline& pipeline) { pipeline.AddRawPass("Example", {}, [] {}); }\ninline void Declare(PassBuilder& builder) { builder.Read(GraphTextureId{"Example"}); }\n`;
     const findings = LintContent(GRAPHICS_PASS.replace('.cpp', '.hpp'), source);
     const pick = rule => findings.filter(finding => finding.rule === rule).map(({ severity, line }) => [severity, line]);
     assert.deepEqual(pick('pass-view-inputs-include'), [['error', 6]]);
@@ -123,6 +142,7 @@ test('lint reports the include, handle and direct inheritance rules as errors', 
     assert.deepEqual(pick('pass-direct-irenderpass'), [['error', 8]]);
     assert.deepEqual(pick('features-view-inputs-param'), [['error', 9]]);
     assert.deepEqual(pick('raw-pass-registration'), [['error', 10]]);
+    assert.deepEqual(pick('graph-resource-literal'), [['error', 11]]);
 });
 
 test('the source tree has no violations', () => {

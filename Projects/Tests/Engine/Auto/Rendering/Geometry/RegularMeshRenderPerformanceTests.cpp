@@ -68,6 +68,7 @@
 #include <Graphics/Features/PostProcess/PostProcessResources.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
+#include <Graphics/Frame/Resources/ResourceNames.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -408,9 +409,9 @@ protected:
             context.width = width;
             context.height = height;
             context.frameStamp = resources.Lifetime().FrameStamp();
-            context.resourceRegistry.BindTarget("HDR", color);
-            context.resourceRegistry.BindTarget("ShadowMap", shadow);
-            context.resourceRegistry.BindTarget("Velocity", velocity);
+            context.resourceRegistry.BindTarget(renderer::resname::HDR, color);
+            context.resourceRegistry.BindTarget(renderer::resname::SHADOW_MAP, shadow);
+            context.resourceRegistry.BindTarget(renderer::resname::VELOCITY, velocity);
             if (otherPasses) {
                 auto lightFrame = r::MakeCameraFrameCB(camera, 0, 0);
                 lightFrame.projection = camera.GetProjectionMatrix();
@@ -731,10 +732,10 @@ protected:
             context.height = HEIGHT;
             context.frameStamp = resources.Lifetime().FrameStamp();
             context.isDeferred = deferred;
-            context.resourceRegistry.BindTarget("HDR", color);
-            context.resourceRegistry.BindTarget("GBuffer", gbuffer);
-            context.resourceRegistry.BindTarget("ShadowMap", shadow);
-            context.resourceRegistry.BindTarget("Velocity", velocity);
+            context.resourceRegistry.BindTarget(renderer::resname::HDR, color);
+            context.resourceRegistry.BindTarget(renderer::resname::GBUFFER, gbuffer);
+            context.resourceRegistry.BindTarget(renderer::resname::SHADOW_MAP, shadow);
+            context.resourceRegistry.BindTarget(renderer::resname::VELOCITY, velocity);
             auto lightFrame = r::MakeCameraFrameCB(camera, 0, 0);
             lightFrame.projection = camera.GetProjectionMatrix();
             lightFrame.viewProjection = lightFrame.projection * lightFrame.view;

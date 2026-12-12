@@ -25,7 +25,7 @@ void RegisterDepthDebugPasses(RenderPipeline& pipeline, const renderer::DebugDra
     pipeline.AddPass<ScriptGizmoPass>(renderer::resname::HDR, "ScriptGizmosDepth", renderer::DebugDrawLayer::DepthTested, capture);
 }
 
-void RegisterOverlayDebugPasses(RenderPipeline& pipeline, std::string_view output,
+void RegisterOverlayDebugPasses(RenderPipeline& pipeline, renderer::GraphTargetId output,
     const renderer::DebugDrawCapture& capture)
 {
     pipeline.AddPass<ConstraintDebugPass>(output);

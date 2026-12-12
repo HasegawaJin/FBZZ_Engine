@@ -145,7 +145,7 @@ public:
     void Setup(PassBuilder& builder) const
     {
         for (const auto& view : m_views) {
-            builder.Write(view.targetName);
+            builder.Write(view.targetId);
         }
     }
 
@@ -165,7 +165,7 @@ public:
             cache.emplace(candidates.size());
         }
         for (const auto& view : m_views) {
-            const auto targetHandle = resources.Target(view.targetName);
+            const auto targetHandle = resources.Target(view.targetId);
             const auto* target = core.Resources().Get(targetHandle);
             if (!target) {
                 continue;
@@ -260,7 +260,7 @@ bool AddAuxiliaryViewPass(RenderPipeline& pipeline, ResourceManager& resources, 
             || !resources.RenderTargets().GetDepthTexture(view.target).IsValid()) {
             return false;
         }
-        if (view.targetName.empty() || !names.insert(view.targetName).second || !targets.insert(view.target.id).second) {
+        if (view.targetId.Name().empty() || !names.insert(view.targetId.Name()).second || !targets.insert(view.target.id).second) {
             return false;
         }
         const auto& camera = view.camera;
@@ -294,7 +294,7 @@ bool AddAuxiliaryViewPass(RenderPipeline& pipeline, ResourceManager& resources, 
 
     // 検証が全部通ってから、描画先を宣言し、パスを追加する。
     for (size_t index = 0; index < views.size(); ++index) {
-        pipeline.DeclareTarget(views[index].targetName, views[index].target, descriptions[index]);
+        pipeline.DeclareTarget(views[index].targetId, views[index].target, descriptions[index]);
     }
     pipeline.AddPass<AuxiliaryViewPass>(std::move(passName), std::move(views), atmosphere, allowCulling);
     return true;

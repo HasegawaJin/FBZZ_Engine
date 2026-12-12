@@ -2,9 +2,10 @@
 /// @brief   パスが «何を読み、何を書くか» を申告する PassBuilder (IRenderPass::Setup の引数)。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
-/// @note 申告は名前で行い、グラフの宣言 (RenderGraphDeclaration) へ載る。実体は PassResources から引く。
+/// @note 申告は種別つきの ID (GraphResourceId) で行い、グラフの宣言 (RenderGraphDeclaration) へは名前で載る。実体は PassResources から同じ ID で引く。
 #pragma once
 
+#include <Graphics/Frame/RenderGraph/GraphResourceId.hpp>
 #include <Graphics/Frame/RenderGraph/RenderBlackboard.hpp>
 #include <Graphics/Frame/RenderGraph/RenderGraphAccess.hpp>
 
@@ -16,11 +17,12 @@
 namespace fbzz::renderer {
 
 /// @note パスが «何を読み、何を書くか» を申告する唯一の場所 (IRenderPass::Setup)。
+/// @note 資源は種別つきの ID で受け、目的 (Purpose) は種別に合うものだけを受ける。合わない組み合わせ (加速構造を描画先にする、テクスチャをレイで追跡するなど) はコンパイルが止まる。
 class PassBuilder {
 public:
     using Usage  = RenderResourceUsage;
     using Access = RenderResourceAccess;
-    using Purpose = RenderResourceAccessPurpose;
+    using Purpose = GraphAccessPurposes;
 
     PassBuilder() = default;
     /// @note 前回の申告内容を捨て容量だけを借り、Setup 後の MoveOut で呼出し元へ返す。
@@ -31,13 +33,53 @@ public:
         m_autoTarget.clear();
     }
 
-    PassBuilder& Read(std::string_view name)      { return Add(name, Usage::Read); }
-    PassBuilder& Write(std::string_view name)     { return Add(name, Usage::Write); }
-    PassBuilder& ReadWrite(std::string_view name) { return Add(name, Usage::ReadWrite); }
+    /// @brief 資源を読むと申告する。加速構造は目的を書く形 (TRACE_READ・BUILD_INPUT) でしか読めない。
+    /// @param[in] id 読む資源。
+    template<class Tag>
+        requires GraphAccessFits<Tag, RenderResourceUsage::Read, RenderResourceAccessPurpose::UNSPECIFIED>
+    PassBuilder& Read(GraphResourceId<Tag> id) { return Add(id.Name(), Usage::Read); }
 
-    PassBuilder& Read(std::string_view name, Purpose purpose) { return Add(name, Usage::Read, purpose); }
-    PassBuilder& Write(std::string_view name, Purpose purpose) { return Add(name, Usage::Write, purpose); }
-    PassBuilder& ReadWrite(std::string_view name, Purpose purpose) { return Add(name, Usage::ReadWrite, purpose); }
+    /// @brief 資源を書くと申告する。加速構造は目的を書く形 (AS_WRITE) でしか書けない。
+    /// @param[in] id 書く資源。
+    template<class Tag>
+        requires GraphAccessFits<Tag, RenderResourceUsage::Write, RenderResourceAccessPurpose::UNSPECIFIED>
+    PassBuilder& Write(GraphResourceId<Tag> id) { return Add(id.Name(), Usage::Write); }
+
+    /// @brief 資源を読んでから書くと申告する。
+    /// @param[in] id 読み書きする資源。
+    template<class Tag>
+        requires GraphAccessFits<Tag, RenderResourceUsage::ReadWrite, RenderResourceAccessPurpose::UNSPECIFIED>
+    PassBuilder& ReadWrite(GraphResourceId<Tag> id) { return Add(id.Name(), Usage::ReadWrite); }
+
+    /// @brief 資源を目的つきで読むと申告する (例: Read(id, Purpose::SHADER_READ))。
+    /// @param[in] id 読む資源。
+    /// @param[in] purpose 目的。種別に合わない目的はコンパイルが止まる (IsGraphAccessAllowed)。
+    template<class Tag, RenderResourceAccessPurpose Value>
+        requires GraphAccessFits<Tag, RenderResourceUsage::Read, Value>
+    PassBuilder& Read(GraphResourceId<Tag> id, [[maybe_unused]] GraphAccessPurpose<Value> purpose)
+    {
+        return Add(id.Name(), Usage::Read, Value);
+    }
+
+    /// @brief 資源を目的つきで書くと申告する (例: Write(id, Purpose::UAV))。
+    /// @param[in] id 書く資源。
+    /// @param[in] purpose 目的。種別に合わない目的はコンパイルが止まる (IsGraphAccessAllowed)。
+    template<class Tag, RenderResourceAccessPurpose Value>
+        requires GraphAccessFits<Tag, RenderResourceUsage::Write, Value>
+    PassBuilder& Write(GraphResourceId<Tag> id, [[maybe_unused]] GraphAccessPurpose<Value> purpose)
+    {
+        return Add(id.Name(), Usage::Write, Value);
+    }
+
+    /// @brief 資源を目的つきで読み書きすると申告する (例: ReadWrite(id, Purpose::UAV))。
+    /// @param[in] id 読み書きする資源。
+    /// @param[in] purpose 目的。種別に合わない目的はコンパイルが止まる (IsGraphAccessAllowed)。
+    template<class Tag, RenderResourceAccessPurpose Value>
+        requires GraphAccessFits<Tag, RenderResourceUsage::ReadWrite, Value>
+    PassBuilder& ReadWrite(GraphResourceId<Tag> id, [[maybe_unused]] GraphAccessPurpose<Value> purpose)
+    {
+        return Add(id.Name(), Usage::ReadWrite, Value);
+    }
 
     /// @brief ブラックボードの値を書くと申告する。書き手→読み手の順序は資源と同じ仕組みで解析する。
     /// @param[in] key 書く値のキー。
@@ -60,27 +102,18 @@ public:
     template<typename T>
     PassBuilder& ReadBlackboardIfWritten(BlackboardKey<T> key)
     {
-        return Add(BlackboardResourceName(key.name), Usage::Read, Purpose::OPTIONAL_READ);
+        return Add(BlackboardResourceName(key.name), Usage::Read, RenderResourceAccessPurpose::OPTIONAL_READ);
     }
 
-    /// @note 組み立て済みの申告をそのまま載せる。
-    /// @note 登録時点で accesses を持つアダプタ (LambdaPass) が usage を Read/Write/ReadWrite へ
-    /// @note 場合分けし直さずに済むようにする。
-    PassBuilder& Declare(const Access& access)
-    {
-        m_accesses.push_back(access);
-        return *this;
-    }
-
-    /// @note Execute の直前に、この名前の RT を自動で束縛する。
+    /// @note Execute の直前に、この描画先を自動で束縛する。描画先 (GraphTargetId) だけを受ける。
     /// @note «Write が 1 つなら自動» にしない理由: Setup へ Write を足しただけで自動束縛が黙って
     /// @note 消えることになり、«前のパスが残した束縛に依存する» のと同じ暗黙依存になる。明示的に
     /// @note 宣言させる。
     /// @note 1 パス内で束縛を切り替えるパス (Shadow/Water/キューブ面) は呼ばず、Execute の中で
     /// @note res.Target(...) を自分で束縛する。
-    PassBuilder& SetAutoTarget(std::string_view name)
+    PassBuilder& SetAutoTarget(GraphTargetId target)
     {
-        m_autoTarget = std::string(name);
+        m_autoTarget = std::string(target.Name());
         return *this;
     }
 
@@ -97,14 +130,14 @@ public:
     }
 
 private:
-    PassBuilder& Add(std::string_view name, Usage usage, Purpose purpose = Purpose::UNSPECIFIED)
+    PassBuilder& Add(std::string_view name, Usage usage, RenderResourceAccessPurpose purpose = RenderResourceAccessPurpose::UNSPECIFIED)
     {
         m_accesses.push_back(Access{ std::string(name), usage, purpose });
         return *this;
     }
 
     std::vector<Access> m_accesses; ///< パスの構築中に収集するリソースのアクセス宣言。
-    std::string         m_autoTarget; ///< パスが要求する自動ターゲットの指定。
+    std::string         m_autoTarget; ///< パスが要求する自動ターゲットの名前。空なら自動束縛しない。
 };
 
 } // namespace fbzz::renderer

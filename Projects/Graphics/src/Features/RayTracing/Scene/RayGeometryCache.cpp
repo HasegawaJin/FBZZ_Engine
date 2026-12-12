@@ -166,7 +166,7 @@ struct RayGeometryCache::PrepareState {
     uint64_t frameStamp = 0; ///< 今回の描画フレーム番号。
     RaySceneGpu result; ///< 公開する GPU 結果。
     std::vector<ResourceHandle<AccelerationStructureTag>> bottomLevels; ///< 形状ごとの BLAS。
-    std::vector<std::string> bottomNames; ///< 準備グラフ上の BLAS 名。
+    std::vector<GraphAccelId> bottomNames; ///< 準備グラフ上の BLAS (resname::RAY_BOTTOM_LEVELS の各番号)。TLAS の構築が入力として読む。
     std::vector<size_t> createdGeometry; ///< 今回新規に作った m_geometry の添字。
     bool buildSucceeded = true; ///< 記録した AS 構築がすべて成功しているか。
     bool createdTopLevel = false; ///< 今回 TLAS を新規作成したか。
@@ -204,8 +204,7 @@ RaySceneGpu RayGeometryCache::AbandonPrepare(PrepareState& state)
 
 bool RayGeometryCache::PrepareBottomLevels(PrepareState& state)
 {
-    using Usage = RenderResourceUsage;
-    using Purpose = RenderResourceAccessPurpose;
+    using Purpose = PassBuilder::Purpose;
     auto& resources = state.resources;
     const auto& scene = state.scene;
     state.bottomLevels.reserve(scene.geometries.size());
@@ -220,12 +219,14 @@ bool RayGeometryCache::PrepareBottomLevels(PrepareState& state)
         auto* vertices = resources.Get(key.vertices);
         auto* indices = resources.Get(key.indices);
 
-        const auto vertexName = "RayVertex" + std::to_string(i);
-        const auto indexName = "RayIndex" + std::to_string(i);
-        const auto bottomName = "RayBLAS" + std::to_string(i);
-        m_preparation.DeclareBuffer(vertexName, key.vertices, BufferDescription(*vertices));
-        if (key.indexCount) {
-            m_preparation.DeclareBuffer(indexName, key.indices, BufferDescription(*indices));
+        // 形状 i の頂点・インデックス・BLAS を、番号付きの並びの i 番目として準備グラフへ宣言する。
+        const auto vertexId = resname::RAY_VERTEX_BUFFERS.At(i);
+        const auto indexId = resname::RAY_INDEX_BUFFERS.At(i);
+        const auto bottomId = resname::RAY_BOTTOM_LEVELS.At(i);
+        const bool hasIndices = key.indexCount != 0;
+        m_preparation.DeclareBuffer(vertexId, key.vertices, BufferDescription(*vertices));
+        if (hasIndices) {
+            m_preparation.DeclareBuffer(indexId, key.indices, BufferDescription(*indices));
         }
         auto found = std::find_if(m_geometry.begin(), m_geometry.end(), [&](const GeometryEntry& entry) {
             return entry.key == key && resources.Get(entry.handle);
@@ -240,29 +241,30 @@ bool RayGeometryCache::PrepareBottomLevels(PrepareState& state)
             state.createdGeometry.push_back(m_geometry.size());
             m_geometry.push_back({key, handle, state.frameStamp});
             found = m_geometry.end() - 1;
-            m_preparation.DeclareAccelerationStructure(bottomName, handle, AsDescription(false));
-            std::vector<RenderResourceAccess> accesses = {
-                {vertexName, Usage::Read, Purpose::BUILD_INPUT},
-                {bottomName, Usage::Write, Purpose::AS_WRITE}};
-            if (key.indexCount) {
-                accesses.push_back({indexName, Usage::Read, Purpose::BUILD_INPUT});
-            }
-            m_preparation.AddRawPass("Build" + bottomName, std::move(accesses),
-                [&state, bottomName](PassResources& inputs) {
+            m_preparation.DeclareAccelerationStructure(bottomId, handle, AsDescription(false));
+            // 構築のパスは、頂点 (とインデックス) を入力に読み、BLAS を書く。
+            const auto declareBuild = [vertexId, indexId, bottomId, hasIndices](PassBuilder& builder) {
+                builder.Read(vertexId, Purpose::BUILD_INPUT).Write(bottomId, Purpose::AS_WRITE);
+                if (hasIndices) {
+                    builder.Read(indexId, Purpose::BUILD_INPUT);
+                }
+            };
+            m_preparation.AddRawPass("Build" + std::string(bottomId.Name()), declareBuild,
+                [&state, bottomId](PassResources& inputs) {
                     if (state.buildSucceeded) {
                         state.buildSucceeded = state.device.rayTracing.BuildAccelerationStructure(
-                            inputs.AccelerationStructure(bottomName), state.resources);
+                            inputs.AccelerationStructure(bottomId), state.resources);
                     }
                 });
             ++state.result.builtBottomLevels;
         } else {
             found->lastUse = state.frameStamp;
-            m_preparation.DeclareAccelerationStructure(bottomName, found->handle, AsDescription(true));
+            m_preparation.DeclareAccelerationStructure(bottomId, found->handle, AsDescription(true));
         }
         state.bottomLevels.push_back(found->handle);
-        state.bottomNames.push_back(bottomName);
+        state.bottomNames.push_back(bottomId);
         AppendReadResource(state.result.readBuffers, key.vertices);
-        if (key.indexCount) {
+        if (hasIndices) {
             AppendReadResource(state.result.readBuffers, key.indices);
         }
     }
@@ -333,8 +335,7 @@ bool RayGeometryCache::PrepareTables(PrepareState& state)
 
 bool RayGeometryCache::BuildTopLevel(PrepareState& state)
 {
-    using Usage = RenderResourceUsage;
-    using Purpose = RenderResourceAccessPurpose;
+    using Purpose = PassBuilder::Purpose;
     auto& resources = state.resources;
     if (state.reuseTopLevel) {
         state.result.topLevel = state.existing->gpu.topLevel;
@@ -349,20 +350,21 @@ bool RayGeometryCache::BuildTopLevel(PrepareState& state)
         return false;
     }
     m_preparation.DeclareAccelerationStructure(resname::RAY_TLAS, state.result.topLevel, AsDescription(false));
-    std::vector<RenderResourceAccess> topAccesses;
-    topAccesses.reserve(state.bottomNames.size() + 1);
-    topAccesses.push_back({std::string(resname::RAY_TLAS), Usage::Write, Purpose::AS_WRITE});
-    for (const auto& name : state.bottomNames) {
-        topAccesses.push_back({name, Usage::Read, Purpose::BUILD_INPUT});
-    }
-    m_preparation.AddRawPass("BuildRayTLAS", std::move(topAccesses), [&state](PassResources& inputs) {
+    // TLAS の構築のパスは、TLAS を書き、すべての BLAS を入力に読む。
+    const auto declareTopBuild = [&state](PassBuilder& builder) {
+        builder.Write(resname::RAY_TLAS, Purpose::AS_WRITE);
+        for (const auto bottom : state.bottomNames) {
+            builder.Read(bottom, Purpose::BUILD_INPUT);
+        }
+    };
+    m_preparation.AddRawPass("BuildRayTLAS", declareTopBuild, [&state](PassResources& inputs) {
         if (state.buildSucceeded) {
             state.buildSucceeded = state.device.rayTracing.BuildAccelerationStructure(
                 inputs.AccelerationStructure(resname::RAY_TLAS), state.resources);
         }
     });
     // ビュー graph の import は準備 graph の生存判定に伝わらないため出力を明示する。
-    m_preparation.SetOutputs({resname::RAY_TLAS});
+    m_preparation.SetOutputs(resname::RAY_TLAS);
     // 構築のグラフを今すぐ DIRECT キューで実行する。プロジェクトの照会用だけは、ビューの GPU 計測の区間で囲む。
     const bool measureGpu = state.use == RaySceneUse::PROJECT;
     const bool executed = state.device.runBuildGraph(m_preparation, measureGpu);

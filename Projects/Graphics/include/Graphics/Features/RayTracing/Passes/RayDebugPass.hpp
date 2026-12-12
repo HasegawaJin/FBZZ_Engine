@@ -69,13 +69,13 @@ public:
         const RenderViewLayout& layout; ///< ビューの解像度。
     };
 
-    RayDebugCopyPass(std::string outputName, ResourceHandle<ShaderTag> shader,
-        ResourceHandle<PipelineStateTag> state) : m_outputName(std::move(outputName)), m_shader(shader), m_state(state) {}
+    RayDebugCopyPass(GraphTargetId output, ResourceHandle<ShaderTag> shader,
+        ResourceHandle<PipelineStateTag> state) : m_output(output), m_shader(shader), m_state(state) {}
     std::string_view Name() const override { return "RayDebugCopy"; }
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder) const;
     FBZZ_GRAPHICS_API void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
 private:
-    std::string m_outputName;  ///< 出力するリソース名。
+    GraphTargetId m_output;  ///< 書き込む描画先 (ビューの LDR チェーンの終端)。
     ResourceHandle<ShaderTag> m_shader;  ///< 合成用シェーダー。
     ResourceHandle<PipelineStateTag> m_state;  ///< 合成用パイプライン状態。
 };

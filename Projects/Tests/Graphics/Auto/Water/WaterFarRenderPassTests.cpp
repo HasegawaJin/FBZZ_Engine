@@ -453,7 +453,7 @@ protected:
         renderer::RenderPassOutputs outputs;
         context.renderInputs = std::move(scene);
         context.frustumCullingEnabled = false;
-        context.resourceRegistry.BindTarget("HDR", m_output);
+        context.resourceRegistry.BindTarget(renderer::resname::HDR, m_output);
         renderer::ForwardOpaquePass opaquePass;
         renderer_test::ExecutePassOutsideGraph(opaquePass, context, outputs);
         renderer::ForwardTransparentPass transparentPass;
@@ -529,7 +529,7 @@ TEST_F(ForwardScratchPassTest, KeepsSnapshotAliveWhenSubmitReplacesTheSameContex
         renderer::RenderPassOutputs outputs;
         context.renderInputs = original;
         context.frustumCullingEnabled = false;
-        context.resourceRegistry.BindTarget("HDR", m_output);
+        context.resourceRegistry.BindTarget(renderer::resname::HDR, m_output);
         bool replaced = false;
         size_t observed = 0;
         m_backend.afterSubmit = [&] {
@@ -910,9 +910,9 @@ void ConfigureUnderwaterPassContext(renderer::ResourceManager& resources, render
     const auto hdr = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
     const auto shadow = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
     const auto raw = resources.RenderTargets().CreateComputeTexture(32, 32);
-    context.resourceRegistry.BindTarget("HDR", hdr);
-    context.resourceRegistry.BindTarget("ShadowMap", shadow);
-    context.resourceRegistry.BindTexture("VolumetricRaw", raw);
+    context.resourceRegistry.BindTarget(renderer::resname::HDR, hdr);
+    context.resourceRegistry.BindTarget(renderer::resname::SHADOW_MAP, shadow);
+    context.resourceRegistry.BindTexture(renderer::resname::VOLUMETRIC_RAW, raw);
     const auto atlas = resources.RenderTargets().Create(64, 64,
         renderer::RenderTargetDesc{1, renderer::Format::RGBA32F, false});
     const auto interfaceMask = resources.RenderTargets().Create(64, 64,
@@ -926,10 +926,10 @@ void ConfigureUnderwaterPassContext(renderer::ResourceManager& resources, render
     }
     context.viewResources->advancedGraphicsCB = resources.Buffers().CreateConstant(256);
     // 体積光の結果はグラフの一時資源でビューには無い。このテストはグラフを通さないので、論理名へ束縛する実体を自前で作る。
-    context.resourceRegistry.BindTexture("VolumetricResult", resources.RenderTargets().CreateComputeTexture(64, 64));
+    context.resourceRegistry.BindTexture(renderer::resname::VOLUMETRIC_RESULT, resources.RenderTargets().CreateComputeTexture(64, 64));
     context.viewResources->waterMedium.table = resources.Buffers().CreateStructured(mediumRows, 5, sizeof(math::Vector4));
-    context.resourceRegistry.BindTarget("WaterMediumAtlas", atlas);
-    context.resourceRegistry.BindTarget("WaterInterface", interfaceMask);
+    context.resourceRegistry.BindTarget(renderer::resname::WATER_MEDIUM_ATLAS, atlas);
+    context.resourceRegistry.BindTarget(renderer::resname::WATER_INTERFACE, interfaceMask);
     context.waterMediumPlanned = context.waterInterfacePlanned = true;
     context.width = context.height = 64;
     context.time = 3.0f;
@@ -955,8 +955,9 @@ void ExecuteUnderwaterComposite(renderer::ResourceManager& resources, renderer::
 {
     // 合成の出力先はパスの引数の論理名で渡し、登録簿へ束ねる。申告 (Setup) は実際のパスのものをそのまま使う。
     const auto compositeOutput = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
-    context.resourceRegistry.BindTarget("CompositeOutput", compositeOutput);
-    renderer::CompositePass compositePass{"CompositeOutput"};
+    constexpr renderer::GraphTargetId COMPOSITE_OUTPUT{"CompositeOutput"};
+    context.resourceRegistry.BindTarget(COMPOSITE_OUTPUT, compositeOutput);
+    renderer::CompositePass compositePass{COMPOSITE_OUTPUT};
     renderer::IRenderPass& pass = compositePass;
     renderer::PassBuilder builder;
     pass.Setup(builder, context);
@@ -1033,8 +1034,8 @@ TEST_F(WaterFarRenderPassTest, PersistentHorizonPlanKeepsFreshTimeAndSurvivesSam
     context.width = context.height = 64;
     context.frustumCullingEnabled = false;
     const auto hdr = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
-    context.resourceRegistry.BindTarget("HDR", hdr);
-    context.resourceRegistry.BindTarget("ShadowMap", hdr);
+    context.resourceRegistry.BindTarget(renderer::resname::HDR, hdr);
+    context.resourceRegistry.BindTarget(renderer::resname::SHADOW_MAP, hdr);
     renderer::WaterRenderPass concretePass;
     renderer::IRenderPass& pass = concretePass;
     renderer::PassBuilder builder;
@@ -1189,9 +1190,9 @@ TEST_F(WaterFarRenderPassTest, AuxiliaryPassesPinTheirWaterInputsAcrossSnapshotR
         context.frustumCullingEnabled = false;
         context.waterMediumPlanned = context.waterInterfacePlanned = context.selectionOutlineEnabled = true;
         const auto hdr = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
-        context.resourceRegistry.BindTarget("HDR", hdr);
-        context.resourceRegistry.BindTarget("WaterMediumAtlas", atlas.Handle());
-        context.resourceRegistry.BindTarget("WaterInterface", interfaceMask.Handle());
+        context.resourceRegistry.BindTarget(renderer::resname::HDR, hdr);
+        context.resourceRegistry.BindTarget(renderer::resname::WATER_MEDIUM_ATLAS, atlas.Handle());
+        context.resourceRegistry.BindTarget(renderer::resname::WATER_INTERFACE, interfaceMask.Handle());
         const std::weak_ptr<const renderer::RenderInputs> retired = scene;
         bool replaced = false;
         backend.afterSubmit = [&] {
@@ -1214,7 +1215,7 @@ TEST_F(WaterFarRenderPassTest, AuxiliaryPassesPinTheirWaterInputsAcrossSnapshotR
             static_cast<renderer::IRenderPass&>(interfacePass).Setup(builder, context);
         }
         if (mode == 2) {
-            builder.Read("WaterMediumAtlas");
+            builder.Read(renderer::resname::WATER_MEDIUM_ATLAS);
         }
         renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), "WaterSnapshotLifetime", context.outsideGraphBlackboard.get());
         context.passResources = &passResources;
@@ -2087,8 +2088,8 @@ TEST_F(WaterFarRenderPassTest, RiverHandoffUsesTheOceanOnlyWhenItsViewDrawsIt)
     context.width = context.height = 64;
     context.frustumCullingEnabled = false;
     const auto hdr = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
-    context.resourceRegistry.BindTarget("HDR", hdr);
-    context.resourceRegistry.BindTarget("ShadowMap", hdr);
+    context.resourceRegistry.BindTarget(renderer::resname::HDR, hdr);
+    context.resourceRegistry.BindTarget(renderer::resname::SHADOW_MAP, hdr);
     renderer::WaterRenderPass concretePass;
     renderer::IRenderPass& pass = concretePass;
     renderer::PassBuilder builder;
@@ -2147,8 +2148,8 @@ TEST_F(WaterFarRenderPassTest, OccludedRiverPatchesSkipSubmissionAndKeepDisplace
     context.width = context.height = 64;
     context.frustumCullingEnabled = false;
     const auto hdr = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
-    context.resourceRegistry.BindTarget("HDR", hdr);
-    context.resourceRegistry.BindTarget("ShadowMap", hdr);
+    context.resourceRegistry.BindTarget(renderer::resname::HDR, hdr);
+    context.resourceRegistry.BindTarget(renderer::resname::SHADOW_MAP, hdr);
     renderer::WaterRenderPass concretePass;
     renderer::IRenderPass& pass = concretePass;
     renderer::PassBuilder builder;
@@ -2221,8 +2222,8 @@ TEST_F(WaterFarRenderPassTest, AdaptiveOceanAndHorizonPatchesUseOcclusionAndReap
     context.width = context.height = 64;
     context.frustumCullingEnabled = false;
     const auto hdr = resources.RenderTargets().Create(64,64,renderer::CameraDepthTargetDesc(1));
-    context.resourceRegistry.BindTarget("HDR", hdr);
-    context.resourceRegistry.BindTarget("ShadowMap", hdr);
+    context.resourceRegistry.BindTarget(renderer::resname::HDR, hdr);
+    context.resourceRegistry.BindTarget(renderer::resname::SHADOW_MAP, hdr);
     renderer::WaterRenderPass concretePass;
     renderer::IRenderPass& pass = concretePass;
     renderer::PassBuilder builder;
@@ -2305,8 +2306,8 @@ TEST_F(WaterFarRenderPassTest, GpuCandidatesOutsideTheCpuViewDoNotIncreaseOcclus
     context.renderInputs = scene;
     context.width = context.height = 64;
     const auto hdr=resources.RenderTargets().Create(64,64,renderer::CameraDepthTargetDesc(1));
-    context.resourceRegistry.BindTarget("HDR", hdr);
-    context.resourceRegistry.BindTarget("ShadowMap", hdr);
+    context.resourceRegistry.BindTarget(renderer::resname::HDR, hdr);
+    context.resourceRegistry.BindTarget(renderer::resname::SHADOW_MAP, hdr);
     renderer::OcclusionCuller culler;
     context.occlusionCuller = &culler;
     context.occlusionCullingEnabled = true;
@@ -2372,8 +2373,8 @@ TEST_F(WaterFarRenderPassTest, RejectedWaterCullDrawKeepsTheOriginalDrawAndFollo
     context.renderInputs = scene;
     context.width = context.height = 64;
     const auto hdr = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
-    context.resourceRegistry.BindTarget("HDR", hdr);
-    context.resourceRegistry.BindTarget("ShadowMap", hdr);
+    context.resourceRegistry.BindTarget(renderer::resname::HDR, hdr);
+    context.resourceRegistry.BindTarget(renderer::resname::SHADOW_MAP, hdr);
     renderer::WaterRenderPass concretePass;
     renderer::IRenderPass& pass = concretePass;
     renderer::PassBuilder builder;
@@ -2448,8 +2449,8 @@ TEST_F(WaterFarRenderPassTest, CrestSprayReadsDepthAfterEveryStandardHorizonSurf
     context.width = context.height = 64;
     context.frustumCullingEnabled = false;
     const auto hdr = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
-    context.resourceRegistry.BindTarget("HDR", hdr);
-    context.resourceRegistry.BindTarget("ShadowMap", hdr);
+    context.resourceRegistry.BindTarget(renderer::resname::HDR, hdr);
+    context.resourceRegistry.BindTarget(renderer::resname::SHADOW_MAP, hdr);
     renderer::WaterRenderPass concretePass;
     renderer::IRenderPass& pass = concretePass;
     renderer::PassBuilder builder;
@@ -2545,8 +2546,8 @@ TEST_F(WaterFarRenderPassTest, AVisibleFarOceanIsSubmittedWhenTheFiniteWaterBody
     context.renderInputs = scene;
     context.width = context.height = 64;
     const auto hdr = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
-    context.resourceRegistry.BindTarget("HDR", hdr);
-    context.resourceRegistry.BindTarget("ShadowMap", hdr);
+    context.resourceRegistry.BindTarget(renderer::resname::HDR, hdr);
+    context.resourceRegistry.BindTarget(renderer::resname::SHADOW_MAP, hdr);
     renderer::WaterRenderPass concretePass;
     renderer::IRenderPass& pass = concretePass;
     renderer::PassBuilder builder;
@@ -2724,8 +2725,8 @@ TEST_F(WaterFarRenderPassTest, SplineClustersReduceDistantTrianglesAndMatchTheSe
     context.frustumCullingEnabled = false;
     context.selectionOutlineEnabled = true;
     const auto hdr = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
-    context.resourceRegistry.BindTarget("HDR", hdr);
-    context.resourceRegistry.BindTarget("ShadowMap", hdr);
+    context.resourceRegistry.BindTarget(renderer::resname::HDR, hdr);
+    context.resourceRegistry.BindTarget(renderer::resname::SHADOW_MAP, hdr);
     renderer::WaterRenderPass concretePass;
     renderer::IRenderPass& pass = concretePass;
     renderer::PassBuilder builder;
@@ -2781,7 +2782,7 @@ TEST_F(WaterFarRenderPassTest, CompositeInitializesAtmosphereOnlyForAtmosphericF
     skyRes.atmCB = resources.Buffers().CreateConstant(sizeof(renderer::AtmosphereCB));
     postProcessRes.compositeShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Color/Composite.hlsl");
     context.width = context.height = 64;
-    context.resourceRegistry.BindTarget("HDR",
+    context.resourceRegistry.BindTarget(renderer::resname::HDR,
         resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1)));
 
     // 固定色の霧では、用意された定数バッファを更新せず、描画にも渡さない。
@@ -2860,7 +2861,7 @@ TEST_F(WaterFarRenderPassTest, UnderwaterVolumeIsRecordedBeforeCompositeAndBound
     EXPECT_NE(composite.shaderPath.find("Composite.hlsl"), std::string::npos);
     ASSERT_TRUE(composite.hasPostproc);
     EXPECT_FLOAT_EQ(composite.postproc.underwaterLightReady, 1.0f);
-    EXPECT_EQ(composite.texture21, context.resourceRegistry.Texture("VolumetricResult"));
+    EXPECT_EQ(composite.texture21, context.resourceRegistry.Texture(renderer::resname::VOLUMETRIC_RESULT));
 }
 
 /// @brief Missing directional shadow does not stop optical local light dispatch.
@@ -2874,7 +2875,7 @@ TEST_F(WaterFarRenderPassTest, MissingDirectionalShadowDoesNotStopOpticalLocalLi
     settings.volumetricLight.enabled = true;
     settings.volumetricLight.intensity = 1.0f;
     ConfigureUnderwaterPassContext(resources, context, true, 1);
-    context.resourceRegistry.BindTarget("ShadowMap", {});
+    context.resourceRegistry.BindTarget(renderer::resname::SHADOW_MAP, {});
     ExecuteVolumetricLight(context);
     ASSERT_EQ(backend.dispatchSnapshots.size(), 2u);
     EXPECT_TRUE(backend.dispatchSnapshots[0].recorded);
@@ -2996,7 +2997,7 @@ TEST_F(WaterFarRenderPassTest, NumericOpticalMediumRunsFromADryCameraAndRequires
     ASSERT_EQ(backend.dispatchSnapshots.size(), 4u);
     ASSERT_EQ(backend.drawSnapshots.size(), 1u);
     EXPECT_NE(backend.drawSnapshots.front().shaderPath.find("CopyColor.hlsl"), std::string::npos);
-    EXPECT_EQ(backend.drawSnapshots.front().texture5, context.resourceRegistry.Texture("VolumetricResult"));
+    EXPECT_EQ(backend.drawSnapshots.front().texture5, context.resourceRegistry.Texture(renderer::resname::VOLUMETRIC_RESULT));
     const auto& air = backend.dispatchSnapshots[0];
     const auto& water = backend.dispatchSnapshots[2];
     ASSERT_TRUE(air.hasPostproc);
@@ -3068,7 +3069,7 @@ TEST_F(WaterFarRenderPassTest, DisabledOrFailedUnderwaterLightNeverPublishesTheP
         ASSERT_EQ(backend.drawSnapshots.size(), 1u);
         ASSERT_TRUE(backend.drawSnapshots.back().texture21.IsValid());
         EXPECT_FLOAT_EQ(backend.drawSnapshots.back().postproc.underwaterLightReady, 1.0f);
-        EXPECT_NE(resources.Get(context.resourceRegistry.Texture("VolumetricResult")), nullptr);
+        EXPECT_NE(resources.Get(context.resourceRegistry.Texture(renderer::resname::VOLUMETRIC_RESULT)), nullptr);
 
         backend.drawSnapshots.clear();
         backend.failDispatchIndex = 3;
@@ -3240,7 +3241,7 @@ TEST_F(WaterFarRenderPassTest, LegacyUnderwaterModeKeepsTheAirVolumetricHdrAddit
             return draw.shaderPath.find("CopyColor.hlsl") != std::string::npos;
         });
     ASSERT_NE(copy, backend.drawSnapshots.end());
-    EXPECT_EQ(copy->texture5, context.resourceRegistry.Texture("VolumetricResult"));
+    EXPECT_EQ(copy->texture5, context.resourceRegistry.Texture(renderer::resname::VOLUMETRIC_RESULT));
 
     ExecuteUnderwaterComposite(resources, context);
     const auto composite = std::find_if(backend.drawSnapshots.begin(), backend.drawSnapshots.end(),

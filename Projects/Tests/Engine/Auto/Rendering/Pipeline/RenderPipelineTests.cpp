@@ -190,32 +190,33 @@ TEST_F(RenderPassResourcesTest, RegistryPreservesTypedHandlesAndClearsAllKinds)
     const renderer::ResourceHandle<renderer::BufferTag> vertices{ 1, 2 };
     const renderer::ResourceHandle<renderer::StructuredBufferTag> table{ 3, 4 };
     const renderer::ResourceHandle<renderer::AccelerationStructureTag> tlas{ 5, 6 };
-    registry.BindBuffer("Vertices", vertices);
-    registry.BindStructuredBuffer("Table", table);
-    registry.BindAccelerationStructure("TLAS", tlas);
+    registry.BindBuffer(renderer::GraphBufferId{"Vertices"}, vertices);
+    registry.BindStructuredBuffer(renderer::GraphStructuredBufferId{"Table"}, table);
+    registry.BindAccelerationStructure(renderer::GraphAccelId{"TLAS"}, tlas);
 
-    EXPECT_EQ(registry.Buffer("Vertices"), vertices);
-    EXPECT_EQ(registry.StructuredBuffer("Table"), table);
-    EXPECT_EQ(registry.AccelerationStructure("TLAS"), tlas);
-    EXPECT_FALSE(registry.StructuredBuffer("Vertices").IsValid());
-    EXPECT_FALSE(registry.Buffer("Table").IsValid());
-    EXPECT_FALSE(registry.AccelerationStructure("Missing").IsValid());
+    EXPECT_EQ(registry.Buffer(renderer::GraphBufferId{"Vertices"}), vertices);
+    EXPECT_EQ(registry.StructuredBuffer(renderer::GraphStructuredBufferId{"Table"}), table);
+    EXPECT_EQ(registry.AccelerationStructure(renderer::GraphAccelId{"TLAS"}), tlas);
+    EXPECT_FALSE(registry.StructuredBuffer(renderer::GraphStructuredBufferId{"Vertices"}).IsValid());
+    EXPECT_FALSE(registry.Buffer(renderer::GraphBufferId{"Table"}).IsValid());
+    EXPECT_FALSE(registry.AccelerationStructure(renderer::GraphAccelId{"Missing"}).IsValid());
 
     registry.Clear();
-    EXPECT_FALSE(registry.Buffer("Vertices").IsValid());
-    EXPECT_FALSE(registry.StructuredBuffer("Table").IsValid());
-    EXPECT_FALSE(registry.AccelerationStructure("TLAS").IsValid());
+    EXPECT_FALSE(registry.Buffer(renderer::GraphBufferId{"Vertices"}).IsValid());
+    EXPECT_FALSE(registry.StructuredBuffer(renderer::GraphStructuredBufferId{"Table"}).IsValid());
+    EXPECT_FALSE(registry.AccelerationStructure(renderer::GraphAccelId{"TLAS"}).IsValid());
 }
 
 /// @brief Setup keeps dependency usage separate from GPU purpose.
 TEST_F(RenderPassResourcesTest, SetupKeepsDependencyUsageSeparateFromGpuPurpose)
 {
+    using Purpose = renderer::PassBuilder::Purpose;
     renderer::PassBuilder builder;
-    builder.Read("Vertices", renderer::RenderResourceAccessPurpose::BUILD_INPUT)
-           .Write("BLAS", renderer::RenderResourceAccessPurpose::AS_WRITE)
-           .Read("TLAS", renderer::RenderResourceAccessPurpose::TRACE_READ)
-           .Read("Table", renderer::RenderResourceAccessPurpose::SHADER_READ)
-           .ReadWrite("Scratch", renderer::RenderResourceAccessPurpose::UAV);
+    builder.Read(renderer::GraphBufferId{"Vertices"}, Purpose::BUILD_INPUT)
+           .Write(renderer::GraphAccelId{"BLAS"}, Purpose::AS_WRITE)
+           .Read(renderer::GraphAccelId{"TLAS"}, Purpose::TRACE_READ)
+           .Read(renderer::GraphStructuredBufferId{"Table"}, Purpose::SHADER_READ)
+           .ReadWrite(renderer::GraphTextureId{"Scratch"}, Purpose::UAV);
 
     std::vector<renderer::RenderResourceAccess> accesses;
     std::string autoTarget;
@@ -243,8 +244,8 @@ TEST_F(RenderPassResourcesTest, ReusedBuilderKeepsStorageButDropsOldDeclarations
     renderer::PassBuilder builder(std::move(accesses), std::move(autoTarget));
     EXPECT_TRUE(builder.Accesses().empty());
     EXPECT_TRUE(builder.AutoTarget().empty());
-    builder.Read("NewVertices", renderer::RenderResourceAccessPurpose::BUILD_INPUT)
-           .Write("NewOutput", renderer::RenderResourceAccessPurpose::UAV);
+    builder.Read(renderer::GraphBufferId{"NewVertices"}, renderer::PassBuilder::Purpose::BUILD_INPUT)
+           .Write(renderer::GraphTextureId{"NewOutput"}, renderer::PassBuilder::Purpose::UAV);
     builder.MoveOut(accesses, autoTarget);
 
     EXPECT_EQ(accesses.data(), storage);
@@ -266,9 +267,9 @@ TEST_F(RenderPassResourcesTest, ExecuteResolvesDeclaredBuffersAndAccelerationStr
     const renderer::ResourceHandle<renderer::BufferTag> vertices{ 1, 2 };
     const renderer::ResourceHandle<renderer::StructuredBufferTag> table{ 3, 4 };
     const renderer::ResourceHandle<renderer::AccelerationStructureTag> tlas{ 5, 6 };
-    registry.BindBuffer("Vertices", vertices);
-    registry.BindStructuredBuffer("Table", table);
-    registry.BindAccelerationStructure("TLAS", tlas);
+    registry.BindBuffer(renderer::GraphBufferId{"Vertices"}, vertices);
+    registry.BindStructuredBuffer(renderer::GraphStructuredBufferId{"Table"}, table);
+    registry.BindAccelerationStructure(renderer::GraphAccelId{"TLAS"}, tlas);
     const std::vector<renderer::RenderResourceAccess> accesses{
         { "Vertices", renderer::RenderResourceUsage::Read, renderer::RenderResourceAccessPurpose::SHADER_READ },
         { "Table", renderer::RenderResourceUsage::Read, renderer::RenderResourceAccessPurpose::SHADER_READ },
@@ -277,11 +278,11 @@ TEST_F(RenderPassResourcesTest, ExecuteResolvesDeclaredBuffersAndAccelerationStr
     renderer::RenderBlackboard board;
     renderer::PassResources resources(registry, accesses, "Trace", &board);
 
-    EXPECT_EQ(resources.Buffer("Vertices"), vertices);
-    EXPECT_EQ(resources.StructuredBuffer("Table"), table);
-    EXPECT_EQ(resources.AccelerationStructure("TLAS"), tlas);
-    EXPECT_TRUE(resources.IsDeclared("TLAS"));
-    EXPECT_FALSE(resources.IsDeclared("Missing"));
+    EXPECT_EQ(resources.Buffer(renderer::GraphBufferId{"Vertices"}), vertices);
+    EXPECT_EQ(resources.StructuredBuffer(renderer::GraphStructuredBufferId{"Table"}), table);
+    EXPECT_EQ(resources.AccelerationStructure(renderer::GraphAccelId{"TLAS"}), tlas);
+    EXPECT_TRUE(resources.IsDeclared(renderer::GraphAccelId{"TLAS"}));
+    EXPECT_FALSE(resources.IsDeclared(renderer::GraphAccelId{"Missing"}));
 }
 
 class RenderPipelineOverrideTest : public testkit::Fixture {};

@@ -10,18 +10,13 @@
 #include <Graphics/Frame/Passes/IRenderPass.hpp>
 #include <Graphics/Frame/Passes/RenderPassWith.hpp>
 #include <Graphics/Frame/View/RenderPassNames.hpp>
+#include <Graphics/Frame/RenderGraph/GraphResourceId.hpp>
 #include <cstdint>
 #include <string>
 
 namespace fbzz::renderer {
 
 struct RenderViewResources;
-
-/// @return 指定した TAA サンプル位相の履歴を登録・参照する論理名。
-[[nodiscard]] inline std::string TaaRawHistoryName(uint32_t phase)
-{
-    return "TaaRawHistory" + std::to_string(phase);
-}
 
 /// @brief モーションブラー — 速度 (なければ深度の再投影) の向きに画像を流し、動きをなめらかに見せる。
 /// @note 設定 (motionBlur.enabled) が無効なときは、登録する側がグラフへ載せない。Plan を持たず毎フレーム Setup が呼ばれる。
@@ -74,14 +69,15 @@ public:
         const RenderViewResources& view; ///< ビュー専用のモーションブラー・体積光・霧・水の媒質の資源。
     };
 
-    explicit CompositePass(std::string_view output) : m_output(output) {}
+    /// @param[in] output 合成後のカラーを書く描画先 (LDR の中継か、チェーンの出力)。
+    explicit CompositePass(GraphTargetId output) : m_output(output) {}
 
     std::string_view Name() const override { return passname::COMPOSITE; }
     void Setup(PassBuilder& builder, const Inputs& in) const;
     void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
 
 private:
-    std::string m_output; ///< 合成後のカラーを書き込む描画ターゲットの論理名。
+    GraphTargetId m_output; ///< 合成後のカラーを書き込む描画先。
 };
 FBZZ_DECLARE_PASS_WITH(CompositePass, FBZZ_GRAPHICS_API);
 
@@ -153,10 +149,10 @@ public:
         const PostProcessResources& postProcessResources; ///< FXAA のシェーダーとポストプロセス定数バッファ。
     };
 
-    /// @param[in] input チェーンで一つ前の描画結果の論理名。
-    /// @param[in] output チェーン終端の論理名。
+    /// @param[in] input チェーンで一つ前の描画結果。
+    /// @param[in] output チェーン終端。
     /// @param[in] filter 終端へ転写する際に使う画素フィルター。
-    PostProcessOutputPass(std::string_view input, std::string_view output, Filter filter)
+    PostProcessOutputPass(GraphTargetId input, GraphTargetId output, Filter filter)
         : m_input(input), m_output(output), m_filter(filter) {}
 
     std::string_view Name() const override { return m_filter == Filter::FXAA ? "FXAA" : "TAA_Blit"; }
@@ -164,8 +160,8 @@ public:
     void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
 
 private:
-    std::string m_input; ///< 読み取る最新 LDR の論理名。
-    std::string m_output; ///< 書き込み先の論理名。
+    GraphTargetId m_input; ///< 読み取る最新 LDR。
+    GraphTargetId m_output; ///< 書き込み先。
     Filter m_filter; ///< 転写に使うフィルター。
 };
 FBZZ_DECLARE_PASS_WITH(PostProcessOutputPass, FBZZ_GRAPHICS_API);
@@ -210,8 +206,8 @@ public:
 
     /// @brief チェーンの中での位置 (どこから読み、どこへ書くか)。
     struct Link {
-        std::string_view input; ///< 読む色の論理名 (直前の効果の出力か LDR)。
-        std::string_view output; ///< 書く色の論理名 (作業用の CustomPostProcess0/1 か、チェーンの出力)。
+        GraphTargetId input; ///< 読む色 (直前の効果の出力か LDR)。
+        GraphTargetId output; ///< 書く色 (作業用の CustomPostProcess0/1 か、チェーンの出力)。
         uint32_t outputSlot; ///< 作業用の番号 (0・1)。作業用の数以上ならチェーンの出力先 (chainOutputRT) へ書く。
     };
 
@@ -229,8 +225,8 @@ public:
 private:
     std::string m_name; ///< パス名。
     uint32_t m_effectIndex; ///< 描く効果の添字。
-    std::string m_input; ///< 読む色の論理名。
-    std::string m_output; ///< 書く色の論理名。
+    GraphTargetId m_input; ///< 読む色。
+    GraphTargetId m_output; ///< 書く色。
     uint32_t m_outputSlot; ///< 作業用の番号。作業用の数以上ならチェーンの出力先。
 };
 FBZZ_DECLARE_PASS_WITH(CustomPostProcessPass, FBZZ_GRAPHICS_API);
@@ -251,17 +247,17 @@ public:
         const OutlineMaskResources& outline; ///< 輪郭のシェーダーと定数バッファ。
     };
 
-    /// @param[in] input チェーンで一つ前の描画結果の論理名 (LDR かカスタム効果の出力)。
-    /// @param[in] output 輪郭を合成した色を書く論理名。FXAA が続くなら中継 (Outline)、続かなければチェーンの出力。
-    SelectionOutlinePass(std::string_view input, std::string_view output) : m_input(input), m_output(output) {}
+    /// @param[in] input チェーンで一つ前の描画結果 (LDR かカスタム効果の出力)。
+    /// @param[in] output 輪郭を合成した色を書く描画先。FXAA が続くなら中継 (Outline)、続かなければチェーンの出力。
+    SelectionOutlinePass(GraphTargetId input, GraphTargetId output) : m_input(input), m_output(output) {}
 
     std::string_view Name() const override { return "SelectionOutline"; }
     void Setup(PassBuilder& builder) const;
     void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
 
 private:
-    std::string m_input; ///< 読む色の論理名。
-    std::string m_output; ///< 書く色の論理名。
+    GraphTargetId m_input; ///< 読む色。
+    GraphTargetId m_output; ///< 書く色。
 };
 FBZZ_DECLARE_PASS_WITH(SelectionOutlinePass, FBZZ_GRAPHICS_API);
 

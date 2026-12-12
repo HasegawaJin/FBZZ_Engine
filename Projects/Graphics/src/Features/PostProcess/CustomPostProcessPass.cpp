@@ -171,8 +171,8 @@ void BindMaterial(DrawCall& dc, const ResolvedCustomPass& input, ResourceManager
 
 /// @brief カスタム効果 1 つぶんのパスが、何を読み何を書くか。
 struct CustomColorAccess {
-    std::string_view input; ///< 読む色の資源名。
-    std::string_view output; ///< 書く色の資源名。
+    GraphTargetId input; ///< 読む色。
+    GraphTargetId output; ///< 書く色。
     bool readsObjectMask = false; ///< 物体マスクを読むか。
     bool readsVelocity = false; ///< 速度の更新済み印を読むか。
     bool chainsPostProcessInput = false; ///< LDR の鎖 (後段の入力) に繋ぐか。
@@ -214,7 +214,7 @@ void DeclareCustomColorAccess(PassBuilder& builder, const CustomColorAccess& acc
 
 void CustomPostProcessPass::Setup(PassBuilder& builder, const Inputs& in) const
 {
-    // LDR の効果は、直前の結果を読み、物体マスク (描くビューだけ)・速度・宣言した深度を読む。作業用ターゲットは鎖の入出力として名前で申告済み。
+    // LDR の効果は、直前の結果を読み、物体マスク (描くビューだけ)・速度・宣言した深度を読む。作業用ターゲットは鎖の入出力として ID で申告済み。
     const auto& effects = in.postProcess.customEffects;
     const bool readsSceneDepth = m_effectIndex < effects.size()
         && (effects[m_effectIndex].inputs & CUSTOM_PASS_INPUT_SCENE_DEPTH) != 0u;

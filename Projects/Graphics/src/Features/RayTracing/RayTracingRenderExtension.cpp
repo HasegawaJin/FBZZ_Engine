@@ -109,7 +109,7 @@ public:
     }
 
     void AddPresentationDiagnostics(RenderPipeline& pipeline, RenderViewInputs& context, RenderViewResources& view,
-        CommonRenderResources& shared, std::string_view source) override
+        CommonRenderResources& shared, GraphTargetId source) override
     {
         if (m_build.debugReady) {
             BuildRayDebugPipeline(pipeline, view, shared, context.resources, source);

@@ -179,7 +179,7 @@ TEST_F(GeometryPipelineTest, RegistrationPreservesTheExistingPassOrderForEveryPa
             pipeline.BeginBuild();
             renderer::BuildGeometryPreparation(pipeline, clustered);
             renderer::BuildGeometryPipeline(pipeline, OpaqueRenderPlan{ path });
-            pipeline.AddRawPass("AfterOpaque", {}, {}, []() {});
+            pipeline.AddRawPass("AfterOpaque", {}, []() {});
             renderer::BuildGeometryTransparency(pipeline, OpaqueRenderPlan{ path });
             renderer::BuildWaterComposition(pipeline);
 
@@ -207,7 +207,7 @@ TEST_F(GeometryPipelineTest, HybridScreenFirstFreezesBaselineBeforeTracingAndRes
 {
     renderer::RenderPipeline pipeline;
     renderer::BuildGeometryPipeline(pipeline, { OpaqueRenderPath::DEFERRED }, [&]() {
-        pipeline.AddRawPass("RayReflection", {}, {}, []() {});
+        pipeline.AddRawPass("RayReflection", {}, []() {});
     }, true);
     const std::vector<std::string> expected{
         "DepthPrePass", "BuildOcclusionHiZ", "CullOccludedMeshes",

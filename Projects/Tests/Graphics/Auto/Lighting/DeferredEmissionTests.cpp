@@ -54,6 +54,7 @@
 #include <vector>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Features/Geometry/DeferredResources.hpp>
+#include <Graphics/Frame/Resources/ResourceNames.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -199,8 +200,8 @@ TEST_F(DeferredEmissionTest, StencilVolumeMovesAcrossReceiverWhenPointLightMoves
     context.renderInputs = scene;
     context.width = context.height = EXTENT;
     context.Lighting().stencilLightRange = 10;
-    context.resourceRegistry.BindTarget("HDR", hdr);
-    context.resourceRegistry.BindTarget("GBuffer", gbuffer);
+    context.resourceRegistry.BindTarget(renderer::resname::HDR, hdr);
+    context.resourceRegistry.BindTarget(renderer::resname::GBUFFER, gbuffer);
 
     // 左右に同じ距離だけ動かし、同じフレームの明部と影部を HDR の画素値で比較する。
     float clearAtShadow = 0.0f;
@@ -325,7 +326,7 @@ TEST_F(DeferredEmissionTest, ForwardOnlyBackgroundIsCompositedBeforeTransparentF
         context.width = context.height = extent;
         context.isDeferred = true;
         context.frustumCullingEnabled = false;
-        context.resourceRegistry.BindTarget("HDR", hdr);
+        context.resourceRegistry.BindTarget(renderer::resname::HDR, hdr);
         for (bool deferred : {false, true}) {
         context.isDeferred = deferred;
         for (bool skinnedAlpha : {false, true}) {
@@ -457,9 +458,9 @@ TEST_F(DeferredEmissionTest, WaterParticleOutputGainKeepsLightingAndEmissionInde
         context.viewResources = &viewRes;
         renderer::RenderPassOutputs outputs;
         context.width = context.height = extent;
-        context.resourceRegistry.BindTarget("HDR", hdr);
-        context.resourceRegistry.BindTarget("DecalDepth", depth);
-        context.resourceRegistry.BindTarget("ShadowMap", depth);
+        context.resourceRegistry.BindTarget(renderer::resname::HDR, hdr);
+        context.resourceRegistry.BindTarget(renderer::resname::DECAL_DEPTH, depth);
+        context.resourceRegistry.BindTarget(renderer::resname::SHADOW_MAP, depth);
 
         const auto render = [&](float intensity, float gain, bool sixWayMaps,
                                 renderer::ParticleBlendMode blend, math::Vector4 emission = {}) {
@@ -1435,9 +1436,9 @@ TEST_F(DeferredEmissionTest, RejectsStaleSsrReceiptBeforePublishingAnOldResult)
         context.width = context.height = 1;
         context.viewResources = &view;
         context.externalReflectionResolvePlanned = context.ssrPassPlanned = true;
-        context.resourceRegistry.BindTarget("GBuffer", gbuffer);
-        context.resourceRegistry.BindTarget("HDR", hdr);
-        context.resourceRegistry.BindTexture("SSRResult", ssrResult);
+        context.resourceRegistry.BindTarget(renderer::resname::GBUFFER, gbuffer);
+        context.resourceRegistry.BindTarget(renderer::resname::HDR, hdr);
+        context.resourceRegistry.BindTexture(renderer::resname::SSR_RESULT, ssrResult);
         renderer::SSRPass ssrPass;
         renderer::IRenderPass& pass = ssrPass;
         renderer::PassBuilder builder;
@@ -1449,11 +1450,11 @@ TEST_F(DeferredEmissionTest, RejectsStaleSsrReceiptBeforePublishingAnOldResult)
         context.Res().Blackboard(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED) = true;
         fbzz::renderer_test::ExecutePassOutsideGraph(pass, context, ssrOutputs);
         EXPECT_FALSE(context.Res().Blackboard(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED));
-        context.resourceRegistry.BindTarget("HDR", {});
+        context.resourceRegistry.BindTarget(renderer::resname::HDR, {});
         context.Res().Blackboard(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED) = true;
         fbzz::renderer_test::ExecutePassOutsideGraph(pass, context, ssrOutputs);
         EXPECT_FALSE(context.Res().Blackboard(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED));
-        context.resourceRegistry.BindTarget("HDR", hdr);
+        context.resourceRegistry.BindTarget(renderer::resname::HDR, hdr);
         resources.Release(commonRes.frameCB);
         context.Res().Blackboard(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED) = true;
         fbzz::renderer_test::ExecutePassOutsideGraph(pass, context, ssrOutputs);

@@ -663,24 +663,25 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
             bufferDescription.byteSize = sizeof(vertices);
             bufferDescription.stride = sizeof(math::Vector3);
             bufferDescription.external = true;
-            typedPipeline.DeclareBuffer("Vertices", vertexBuffer, bufferDescription);
+            typedPipeline.DeclareBuffer(renderer::GraphBufferId{"Vertices"}, vertexBuffer, bufferDescription);
             auto tableDescription = bufferDescription;
             tableDescription.byteSize = sizeof(table);
             tableDescription.stride = sizeof(math::Vector4);
-            typedPipeline.DeclareStructuredBuffer("GpuTable", gpuTable, tableDescription);
+            typedPipeline.DeclareStructuredBuffer(renderer::GraphStructuredBufferId{"GpuTable"}, gpuTable, tableDescription);
             renderer::RenderGraphResourceDesc accelerationDescription;
             accelerationDescription.external = true;
-            typedPipeline.DeclareAccelerationStructure("TLAS", topLevel, accelerationDescription);
+            typedPipeline.DeclareAccelerationStructure(renderer::GraphAccelId{"TLAS"}, topLevel, accelerationDescription);
             bool typedPassRan = false;
-            typedPipeline.AddRawPass("InspectTypedResources", std::vector<renderer::RenderResourceAccess>{
-                {"Vertices", renderer::RenderResourceUsage::Read, renderer::RenderResourceAccessPurpose::BUILD_INPUT},
-                {"GpuTable", renderer::RenderResourceUsage::Read, renderer::RenderResourceAccessPurpose::SHADER_READ},
-                {"TLAS", renderer::RenderResourceUsage::Read, renderer::RenderResourceAccessPurpose::TRACE_READ}
+            typedPipeline.AddRawPass("InspectTypedResources", [](renderer::PassBuilder& builder) {
+                using Purpose = renderer::PassBuilder::Purpose;
+                builder.Read(renderer::GraphBufferId{"Vertices"}, Purpose::BUILD_INPUT)
+                    .Read(renderer::GraphStructuredBufferId{"GpuTable"}, Purpose::SHADER_READ)
+                    .Read(renderer::GraphAccelId{"TLAS"}, Purpose::TRACE_READ);
             }, [&](renderer::PassResources& passResources) {
                 typedPassRan = true;
-                EXPECT_EQ(passResources.Buffer("Vertices"), vertexBuffer);
-                EXPECT_EQ(passResources.StructuredBuffer("GpuTable"), gpuTable);
-                EXPECT_EQ(passResources.AccelerationStructure("TLAS"), topLevel);
+                EXPECT_EQ(passResources.Buffer(renderer::GraphBufferId{"Vertices"}), vertexBuffer);
+                EXPECT_EQ(passResources.StructuredBuffer(renderer::GraphStructuredBufferId{"GpuTable"}), gpuTable);
+                EXPECT_EQ(passResources.AccelerationStructure(renderer::GraphAccelId{"TLAS"}), topLevel);
             }, false);
 
             // このパスは GPU work を記録せず登録の経路だけを確認する。AS build / trace は RayTracingTests が担う。
@@ -690,9 +691,9 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
             device.SetRenderTarget({}, resources);
             device.EndFrame();
             EXPECT_TRUE(typedPassSucceeded && typedPassRan);
-            EXPECT_EQ(context.resourceRegistry.Buffer("Vertices"), vertexBuffer);
-            EXPECT_EQ(context.resourceRegistry.StructuredBuffer("GpuTable"), gpuTable);
-            EXPECT_EQ(context.resourceRegistry.AccelerationStructure("TLAS"), topLevel);
+            EXPECT_EQ(context.resourceRegistry.Buffer(renderer::GraphBufferId{"Vertices"}), vertexBuffer);
+            EXPECT_EQ(context.resourceRegistry.StructuredBuffer(renderer::GraphStructuredBufferId{"GpuTable"}), gpuTable);
+            EXPECT_EQ(context.resourceRegistry.AccelerationStructure(renderer::GraphAccelId{"TLAS"}), topLevel);
             const auto& lifetimes = typedPipeline.LastReport().lifetimes;
             const auto declaredVertices = std::find_if(lifetimes.begin(), lifetimes.end(),
                 [](const renderer::RenderGraphResourceLifetime& lifetime) { return lifetime.name == "Vertices"; });
@@ -711,7 +712,7 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
         extensions.setup = [&]() { stages.push_back("setup"); };
         extensions.userPasses = [&](renderer::UserRenderPassInjectionPoint) { stages.push_back("user"); };
         extensions.depthDebug = [&]() { stages.push_back("depth"); };
-        extensions.overlayDebug = [&](const char*) { stages.push_back("overlay"); };
+        extensions.overlayDebug = [&](renderer::GraphTargetId) { stages.push_back("overlay"); };
         extensions.ui = [&]() { stages.push_back("ui"); };
         if (capabilities.inlineRayQuery) {
             auto pathScene = std::make_shared<renderer::RenderInputs>();

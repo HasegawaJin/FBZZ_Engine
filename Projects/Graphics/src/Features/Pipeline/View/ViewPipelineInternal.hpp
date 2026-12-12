@@ -13,7 +13,7 @@ namespace fbzz::renderer::view_pipeline_detail {
 
 /// @brief AddPostProcessPasses が、ポストプロセスの連なりの出力先と TAA の履歴の状態を受け取るための束。
 struct PostProcessChainTarget {
-    std::string_view output; ///< ポストプロセスの最終出力の資源名。
+    GraphTargetId output; ///< ポストプロセスの最終出力 (Output か UpscaleSrc)。
     bool phaseHistoryRegistered = false; ///< TAA の位相履歴の資源を、すでに登録したか。
 };
 

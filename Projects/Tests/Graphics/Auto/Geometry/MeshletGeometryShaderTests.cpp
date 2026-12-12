@@ -61,6 +61,7 @@
 #include <vector>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
+#include <Graphics/Frame/Resources/ResourceNames.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -565,7 +566,7 @@ protected:
         resources.Update(resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB, &shadowConstants, sizeof(shadowConstants));
         resources.Update(resources.Lifetime().AcquireOwnedSystem<r::CommonRenderResources>().lightCB, &light, sizeof(light));
         if (!shadowView) {
-            ctx.resourceRegistry.BindTarget("GBuffer", target);
+            ctx.resourceRegistry.BindTarget(renderer::resname::GBUFFER, target);
             r::TerrainGBufferPass concretePass;
             r::IRenderPass& pass = concretePass;
             r::PassBuilder builder;
@@ -578,7 +579,7 @@ protected:
             pass.Execute(access, ctx, ctxOutputs);
             ctx.passResources = nullptr;
         } else if (shadowView->m_projection == r::ProjectionMode::Orthographic) {
-            ctx.resourceRegistry.BindTarget("ShadowMap", target);
+            ctx.resourceRegistry.BindTarget(renderer::resname::SHADOW_MAP, target);
             ctx.Lighting().shadowStrength = 1.0f;
             ctx.Lighting().shadowCascadeCount = 1;
             auto& cascade = ctx.Lighting().shadowCascades[0];
@@ -590,8 +591,8 @@ protected:
             r::ShadowPass shadowPass;
             renderer_test::ExecutePassOutsideGraph(shadowPass, ctx, ctxOutputs);
         } else {
-            ctx.resourceRegistry.BindTarget("ShadowMap", m_shadowDepthOnly);
-            ctx.resourceRegistry.BindTarget("PunctualShadowMap", target);
+            ctx.resourceRegistry.BindTarget(renderer::resname::SHADOW_MAP, m_shadowDepthOnly);
+            ctx.resourceRegistry.BindTarget(renderer::resname::PUNCTUAL_SHADOW_MAP, target);
             ctx.Lighting().shadowStrength = 0.0f;
             ctx.Lighting().punctualShadowViewCount = 1;
             auto& view = ctx.Lighting().punctualShadowViews[0];
@@ -1471,12 +1472,12 @@ TEST_F(MeshletGeometryShaderTest, PunctualStaticCachePreservesDepthWithMovingCas
         view.frustum = math::Frustum::FromViewProjection(view.viewProjection);
         view.viewportSize = EXTENT;
         view.cacheStaticDepth = useCache;
-        ctx.resourceRegistry.BindTarget("ShadowMap", m_shadowDepthOnly);
-        ctx.resourceRegistry.BindTarget("PunctualShadowMap", m_shadow);
+        ctx.resourceRegistry.BindTarget(renderer::resname::SHADOW_MAP, m_shadowDepthOnly);
+        ctx.resourceRegistry.BindTarget(renderer::resname::PUNCTUAL_SHADOW_MAP, m_shadow);
         if (useCache) {
             cache.atlas = cacheAtlas;
             ctx.staticPunctualShadowCache = cache;
-            ctx.resourceRegistry.BindTarget("StaticPunctualShadowMap", cacheAtlas);
+            ctx.resourceRegistry.BindTarget(renderer::resname::STATIC_PUNCTUAL_SHADOW_MAP, cacheAtlas);
         }
         r::SeedStaticShadowKeys(ctx, ctxOutputs);
         Begin();
@@ -1546,10 +1547,10 @@ TEST_F(MeshletGeometryShaderTest, StaticCascadeCacheRestoresDepthAndDrawsMovedCa
         ctx.Lighting().shadowStrength = 1.0f;
         ctx.Lighting().shadowCascadeCount = shadows.count;
         for (int index = 0; index < shadows.count; ++index) ctx.Lighting().shadowCascades[index] = shadows.cascades[index];
-        ctx.resourceRegistry.BindTarget("ShadowMap", target);
+        ctx.resourceRegistry.BindTarget(renderer::resname::SHADOW_MAP, target);
         if (useCache) {
             ctx.staticShadowCache = cache;
-            ctx.resourceRegistry.BindTarget("StaticShadowMap", staticAtlas);
+            ctx.resourceRegistry.BindTarget(renderer::resname::STATIC_SHADOW_MAP, staticAtlas);
         }
         r::SeedStaticShadowKeys(ctx, ctxOutputs);
         Begin();
@@ -1684,7 +1685,7 @@ TEST_F(MeshletGeometryShaderTest, DirectionalShadowBakeRestoresStaticTerrainAndK
         ctx.Lighting().shadowCascadeCount = prepared.count;
         ctx.directionalShadowBake = baked;
         for (int index = 0; index < prepared.count; ++index) ctx.Lighting().shadowCascades[index] = prepared.cascades[index];
-        ctx.resourceRegistry.BindTarget("ShadowMap", target);
+        ctx.resourceRegistry.BindTarget(renderer::resname::SHADOW_MAP, target);
 
         const bool wasEnabled = profiler::Profiler::IsEnabled();
         const auto priorFilter = profiler::Profiler::GetRequestedCaptureFilter();

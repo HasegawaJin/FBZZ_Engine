@@ -432,13 +432,13 @@ void DeclareReflectionResults(RenderPipeline& pipeline, const RayReflectionViewR
         pipeline.DeclareTexture(resname::RAY_REFLECTION_HALF_RAW, state.halfRaw, halfTexture);
     }
     const uint64_t count = static_cast<uint64_t>(state.width) * state.height;
-    DeclareImportedRecords(pipeline, resname::RAY_REFLECTION_SURFACE,
+    DeclareImportedRecords(pipeline, resname::RAY_REFLECTION_SURFACE.Current(),
         reconstruction.surfaces[reconstruction.surfaceReadIndex ^ 1u], count, sizeof(RayReflectionSurface));
-    DeclareImportedRecords(pipeline, resname::RAY_REFLECTION_SURFACE_PREVIOUS,
+    DeclareImportedRecords(pipeline, resname::RAY_REFLECTION_SURFACE.Previous(),
         reconstruction.surfaces[reconstruction.surfaceReadIndex], count, sizeof(RayReflectionSurface));
-    DeclareImportedRecords(pipeline, resname::RAY_REFLECTION_HISTORY,
+    DeclareImportedRecords(pipeline, resname::RAY_REFLECTION_HISTORY.Current(),
         reconstruction.histories[reconstruction.surfaceReadIndex ^ 1u], count, sizeof(RayReflectionHistoryRecord));
-    DeclareImportedRecords(pipeline, resname::RAY_REFLECTION_HISTORY_PREVIOUS,
+    DeclareImportedRecords(pipeline, resname::RAY_REFLECTION_HISTORY.Previous(),
         reconstruction.histories[reconstruction.surfaceReadIndex], count, sizeof(RayReflectionHistoryRecord));
 }
 
@@ -452,24 +452,24 @@ void DeclareReflectionLightingTextures(RenderPipeline& pipeline, const RayViewPa
 {
     const auto& environment = parts.environment;
     const auto imported = MakeImportedDesc();
-    const auto declareLightingTexture = [&](std::string_view name, ResourceHandle<TextureTag> handle) {
+    const auto declareLightingTexture = [&](GraphTextureId id, ResourceHandle<TextureTag> handle) {
         auto description = imported;
         if (const auto* source = parts.core.Resources().Get(handle)) {
             description.width = source->GetWidth();
             description.height = source->GetHeight();
         }
-        pipeline.DeclareTexture(std::string(name), handle, description);
+        pipeline.DeclareTexture(id, handle, description);
     };
     declareLightingTexture(resname::RAY_REFLECTION_IRRADIANCE, environment.iblIrradiance);
     declareLightingTexture(resname::RAY_REFLECTION_PREFILTER, environment.iblPrefilter);
     declareLightingTexture(resname::RAY_REFLECTION_BRDF_LUT, parts.core.Owner<SkyResources>().iblBrdfLut);
     for (size_t slot = 0; slot < 2; ++slot) {
-        declareLightingTexture(IndexedResourceName(resname::RAY_REFLECTION_LIGHT_PROBE_PREFIX, slot),
+        declareLightingTexture(resname::RAY_REFLECTION_LIGHT_PROBES.At(slot),
             state.diffuseIndirectEnabled && view.advancedGraphicsSnapshot.probeVolumes[slot].intensity > 0
                 ? environment.lightProbeSH[slot] : ResourceHandle<TextureTag>{});
     }
     for (size_t slot = 0; slot < 2; ++slot) {
-        declareLightingTexture(IndexedResourceName(resname::RAY_REFLECTION_PROBE_VISIBILITY_PREFIX, slot),
+        declareLightingTexture(resname::RAY_REFLECTION_PROBE_VISIBILITY.At(slot),
             state.diffuseIndirectEnabled && view.advancedGraphicsSnapshot.probeVolumes[slot].intensity > 0
                 ? environment.lightProbeVisibility[slot] : ResourceHandle<TextureTag>{});
     }
@@ -492,7 +492,7 @@ void DeclareReflectionSceneResources(RenderPipeline& pipeline, ResourceManager& 
         return;
     }
     DeclareRaySceneBuffers(pipeline, resources, state.gpu, {resname::RAY_SCENE_TLAS, resname::RAY_HIT_RECORDS,
-        resname::RAY_SURFACE_MATERIALS, resname::RAY_READ_BUFFER_PREFIX});
+        resname::RAY_SURFACE_MATERIALS, resname::RAY_READ_BUFFERS});
     for (size_t i = 0; i < state.gpu.readTextures.size(); ++i) {
         RenderGraphResourceDesc materialTexture = externalTexture;
         materialTexture.width = materialTexture.height = 0;
@@ -501,7 +501,7 @@ void DeclareReflectionSceneResources(RenderPipeline& pipeline, ResourceManager& 
             materialTexture.width = source->GetWidth();
             materialTexture.height = source->GetHeight();
         }
-        pipeline.DeclareTexture(IndexedResourceName(resname::RAY_READ_TEXTURE_PREFIX, i), state.gpu.readTextures[i], materialTexture);
+        pipeline.DeclareTexture(resname::RAY_READ_TEXTURES.At(i), state.gpu.readTextures[i], materialTexture);
     }
 }
 

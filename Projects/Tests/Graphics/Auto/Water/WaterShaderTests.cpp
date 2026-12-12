@@ -63,6 +63,7 @@
 #include <vector>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
+#include <Graphics/Frame/Resources/ResourceNames.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -646,8 +647,8 @@ protected:
         context.outputWidth = context.outputHeight = EXTENT;
         context.frustumCullingEnabled = false;
         context.occlusionCullingEnabled = false;
-        context.resourceRegistry.BindTarget("HDR", m_selectionTarget);
-        context.resourceRegistry.BindTarget("ShadowMap", m_depthTarget);
+        context.resourceRegistry.BindTarget(renderer::resname::HDR, m_selectionTarget);
+        context.resourceRegistry.BindTarget(renderer::resname::SHADOW_MAP, m_depthTarget);
         renderer::WaterRenderPass pass;
         constexpr uint32_t WARMUP_FRAMES = 10;
         constexpr uint32_t MEASURED_FRAMES = 40;
@@ -1064,7 +1065,7 @@ protected:
         resources.Lifetime().AdvanceFrame();
         device.BeginFrame();
         if (exclusions && renderer::PrepareWaterMediumResources(renderer::ViewCore{context}, context, context, viewTargets)) {
-            context.resourceRegistry.BindTarget("WaterMediumAtlas", viewTargets.waterMediumAtlasRT);
+            context.resourceRegistry.BindTarget(renderer::resname::WATER_MEDIUM_ATLAS, viewTargets.waterMediumAtlasRT);
             renderer::WaterMediumAtlasPass atlasPass;
             auto passResources = context.Res();
             atlasPass.Execute(passResources, context, outputs);
@@ -1185,9 +1186,9 @@ protected:
         EXPECT_TRUE(prepared);
         MediumAtlasCapture capture;
         if (prepared) {
-            context.resourceRegistry.BindTarget("WaterMediumAtlas", viewTargets.waterMediumAtlasRT);
-            context.resourceRegistry.BindTarget("WaterInterface", viewTargets.waterInterfaceRT);
-            context.resourceRegistry.BindTarget("HDR", m_depthTarget);
+            context.resourceRegistry.BindTarget(renderer::resname::WATER_MEDIUM_ATLAS, viewTargets.waterMediumAtlasRT);
+            context.resourceRegistry.BindTarget(renderer::resname::WATER_INTERFACE, viewTargets.waterInterfaceRT);
+            context.resourceRegistry.BindTarget(renderer::resname::HDR, m_depthTarget);
             capture.tileResolution = viewTargets.waterMedium.tileResolution;
             capture.bodyCount = viewTargets.waterMedium.bodyCount;
             renderer::WaterMediumAtlasPass pass;

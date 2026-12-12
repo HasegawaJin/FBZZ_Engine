@@ -41,17 +41,13 @@ std::array<int, MAX_PASSES> g_isEnabledCalls{}; ///< パスごとの IsEnabled �
 std::array<int, MAX_PASSES> g_setupCalls{}; ///< パスごとの Setup が呼ばれた回数。
 std::array<int, MAX_PASSES> g_runCalls{}; ///< パスごとの Run が呼ばれた回数。
 
-/// @brief 番号 n のパスが書く資源の名前。申告の文字列の長さが実物に近くなるよう、小さい文字列の上限を超える長さにする。
-const std::string& ResourceName(int n)
+/// @brief 番号 n のパスが書く資源の並び。申告の文字列の長さが実物に近くなるよう、小さい文字列の上限を超える長さにする。
+constexpr r::GraphResourceSeries<r::TextureTag> PLAN_SKIP_RESOURCES{"PlanSkipTestResource_"};
+
+/// @brief 番号 n のパスが書く資源。
+r::GraphTextureId TestResource(int n)
 {
-    static const auto names = [] {
-        std::array<std::string, MAX_PASSES> result;
-        for (int i = 0; i < MAX_PASSES; ++i) {
-            result[static_cast<size_t>(i)] = "PlanSkipTestResource_" + std::to_string(i);
-        }
-        return result;
-    }();
-    return names[static_cast<size_t>(n)];
+    return PLAN_SKIP_RESOURCES.At(static_cast<size_t>(n));
 }
 
 /// @brief 番号 n のパスの名前。
@@ -71,10 +67,10 @@ const std::string& PassName(int n)
 void DeclareFor(int n, r::PassBuilder& builder)
 {
     if (n > 0) {
-        builder.Read(ResourceName(n - 1));
-        builder.Read(ResourceName(n - 1), r::RenderResourceAccessPurpose::SHADER_READ);
+        builder.Read(TestResource(n - 1));
+        builder.Read(TestResource(n - 1), r::PassBuilder::Purpose::SHADER_READ);
     }
-    builder.Write(ResourceName(n));
+    builder.Write(TestResource(n));
 }
 
 /// @brief Plan を持つ見本のパス。Plan は layout だけなので、解像度が変わらない限り計画を省略できる。
@@ -220,7 +216,7 @@ TEST_F(RenderPipelinePlanSkipTest, ChangedOverrideCallsAgain)
 
     r::RenderPassOverride keep;
     keep.name = PassName(1);
-    keep.extraReads = { ResourceName(0) };
+    keep.extraReads = { std::string(TestResource(0).Name()) };
     pipeline.SetPassOverrides({ keep });
     ASSERT_TRUE(FrameZeroOne());
     EXPECT_EQ(g_setupCalls[1], 2) << "上書きが付いたパスは呼び直す";
@@ -262,11 +258,11 @@ std::vector<r::RenderResourceAccess> DeclareOnce(const r::IRenderPass& pass, con
     return builder.Accesses();
 }
 
-/// @brief 申告に、資源 name を usage で使う項目があるか。
-bool Declares(const std::vector<r::RenderResourceAccess>& accesses, std::string_view name, r::RenderResourceUsage usage)
+/// @brief 申告に、資源 id を usage で使う項目があるか。
+bool Declares(const std::vector<r::RenderResourceAccess>& accesses, r::GraphTargetId id, r::RenderResourceUsage usage)
 {
     return std::any_of(accesses.begin(), accesses.end(),
-        [&](const r::RenderResourceAccess& access) { return access.name == name && access.usage == usage; });
+        [&](const r::RenderResourceAccess& access) { return access.name == id.Name() && access.usage == usage; });
 }
 
 TEST_F(RenderPipelinePlanSkipTest, CustomEffectPassesHaveNoPlanAndDeclareFromCurrentInputs)
@@ -326,14 +322,14 @@ TEST_F(RenderPipelinePlanSkipTest, SelectionOutlinePassHasNoPlanAndDeclaresItsCh
     // 申告の中身と並びは、ラムダで登録していたとき (LambdaPass) と同じ。
     using U = r::RenderResourceUsage;
     using P = r::RenderResourceAccessPurpose;
-    const auto expected = [](std::string_view input, std::string_view output) {
+    const auto expected = [](r::GraphTargetId input, r::GraphTargetId output) {
         return std::vector<std::tuple<std::string, U, P>>{
-            {std::string(input), U::Read, P::UNSPECIFIED},
-            {std::string(r::resname::SELECTION_MASK), U::Read, P::UNSPECIFIED},
-            {std::string(r::resname::HDR), U::Read, P::UNSPECIFIED},
+            {std::string(input.Name()), U::Read, P::UNSPECIFIED},
+            {std::string(r::resname::SELECTION_MASK.Name()), U::Read, P::UNSPECIFIED},
+            {std::string(r::resname::HDR.Name()), U::Read, P::UNSPECIFIED},
             {r::BlackboardResourceName(r::bbkey::POST_PROCESS_INPUT.name), U::Read, P::OPTIONAL_READ},
             {r::BlackboardResourceName(r::bbkey::FXAA_INPUT.name), U::Write, P::UNSPECIFIED},
-            {std::string(output), U::Write, P::UNSPECIFIED}};
+            {std::string(output.Name()), U::Write, P::UNSPECIFIED}};
     };
     EXPECT_EQ(AccessRows(DeclareOnce(viaFxaaPass, context)), expected(r::resname::LDR, r::resname::OUTLINE));
     EXPECT_EQ(AccessRows(DeclareOnce(toOutput, context)), expected(r::resname::CUSTOM_POST_TARGETS[1], r::resname::OUTPUT))

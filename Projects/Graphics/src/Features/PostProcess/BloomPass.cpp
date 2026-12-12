@@ -125,12 +125,12 @@ void BloomPass::Run(PassResources& res, const Inputs& in, RenderPassOutputs&)
     }
 
     // ダウンサンプルの連鎖の i 段目を、テクスチャと寸法の組として返す。
-    // 連鎖のテクスチャはグラフの一時資源なので、段の番号から論理名を作って引く。
-    const auto chainTexture = [&res](std::string_view prefix, uint32_t i) {
-        return res.Texture(IndexedResourceName(prefix, i));
+    // 連鎖のテクスチャはグラフの一時資源なので、連鎖 (番号付きの並び) の段の番号から ID を作って引く。
+    const auto chainTexture = [&res](const GraphResourceSeries<TextureTag>& chain, uint32_t i) {
+        return res.Texture(chain.At(i));
     };
     const auto bloomLevel = [&](uint32_t i) {
-        return BloomImage{chainTexture(resname::BLOOM_CHAIN_PREFIX, i), BloomMipExtent(layout.width, i), BloomMipExtent(layout.height, i)};
+        return BloomImage{chainTexture(resname::BLOOM_CHAIN, i), BloomMipExtent(layout.width, i), BloomMipExtent(layout.height, i)};
     };
 
     // ダウンサンプル = 画像を縮小すること。縮めるたびに 1 画素が広い範囲を代表するので、後で拡大すると広くにじむ。
@@ -152,16 +152,16 @@ void BloomPass::Run(PassResources& res, const Inputs& in, RenderPassOutputs&)
     // 読むのは up[i+1] と chain[i]、書くのは up[i] で、すべて別のテクスチャ。
     uint32_t srcIdx = mips - 1;
     // 最小段はダウンサンプル結果そのもの
-    auto     srcTex = chainTexture(resname::BLOOM_CHAIN_PREFIX, mips - 1);
+    auto     srcTex = chainTexture(resname::BLOOM_CHAIN, mips - 1);
     // 最小段の 1 つ上から最大段 (添字 0) まで順に拡大・加算する。
     for (int i = static_cast<int>(mips) - 2; i >= 0; --i) {
         const uint32_t u = static_cast<uint32_t>(i);
         BloomStep(in, post.bloomUpShader,
                   {srcTex, BloomMipExtent(layout.width, srcIdx), BloomMipExtent(layout.height, srcIdx)},
-                  {chainTexture(resname::BLOOM_UP_CHAIN_PREFIX, u), BloomMipExtent(layout.width, u), BloomMipExtent(layout.height, u)},
-                  false, /*add=*/chainTexture(resname::BLOOM_CHAIN_PREFIX, u));
+                  {chainTexture(resname::BLOOM_UP_CHAIN, u), BloomMipExtent(layout.width, u), BloomMipExtent(layout.height, u)},
+                  false, /*add=*/chainTexture(resname::BLOOM_CHAIN, u));
         // 今書いた段を、次のループで読み込む元にする。
-        srcTex = chainTexture(resname::BLOOM_UP_CHAIN_PREFIX, u);
+        srcTex = chainTexture(resname::BLOOM_UP_CHAIN, u);
         srcIdx = u;
     }
 
@@ -182,8 +182,8 @@ void BloomPass::Setup(PassBuilder& builder) const
     // ミップ連鎖 (ダウンサンプル用と足し戻し用) も一時資源で、このパスの間だけ生きる。
     builder.Read(resname::HDR).Write(resname::BLOOM);
     for (uint32_t i = 0; i < kBloomMipCount; ++i) {
-        builder.Write(IndexedResourceName(resname::BLOOM_CHAIN_PREFIX, i));
-        builder.Write(IndexedResourceName(resname::BLOOM_UP_CHAIN_PREFIX, i));
+        builder.Write(resname::BLOOM_CHAIN.At(i));
+        builder.Write(resname::BLOOM_UP_CHAIN.At(i));
     }
 }
 

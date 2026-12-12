@@ -24,6 +24,7 @@
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Graphics/RHI/Shaders/ShaderPathResolver.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
+#include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #include <cstdio>
 #define WIN32_LEAN_AND_MEAN
@@ -565,7 +566,7 @@ TEST_F(GraphicsStandaloneTest, GpuProfilerKeepsPhysicalSubmissionAndViewPlanProv
             first.BeginBuild();
             second.BeginBuild();
             for (auto* pipeline : {&first, &second}) {
-                pipeline->AddRawPass("SameName", std::vector<renderer::RenderResourceAccess>{}, [&] {
+                pipeline->AddRawPass("SameName", {}, [&] {
                     device.SetRenderTarget(output, resources);
                     device.Clear({0.2f, 0.3f, 0.4f, 1.0f});
                 }, false);
@@ -574,7 +575,7 @@ TEST_F(GraphicsStandaloneTest, GpuProfilerKeepsPhysicalSubmissionAndViewPlanProv
                     [&](std::string_view name) { device.GpuProfEndPass(name.data()); });
             }
             if (frame >= 3) {
-                first.AddRawPass("Extra", std::vector<renderer::RenderResourceAccess>{}, [] {}, false);
+                first.AddRawPass("Extra", {}, [] {}, false);
             }
             if (frame >= 2)
                 plan.reflection.fallbackReason = renderer::RenderPlanReason::RAY_COVERAGE_INCOMPLETE;
@@ -639,8 +640,11 @@ TEST_F(GraphicsStandaloneTest, GpuProfilerKeepsPhysicalSubmissionAndViewPlanProv
             EXPECT_EQ(device.GpuProfGetResults().size(), snapshot.passes.size());
         }
         first.BeginBuild();
-        first.AddRawPass("CycleA", {"B"}, {"A"}, [] {}, false);
-        first.AddRawPass("CycleB", {"A"}, {"B"}, [] {}, false);
+        // A と B を互いに読み書きし合う 2 つのパスで、計画が循環を検出して失敗することを確かめる。
+        static constexpr renderer::GraphTargetId CYCLE_A{"A"};
+        static constexpr renderer::GraphTargetId CYCLE_B{"B"};
+        first.AddRawPass("CycleA", [](renderer::PassBuilder& builder) { builder.Read(CYCLE_B).Write(CYCLE_A); }, [] {}, false);
+        first.AddRawPass("CycleB", [](renderer::PassBuilder& builder) { builder.Read(CYCLE_A).Write(CYCLE_B); }, [] {}, false);
         renderer::GpuProfilerViewMetadata failedView;
         failedView.width = failedView.height = 16;
         const renderer::GpuViewRecording failedRecording{device, failedView, plan};
@@ -949,19 +953,19 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
             bufferDescription.byteSize = sizeof(vertices);
             bufferDescription.stride = sizeof(math::Vector3);
             bufferDescription.external = true;
-            typedPipeline.DeclareBuffer("Vertices", vertexBuffer, bufferDescription);
+            typedPipeline.DeclareBuffer(renderer::GraphBufferId{"Vertices"}, vertexBuffer, bufferDescription);
             auto tableDescription = bufferDescription;
             tableDescription.byteSize = sizeof(table);
             tableDescription.stride = sizeof(math::Vector4);
-            typedPipeline.DeclareStructuredBuffer("GpuTable", gpuTable, tableDescription);
+            typedPipeline.DeclareStructuredBuffer(renderer::GraphStructuredBufferId{"GpuTable"}, gpuTable, tableDescription);
             bool typedPassRan = false;
-            typedPipeline.AddRawPass("InspectTypedResources", std::vector<renderer::RenderResourceAccess>{
-                {"Vertices", renderer::RenderResourceUsage::Read, renderer::RenderResourceAccessPurpose::BUILD_INPUT},
-                {"GpuTable", renderer::RenderResourceUsage::Read, renderer::RenderResourceAccessPurpose::SHADER_READ}
+            typedPipeline.AddRawPass("InspectTypedResources", [](renderer::PassBuilder& builder) {
+                builder.Read(renderer::GraphBufferId{"Vertices"}, renderer::PassBuilder::Purpose::BUILD_INPUT)
+                    .Read(renderer::GraphStructuredBufferId{"GpuTable"}, renderer::PassBuilder::Purpose::SHADER_READ);
             }, [&](renderer::PassResources& passResources) {
                 typedPassRan = true;
-                EXPECT_EQ(passResources.Buffer("Vertices"), vertexBuffer);
-                EXPECT_EQ(passResources.StructuredBuffer("GpuTable"), gpuTable);
+                EXPECT_EQ(passResources.Buffer(renderer::GraphBufferId{"Vertices"}), vertexBuffer);
+                EXPECT_EQ(passResources.StructuredBuffer(renderer::GraphStructuredBufferId{"GpuTable"}), gpuTable);
             }, false);
 
             // このパスは GPU work を記録せず buffer と structured buffer の登録経路を確認する。
@@ -971,8 +975,8 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
             device.SetRenderTarget({}, resources);
             device.EndFrame();
             EXPECT_TRUE(typedPassSucceeded && typedPassRan);
-            EXPECT_EQ(context.resourceRegistry.Buffer("Vertices"), vertexBuffer);
-            EXPECT_EQ(context.resourceRegistry.StructuredBuffer("GpuTable"), gpuTable);
+            EXPECT_EQ(context.resourceRegistry.Buffer(renderer::GraphBufferId{"Vertices"}), vertexBuffer);
+            EXPECT_EQ(context.resourceRegistry.StructuredBuffer(renderer::GraphStructuredBufferId{"GpuTable"}), gpuTable);
             const auto& lifetimes = typedPipeline.LastReport().lifetimes;
             const auto declaredVertices = std::find_if(lifetimes.begin(), lifetimes.end(),
                 [](const renderer::RenderGraphResourceLifetime& lifetime) { return lifetime.name == "Vertices"; });
@@ -990,12 +994,16 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
         extensions.userPasses = [&](renderer::UserRenderPassInjectionPoint point) {
             stages.push_back("user");
             if (point == renderer::UserRenderPassInjectionPoint::AfterOpaque)
-                viewA.pipeline.AddRawPass("UserAfterOpaque", {"HDR"}, {"HDR"}, []() {});
+                viewA.pipeline.AddRawPass("UserAfterOpaque", [](renderer::PassBuilder& builder) {
+                    builder.Read(renderer::resname::HDR).Write(renderer::resname::HDR);
+                }, []() {});
             if (point == renderer::UserRenderPassInjectionPoint::AfterTransparent)
-                viewA.pipeline.AddRawPass("UserAfterTransparent", {"HDR"}, {"HDR"}, []() {});
+                viewA.pipeline.AddRawPass("UserAfterTransparent", [](renderer::PassBuilder& builder) {
+                    builder.Read(renderer::resname::HDR).Write(renderer::resname::HDR);
+                }, []() {});
         };
         extensions.depthDebug = [&]() { stages.push_back("depth"); };
-        extensions.overlayDebug = [&](const char*) { stages.push_back("overlay"); };
+        extensions.overlayDebug = [&](renderer::GraphTargetId) { stages.push_back("overlay"); };
         extensions.ui = [&]() { stages.push_back("ui"); };
         const auto preparedPlan = renderer::PrepareViewRenderPlan(
             resources, device, settings, viewA, {shared});

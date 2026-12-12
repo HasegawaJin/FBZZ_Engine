@@ -33,6 +33,7 @@
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Graphics/Frame/View/RenderSettings.hpp>
 #include <Graphics/RHI/Shaders/ShaderPathResolver.hpp>
+#include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <Math/LinearAlgebra/Quaternion.hpp>
 #include <Physics/World/World.hpp>
@@ -474,9 +475,9 @@ TEST_F(WaterMediumShaderTest, ProductionSceneExtractionFeedsTheWaterAtlasAndMedi
             && viewTargets.waterMedium.bodies.size() == 1u
             && viewTargets.waterMedium.table.IsValid();
         if (packed) {
-            mediumContext.resourceRegistry.BindTarget("WaterMediumAtlas", viewTargets.waterMediumAtlasRT);
-            mediumContext.resourceRegistry.BindTarget("WaterInterface", viewTargets.waterInterfaceRT);
-            mediumContext.resourceRegistry.BindTarget("HDR", m_probeTarget);
+            mediumContext.resourceRegistry.BindTarget(renderer::resname::WATER_MEDIUM_ATLAS, viewTargets.waterMediumAtlasRT);
+            mediumContext.resourceRegistry.BindTarget(renderer::resname::WATER_INTERFACE, viewTargets.waterInterfaceRT);
+            mediumContext.resourceRegistry.BindTarget(renderer::resname::HDR, m_probeTarget);
             renderer::WaterMediumAtlasPass atlasPass;
             auto passResources = mediumContext.Res();
             atlasPass.Execute(passResources, mediumContext, mediumContextOutputs);

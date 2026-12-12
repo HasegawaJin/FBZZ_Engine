@@ -86,25 +86,7 @@ void RenderPipeline::BeginBuild()
     m_gpuEnd = {};
 }
 
-std::vector<renderer::RenderResourceAccess> RenderPipeline::MakeAccesses(
-    std::initializer_list<std::string_view> reads,
-    std::initializer_list<std::string_view> writes)
-{
-    // 「読む資源」と「書く資源」の名前の並びから、アクセスの一覧 (どの資源をどう使うか) を作る。レンダーグラフはこの一覧から、パスの実行順を決める。
-    using U  = renderer::RenderResourceUsage;
-    using RA = renderer::RenderResourceAccess;
-    std::vector<RA> accesses;
-    accesses.reserve(reads.size() + writes.size());
-    for (std::string_view r : reads) {
-        accesses.push_back(RA{ std::string(r), U::Read });
-    }
-    for (std::string_view w : writes) {
-        accesses.push_back(RA{ std::string(w), U::Write });
-    }
-    return accesses;
-}
-
-void RenderPipeline::DeclareTarget(std::string_view name,
+void RenderPipeline::DeclareTarget(renderer::GraphTargetId id,
                                     renderer::ResourceHandle<renderer::RenderTargetTag> handle,
                                     renderer::RenderGraphResourceDesc desc)
 {
@@ -112,19 +94,19 @@ void RenderPipeline::DeclareTarget(std::string_view name,
     // 確保はしない。実体は呼び出し側 (ViewRenderTargets) が持ち、ここは «その名前が
     // どれを指すか» を申告と一緒に預かるだけ。記述の変更検出は Execute() の指紋が行う。
     desc.owned = false;
-    m_resources.push_back({ std::string(name), desc, handle, {} });
+    m_resources.push_back({ std::string(id.Name()), desc, handle, {} });
 }
 
-void RenderPipeline::DeclareTransientTarget(std::string_view name, renderer::RenderGraphResourceDesc desc)
+void RenderPipeline::DeclareTransientTarget(renderer::GraphTargetId id, renderer::RenderGraphResourceDesc desc)
 {
     // グラフが所有する一時の描画先を申告する。実体 (ハンドル) は持たず、計画が置き場所を決めたあとに TransientResources が作る。
     desc.kind = renderer::RenderGraphResourceKind::RenderTarget;
     desc.owned = true;
     desc.transient = true;
-    m_resources.push_back({ std::string(name), desc, {}, {} });
+    m_resources.push_back({ std::string(id.Name()), desc, {}, {} });
 }
 
-void RenderPipeline::DeclareTransientTexture(std::string_view name, renderer::RenderGraphResourceDesc desc)
+void RenderPipeline::DeclareTransientTexture(renderer::GraphTextureId id, renderer::RenderGraphResourceDesc desc)
 {
     // グラフが所有する一時の Compute 用テクスチャを申告する。形式は Compute 用の 2D テクスチャに固定 (RGBA16F)。
     desc.kind = renderer::RenderGraphResourceKind::Texture;
@@ -132,46 +114,38 @@ void RenderPipeline::DeclareTransientTexture(std::string_view name, renderer::Re
     desc.colorCount = 1;
     desc.owned = true;
     desc.transient = true;
-    m_resources.push_back({ std::string(name), desc, {}, {} });
+    m_resources.push_back({ std::string(id.Name()), desc, {}, {} });
 }
 
-void RenderPipeline::DeclareTexture(std::string_view name,
+void RenderPipeline::DeclareTexture(renderer::GraphTextureId id,
                                      renderer::ResourceHandle<renderer::TextureTag> handle,
                                      renderer::RenderGraphResourceDesc desc)
 {
     // 読み書きできるテクスチャを、名前とハンドルの対応でグラフへ申告する。
-    m_resources.push_back({ std::string(name), desc, {}, handle });
+    m_resources.push_back({ std::string(id.Name()), desc, {}, handle });
 }
 
-void RenderPipeline::DeclareBuffer(std::string_view name,
+void RenderPipeline::DeclareBuffer(renderer::GraphBufferId id,
                                   renderer::ResourceHandle<renderer::BufferTag> handle,
                                   renderer::RenderGraphResourceDesc desc)
 {
     // 通常のバッファ (GPU が読むデータの置き場) をグラフへ申告する。種類はバッファに固定する。
     desc.kind = renderer::RenderGraphResourceKind::Buffer;
     desc.owned = false;
-    m_resources.push_back({ std::string(name), desc, {}, {}, handle });
+    m_resources.push_back({ std::string(id.Name()), desc, {}, {}, handle });
 }
 
-void RenderPipeline::DeclareBuffer(std::string_view name,
-                                  renderer::ResourceHandle<renderer::StructuredBufferTag> handle,
-                                  renderer::RenderGraphResourceDesc desc)
-{
-    // 構造化バッファ版の別名。実処理は DeclareStructuredBuffer へ任せる。
-    DeclareStructuredBuffer(name, handle, desc);
-}
-
-void RenderPipeline::DeclareStructuredBuffer(std::string_view name,
+void RenderPipeline::DeclareStructuredBuffer(renderer::GraphStructuredBufferId id,
                                             renderer::ResourceHandle<renderer::StructuredBufferTag> handle,
                                             renderer::RenderGraphResourceDesc desc)
 {
     // 構造化バッファ (同じ形の要素が並んだ GPU のバッファ) をグラフへ申告する。
     desc.kind = renderer::RenderGraphResourceKind::Buffer;
     desc.owned = false;
-    m_resources.push_back({ std::string(name), desc, {}, {}, {}, handle });
+    m_resources.push_back({ std::string(id.Name()), desc, {}, {}, {}, handle });
 }
 
-void RenderPipeline::DeclareAccelerationStructure(std::string_view name,
+void RenderPipeline::DeclareAccelerationStructure(renderer::GraphAccelId id,
                                                  renderer::ResourceHandle<renderer::AccelerationStructureTag> handle,
                                                  renderer::RenderGraphResourceDesc desc)
 {
@@ -179,7 +153,7 @@ void RenderPipeline::DeclareAccelerationStructure(std::string_view name,
     desc.kind = renderer::RenderGraphResourceKind::AccelerationStructure;
     desc.allowAliasing = false;
     desc.owned = false;
-    m_resources.push_back({ std::string(name), desc, {}, {}, {}, {}, handle });
+    m_resources.push_back({ std::string(id.Name()), desc, {}, {}, {}, {}, handle });
 }
 
 void RenderPipeline::BindDeclaredResources(RenderViewInputs& ctx) const
@@ -188,27 +162,28 @@ void RenderPipeline::BindDeclaredResources(RenderViewInputs& ctx) const
     // 呼ばれる時期: パスの実行前、毎フレーム。登録簿は毎回、申告から作り直す。
     // 登録簿はこのフレームの宣言から «導かれる» もの。別に持ち回らない。
     // 一時資源の実体は計画のあとで束縛する (Execute)。ここで束縛するのは、呼び出し側が実体を持つ資源だけ。
+    // 宣言は ID の名前で覚えているので、有効なハンドルの種別に合わせて ID を作り直して束縛する (宣言した種別のハンドルだけが有効)。
     ctx.resourceRegistry.Clear();
     for (const auto& resource : m_resources) {
         if (resource.target.IsValid()) {
-            ctx.resourceRegistry.BindTarget(resource.name, resource.target);
+            ctx.resourceRegistry.BindTarget(renderer::GraphTargetId(resource.name), resource.target);
         }
         if (resource.texture.IsValid()) {
-            ctx.resourceRegistry.BindTexture(resource.name, resource.texture);
+            ctx.resourceRegistry.BindTexture(renderer::GraphTextureId(resource.name), resource.texture);
         }
         if (resource.buffer.IsValid()) {
-            ctx.resourceRegistry.BindBuffer(resource.name, resource.buffer);
+            ctx.resourceRegistry.BindBuffer(renderer::GraphBufferId(resource.name), resource.buffer);
         }
         if (resource.structuredBuffer.IsValid()) {
-            ctx.resourceRegistry.BindStructuredBuffer(resource.name, resource.structuredBuffer);
+            ctx.resourceRegistry.BindStructuredBuffer(renderer::GraphStructuredBufferId(resource.name), resource.structuredBuffer);
         }
         if (resource.accelerationStructure.IsValid()) {
-            ctx.resourceRegistry.BindAccelerationStructure(resource.name, resource.accelerationStructure);
+            ctx.resourceRegistry.BindAccelerationStructure(renderer::GraphAccelId(resource.name), resource.accelerationStructure);
         }
     }
 }
 
-void RenderPipeline::SetOutputs(std::initializer_list<std::string_view> outputs)
+void RenderPipeline::SetOutputNames(std::initializer_list<std::string_view> outputs)
 {
     // グラフの最終出力 (最後に必要となる資源) の名前を設定する。出力へ繋がらないパスは、カリング (実行しないこと) の対象になる。
     m_outputs.clear();
@@ -739,7 +714,7 @@ bool RenderPipeline::Execute(RenderViewInputs& ctx, RenderPassOutputs& out, Rend
             }
             // パスが自動の描画先を申告していれば、それを描画先に設定する。
             if (!setup.autoTarget.empty()) {
-                const auto target = ctx.resourceRegistry.Target(setup.autoTarget);
+                const auto target = ctx.resourceRegistry.Target(renderer::GraphTargetId(setup.autoTarget));
                 if (target.IsValid()) {
                     ctx.commands.SetRenderTarget(target, ctx.resources);
                 }

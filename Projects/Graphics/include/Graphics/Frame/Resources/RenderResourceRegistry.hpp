@@ -5,6 +5,7 @@
 /// @note 元は PassResources.hpp にあった。名前を唯一の正本にする方針は PassResources.hpp を参照。
 #pragma once
 
+#include <Graphics/Frame/RenderGraph/GraphResourceId.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
 
 #include <string>
@@ -16,6 +17,7 @@ namespace fbzz::renderer {
 /// @note 名前 → 実ハンドルの対応表。1 フレームぶんの «今この名前が指している実体»。
 /// @note 名前で持つ理由: グラフへ申告するのも名前なので、両者を同じ鍵で引けば «申告したのに
 /// @note 別の実体を束縛する» が構造的に起きなくなる。
+/// @note 束縛と取り出しは種別つきの ID (GraphResourceId) で行い、種別ごとに別の表を持つ。表の鍵は ID の名前。
 class RenderResourceRegistry {
 public:
     /// @brief 束縛をすべて消す。
@@ -28,67 +30,65 @@ public:
         m_accelerationStructures.clear();
     }
 
-    /// @brief 名前にレンダーターゲットを束縛する。
-    /// @param[in] name リソース名。
-    /// @param[in] handle 束縛するハンドル。同名の束縛は上書きする。
-    void BindTarget(std::string_view name, renderer::ResourceHandle<renderer::RenderTargetTag> handle)
-    { m_targets[std::string(name)] = handle; }
+    /// @brief 資源にレンダーターゲットを束縛する。
+    /// @param[in] id 資源の ID。
+    /// @param[in] handle 束縛するハンドル。同じ資源の束縛は上書きする。
+    void BindTarget(GraphTargetId id, renderer::ResourceHandle<renderer::RenderTargetTag> handle)
+    { m_targets[std::string(id.Name())] = handle; }
 
-    /// @brief 名前にテクスチャを束縛する。
-    /// @param[in] name リソース名。
-    /// @param[in] handle 束縛するハンドル。同名の束縛は上書きする。
-    void BindTexture(std::string_view name, renderer::ResourceHandle<renderer::TextureTag> handle)
-    { m_textures[std::string(name)] = handle; }
+    /// @brief 資源にテクスチャを束縛する。
+    /// @param[in] id 資源の ID。
+    /// @param[in] handle 束縛するハンドル。同じ資源の束縛は上書きする。
+    void BindTexture(GraphTextureId id, renderer::ResourceHandle<renderer::TextureTag> handle)
+    { m_textures[std::string(id.Name())] = handle; }
 
-    /// @brief 名前にバッファを束縛する。
-    /// @param[in] name リソース名。
-    /// @param[in] handle 束縛するハンドル。同名の束縛は上書きする。
-    void BindBuffer(std::string_view name, renderer::ResourceHandle<renderer::BufferTag> handle)
-    { m_buffers[std::string(name)] = handle; }
+    /// @brief 資源にバッファを束縛する。
+    /// @param[in] id 資源の ID。
+    /// @param[in] handle 束縛するハンドル。同じ資源の束縛は上書きする。
+    void BindBuffer(GraphBufferId id, renderer::ResourceHandle<renderer::BufferTag> handle)
+    { m_buffers[std::string(id.Name())] = handle; }
 
-    /// @brief 名前に構造化バッファを束縛する。
-    /// @param[in] name リソース名。
-    /// @param[in] handle 束縛するハンドル。同名の束縛は上書きする。
-    void BindStructuredBuffer(std::string_view name,
-                              renderer::ResourceHandle<renderer::StructuredBufferTag> handle)
-    { m_structuredBuffers[std::string(name)] = handle; }
+    /// @brief 資源に構造化バッファを束縛する。
+    /// @param[in] id 資源の ID。
+    /// @param[in] handle 束縛するハンドル。同じ資源の束縛は上書きする。
+    void BindStructuredBuffer(GraphStructuredBufferId id, renderer::ResourceHandle<renderer::StructuredBufferTag> handle)
+    { m_structuredBuffers[std::string(id.Name())] = handle; }
 
-    /// @brief 名前に加速構造を束縛する。
-    /// @param[in] name リソース名。
-    /// @param[in] handle 束縛するハンドル。同名の束縛は上書きする。
-    void BindAccelerationStructure(std::string_view name,
-                                   renderer::ResourceHandle<renderer::AccelerationStructureTag> handle)
-    { m_accelerationStructures[std::string(name)] = handle; }
+    /// @brief 資源に加速構造を束縛する。
+    /// @param[in] id 資源の ID。
+    /// @param[in] handle 束縛するハンドル。同じ資源の束縛は上書きする。
+    void BindAccelerationStructure(GraphAccelId id, renderer::ResourceHandle<renderer::AccelerationStructureTag> handle)
+    { m_accelerationStructures[std::string(id.Name())] = handle; }
 
-    /// @brief 名前に束縛されたレンダーターゲットを返す。
-    /// @param[in] name リソース名。
+    /// @brief 資源に束縛されたレンダーターゲットを返す。
+    /// @param[in] id 資源の ID。
     /// @return 束縛済みのハンドル。未束縛なら無効なハンドル。
     [[nodiscard]] renderer::ResourceHandle<renderer::RenderTargetTag>
-    Target(std::string_view name) const { return Lookup(m_targets, name); }
+    Target(GraphTargetId id) const { return Lookup(m_targets, id.Name()); }
 
-    /// @brief 名前に束縛されたテクスチャを返す。
-    /// @param[in] name リソース名。
+    /// @brief 資源に束縛されたテクスチャを返す。
+    /// @param[in] id 資源の ID。
     /// @return 束縛済みのハンドル。未束縛なら無効なハンドル。
     [[nodiscard]] renderer::ResourceHandle<renderer::TextureTag>
-    Texture(std::string_view name) const { return Lookup(m_textures, name); }
+    Texture(GraphTextureId id) const { return Lookup(m_textures, id.Name()); }
 
-    /// @brief 名前に束縛されたバッファを返す。
-    /// @param[in] name リソース名。
+    /// @brief 資源に束縛されたバッファを返す。
+    /// @param[in] id 資源の ID。
     /// @return 束縛済みのハンドル。未束縛なら無効なハンドル。
     [[nodiscard]] renderer::ResourceHandle<renderer::BufferTag>
-    Buffer(std::string_view name) const { return Lookup(m_buffers, name); }
+    Buffer(GraphBufferId id) const { return Lookup(m_buffers, id.Name()); }
 
-    /// @brief 名前に束縛された構造化バッファを返す。
-    /// @param[in] name リソース名。
+    /// @brief 資源に束縛された構造化バッファを返す。
+    /// @param[in] id 資源の ID。
     /// @return 束縛済みのハンドル。未束縛なら無効なハンドル。
     [[nodiscard]] renderer::ResourceHandle<renderer::StructuredBufferTag>
-    StructuredBuffer(std::string_view name) const { return Lookup(m_structuredBuffers, name); }
+    StructuredBuffer(GraphStructuredBufferId id) const { return Lookup(m_structuredBuffers, id.Name()); }
 
-    /// @brief 名前に束縛された加速構造を返す。
-    /// @param[in] name リソース名。
+    /// @brief 資源に束縛された加速構造を返す。
+    /// @param[in] id 資源の ID。
     /// @return 束縛済みのハンドル。未束縛なら無効なハンドル。
     [[nodiscard]] renderer::ResourceHandle<renderer::AccelerationStructureTag>
-    AccelerationStructure(std::string_view name) const { return Lookup(m_accelerationStructures, name); }
+    AccelerationStructure(GraphAccelId id) const { return Lookup(m_accelerationStructures, id.Name()); }
 
     /// @note 束縛済みの名前を走査する。
     /// @note 引きだけでなく走査も要る理由: 診断側は «どの名前が差さっているか» を知る術が無く、

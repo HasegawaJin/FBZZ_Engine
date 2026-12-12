@@ -34,6 +34,7 @@
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
+#include <Graphics/Frame/Resources/ResourceNames.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -567,16 +568,16 @@ protected:
         renderer::RenderGraphResourceDesc imported;
         imported.external = true;
         imported.width = imported.height = renderSize;
-        pipeline.DeclareTarget("GBuffer", gbuffer, imported);
+        pipeline.DeclareTarget(renderer::resname::GBUFFER, gbuffer, imported);
         if (screenReflection) {
             auto screenDescription = imported;
             screenDescription.format = renderer::Format::RGBA16F;
             screenDescription.transient = screenDescription.allowAliasing = false;
-            pipeline.DeclareTexture("SSRResult", resources.RenderTargets().GetColorTexture(screenReflection, 0), screenDescription);
+            pipeline.DeclareTexture(renderer::resname::SSR_RESULT, resources.RenderTargets().GetColorTexture(screenReflection, 0), screenDescription);
         }
         renderer::BuildRayReflectionPipeline(pipeline, renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared);
         pipeline.Blackboard().Set(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED, testCase.reflectionSsrEnabled);
-        pipeline.SetOutputs({"RayReflectionResult"});
+        pipeline.SetOutputs(renderer::resname::EXTERNAL_REFLECTION_RESULT);
         EXPECT_TRUE(pipeline.Execute(context, outputs));
         EXPECT_TRUE(pipeline.Blackboard().Value(fbzz::renderer::bbkey::RAY_REFLECTION_DISPATCHED));
         device.SetRenderTarget(target, resources);
@@ -661,8 +662,8 @@ struct Surface {
                 device.Clear({0, 0, 0, 1});
             }
             device.SetRenderTarget({}, resources);
-            context.resourceRegistry.BindTexture("RayReflectionRaw", renderer::RayTracingView(view).reflection.output);
-            context.resourceRegistry.BindStructuredBuffer("RayReflectionSurface", surface);
+            context.resourceRegistry.BindTexture(renderer::resname::EXTERNAL_REFLECTION_RAW, renderer::RayTracingView(view).reflection.output);
+            context.resourceRegistry.BindStructuredBuffer(renderer::GraphStructuredBufferId{"RayReflectionSurface"}, surface);
             renderer::RayReflectionReconstructionViewResources reconstruction;
             renderer::RayReflectionLightingResources lighting;
             lighting.cameraOriginProvenAir = testCase.cameraOriginProvenAir;
@@ -754,9 +755,9 @@ struct Surface {
             m_frameOpen = true;
             if (testCase.rejectedDispatch != RejectedDispatch::CLOSED_FRAME) {
                 pipeline.BeginBuild();
-                pipeline.DeclareTarget("GBuffer", gbuffer, imported);
+                pipeline.DeclareTarget(renderer::resname::GBUFFER, gbuffer, imported);
                 renderer::BuildRayReflectionPipeline(pipeline, renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared);
-                pipeline.SetOutputs({"RayReflectionResult"});
+                pipeline.SetOutputs(renderer::resname::EXTERNAL_REFLECTION_RESULT);
                 EXPECT_TRUE(pipeline.Execute(context, outputs));
                 EXPECT_FALSE(pipeline.Blackboard().Value(fbzz::renderer::bbkey::RAY_REFLECTION_DISPATCHED));
             }

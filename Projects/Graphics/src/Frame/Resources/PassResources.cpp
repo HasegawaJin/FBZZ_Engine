@@ -46,7 +46,7 @@ bool StrictDeclarations()
 
 } // namespace
 
-bool PassResources::IsDeclared(std::string_view name) const
+bool PassResources::IsNameDeclared(std::string_view name) const
 {
     // 名前のリソースを、このパスが申告済み (読む・書くのどちらかで) かを返す。
     for (const auto& access : m_accesses) {
@@ -88,7 +88,7 @@ void PassResources::WarnIfUndeclared(std::string_view name) const
     // パスがリソースを取り出すたびに呼ばれ、申告していないリソースなら警告 (厳格モードなら停止) する。
 
     // 申告済みなら問題なし。
-    if (IsDeclared(name)) {
+    if (IsNameDeclared(name)) {
         return;
     }
     // グラフの外から引いた場合 (反射プローブ捕捉など) は申告する相手が居ない。

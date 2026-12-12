@@ -235,12 +235,13 @@ void TransientResources::BuildActivations(const RenderGraphExecutionReport& repo
 
 void TransientResources::Bind(RenderResourceRegistry& registry) const
 {
+    // 一時資源は計画の寿命 (名前) から作っているので、実体の種別に合わせて ID を作り直して束縛する。
     for (const auto& item : m_items) {
         if (item.target.IsValid()) {
-            registry.BindTarget(item.name, item.target);
+            registry.BindTarget(GraphTargetId(item.name), item.target);
         }
         if (item.texture.IsValid()) {
-            registry.BindTexture(item.name, item.texture);
+            registry.BindTexture(GraphTextureId(item.name), item.texture);
         }
     }
 }
@@ -296,21 +297,21 @@ void TransientResources::ReleasePlacement(ResourceManager& resources)
     m_firstUse = true;
 }
 
-ResourceHandle<RenderTargetTag> TransientResources::FindTarget(std::string_view name) const
+ResourceHandle<RenderTargetTag> TransientResources::FindTarget(GraphTargetId id) const
 {
-    const auto found = std::find_if(m_items.begin(), m_items.end(), [name](const Item& item) { return item.name == name; });
+    const auto found = std::find_if(m_items.begin(), m_items.end(), [id](const Item& item) { return item.name == id.Name(); });
     return found == m_items.end() ? ResourceHandle<RenderTargetTag>{} : found->target;
 }
 
-ResourceHandle<RenderTargetTag> TransientResources::FindPersistentTarget(std::string_view name) const
+ResourceHandle<RenderTargetTag> TransientResources::FindPersistentTarget(GraphTargetId id) const
 {
-    const auto found = std::find_if(m_items.begin(), m_items.end(), [name](const Item& item) { return item.name == name; });
+    const auto found = std::find_if(m_items.begin(), m_items.end(), [id](const Item& item) { return item.name == id.Name(); });
     return (found == m_items.end() || found->sharedHeap) ? ResourceHandle<RenderTargetTag>{} : found->target;
 }
 
-ResourceHandle<TextureTag> TransientResources::FindTexture(std::string_view name) const
+ResourceHandle<TextureTag> TransientResources::FindTexture(GraphTextureId id) const
 {
-    const auto found = std::find_if(m_items.begin(), m_items.end(), [name](const Item& item) { return item.name == name; });
+    const auto found = std::find_if(m_items.begin(), m_items.end(), [id](const Item& item) { return item.name == id.Name(); });
     return found == m_items.end() ? ResourceHandle<TextureTag>{} : found->texture;
 }
 

@@ -372,9 +372,9 @@ void DeclareGamePathRecords(RenderPipeline& pipeline, const RayPathViewResources
 {
     DeclareImportedRecords(pipeline, resname::RAY_GAME_TRANSPORT, state.game.transport, pixelCount, sizeof(RayGameTransportRecord));
     DeclareImportedRecords(pipeline, resname::RAY_GAME_SURFACE, state.game.surface, pixelCount, sizeof(RayReconstructionSurface));
-    DeclareImportedRecords(pipeline, resname::RAY_GAME_HISTORY_PREVIOUS,
+    DeclareImportedRecords(pipeline, resname::RAY_GAME_HISTORY.Previous(),
         state.game.reconstructionHistory[state.game.historyReadIndex], pixelCount, sizeof(RayReconstructionHistoryRecord));
-    DeclareImportedRecords(pipeline, resname::RAY_GAME_HISTORY_NEXT,
+    DeclareImportedRecords(pipeline, resname::RAY_GAME_HISTORY.Current(),
         state.game.reconstructionHistory[state.game.historyReadIndex ^ 1u], pixelCount, sizeof(RayReconstructionHistoryRecord));
     DeclareImportedRecords(pipeline, resname::RAY_GAME_MOTION_INSTANCES, state.game.motionInstances,
         state.scene.instances.size(), sizeof(RayGameMotionRecord));
@@ -390,7 +390,7 @@ void DeclarePathSceneResources(RenderPipeline& pipeline, ResourceManager& resour
 {
     const auto image = MakePathImageDesc(layout);
     DeclareRaySceneBuffers(pipeline, resources, state.gpu, {resname::RAY_SCENE_TLAS, resname::RAY_HIT_RECORDS,
-        resname::RAY_SURFACE_MATERIALS, resname::RAY_READ_BUFFER_PREFIX});
+        resname::RAY_SURFACE_MATERIALS, resname::RAY_READ_BUFFERS});
     for (size_t i = 0; i < state.gpu.readTextures.size(); ++i) {
         const auto* texture = resources.Get(state.gpu.readTextures[i]);
         auto textureDesc = image;
@@ -398,7 +398,7 @@ void DeclarePathSceneResources(RenderPipeline& pipeline, ResourceManager& resour
         textureDesc.width = texture ? texture->GetWidth() : 0;
         textureDesc.height = texture ? texture->GetHeight() : 0;
         textureDesc.format = Format::RGBA8;
-        pipeline.DeclareTexture(IndexedResourceName(resname::RAY_READ_TEXTURE_PREFIX, i), state.gpu.readTextures[i], textureDesc);
+        pipeline.DeclareTexture(resname::RAY_READ_TEXTURES.At(i), state.gpu.readTextures[i], textureDesc);
     }
 }
 
@@ -406,10 +406,10 @@ void DeclarePathSceneResources(RenderPipeline& pipeline, ResourceManager& resour
 void SetPathOutputs(RenderPipeline& pipeline, bool gameProfile)
 {
     if (gameProfile) {
-        pipeline.SetOutputs({resname::OUTPUT, resname::RAY_GAME_TRANSPORT, resname::RAY_GAME_SURFACE, resname::RAY_GAME_HISTORY_NEXT, resname::RAY_PATH_MATERIAL, resname::RAY_PATH_GEOMETRY});
+        pipeline.SetOutputs(resname::OUTPUT, resname::RAY_GAME_TRANSPORT, resname::RAY_GAME_SURFACE, resname::RAY_GAME_HISTORY.Current(), resname::RAY_PATH_MATERIAL, resname::RAY_PATH_GEOMETRY);
     }
     else {
-        pipeline.SetOutputs({resname::OUTPUT, resname::RAY_PATH_HISTORY, resname::RAY_PATH_IDS, resname::RAY_PATH_MATERIAL, resname::RAY_PATH_GEOMETRY});
+        pipeline.SetOutputs(resname::OUTPUT, resname::RAY_PATH_HISTORY, resname::RAY_PATH_IDS, resname::RAY_PATH_MATERIAL, resname::RAY_PATH_GEOMETRY);
     }
 }
 
@@ -522,7 +522,7 @@ void BuildRayPathViewPipeline(RenderPipeline& pipeline, const RayViewParts& part
     auto& resources = parts.core.Resources();
     const auto& layout = parts.core.Layout();
     using Kind = RenderGraphResourceKind;
-    const std::string_view chain = upscale ? resname::UPSCALE_SRC : resname::OUTPUT;
+    const GraphTargetId chain = upscale ? resname::UPSCALE_SRC : resname::OUTPUT;
     const auto image = MakePathImageDesc(layout);
     pipeline.DeclareTexture(resname::RAY_PATH_RESULT, state.output, image);
     pipeline.DeclareTexture(resname::RAY_PATH_SURFACE, state.firstSurface, image);
@@ -564,7 +564,7 @@ void BuildRayPathViewPipeline(RenderPipeline& pipeline, const RayViewParts& part
     pipeline.AddPass<AutoExposurePass>();
     pipeline.AddPass<CompositePass>(chain);
     if (extensions.overlayDebug) {
-        extensions.overlayDebug(chain.data()); // overlayDebug は const char* を受ける。chain は resname の定数 (リテラル、NUL 終端)
+        extensions.overlayDebug(chain);
     }
     if (upscale) {
         pipeline.AddPass<UpscalePass>();

@@ -5,6 +5,7 @@
 #pragma once
 #include <Graphics/Frame/RenderData/RenderInputsFwd.hpp>
 #include <Graphics/Api.hpp>
+#include <Graphics/Frame/RenderGraph/GraphResourceId.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
@@ -27,9 +28,9 @@ struct DrawCall;
 struct RenderPassOutputs;
 struct ViewVisibility;
 
-inline constexpr std::string_view OCCLUDER_DEPTH = "OccluderDepth";
-inline constexpr std::string_view OCCLUSION_HIZ = "OcclusionHiZ";
-inline constexpr std::string_view OCCLUSION_DRAW_ARGUMENTS = "OcclusionDrawArguments";
+inline constexpr GraphTargetId OCCLUDER_DEPTH{"OccluderDepth"}; ///< 遮蔽物だけを描いた深度。Hi-Z の元になる。
+inline constexpr GraphStructuredBufferId OCCLUSION_HIZ{"OcclusionHiZ"}; ///< 深度から作った遮蔽階層 (Hi-Z)。段を row-major で連結した float の並び。
+inline constexpr GraphStructuredBufferId OCCLUSION_DRAW_ARGUMENTS{"OcclusionDrawArguments"}; ///< 遮蔽判定を通ったメッシュの間接描画引数。
 inline constexpr std::string_view DEPTH_PREPASS = "DepthPrePass";
 inline constexpr std::string_view BUILD_OCCLUSION_HIZ = "BuildOcclusionHiZ";
 inline constexpr std::string_view CULL_OCCLUDED_MESHES = "CullOccludedMeshes";

@@ -487,6 +487,17 @@ Plan に置いてよいもの・いけないもの:
 
 規則は「**見えるか (視錐台・CPU/GPU の遮蔽) は判定ビュー、見え方 (LOD・距離・極小物・描画の行列) は描くカメラ**」。判定ビュー `RenderCullingView` (`Graphics/Frame/Culling/RenderCullingView.hpp`) は、判定のカメラ・判定のジッター・`viewProjection` (遮蔽深度・Hi-Z・GPU の判定で共通、ジッター込み)・`frustum` (ジッターなし)・判定のカメラの位置と向き・近クリップ・射影の Y 係数・平行投影か・`terrainOccluders` を持ち、`RenderCullingState::cullingView` に置く (毎フレーム変わるので Plan の部品にはしない)。組み立ては `MakeRenderCullingView` だけが行い、ビューごとに 1 回 (RenderSystem の `SubmitViewLighting`、撮影の入力は `MakeCaptureInputs`) 呼ぶ。Scene View の Game Camera Culling の別カメラ (`RenderSystemOptions::cullingCamera`) を読むのはこの関数だけで、パス・Features・Engine の抽出は判定ビューの値を読むだけで「別カメラなら」と分岐しない (AgentLint `occlusion-camera-outside-assembly`、`Projects/DevTools/AgentLint/cullingViewAssembly.mjs`)。距離・極小物の判定 (`RenderVisibilityQuery`、旧名 `RenderCullingView`) は描くカメラの位置と `cullCameraForward` に、判定ビューの錐台を組み合わせる。メッシュレットとクラスターの定数は、見えるかの行列 `MeshletDrawRequest::cullViewProjection` (定数の 256 バイト目、計 320 バイト) を、細かさの選択に使う `clusterView` と分けて受け取る。手でビューの入力を作るテストは、遮蔽を使う前に `MakeRenderCullingView` を呼ぶ (組み立てていないビューは遮蔽を準備しない)。詳細は [view-culling.md §9](view-culling.md)。
 
+### 6.2.7 描画グラフの資源の ID (GraphResourceId、決定 2026-12-12)
+
+描画グラフの資源は文字列ではなく、種別を型に持つ ID で指す。テクスチャを読む口にバッファの ID を渡す、加速構造を描画先にする、といった取り違えはコンパイルで止まる。作り方・使い方の詳細は [render-graph.md「申告と実体を同じ ID で結ぶ」](render-graph.md) にある。
+
+- 型: `GraphResourceId<Tag>` (`Frame/RenderGraph/GraphResourceId.hpp`)。Tag は実体のハンドルと同じ (`RenderTargetTag`・`TextureTag`・`BufferTag`・`StructuredBufferTag`・`AccelerationStructureTag`) で、別名 `GraphTargetId`・`GraphTextureId`・`GraphBufferId`・`GraphStructuredBufferId`・`GraphAccelId` を使う。名前は借りるだけ (`std::string_view` と同じ) で、取り出す口は `Name()` だけ。
+- 口: `PassBuilder` (`Read`・`Write`・`ReadWrite`・`SetAutoTarget`)、`PassResources` と `RenderResourceRegistry` (`Target`・`Texture`・`Buffer`・`StructuredBuffer`・`AccelerationStructure`・`Bind*`)、`RenderPipeline` (`Declare*`・`SetOutputs`・`AddRawPass` の申告関数)、`TransientResources::Find*`。目的 (`PassBuilder::Purpose::SHADER_READ` など) も目的ごとに型が違い、種別と向きに合わない組み合わせは `IsGraphAccessAllowed` が止める。
+- 定数: ビュー共通は `resname::` (`Frame/Resources/ResourceNames.hpp`)、レイ追跡は `RayTracing/RayResourceNames.hpp`、GPU 遮蔽は `Frame/Culling/GpuHiZ.hpp`。番号付きの資源は `GraphResourceSeries<Tag>` (`At(i)`)、前フレームと組になる資源は `GraphHistoryId<Tag>` (`Current()`・`Previous()`)。
+- グラフの内部 (宣言 `RenderGraphDeclaration`・計画・寿命・構成テキスト・指紋) は名前で照合するまま。型付きは口の層だけなので、計画の結果は変わらない。
+- 名前で扱う外部 (Render Pass Viewer の撮影・構成テキスト・保存されたパスの上書きの `extraReads`) は `Name()` で名前を取り出す。Render Pass Viewer が選んだ名前から登録簿を引くときだけ、その場で ID を作って使い切る (`RenderPassCapture::CollectImages`)。
+- AgentLint の `graph-resource-literal`: 呼び出しの場で文字列リテラルから ID を作る書き方を ERROR にする。定数は `constexpr` の宣言にだけ書く (テストは対象外)。
+
 ### 6.3 Script・UI・Editor
 
 Script の呼び出し、UI のレイアウト / ヒットテスト、Physics / NavMesh のデバッグ形状収集は Engine / Editor で済ませる。Graphics は値へ変換済みの入力を描く。
@@ -739,6 +750,17 @@ Engine をリンクしない `FBZZTestsGraphicsStandalone` を追加した。Eng
 - パス: パストレースの色と解決のラムダ登録を `RayPathColorPass`・`RayPathResolvePass` (`src/Features/RayTracing/Passes/RayPathOutputPasses.hpp`、Plan なし) にした。ラムダ登録で残るのは BLAS・TLAS の構築の 2 か所 (`RayGeometryCache.cpp`) だけで、RT-1 で構築のパスに置き換える。
 - ファイル: `RayTracingPipeline.hpp/.cpp` を中身に合わせて `RayDebugPipeline.*`・`Reflection/RayReflectionPipeline.*`・`RayProjectScene.hpp`・`PathTracing/PathTracingPipeline.hpp` に分けた。SDK の旧 include パス `Graphics/Pipeline/RayTracingPipeline.hpp` は無くした。
 - AgentLint: `features-view-inputs-param` の許可表は RayTracing の 2 行を消し、`RayTracingRenderExtension.cpp` (フック) の 1 行だけにした。`raw-pass-registration` の許可表は `RayGeometryCache.cpp` だけにした。
+
+### 8.12 描画グラフの資源の ID の型付け (T1、2026-12-12)
+
+計画の結果 (宣言の数・申告の並び・構成テキスト・ヒープの配置) は変えない。文字列の資源名の定数と、実行時に組み立てる名前を、種別つきの ID (6.2.7) に置き換えた。
+
+- 文字列の口は残していない: `PassBuilder::Read(std::string_view)`・`Declare(Access)`、`RenderPipeline::AddRawPass` の文字列の並びの形と `MakeAccesses`、`DeclareBuffer(StructuredBuffer)` の別名、`IndexedResourceName`・`TaaRawHistoryName`・`*_PREFIX` の定数を消した。`AddRawPass` は申告を `PassBuilder` へ書く関数で受ける。
+- 番号付きの名前は `GraphResourceSeries` にした: ブルームの段 (`BLOOM_CHAIN`・`BLOOM_UP_CHAIN`)、TAA の位相の履歴 (`TAA_PHASE_HISTORIES`)、レイの bindless の読み取り元 (`RAY_READ_BUFFERS`・`RAY_READ_TEXTURES`・`PROJECT_BUFFERS`・`PROJECT_TEXTURES`)、反射のプローブ (`RAY_REFLECTION_LIGHT_PROBES`・`RAY_REFLECTION_PROBE_VISIBILITY`)、BLAS の構築 (`RAY_VERTEX_BUFFERS`・`RAY_INDEX_BUFFERS`・`RAY_BOTTOM_LEVELS`)、面撮影の描画先 (`SURFACE_CAPTURE_TARGETS`)。番号ごとに別の資源として宣言するのは今までと同じ。
+- 前フレームと組になる資源は `GraphHistoryId` にした: `RAY_REFLECTION_SURFACE`・`RAY_REFLECTION_HISTORY`・`RAY_GAME_HISTORY`。名前は以前と同じ (`RayGameHistoryNext` / `RayGameHistoryPrevious` など)。TAA の位相の履歴は 8 枚の輪なので番号付きの並びにした。パストレースの履歴 (`RAY_PATH_HISTORY`) はその場で読み書きする 1 枚なので組にしていない。
+- 資源集合 ID (bindless で読む集合を 1 つの ID と世代番号にする、リアルタイム RT の設計) は入れていない。集合を 1 つの宣言にすると宣言と計画の数が変わり、世代番号を進める持ち主 (`RayTracingScene`) は RT-1 で作るため。今は番号付きの並び (`RAY_READ_BUFFERS`・`RAY_READ_TEXTURES`) がその拡張点で、RT-1 で並びの使い手を集合 ID に置き換える。
+- 名前の文字列を受けていた関数の引数・メンバーも ID にした: `CompositePass`・`PostProcessOutputPass`・`CustomPostProcessPass::Link`・`SelectionOutlinePass`・`RayDebugCopyPass`・`DebugOverlayPass` (Engine)・`AuxiliaryRenderView::targetId`・`IRenderExtension::AddPresentationDiagnostics`・`ViewPipelineExtensions::overlayDebug`・`RenderScreenSpaceState::screenAoResource`。
+- 検証: `GraphResourceIdTests` が型の約束 (書けない呼び出し) を requires 式と static_assert で固定し、定数の名前が以前と同じことを確かめる。構成テキストと計測値は `TransientMemoryMeasureTests` の出力を変更の前後で比べて同じだった。
 
 ## 9. 検証と受け入れ基準
 

@@ -13,10 +13,10 @@
 namespace fbzz::renderer {
 void RayReflectionReconstructionPass::Setup(PassBuilder& builder) const
 {
-    using Purpose = RenderResourceAccessPurpose;
+    using Purpose = PassBuilder::Purpose;
     builder.Read(resname::EXTERNAL_REFLECTION_RAW, Purpose::SHADER_READ);
     builder.ReadBlackboardIfWritten(bbkey::RAY_REFLECTION_DISPATCHED).WriteBlackboard(bbkey::RAY_REFLECTION_RESULT);
-    builder.Read(resname::RAY_REFLECTION_SURFACE, Purpose::SHADER_READ);
+    builder.Read(resname::RAY_REFLECTION_SURFACE.Current(), Purpose::SHADER_READ);
     if (m_state.reconstruction.constantsData.resolutionDivisor == 2) {
         builder.Read(resname::RAY_REFLECTION_HALF_RAW, Purpose::SHADER_READ);
     }
@@ -24,12 +24,12 @@ void RayReflectionReconstructionPass::Setup(PassBuilder& builder) const
         builder.Read(resname::GBUFFER, Purpose::SHADER_READ);
     }
     if (m_spatial) {
-        builder.Read(resname::RAY_REFLECTION_HISTORY, Purpose::SHADER_READ);
+        builder.Read(resname::RAY_REFLECTION_HISTORY.Current(), Purpose::SHADER_READ);
         builder.Write(resname::EXTERNAL_REFLECTION_RESULT, Purpose::UAV);
     } else {
-        builder.Read(resname::RAY_REFLECTION_SURFACE_PREVIOUS, Purpose::SHADER_READ);
-        builder.Read(resname::RAY_REFLECTION_HISTORY_PREVIOUS, Purpose::SHADER_READ);
-        builder.Write(resname::RAY_REFLECTION_HISTORY, Purpose::UAV);
+        builder.Read(resname::RAY_REFLECTION_SURFACE.Previous(), Purpose::SHADER_READ);
+        builder.Read(resname::RAY_REFLECTION_HISTORY.Previous(), Purpose::SHADER_READ);
+        builder.Write(resname::RAY_REFLECTION_HISTORY.Current(), Purpose::UAV);
     }
 }
 
@@ -103,8 +103,8 @@ void RayReflectionReconstructionPass::Run(PassResources& resources, const Inputs
     }
     const auto surfaceSlot = m_spatial ? srv::REFLECTION_SPATIAL_HISTORY : srv::REFLECTION_RECON_SURFACE;
     const auto previousSlot = m_spatial ? srv::REFLECTION_SPATIAL_SURFACE : srv::REFLECTION_RECON_PREVIOUS_SURFACE;
-    call.srvBuffers[surfaceSlot] = resources.StructuredBuffer(m_spatial ? resname::RAY_REFLECTION_HISTORY : resname::RAY_REFLECTION_SURFACE);
-    call.srvBuffers[previousSlot] = resources.StructuredBuffer(m_spatial ? resname::RAY_REFLECTION_SURFACE : resname::RAY_REFLECTION_SURFACE_PREVIOUS);
+    call.srvBuffers[surfaceSlot] = resources.StructuredBuffer(m_spatial ? resname::RAY_REFLECTION_HISTORY.Current() : resname::RAY_REFLECTION_SURFACE.Current());
+    call.srvBuffers[previousSlot] = resources.StructuredBuffer(m_spatial ? resname::RAY_REFLECTION_SURFACE.Current() : resname::RAY_REFLECTION_SURFACE.Previous());
     if (!BindReconstructionGBuffer(resources, gpu, constants, call)) {
         reject();
         return;
@@ -112,8 +112,8 @@ void RayReflectionReconstructionPass::Run(PassResources& resources, const Inputs
     if (m_spatial) {
         call.uavOutputs[uav::RAY_RESULT] = resources.Texture(resname::EXTERNAL_REFLECTION_RESULT);
     } else {
-        call.srvBuffers[srv::REFLECTION_RECON_HISTORY] = resources.StructuredBuffer(resname::RAY_REFLECTION_HISTORY_PREVIOUS);
-        call.uavBuffers[StructuredUavIndex(uav::REFLECTION_RECON_HISTORY)] = resources.StructuredBuffer(resname::RAY_REFLECTION_HISTORY);
+        call.srvBuffers[srv::REFLECTION_RECON_HISTORY] = resources.StructuredBuffer(resname::RAY_REFLECTION_HISTORY.Previous());
+        call.uavBuffers[StructuredUavIndex(uav::REFLECTION_RECON_HISTORY)] = resources.StructuredBuffer(resname::RAY_REFLECTION_HISTORY.Current());
     }
     if (!AreReconstructionBindingsValid(gpu, call, m_spatial, surfaceSlot, previousSlot)) {
         reject();

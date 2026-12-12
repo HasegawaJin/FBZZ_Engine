@@ -205,15 +205,15 @@ void DeferredLightingPass::Setup(PassBuilder& builder, const Plan& plan) const
     DeclareLightingReads(builder, plan);
     const RenderScreenSpaceState& screenSpace = plan.screenSpace;
     if (screenSpace.externalReflectionPlanned) {
-        builder.Read(resname::EXTERNAL_REFLECTION_RESULT, RenderResourceAccessPurpose::SHADER_READ)
+        builder.Read(resname::EXTERNAL_REFLECTION_RESULT, PassBuilder::Purpose::SHADER_READ)
                .ReadBlackboardIfWritten(bbkey::RAY_REFLECTION_DISPATCHED)
                .ReadBlackboardIfWritten(bbkey::RAY_REFLECTION_RESULT);
     }
     if (screenSpace.externalReflectionReconstructionPrepared) {
-        builder.Read(resname::EXTERNAL_REFLECTION_RAW, RenderResourceAccessPurpose::SHADER_READ);
+        builder.Read(resname::EXTERNAL_REFLECTION_RAW, PassBuilder::Purpose::SHADER_READ);
     }
     if (screenSpace.IsScreenFirstReflectionPlanned()) {
-        builder.Read(resname::SSR_RESULT, RenderResourceAccessPurpose::SHADER_READ)
+        builder.Read(resname::SSR_RESULT, PassBuilder::Purpose::SHADER_READ)
                .ReadBlackboardIfWritten(bbkey::SSR_DISPATCH_RECORDED)
                .WriteBlackboard(bbkey::SSR_CONTRIBUTION_SUBMITTED);
     }

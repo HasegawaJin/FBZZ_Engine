@@ -16,6 +16,7 @@
 #include <Graphics/Features/Geometry/VelocityResources.hpp>
 #include "../../Fixtures/EmptyOwnerFixture.hpp"
 #include <Graphics/Frame/Passes/IRenderPass.hpp>
+#include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <algorithm>
 namespace fbzz::tests {
 namespace {
@@ -393,8 +394,8 @@ TEST_F(GraphicsQualityShaderTest, EditorDepthGridSharesModelJitterWhileOverlayRe
     scene::RenderViewInputs context{source, {*m_bundle.renderer, *m_resources, m_camera, settings, target, ~0u}};
     renderer::RenderPassOutputs outputs;
     context.debugView.showGrid = true;
-    context.resourceRegistry.BindTarget("HDR", target);
-    context.resourceRegistry.BindTarget("Output", target);
+    context.resourceRegistry.BindTarget(renderer::resname::HDR, target);
+    context.resourceRegistry.BindTarget(renderer::resname::OUTPUT, target);
     scene::GridDebugPass grid;
     const auto execute = [&](scene::IRenderPass& pass) {
         renderer::PassBuilder builder;
@@ -416,8 +417,8 @@ TEST_F(GraphicsQualityShaderTest, EditorDepthGridSharesModelJitterWhileOverlayRe
     ASSERT_TRUE(capture.overlayLines.empty());
     r::DebugDrawCapture gizmos = capture;
     gizmos.overlayLines = capture.depthLines;
-    scene::ScriptGizmoPass depthGizmos{"HDR", "TestDepthGizmos", r::DebugDrawLayer::DepthTested, gizmos};
-    scene::ScriptGizmoPass overlayGizmos{"Output", "TestOverlayGizmos", r::DebugDrawLayer::Overlay, gizmos};
+    scene::ScriptGizmoPass depthGizmos{r::resname::HDR, "TestDepthGizmos", r::DebugDrawLayer::DepthTested, gizmos};
+    scene::ScriptGizmoPass overlayGizmos{r::resname::OUTPUT, "TestOverlayGizmos", r::DebugDrawLayer::Overlay, gizmos};
     enum class Kind { GRID, DEPTH_GIZMOS, OVERLAY_GIZMOS };
     const auto render = [&](uint32_t phase, uint32_t model, Kind kind, bool reference) {
         context.taaJitterNdcX = 2.0f * JITTER_PIXELS[phase].x / static_cast<float>(SIZE);
@@ -855,8 +856,8 @@ TEST_F(GraphicsQualityShaderTest, MovingLaterSubmeshWritesVelocityWhenFirstSlotI
     context.viewResources = &viewRes;
     context.renderInputs = scene;
     context.frustumCullingEnabled = false;
-    context.resourceRegistry.BindTarget("HDR", hdr);
-    context.resourceRegistry.BindTarget("Velocity", velocity);
+    context.resourceRegistry.BindTarget(renderer::resname::HDR, hdr);
+    context.resourceRegistry.BindTarget(renderer::resname::VELOCITY, velocity);
     m_data.prevViewProjection = r::MakeCameraFrameCB(m_camera, 0, 0).viewProjection;
     Begin();
     m_bundle.renderer->SetRenderTarget(hdr, *m_resources);

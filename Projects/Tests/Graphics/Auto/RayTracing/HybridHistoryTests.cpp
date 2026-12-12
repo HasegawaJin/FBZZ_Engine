@@ -17,6 +17,7 @@
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Frame/Constants/AdvancedGraphicsConstantsCB.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
+#include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
@@ -175,9 +176,9 @@ protected:
         device.Submit(before, resources);
         // TAA 直前の b8 更新は、先行 Submit の 0.8 feedback snapshot を書き換えてはならない。
         context.taaActive = settings.IsTaaActive();
-        context.resourceRegistry.BindTarget("LDR", m_source);
-        context.resourceRegistry.BindTarget("HDR", m_depth);
-        context.resourceRegistry.BindTarget("Velocity", {});
+        context.resourceRegistry.BindTarget(renderer::resname::LDR, m_source);
+        context.resourceRegistry.BindTarget(renderer::resname::HDR, m_depth);
+        context.resourceRegistry.BindTarget(renderer::resname::VELOCITY, {});
         // 履歴の準備 (PrepareTaaProviderHistory) と TAA の記録は、パスの Run が順に行う。申告は実際のパスのものをそのまま使う。
         renderer::TaaPass taaPass{true, false};
         renderer::IRenderPass& pass = taaPass;

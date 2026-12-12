@@ -21,7 +21,7 @@ static_assert(sizeof(Vertex) == 60 && offsetof(Vertex, position) == 0
 
 void RayReflectionPass::Setup(PassBuilder& builder) const
 {
-    using Purpose = RenderResourceAccessPurpose;
+    using Purpose = PassBuilder::Purpose;
     builder.Read(resname::GBUFFER, Purpose::SHADER_READ)
            .WriteBlackboard(bbkey::RAY_REFLECTION_DISPATCHED)
            .WriteBlackboard(bbkey::RAY_REFLECTION_RESULT);
@@ -32,11 +32,11 @@ void RayReflectionPass::Setup(PassBuilder& builder) const
     builder.Read(resname::RAY_REFLECTION_PREFILTER, Purpose::SHADER_READ);
     builder.Read(resname::RAY_REFLECTION_BRDF_LUT, Purpose::SHADER_READ);
     if (m_lighting.diffuseIndirectEnabled) {
-        builder.Read(resname::RAY_REFLECTION_LIGHT_PROBE0, Purpose::SHADER_READ);
-        builder.Read(resname::RAY_REFLECTION_LIGHT_PROBE1, Purpose::SHADER_READ);
+        builder.Read(resname::RAY_REFLECTION_LIGHT_PROBES.At(0), Purpose::SHADER_READ);
+        builder.Read(resname::RAY_REFLECTION_LIGHT_PROBES.At(1), Purpose::SHADER_READ);
         for (size_t slot = 0; slot < 2; ++slot) {
             if (m_probeVisibility[slot]) {
-                builder.Read(IndexedResourceName(resname::RAY_REFLECTION_PROBE_VISIBILITY_PREFIX, slot), Purpose::SHADER_READ);
+                builder.Read(resname::RAY_REFLECTION_PROBE_VISIBILITY.At(slot), Purpose::SHADER_READ);
             }
         }
     }
@@ -58,17 +58,17 @@ void RayReflectionPass::Setup(PassBuilder& builder) const
         builder.Write(resname::RAY_REFLECTION_HALF_RAW, Purpose::UAV);
     }
     if (m_reconstruction) {
-        builder.Write(resname::RAY_REFLECTION_SURFACE, Purpose::UAV);
+        builder.Write(resname::RAY_REFLECTION_SURFACE.Current(), Purpose::UAV);
     }
     if (m_scene.instanceCount) {
         builder.Read(resname::RAY_SCENE_TLAS, Purpose::TRACE_READ);
         builder.Read(resname::RAY_HIT_RECORDS, Purpose::SHADER_READ);
         builder.Read(resname::RAY_SURFACE_MATERIALS, Purpose::SHADER_READ);
         for (size_t i = 0; i < m_scene.readBuffers.size(); ++i) {
-            builder.Read(IndexedResourceName(resname::RAY_READ_BUFFER_PREFIX, i), Purpose::SHADER_READ);
+            builder.Read(resname::RAY_READ_BUFFERS.At(i), Purpose::SHADER_READ);
         }
         for (size_t i = 0; i < m_scene.readTextures.size(); ++i) {
-            builder.Read(IndexedResourceName(resname::RAY_READ_TEXTURE_PREFIX, i), Purpose::SHADER_READ);
+            builder.Read(resname::RAY_READ_TEXTURES.At(i), Purpose::SHADER_READ);
         }
     }
 }
@@ -190,10 +190,10 @@ void BindReflectionInputs(PassResources& resources, ResourceManager& gpu,
     call.srvInputs[srv::IBL_PREFILTER] = resources.Texture(resname::RAY_REFLECTION_PREFILTER);
     call.srvInputs[srv::IBL_BRDF_LUT] = resources.Texture(resname::RAY_REFLECTION_BRDF_LUT);
     if (constants.diffuseIndirectEnabled) {
-        call.srvInputs[srv::RAY_REFLECTION_PROBE] = resources.Texture(resname::RAY_REFLECTION_LIGHT_PROBE0);
-        call.srvInputs[srv::RAY_REFLECTION_PROBE_OUTER] = resources.Texture(resname::RAY_REFLECTION_LIGHT_PROBE1);
+        call.srvInputs[srv::RAY_REFLECTION_PROBE] = resources.Texture(resname::RAY_REFLECTION_LIGHT_PROBES.At(0));
+        call.srvInputs[srv::RAY_REFLECTION_PROBE_OUTER] = resources.Texture(resname::RAY_REFLECTION_LIGHT_PROBES.At(1));
         for (size_t slot = 0; slot < 2; ++slot) {
-            if (const auto texture = resources.Texture(IndexedResourceName(resname::RAY_REFLECTION_PROBE_VISIBILITY_PREFIX, slot)); texture.IsValid()) {
+            if (const auto texture = resources.Texture(resname::RAY_REFLECTION_PROBE_VISIBILITY.At(slot)); texture.IsValid()) {
                 call.indirectReadTextures.push_back(texture);
             }
         }
@@ -222,10 +222,10 @@ void BindReflectionScene(PassResources& resources, const RaySceneGpu& scene, Com
     call.srvBuffers[srv::RAY_HIT_RECORDS] = resources.StructuredBuffer(resname::RAY_HIT_RECORDS);
     call.srvBuffers[srv::RAY_MATERIALS] = resources.StructuredBuffer(resname::RAY_SURFACE_MATERIALS);
     for (size_t i = 0; i < scene.readBuffers.size(); ++i) {
-        call.indirectReadBuffers.push_back(resources.Buffer(IndexedResourceName(resname::RAY_READ_BUFFER_PREFIX, i)));
+        call.indirectReadBuffers.push_back(resources.Buffer(resname::RAY_READ_BUFFERS.At(i)));
     }
     for (size_t i = 0; i < scene.readTextures.size(); ++i) {
-        call.indirectReadTextures.push_back(resources.Texture(IndexedResourceName(resname::RAY_READ_TEXTURE_PREFIX, i)));
+        call.indirectReadTextures.push_back(resources.Texture(resname::RAY_READ_TEXTURES.At(i)));
     }
 }
 
@@ -257,7 +257,7 @@ void RayReflectionPass::Run(PassResources& resources, const Inputs& in, RenderPa
     }
     resources.Blackboard(bbkey::RAY_REFLECTION_RESULT) = call.uavOutputs[uav::RAY_RESULT];
     if (m_reconstruction) {
-        call.uavBuffers[StructuredUavIndex(uav::RAY_REFLECTION_METADATA)] = resources.StructuredBuffer(resname::RAY_REFLECTION_SURFACE);
+        call.uavBuffers[StructuredUavIndex(uav::RAY_REFLECTION_METADATA)] = resources.StructuredBuffer(resname::RAY_REFLECTION_SURFACE.Current());
     }
     BindReflectionInputs(resources, gpu, m_lighting, ssrResult, constants, call);
     gpu.Update(m_constants, &constants, sizeof(constants));

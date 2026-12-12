@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 /// @note パスは読む部品を Plan / Inputs に型で書く (RenderPassWith)。ctx 全体を受け取る書き方へ戻ると、「パスが何を読むか」が型に出ず、計画の省略も正しく働かない。
-/// @note lint.mjs の規則 `pass-view-inputs-include` / `pass-view-inputs-cast` / `pass-handles-type` / `pass-direct-irenderpass` / `features-view-inputs-param` / `raw-pass-registration` と、全ファイルを走査する CTest (GraphicsPassInputs) が同じ関数を使う。
+/// @note lint.mjs の規則 `pass-view-inputs-include` / `pass-view-inputs-cast` / `pass-handles-type` / `pass-direct-irenderpass` / `features-view-inputs-param` / `raw-pass-registration` / `graph-resource-literal` と、全ファイルを走査する CTest (GraphicsPassInputs) が同じ関数を使う。
 /// @note 直接実行すると全ファイルを検査し、違反があれば一覧を出して終了コード 1 を返す。
 /// @see Docs/design/graphics-library.md パスの書き方 (RenderPassWith)
 
@@ -68,6 +68,9 @@ const VIEW_INPUTS_CAST_PATTERN = /static_cast\s*<\s*(?:const\s+)?(?:\w+::)*Rende
 const PASS_HANDLES_TYPE_PATTERN = /\b(?:struct|class)\s+(?:FBZZ_\w+\s+)?\w*PassHandles\b/;
 const RAW_PASS_PATTERN = /(?:\.|->)\s*AddRawPass\s*\(|make_unique\s*<\s*(?:\w+::)*LambdaPass\b/;
 const DIRECT_IRENDERPASS_PATTERN = /\b(?:class|struct)\s+(?:FBZZ_\w+\s+)?(\w+)\s+(?:final\s+)?:\s*(?:public\s+)?(?:\w+::)*IRenderPass\b(?!\w)/;
+/** @brief 描画グラフの資源の ID (GraphResourceId とその別名・番号付きの並び) を文字列リテラルから作る書き方。 */
+const GRAPH_ID_LITERAL_PATTERN = /\b(?:Graph(?:Target|Texture|Buffer|StructuredBuffer|Accel)Id|GraphResource(?:Id|Series)\s*<[^<>]*>)\s*[({]\s*"/;
+const CONSTEXPR_PATTERN = /\bconstexpr\b/;
 
 /** @return リポジトリ相対パスが、コードの規則の対象 (.hpp / .cpp など) か。 */
 function IsSource(repoPath) {
@@ -149,6 +152,29 @@ export function FindRawPassRegistrations(repoPath, source) {
     return MatchLines(source, (text) => RAW_PASS_PATTERN.test(StripLineComment(text)));
 }
 
+/**
+ * @brief 描画グラフの資源の ID を、名前付きの定数 (constexpr) の宣言の外で文字列リテラルから作っている行を返す。
+ * @param[in] repoPath ファイルのリポジトリ相対パス (区切りは /)。
+ * @param[in] source ファイルの中身。
+ * @return {{line:number, text:string}[]} 違反した行。テスト・Projects の外・コメントだけの行は空。
+ * @note 資源の名前は ResourceNames.hpp などに constexpr の定数として 1 か所に置き、申告の口 (Read・Write・Declare*) と取り出し口 (Target など) には定数を渡す。呼び出しの場で名前を書くと、綴りの誤りが計画まで気付かれない。
+ * @note 複数行にまたがる constexpr の宣言 (GraphHistoryId の組など) は、`;` で終わる行までを同じ宣言として扱う。
+ */
+export function FindGraphResourceLiterals(repoPath, source) {
+    if (!IsSource(repoPath) || !repoPath.startsWith('Projects/') || repoPath.startsWith('Projects/Tests/')) return [];
+    const violations = [];
+    let insideConstant = false;
+    source.split(/\r?\n/).forEach((raw, index) => {
+        const text = StripLineComment(raw);
+        const isConstant = insideConstant || CONSTEXPR_PATTERN.test(text);
+        if (GRAPH_ID_LITERAL_PATTERN.test(text) && !isConstant) {
+            violations.push({ line: index + 1, text: raw.trim(), name: '' });
+        }
+        insideConstant = isConstant && !text.trimEnd().endsWith(';');
+    });
+    return violations;
+}
+
 /** @return 指摘 1 件 (severity / rule / line / message / key)。key は行番号を含めない (行がずれても同じ指摘と見なすため)。 */
 function Finding(severity, rule, violation, message) {
     return { severity, rule, line: violation.line, message, key: `${rule}|${violation.text.replace(/\s+/g, ' ')}` };
@@ -180,6 +206,10 @@ export function LintGraphicsPassInputs(repoPath, source) {
     for (const v of FindRawPassRegistrations(repoPath, source)) {
         findings.push(Finding('error', 'raw-pass-registration', v,
             'Do not register a pass as a lambda (AddRawPass / LambdaPass). Write it as RenderPassWith<Self> so the declaration (Setup) sits next to the body; pass names and resource names that change per view can be constructor arguments (see SelectionOutlinePass). Tests may use AddRawPass'));
+    }
+    for (const v of FindGraphResourceLiterals(repoPath, source)) {
+        findings.push(Finding('error', 'graph-resource-literal', v,
+            'Do not build a render graph resource ID from a string literal at the call site. Declare it once as a named constexpr constant (resname:: in ResourceNames.hpp / RayResourceNames.hpp, or a file-local constexpr; GraphResourceSeries for numbered names) and pass the constant to Read / Write / Declare* / Target (Docs/design/render-graph.md)'));
     }
     return findings;
 }

@@ -11,6 +11,7 @@
 /// @see Docs/design/RayTracing.md 拡張点
 #pragma once
 #include <Graphics/Frame/Passes/Context/RenderExtensionDemands.hpp>
+#include <Graphics/Frame/RenderGraph/GraphResourceId.hpp>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -129,10 +130,10 @@ public:
     /// @param[in,out] context 当該ビューの描画文脈。
     /// @param[in,out] view 当該ビューの資源。
     /// @param[in,out] shared ビューをまたいで共有する資源。
-    /// @param[in] source 診断表示の入力になる、LDR チェーンの終端の資源名。
+    /// @param[in] source 診断表示の入力になる、LDR チェーンの終端の描画先。
     virtual void AddPresentationDiagnostics([[maybe_unused]] RenderPipeline& pipeline,
         [[maybe_unused]] RenderViewInputs& context, [[maybe_unused]] RenderViewResources& view,
-        [[maybe_unused]] CommonRenderResources& shared, [[maybe_unused]] std::string_view source)
+        [[maybe_unused]] CommonRenderResources& shared, [[maybe_unused]] GraphTargetId source)
     {
     }
 };

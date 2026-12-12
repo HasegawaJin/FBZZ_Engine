@@ -32,7 +32,7 @@ bool MakeRayPathCameraConstants(const Camera& camera, RayPathTraceConstants& out
 
 void RayPathTracePass::Setup(PassBuilder& builder) const
 {
-    using Purpose = RenderResourceAccessPurpose;
+    using Purpose = PassBuilder::Purpose;
     builder.WriteBlackboard(bbkey::RAY_PATH_DISPATCHED);
     if (m_state.gameProfile) {
         builder.Read(resname::GBUFFER, Purpose::SHADER_READ);
@@ -45,8 +45,8 @@ void RayPathTracePass::Setup(PassBuilder& builder) const
         builder.ReadWrite(resname::RAY_PATH_HISTORY, Purpose::UAV);
         builder.Write(resname::RAY_PATH_IDS, Purpose::UAV);
     }
-    for (const std::string_view name : {resname::RAY_PATH_RESULT, resname::RAY_PATH_SURFACE, resname::RAY_PATH_MATERIAL, resname::RAY_PATH_GEOMETRY}) {
-        builder.Write(name, Purpose::UAV);
+    for (const GraphTextureId image : {resname::RAY_PATH_RESULT, resname::RAY_PATH_SURFACE, resname::RAY_PATH_MATERIAL, resname::RAY_PATH_GEOMETRY}) {
+        builder.Write(image, Purpose::UAV);
     }
     builder.Read(resname::RAY_PATH_ENVIRONMENT, Purpose::SHADER_READ);
     if (m_state.constantsData.emitterCount) {
@@ -66,10 +66,10 @@ void RayPathTracePass::Setup(PassBuilder& builder) const
         builder.Read(resname::RAY_HIT_RECORDS, Purpose::SHADER_READ);
         builder.Read(resname::RAY_SURFACE_MATERIALS, Purpose::SHADER_READ);
         for (size_t i = 0; i < m_state.gpu.readBuffers.size(); ++i) {
-            builder.Read(IndexedResourceName(resname::RAY_READ_BUFFER_PREFIX, i), Purpose::SHADER_READ);
+            builder.Read(resname::RAY_READ_BUFFERS.At(i), Purpose::SHADER_READ);
         }
         for (size_t i = 0; i < m_state.gpu.readTextures.size(); ++i) {
-            builder.Read(IndexedResourceName(resname::RAY_READ_TEXTURE_PREFIX, i), Purpose::SHADER_READ);
+            builder.Read(resname::RAY_READ_TEXTURES.At(i), Purpose::SHADER_READ);
         }
     }
 }
@@ -141,10 +141,10 @@ void BindPathScene(PassResources& resources, const RaySceneGpu& gpu, ComputeCall
     call.srvBuffers[srv::RAY_HIT_RECORDS] = resources.StructuredBuffer(resname::RAY_HIT_RECORDS);
     call.srvBuffers[srv::RAY_MATERIALS] = resources.StructuredBuffer(resname::RAY_SURFACE_MATERIALS);
     for (size_t i = 0; i < gpu.readBuffers.size(); ++i) {
-        call.indirectReadBuffers.push_back(resources.Buffer(IndexedResourceName(resname::RAY_READ_BUFFER_PREFIX, i)));
+        call.indirectReadBuffers.push_back(resources.Buffer(resname::RAY_READ_BUFFERS.At(i)));
     }
     for (size_t i = 0; i < gpu.readTextures.size(); ++i) {
-        call.indirectReadTextures.push_back(resources.Texture(IndexedResourceName(resname::RAY_READ_TEXTURE_PREFIX, i)));
+        call.indirectReadTextures.push_back(resources.Texture(resname::RAY_READ_TEXTURES.At(i)));
     }
 }
 

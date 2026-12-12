@@ -91,6 +91,7 @@
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Features/Geometry/DeferredResources.hpp>
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
+#include <Graphics/Frame/Resources/ResourceNames.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -1825,8 +1826,8 @@ TEST_F(ShadowPreparationRenderTest, UsesCurrentPoseBoundsForSkinnedDirectionalAn
                 scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX});
                 renderer::RenderPassOutputs outputs;
                 context.renderInputs = snapshot;
-                context.resourceRegistry.BindTarget("ShadowMap", atlas);
-                context.resourceRegistry.BindTarget("PunctualShadowMap", atlas);
+                context.resourceRegistry.BindTarget(renderer::resname::SHADOW_MAP, atlas);
+                context.resourceRegistry.BindTarget(renderer::resname::PUNCTUAL_SHADOW_MAP, atlas);
                 context.Lighting().shadowStrength = punctual ? 0.0f : 1.0f;
                 context.Lighting().shadowCascadeCount = 1;
                 context.Lighting().shadowCascades[0].frustum = lightFrustum;
@@ -2030,8 +2031,8 @@ TEST_F(MaterialExtractionSharingTest, FiltersOpaqueCoverageInForwardAndGBufferOc
             context.occlusionCullingEnabled = true;
             context.frustumCullingEnabled = false;
             context.isDeferred = gbuffer;
-            context.resourceRegistry.BindTarget("HDR", target);
-            context.resourceRegistry.BindTarget("GBuffer", target);
+            context.resourceRegistry.BindTarget(renderer::resname::HDR, target);
+            context.resourceRegistry.BindTarget(renderer::resname::GBUFFER, target);
             context.cullingView = r::MakeRenderCullingView(context.camera, nullptr, context.taaJitterNdcX, context.taaJitterNdcY);
             context.cullingView.frustum.reset(); // このテストは視錐台で落とさない。判定ビューは遮蔽を準備するカメラだけに使う。
             r::PrepareViewOcclusion(r::ViewVisibility{context}, context);
@@ -2132,7 +2133,7 @@ TEST_F(MaterialExtractionSharingTest, CpuOcclusionUsesTheDrawnSurfaceOfOpenOpaqu
         context.occlusionCuller = &culler;
         context.occlusionCullingEnabled = testCase.enabled;
         context.isDeferred = true;
-        context.resourceRegistry.BindTarget("HDR", target);
+        context.resourceRegistry.BindTarget(renderer::resname::HDR, target);
         context.cullingView = r::MakeRenderCullingView(context.camera, nullptr, context.taaJitterNdcX, context.taaJitterNdcY);
         context.cullingView.frustum.reset(); // このテストは視錐台で落とさない。判定ビューは遮蔽を準備するカメラだけに使う。
         r::PrepareViewOcclusion(r::ViewVisibility{context}, context);
@@ -2313,6 +2314,10 @@ TEST_F(MaterialExtractionSharingTest, InvalidatesCpuAndGpuOcclusionWitnessAfterV
     }
 }
 
+/// @brief 遮蔽の観測テストが申告に使う 2 つのバッファ。観測パスは出力を書き、条件によって遮蔽物の出力を読む。
+constexpr r::GraphBufferId OCCLUSION_SOURCE{"UnusedSource"};
+constexpr r::GraphBufferId OCCLUSION_OBSERVER_OUTPUT{"ObserverOutput"};
+
 /// @brief Occluders follow executed passes across plan cache overrides and graph culling.
 /// @note 遮蔽物の役割を宣言する、名前 "ForwardOpaque" のラムダパス。
 /// @note 遮蔽カリングは名前ではなく GetOcclusionDepthRole の宣言で遮蔽物を決めるため、役割をここで明示する。
@@ -2321,7 +2326,7 @@ public:
     explicit ForwardOpaqueRoleTestPass(std::function<void()> execute) : m_execute(std::move(execute)) {}
     std::string_view Name() const override { return r::passname::FORWARD_OPAQUE; }
     r::OcclusionDepthRole GetOcclusionDepthRole() const override { return r::OcclusionDepthRole::MESH_FORWARD; }
-    void Setup(r::PassBuilder& builder, const r::RenderViewInputs&) const override { builder.Write("UnusedSource"); }
+    void Setup(r::PassBuilder& builder, const r::RenderViewInputs&) const override { builder.Write(OCCLUSION_SOURCE); }
     void Execute(r::PassResources&, const r::RenderViewInputs&, r::RenderPassOutputs&) override { m_execute(); }
 
 private:
@@ -2409,9 +2414,9 @@ TEST_F(MaterialExtractionSharingTest, OccludersFollowExecutedPassesAcrossPlanCac
         desc.transient = false;
         desc.byteSize = sizeof(vertices);
         desc.stride = sizeof(r::Vertex);
-        pipeline.DeclareBuffer("UnusedSource", vb, desc);
-        pipeline.DeclareBuffer("ObserverOutput", vb, desc);
-        pipeline.SetOutputs({"ObserverOutput"});
+        pipeline.DeclareBuffer(OCCLUSION_SOURCE, vb, desc);
+        pipeline.DeclareBuffer(OCCLUSION_OBSERVER_OUTPUT, vb, desc);
+        pipeline.SetOutputs(OCCLUSION_OBSERVER_OUTPUT);
         r::RenderPassOverride over;
         over.name = "ForwardOpaque";
         over.enabled = !stage.disabled;
@@ -2425,9 +2430,11 @@ TEST_F(MaterialExtractionSharingTest, OccludersFollowExecutedPassesAcrossPlanCac
             occluded = r::IsViewOccluded(r::ViewVisibility{context}, snapshot->Objects()[1].boundsCenter, snapshot->Objects()[1].boundsRadius);
         };
         if (stage.readSource) {
-            pipeline.AddRawPass("OcclusionObserver", {"UnusedSource"}, {"ObserverOutput"}, observer, false);
+            pipeline.AddRawPass("OcclusionObserver", [](r::PassBuilder& builder) {
+                builder.Read(OCCLUSION_SOURCE).Write(OCCLUSION_OBSERVER_OUTPUT);
+            }, observer, false);
         } else {
-            pipeline.AddRawPass("OcclusionObserver", {}, {"ObserverOutput"}, observer, false);
+            pipeline.AddRawPass("OcclusionObserver", [](r::PassBuilder& builder) { builder.Write(OCCLUSION_OBSERVER_OUTPUT); }, observer, false);
         }
         const r::GpuViewRecording gpuRecording{m_backend, view, resolved};
         ASSERT_TRUE(pipeline.Execute(context, outputs, nullptr, &gpuRecording));

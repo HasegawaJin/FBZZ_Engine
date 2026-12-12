@@ -206,7 +206,7 @@ TEST_F(RecordedGpuProfilerViewTest, PipelineRecordsViewAndGraphHooksWhilePreviou
     renderer::RenderPipeline pipeline;
     renderer::ResolvedRenderPlan plan;
     auto view = View();
-    pipeline.AddRawPass("pipeline", std::vector<renderer::RenderResourceAccess>{}, [&] { r.Clear({}); }, false);
+    pipeline.AddRawPass("pipeline", {}, [&] { r.Clear({}); }, false);
     pipeline.SetGpuProfilerHooks([&](std::string_view name) { r.GpuProfBeginPass(name.data()); },
         [&](std::string_view name) { r.GpuProfEndPass(name.data()); });
     m_result.blockClear = true;

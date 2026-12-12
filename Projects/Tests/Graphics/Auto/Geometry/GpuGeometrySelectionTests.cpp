@@ -38,6 +38,7 @@
 #include <string_view>
 #include <vector>
 #include <Graphics/Features/Geometry/DeferredResources.hpp>
+#include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Math/Geometry/Frustum.hpp>
 
 namespace fbzz::tests {
@@ -556,11 +557,11 @@ TEST_F(GpuGeometrySelectionTest, DepthPrepassFeedsRegularMeshIndirectDrawsThroug
     auto colorDesc = targetDesc;
     colorDesc.colorCount = 3;
     pipeline.DeclareTarget(r::OCCLUDER_DEPTH, seed, targetDesc);
-    pipeline.DeclareTarget("GBuffer", gbuffer, colorDesc);
+    pipeline.DeclareTarget(renderer::resname::GBUFFER, gbuffer, colorDesc);
     pipeline.DeclareStructuredBuffer(r::OCCLUSION_HIZ, {}, {});
     pipeline.DeclareStructuredBuffer(r::OCCLUSION_DRAW_ARGUMENTS, {}, {});
     r::BuildGeometryPipeline(pipeline, {r::OpaqueRenderPath::DEFERRED});
-    pipeline.SetOutputs({"GBuffer"});
+    pipeline.SetOutputs(renderer::resname::GBUFFER);
     pipeline.SetPassOverrides({{"TerrainGBuffer", false}});
 
     resources.Lifetime().AdvanceFrame();

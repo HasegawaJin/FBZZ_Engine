@@ -31,7 +31,7 @@ TEST_F(RayRenderPlanTest, InsertsRayReflectionAfterSurfaceAndBeforeLightingOnlyF
         uint32_t callbackCount = 0;
         renderer::BuildGeometryPipeline(pipeline, {path}, [&]() {
             ++callbackCount;
-            pipeline.AddRawPass("RayReflection", {}, {}, []() {});
+            pipeline.AddRawPass("RayReflection", {}, []() {});
         });
         const auto names = pipeline.RegisteredPassNames();
         const auto reflection = std::find(names.begin(), names.end(), "RayReflection");

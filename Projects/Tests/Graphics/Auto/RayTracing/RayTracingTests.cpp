@@ -38,6 +38,7 @@
 #include <vector>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
+#include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include "../../Fixtures/RaySceneDeviceFixture.hpp"
 
 namespace fbzz::tests {
@@ -824,9 +825,9 @@ TEST_F(RayTracingTest, DisplaysCameraIntersectionsAndReadsActualTransformedTrian
         renderer::RenderGraphResourceDesc output;
         output.external = true;
         output.width = output.height = 1;
-        pipeline.DeclareTarget("Output", target, output);
-        renderer::BuildRayDebugPipeline(pipeline, view, shared, resources, "Output");
-        pipeline.SetOutputs({"Output"});
+        pipeline.DeclareTarget(renderer::resname::OUTPUT, target, output);
+        renderer::BuildRayDebugPipeline(pipeline, view, shared, resources, renderer::resname::OUTPUT);
+        pipeline.SetOutputs(renderer::resname::OUTPUT);
         EXPECT_TRUE(pipeline.Execute(context, outputs));
         EndFrame();
         std::vector<float> rgba;
@@ -1189,31 +1190,31 @@ TEST_F(RayTracingTest, ProjectQueryReadsOffscreenSurfaceAndRejectsCutoutCandidat
     renderer::RenderGraphResourceDesc desc;
     desc.width = 4;
     desc.height = 1;
-    pipeline.DeclareTexture("TestRayOutput", output, desc);
-    pipeline.DeclareTarget("Output", target, desc);
-    renderer::PassBuilder setup;
-    setup.Write("TestRayOutput", renderer::RenderResourceAccessPurpose::UAV);
-    scene.DeclareReads(setup);
-    std::vector<renderer::RenderResourceAccess> accesses;
-    std::string autoTarget;
-    setup.MoveOut(accesses, autoTarget);
-    pipeline.AddRawPass("TestProjectQuery", std::move(accesses), [&](renderer::PassResources& input) {
+    static constexpr renderer::GraphTextureId TEST_RAY_OUTPUT{"TestRayOutput"};
+    pipeline.DeclareTexture(TEST_RAY_OUTPUT, output, desc);
+    pipeline.DeclareTarget(renderer::resname::OUTPUT, target, desc);
+    pipeline.AddRawPass("TestProjectQuery", [&scene](renderer::PassBuilder& builder) {
+        builder.Write(TEST_RAY_OUTPUT, renderer::PassBuilder::Purpose::UAV);
+        scene.DeclareReads(builder);
+    }, [&](renderer::PassResources& input) {
         renderer::ComputeCall call;
         call.shader = shader;
-        call.uavOutputs[renderer::uav::RAY_RESULT] = input.Texture("TestRayOutput");
+        call.uavOutputs[renderer::uav::RAY_RESULT] = input.Texture(TEST_RAY_OUTPUT);
         ASSERT_TRUE(scene.Bind(input, call));
         device.Dispatch(call, resources);
     });
-    pipeline.AddRawPass("CopyTestProjectQuery", {"TestRayOutput"}, {"Output"}, [&](renderer::PassResources& input) {
-        device.SetRenderTarget(input.Target("Output"), resources);
+    pipeline.AddRawPass("CopyTestProjectQuery", [](renderer::PassBuilder& builder) {
+        builder.Read(TEST_RAY_OUTPUT).Write(renderer::resname::OUTPUT);
+    }, [&](renderer::PassResources& input) {
+        device.SetRenderTarget(input.Target(renderer::resname::OUTPUT), resources);
         renderer::DrawCall draw;
         draw.shader = copy;
         draw.pipelineState = state;
         draw.vertexCount = 3;
-        draw.textures[renderer::srv::POST_COLOR] = input.Texture("TestRayOutput");
+        draw.textures[renderer::srv::POST_COLOR] = input.Texture(TEST_RAY_OUTPUT);
         device.Submit(draw, resources);
     });
-    pipeline.SetOutputs({"Output"});
+    pipeline.SetOutputs(renderer::resname::OUTPUT);
     ASSERT_TRUE(pipeline.Execute(context, outputs));
     EndFrame();
 

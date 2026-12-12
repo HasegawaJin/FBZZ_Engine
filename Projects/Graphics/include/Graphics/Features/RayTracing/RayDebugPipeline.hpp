@@ -5,8 +5,8 @@
 #pragma once
 #include <Graphics/Api.hpp>
 #include <Graphics/Features/RayTracing/Scene/RayGeometryCache.hpp>
+#include <Graphics/Frame/RenderGraph/GraphResourceId.hpp>
 #include <Graphics/Frame/View/RenderSettings.hpp>
-#include <string_view>
 
 namespace fbzz::renderer {
 struct RenderViewResources;
@@ -35,8 +35,8 @@ struct RayDebugViewResources {
 /// @note 実験 RT のセッション許可なしでは資源を生成せず false。未対応 GPU / shader / 入力失敗でも false。
 [[nodiscard]] FBZZ_GRAPHICS_API bool PrepareRayDebugView(const ViewCore& core, const RenderPlanSettings& plan,
     const RaySceneDevice& device, RenderViewResources& view, CommonRenderResources& shared);
-/// @pre PrepareRayDebugView が成功済み。outputName は当該ビューの LDR チェーン終端。
+/// @pre PrepareRayDebugView が成功済み。output は当該ビューの LDR チェーン終端。
 FBZZ_GRAPHICS_API void BuildRayDebugPipeline(RenderPipeline& pipeline, RenderViewResources& view,
-    CommonRenderResources& shared, ResourceManager& resources, std::string_view outputName);
+    CommonRenderResources& shared, ResourceManager& resources, GraphTargetId output);
 
 } // namespace fbzz::renderer

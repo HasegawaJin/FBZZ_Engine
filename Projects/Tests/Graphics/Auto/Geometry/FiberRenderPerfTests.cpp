@@ -41,6 +41,7 @@
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 #include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
+#include <Graphics/Frame/Resources/ResourceNames.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -371,8 +372,8 @@ protected:
                 m_occlusion->TestAndRaster(camera.m_position + camera.GetForward() * 10.0f, 9.0f, 9.0f);
             }
         }
-        context.resourceRegistry.BindTarget("HDR", m_color);
-        context.resourceRegistry.BindTarget("ShadowMap", m_shadow);
+        context.resourceRegistry.BindTarget(renderer::resname::HDR, m_color);
+        context.resourceRegistry.BindTarget(renderer::resname::SHADOW_MAP, m_shadow);
         if (shadows) {
             device.SetRenderTarget(m_shadow, resources);
             device.Clear({0, 0, 0, 0});
@@ -388,7 +389,7 @@ protected:
         result.shadowTriangles = outputs.statsShadowTriangleCount;
         if (duplicate && duplicateTarget) {
             context.outputRT = duplicateTarget;
-            context.resourceRegistry.BindTarget("HDR", duplicateTarget);
+            context.resourceRegistry.BindTarget(renderer::resname::HDR, duplicateTarget);
             device.SetRenderTarget(duplicateTarget, resources);
             device.Clear({0, 0, 0, 0});
             r::ExecuteFiberPass(r::GeometryDrawParts{r::PartReader{context}}, outputs);
@@ -664,8 +665,8 @@ protected:
             context.isDeferred = false;
             context.cullingView.frustum = frustum;
             context.frustumCullingEnabled = true;
-            context.resourceRegistry.BindTarget("HDR", m_color);
-            context.resourceRegistry.BindTarget("ShadowMap", m_shadow);
+            context.resourceRegistry.BindTarget(renderer::resname::HDR, m_color);
+            context.resourceRegistry.BindTarget(renderer::resname::SHADOW_MAP, m_shadow);
             double cpuMs = 0;
             if (configuration.shadow) {
                 m_bundle.renderer->SetRenderTarget(m_shadow, *m_resources);

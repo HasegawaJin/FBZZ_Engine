@@ -11,17 +11,17 @@
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <algorithm>
 #include <cstddef>
-#include <string>
 #include "RayGraphDeclarations.hpp"
 
 namespace fbzz::renderer {
 
 namespace {
-constexpr auto PROJECT_TLAS = "ProjectRayTLAS";
-constexpr auto PROJECT_HIT_RECORDS = "ProjectRayHitRecords";
-constexpr auto PROJECT_MATERIALS = "ProjectRaySurfaceMaterials";
-constexpr auto PROJECT_BUFFER_PREFIX = "ProjectRayBuffer";
-constexpr auto PROJECT_TEXTURE_PREFIX = "ProjectRayTexture";
+/// @name プロジェクトのレイ照会がグラフへ申告する資源 (ビューのレイ追跡の資源とは別の名前で、同じグラフに並んでも重ならない)
+constexpr GraphAccelId PROJECT_TLAS{"ProjectRayTLAS"}; ///< 照会用の最上位加速構造。
+constexpr GraphStructuredBufferId PROJECT_HIT_RECORDS{"ProjectRayHitRecords"}; ///< 照会用のヒット表。
+constexpr GraphStructuredBufferId PROJECT_MATERIALS{"ProjectRaySurfaceMaterials"}; ///< 照会用の表面材質表。
+constexpr GraphResourceSeries<BufferTag> PROJECT_BUFFERS{"ProjectRayBuffer"}; ///< 表が bindless で読むバッファ。番号は RaySceneGpu::readBuffers の添字。
+constexpr GraphResourceSeries<TextureTag> PROJECT_TEXTURES{"ProjectRayTexture"}; ///< 材質が bindless で読むテクスチャ。番号は RaySceneGpu::readTextures の添字。
 }
 
 bool NeedsRaySceneInputs(bool experimentalFeaturesEnabled, const RenderModeRequest& modeRequest,
@@ -83,13 +83,13 @@ void ProjectRayQueryScene::DeclareResources(RenderPipeline& pipeline, ResourceMa
     if (status != ProjectRayQueryStatus::READY || gpu.instanceCount == 0) {
         return;
     }
-    DeclareRaySceneBuffers(pipeline, resources, gpu, {PROJECT_TLAS, PROJECT_HIT_RECORDS, PROJECT_MATERIALS, PROJECT_BUFFER_PREFIX});
+    DeclareRaySceneBuffers(pipeline, resources, gpu, {PROJECT_TLAS, PROJECT_HIT_RECORDS, PROJECT_MATERIALS, PROJECT_BUFFERS});
     auto imported = MakeImportedDesc();
     for (size_t index = 0; index < gpu.readTextures.size(); ++index) {
         const auto* texture = resources.Get(gpu.readTextures[index]);
         imported.width = texture ? texture->GetWidth() : 0;
         imported.height = texture ? texture->GetHeight() : 0;
-        pipeline.DeclareTexture(PROJECT_TEXTURE_PREFIX + std::to_string(index), gpu.readTextures[index], imported);
+        pipeline.DeclareTexture(PROJECT_TEXTURES.At(index), gpu.readTextures[index], imported);
     }
 }
 
@@ -98,15 +98,15 @@ void ProjectRayQueryScene::DeclareReads(PassBuilder& builder) const
     if (status != ProjectRayQueryStatus::READY || gpu.instanceCount == 0) {
         return;
     }
-    using Purpose = RenderResourceAccessPurpose;
+    using Purpose = PassBuilder::Purpose;
     builder.Read(PROJECT_TLAS, Purpose::TRACE_READ);
     builder.Read(PROJECT_HIT_RECORDS, Purpose::SHADER_READ);
     builder.Read(PROJECT_MATERIALS, Purpose::SHADER_READ);
     for (size_t index = 0; index < gpu.readBuffers.size(); ++index) {
-        builder.Read(PROJECT_BUFFER_PREFIX + std::to_string(index), Purpose::SHADER_READ);
+        builder.Read(PROJECT_BUFFERS.At(index), Purpose::SHADER_READ);
     }
     for (size_t index = 0; index < gpu.readTextures.size(); ++index) {
-        builder.Read(PROJECT_TEXTURE_PREFIX + std::to_string(index), Purpose::SHADER_READ);
+        builder.Read(PROJECT_TEXTURES.At(index), Purpose::SHADER_READ);
     }
 }
 
@@ -124,12 +124,12 @@ bool ProjectRayQueryScene::Bind(const PassResources& resources, ComputeCall& cal
 
     // 読み取り申告の不足で誤ったディスクリプターを束縛しないよう、変更前に照合する。
     for (size_t index = 0; index < gpu.readBuffers.size(); ++index) {
-        if (resources.Buffer(PROJECT_BUFFER_PREFIX + std::to_string(index)) != gpu.readBuffers[index]) {
+        if (resources.Buffer(PROJECT_BUFFERS.At(index)) != gpu.readBuffers[index]) {
             return false;
         }
     }
     for (size_t index = 0; index < gpu.readTextures.size(); ++index) {
-        if (resources.Texture(PROJECT_TEXTURE_PREFIX + std::to_string(index)) != gpu.readTextures[index]) {
+        if (resources.Texture(PROJECT_TEXTURES.At(index)) != gpu.readTextures[index]) {
             return false;
         }
     }

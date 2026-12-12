@@ -263,11 +263,11 @@ void TaaPass::Setup(PassBuilder& builder, const Inputs& in) const
     if (m_phaseHistoryRegistered) {
         const uint32_t writePhase = TaaHistoryPhase(in.passInputs.frameStamp);
         for (uint32_t phase = 0; phase < TaaCycleCB::PHASE_COUNT; ++phase) {
-            const auto name = TaaRawHistoryName(phase);
+            const auto history = resname::TAA_PHASE_HISTORIES.At(phase);
             if (phase == writePhase) {
-                builder.Write(name);
+                builder.Write(history);
             } else {
-                builder.Read(name);
+                builder.Read(history);
             }
         }
     }

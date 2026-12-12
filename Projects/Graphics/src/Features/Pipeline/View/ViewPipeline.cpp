@@ -65,7 +65,7 @@ bool HasDisabledPassOverride(const RenderSettings& settings, std::string_view na
         [&](const RenderPassOverride& entry) { return entry.name == name && !entry.enabled; });
 }
 
-void DeclareViewTarget(RenderPipeline& pipeline, ResourceManager& resources, std::string_view name,
+void DeclareViewTarget(RenderPipeline& pipeline, ResourceManager& resources, GraphTargetId id,
     ResourceHandle<RenderTargetTag> handle, RenderGraphResourceDesc desc = {})
 {
     // ビューが持つ描画先を、名前をつけてレンダーグラフ (パスの依存から実行順を決める仕組み) へ申告する。
@@ -80,7 +80,7 @@ void DeclareViewTarget(RenderPipeline& pipeline, ResourceManager& resources, std
     } else {
         desc.allowAliasing = false;
     }
-    pipeline.DeclareTarget(name, handle, desc);
+    pipeline.DeclareTarget(id, handle, desc);
 }
 
 void DeclareGpuOcclusionResources(RenderPipeline& pipeline, const RenderViewInputs& context, RenderViewResources& view)
@@ -124,7 +124,7 @@ bool DeclareTaaPhaseHistory(RenderPipeline& pipeline, const RenderViewInputs& co
 
     // 履歴は前フレームから供給され、グラフの一時資源と共有しない。
     for (uint32_t phase = 0; phase < TaaCycleCB::PHASE_COUNT; ++phase) {
-        DeclareViewTarget(pipeline, resources, TaaRawHistoryName(phase), taa.PhaseHistory(phase),
+        DeclareViewTarget(pipeline, resources, resname::TAA_PHASE_HISTORIES.At(phase), taa.PhaseHistory(phase),
             {.external = true, .transient = false});
     }
     return true;
@@ -178,20 +178,20 @@ bool DeclareRasterViewResources(RenderPipeline& pipeline, const RenderViewInputs
         DeclareViewTarget(pipeline, resources, resname::GBUFFER, view.gbuffer, {.transient = false});
     }
     // グラフの最終出力は OUTPUT。ここへ繋がらないパスは、実行されない (カリングされる)。
-    pipeline.SetOutputs({resname::OUTPUT});
+    pipeline.SetOutputs(resname::OUTPUT);
     return phaseHistoryRegistered;
 }
 
 
 void ResolveScreenSpaceTextures(RenderViewInputs& context)
 {
-    // 計画のあと、AO と接触影の論理名を実体のハンドルへ引き当てる。前方描画がこれをマテリアルへ束縛する。
+    // 計画のあと、AO と接触影の資源を実体のハンドルへ引き当てる。前方描画がこれをマテリアルへ束縛する。
     // 実体はグラフの一時資源で、計画が変わるまで同じ。計画のあとでなければ決まらないので、ここで引く。
-    if (!context.screenAoResource.empty()) {
-        context.screenAoTexture = context.resourceRegistry.Texture(context.screenAoResource);
+    if (context.screenAoResource) {
+        context.screenAoTexture = context.resourceRegistry.Texture(*context.screenAoResource);
     }
-    if (!context.screenContactShadowResource.empty()) {
-        context.screenContactShadowTexture = context.resourceRegistry.Texture(context.screenContactShadowResource);
+    if (context.screenContactShadowResource) {
+        context.screenContactShadowTexture = context.resourceRegistry.Texture(*context.screenContactShadowResource);
     }
 }
 
@@ -370,7 +370,7 @@ void AddSceneHdrPasses(RenderPipeline& pipeline, const std::vector<uint32_t>& cu
 }
 
 void AddPresentationPasses(RenderPipeline& pipeline, RenderViewInputs& context, RenderViewResources& view,
-    CommonRenderResources& shared, const ViewPipelineExtensions& extensions, std::string_view source)
+    CommonRenderResources& shared, const ViewPipelineExtensions& extensions, GraphTargetId source)
 {
     // 画面に出すための最後の段を登録する。診断線・デバッグ表示、必要ならアップスケール (内部解像度から出力の大きさへ拡大) 、最後に UI を重ねる。
     // UI は、拡大して実際の出力の大きさに戻したあとに重ねる。
@@ -379,7 +379,7 @@ void AddPresentationPasses(RenderPipeline& pipeline, RenderViewInputs& context, 
         extension->AddPresentationDiagnostics(pipeline, context, view, shared, source);
     }
     if (extensions.overlayDebug) {
-        extensions.overlayDebug(source.data()); // overlayDebug は const char* を受ける。source は resname の定数 (リテラル、NUL 終端) か Output 系の名前
+        extensions.overlayDebug(source);
     }
 
     // 内部解像度から出力の実寸へ戻したあとに UI を重ねる。
@@ -584,7 +584,7 @@ void BuildViewPipeline(RenderPipeline& pipeline, RenderViewInputs& passCtx,
         extensions.userPasses(UserRenderPassInjectionPoint::BeforePostProcess);
     }
     // アップスケールが必要なら、ポストプロセスの出力は内部解像度の中継先に書き、あとで拡大する。
-    const std::string_view chainOutRes = upscaleActive ? resname::UPSCALE_SRC : resname::OUTPUT;
+    const GraphTargetId chainOutRes = upscaleActive ? resname::UPSCALE_SRC : resname::OUTPUT;
     AddPostProcessPasses(pipeline, passCtx, viewTargets, options, extensions, {chainOutRes, taaPhaseHistoryRegistered});
 
     AddPresentationPasses(pipeline, passCtx, viewTargets, shared, extensions, chainOutRes);

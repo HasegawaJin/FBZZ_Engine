@@ -10,6 +10,7 @@
 #include <Engine/Rendering/Passes/SceneViewState.hpp>
 #include <Graphics/Frame/Passes/Context/RenderDebugDrawState.hpp>
 #include <Graphics/Frame/Passes/ViewCore.hpp>
+#include <Graphics/Frame/RenderGraph/GraphResourceId.hpp>
 #include <Graphics/Frame/View/Settings/SelectionSettings.hpp>
 
 #include <string>
@@ -29,9 +30,9 @@ void RegisterDepthDebugPasses(RenderPipeline& pipeline, const renderer::DebugDra
 
 /// @brief トーンマップ後の出力へ重ねる診断パスを描画順に登録する。
 /// @param[in,out] pipeline ビューのパスを追加する登録先。
-/// @param[in] output ビューの LDR チェーン終端の論理名。
+/// @param[in] output ビューの LDR チェーン終端の描画先。
 /// @param[in] capture 描画パスの実行終了まで生存するスクリプトのギズモ記録。
-void RegisterOverlayDebugPasses(RenderPipeline& pipeline, std::string_view output,
+void RegisterOverlayDebugPasses(RenderPipeline& pipeline, renderer::GraphTargetId output,
     const renderer::DebugDrawCapture& capture);
 
 /// @brief 線を描くデバッグパスが読む部品。全てのデバッグ線パスの Inputs がこの型を使う (部品の宣言が 1 か所)。
@@ -64,7 +65,7 @@ class DebugOverlayPass : public RenderPassWith<Self> {
 public:
     /// @brief 描画グラフ上の出力を指定する。
     /// @param[in] target 深度なしの線はトーンマップ後の終端 (UpscaleSrc または Output)、シーン深度で遮蔽する線は HDR。
-    explicit DebugOverlayPass(std::string_view target) : m_target(target) {}
+    explicit DebugOverlayPass(renderer::GraphTargetId target) : m_target(target) {}
 
     /// @brief 描き先へ ReadWrite し、描き先の束縛をフレームワークへ任せる。
     /// @param[in,out] builder 読み書きの申告先。
@@ -74,7 +75,7 @@ public:
     }
 
 protected:
-    std::string m_target; ///< 線を重ねる描画グラフのリソース名。
+    renderer::GraphTargetId m_target; ///< 線を重ねる描画グラフの描画先。
 };
 
 /// @brief DebugOverlayPass 派生が共通で持つ宣言 (継承コンストラクター・Inputs・Name・IsEnabled・Run)。
@@ -125,7 +126,7 @@ class ScriptGizmoPass final : public DebugOverlayPass<ScriptGizmoPass> {
 public:
     using Inputs = DebugLineInputs;
 
-    ScriptGizmoPass(std::string_view target, std::string_view name,
+    ScriptGizmoPass(renderer::GraphTargetId target, std::string_view name,
                     renderer::DebugDrawLayer layer, const renderer::DebugDrawCapture& capture)
         : DebugOverlayPass(target), m_name(name), m_layer(layer), m_capture(capture) {}
     std::string_view Name() const override { return m_name; }

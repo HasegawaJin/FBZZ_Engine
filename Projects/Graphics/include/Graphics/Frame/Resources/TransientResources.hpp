@@ -75,13 +75,16 @@ public:
     /// @note 申告を取り下げると、ビューが 1 つだけのとき申告者が 0 人になり、共有ヒープが返されて同じ大きさで作り直しになる。
     FBZZ_GRAPHICS_API void ReleasePlacement(ResourceManager& resources);
 
-    /// @brief 論理名の描画先を返す。無ければ無効なハンドル。
-    [[nodiscard]] FBZZ_GRAPHICS_API ResourceHandle<RenderTargetTag> FindTarget(std::string_view name) const;
+    /// @brief 描画先の実体を返す。無ければ無効なハンドル。
+    /// @param[in] id 資源の ID。
+    [[nodiscard]] FBZZ_GRAPHICS_API ResourceHandle<RenderTargetTag> FindTarget(GraphTargetId id) const;
     /// @brief グラフの後も中身が保たれる描画先 (専用ヒープの資源) を返す。共有ヒープの資源・無い資源は無効なハンドル。
     /// @note グラフの後に読む側 (デバッグ表示) は、共有ヒープの資源を読んではならない。次のビューが同じ領域を使う。
-    [[nodiscard]] FBZZ_GRAPHICS_API ResourceHandle<RenderTargetTag> FindPersistentTarget(std::string_view name) const;
-    /// @brief 論理名のテクスチャを返す。無ければ無効なハンドル。
-    [[nodiscard]] FBZZ_GRAPHICS_API ResourceHandle<TextureTag> FindTexture(std::string_view name) const;
+    /// @param[in] id 資源の ID。
+    [[nodiscard]] FBZZ_GRAPHICS_API ResourceHandle<RenderTargetTag> FindPersistentTarget(GraphTargetId id) const;
+    /// @brief テクスチャの実体を返す。無ければ無効なハンドル。
+    /// @param[in] id 資源の ID。
+    [[nodiscard]] FBZZ_GRAPHICS_API ResourceHandle<TextureTag> FindTexture(GraphTextureId id) const;
     /// @brief 持っている実体の数。
     [[nodiscard]] size_t Count() const { return m_items.size(); }
 

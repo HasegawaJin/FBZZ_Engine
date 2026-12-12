@@ -48,7 +48,7 @@ renderer::ViewPipelineExtensions MakeViewPipelineExtensions(
         CaptureScriptGizmos(context, gizmos);
         RegisterDepthDebugPasses(pipeline, gizmos);
     };
-    extensions.overlayDebug = [&pipeline, &gizmos](const char* output) {
+    extensions.overlayDebug = [&pipeline, &gizmos](renderer::GraphTargetId output) {
         RegisterOverlayDebugPasses(pipeline, output, gizmos);
     };
     if (uiOptions && uiOptions->enabled && uiOptions->context) {

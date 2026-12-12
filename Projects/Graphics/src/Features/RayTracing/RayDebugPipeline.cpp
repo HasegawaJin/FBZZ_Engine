@@ -73,7 +73,7 @@ bool PrepareRayDebugView(const ViewCore& core, const RenderPlanSettings& plan, c
 }
 
 void BuildRayDebugPipeline(RenderPipeline& pipeline, RenderViewResources& view,
-    CommonRenderResources& shared, ResourceManager& resources, std::string_view outputName)
+    CommonRenderResources& shared, ResourceManager& resources, GraphTargetId output)
 {
     auto& rayView = RayTracingView(view);
     auto& rayShared = RayTracingShared(shared);
@@ -88,11 +88,11 @@ void BuildRayDebugPipeline(RenderPipeline& pipeline, RenderViewResources& view,
     texture.allowAliasing = false;
     pipeline.DeclareTexture(resname::RAY_DEBUG_RESULT, state.output, texture);
     if (state.gpu.instanceCount) {
-        DeclareRaySceneBuffers(pipeline, resources, state.gpu, {resname::RAY_SCENE_TLAS, resname::RAY_HIT_RECORDS, {},
-            resname::RAY_READ_BUFFER_PREFIX});
+        DeclareRaySceneBuffers(pipeline, resources, state.gpu, {resname::RAY_SCENE_TLAS, resname::RAY_HIT_RECORDS, std::nullopt,
+            resname::RAY_READ_BUFFERS});
     }
     pipeline.AddPass<RayDebugPass>(state.gpu, state.constants, rayShared.debugShader, !state.scene.diagnostics.empty());
-    pipeline.AddPass<RayDebugCopyPass>(std::string(outputName), shared.copyColorShader, shared.postprocPSO);
+    pipeline.AddPass<RayDebugCopyPass>(output, shared.copyColorShader, shared.postprocPSO);
 }
 } // namespace fbzz::renderer
 

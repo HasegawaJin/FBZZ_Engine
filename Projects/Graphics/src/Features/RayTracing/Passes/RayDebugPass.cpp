@@ -74,13 +74,13 @@ bool MakeRayDebugCameraConstants(const Camera& camera, RayDebugConstants& output
 
 void RayDebugPass::Setup(PassBuilder& builder) const
 {
-    using Purpose = RenderResourceAccessPurpose;
+    using Purpose = PassBuilder::Purpose;
     builder.Write(resname::RAY_DEBUG_RESULT, Purpose::UAV);
     if (m_scene.instanceCount) {
         builder.Read(resname::RAY_SCENE_TLAS, Purpose::TRACE_READ);
         builder.Read(resname::RAY_HIT_RECORDS, Purpose::SHADER_READ);
         for (size_t i = 0; i < m_scene.readBuffers.size(); ++i) {
-            builder.Read(IndexedResourceName(resname::RAY_READ_BUFFER_PREFIX, i), Purpose::SHADER_READ);
+            builder.Read(resname::RAY_READ_BUFFERS.At(i), Purpose::SHADER_READ);
         }
     }
 }
@@ -108,7 +108,7 @@ void RayDebugPass::Run(PassResources& resources, const Inputs& in, RenderPassOut
         call.accelerationStructures[srv::RAY_SCENE] = resources.AccelerationStructure(resname::RAY_SCENE_TLAS);
         call.srvBuffers[srv::RAY_HIT_RECORDS] = resources.StructuredBuffer(resname::RAY_HIT_RECORDS);
         for (size_t i = 0; i < m_scene.readBuffers.size(); ++i) {
-            call.indirectReadBuffers.push_back(resources.Buffer(IndexedResourceName(resname::RAY_READ_BUFFER_PREFIX, i)));
+            call.indirectReadBuffers.push_back(resources.Buffer(resname::RAY_READ_BUFFERS.At(i)));
         }
     }
     in.core.Commands().Dispatch(call, in.core.Resources());
@@ -118,12 +118,12 @@ FBZZ_DEFINE_PASS_WITH(RayDebugPass, FBZZ_GRAPHICS_API);
 
 void RayDebugCopyPass::Setup(PassBuilder& builder) const
 {
-    builder.Read(resname::RAY_DEBUG_RESULT, RenderResourceAccessPurpose::SHADER_READ);
-    builder.ReadWrite(m_outputName);
+    builder.Read(resname::RAY_DEBUG_RESULT, PassBuilder::Purpose::SHADER_READ);
+    builder.ReadWrite(m_output);
 }
 void RayDebugCopyPass::Run(PassResources& resources, const Inputs& in, RenderPassOutputs&)
 {
-    in.core.Commands().SetRenderTarget(resources.Target(m_outputName), in.core.Resources());
+    in.core.Commands().SetRenderTarget(resources.Target(m_output), in.core.Resources());
     in.core.Commands().SetViewport(0, 0, static_cast<float>(in.layout.width), static_cast<float>(in.layout.height));
     DrawCall draw;
     draw.shader = m_shader;

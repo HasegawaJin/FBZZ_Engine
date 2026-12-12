@@ -107,7 +107,7 @@ bool PrepareFiberPass(const GeometryDrawParts& parts, FiberPassMode mode, const 
     resources.Update(visibility.core.Owner<CommonRenderResources>().frameCB, &cameraData, sizeof(cameraData));
     // 描画先をモードごとに決めて設定する。GBuffer・速度・HDR の 3 つで、影と選択マスクは呼び出し側がすでに描画先を設定済み。
     if (mode != FiberPassMode::SHADOW && mode != FiberPassMode::SELECTION) {
-        std::string_view target = mode == FiberPassMode::GBUFFER ? resname::GBUFFER
+        const GraphTargetId target = mode == FiberPassMode::GBUFFER ? resname::GBUFFER
             : mode == FiberPassMode::VELOCITY ? resname::VELOCITY : resname::HDR;
         if (!visibility.core.Res().Target(target).IsValid()) {
             return false;
