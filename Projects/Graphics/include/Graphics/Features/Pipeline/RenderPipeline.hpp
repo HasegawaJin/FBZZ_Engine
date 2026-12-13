@@ -116,11 +116,13 @@ public:
         FBZZ_GRAPHICS_API void MixResource(std::string_view name, const renderer::RenderGraphResourceDesc& desc);
         FBZZ_GRAPHICS_API void MixOutput(std::string_view name);
         FBZZ_GRAPHICS_API void MixPass(std::string_view name, bool allowCulling,
-                     const std::vector<renderer::RenderResourceAccess>& accesses);
-        /// @brief 1 つのパスの申告 (名前・カリング可否・accesses) だけを畳んだ値を返す。累積器の途中の値には依存しない。
+                     const std::vector<renderer::RenderResourceAccess>& accesses,
+                     renderer::GraphQueue queue = renderer::GraphQueue::GRAPHICS);
+        /// @brief 1 つのパスの申告 (名前・カリング可否・accesses・望むキュー) だけを畳んだ値を返す。累積器の途中の値には依存しない。
         /// @note 計画の省略で «前フレームと同じ申告» のパスは、この値を覚えておき MixPassHash で混ぜるだけにする (文字列を毎フレーム混ぜ直さない)。
         [[nodiscard]] FBZZ_GRAPHICS_API static uint64_t HashPass(std::string_view name, bool allowCulling,
-                     const std::vector<renderer::RenderResourceAccess>& accesses);
+                     const std::vector<renderer::RenderResourceAccess>& accesses,
+                     renderer::GraphQueue queue = renderer::GraphQueue::GRAPHICS);
         /// @brief HashPass で求めた値を、パスの並びの 1 要素として混ぜる。MixPass(...) は HashPass と MixPassHash を続けて呼ぶのと同じ。
         FBZZ_GRAPHICS_API void MixPassHash(uint64_t passHash);
 
@@ -243,6 +245,12 @@ public:
     /// @note 実行順の決め方。次の Plan から効く。
     /// @note 指紋に含める。方針が変われば実行順が変わるので、Plan を作り直す必要がある。
     void SetSchedulePolicy(renderer::RenderGraphSchedulePolicy policy) { m_policy = policy; }
+
+    /// @brief 描画キュー以外のキュー (非同期コンピュート) を使えるかを設定する。次の Plan から効き、指紋に含める。
+    /// @param[in] available 設定 (GeometrySettings::asyncCompute) が有効で、描画器がコンピュートキューを持つ (GraphicsCapabilities::asyncComputeQueue) なら true。
+    /// @note ビューを組む側が組み立てのたびに 1 回だけ決めて渡す。パスは UseQueue で望むだけで、使えるかを自分で調べない。
+    /// @note パスの撮影 (RenderPassCapture) をするフレームは使わない。撮影はパスの直後に描画キューで写すので、別のキューで走るパスの結果をまだ読めない。
+    void SetAsyncComputeQueue(bool available) { m_asyncComputeQueue = available; }
     FBZZ_GRAPHICS_API void SetGpuProfilerHooks(std::function<void(std::string_view)> begin,
                               std::function<void(std::string_view)> end);
 
@@ -295,15 +303,15 @@ private:
     /// @note HasPlanSnapshot のパスは、Plan・並び・上書きが前フレームと同じなら IsEnabled / Setup を呼ばず前回の結果を使う。
     FBZZ_GRAPHICS_API std::vector<size_t> CollectEnabledSetups(RenderViewInputs& ctx);
 
-    /// @note 申告 (リソース記述 / 出力 / パス名 / accesses / allowCulling) の FNV-1a 指紋。
+    /// @note 申告 (リソース記述 / 出力 / パス名 / accesses / allowCulling / 望むキュー) と、別のキューを使えるかの FNV-1a 指紋。
     /// @note 前フレームと一致すれば Plan の結果をそのまま使い回せる。
-    FBZZ_GRAPHICS_API uint64_t ComputeGraphFingerprint(const std::vector<size_t>& enabled) const;
+    FBZZ_GRAPHICS_API uint64_t ComputeGraphFingerprint(const std::vector<size_t>& enabled, bool asyncComputeQueue) const;
 
-    FBZZ_GRAPHICS_API void BuildGraph(const std::vector<size_t>& enabled);
+    FBZZ_GRAPHICS_API void BuildGraph(const std::vector<size_t>& enabled, bool asyncComputeQueue);
 
     /// @note 構成が変わったときだけグラフを作り直して Plan する。失敗したら有効パスをログに出して false。
     FBZZ_GRAPHICS_API bool PlanGraphIfChanged(const std::vector<size_t>& enabled, uint64_t fingerprint, bool topologyChanged,
-                                              renderer::ResourceManager& resources);
+                                              bool asyncComputeQueue, renderer::ResourceManager& resources);
 
     /// @note 今フレームの実行順から、深度を作るパスを調べて遮蔽の準備 (PrepareViewOcclusion) まで行う。
     FBZZ_GRAPHICS_API void PrepareOcclusionForPlan(RenderViewInputs& ctx, const std::vector<size_t>& enabled);
@@ -343,6 +351,7 @@ private:
         std::vector<renderer::RenderResourceAccess> accesses; ///< Setup の宣言とビュー上書きを反映した読み書き一覧。
         std::string                                        autoTarget; ///< 実行前に自動束縛する論理ターゲット名。空なら自動束縛しない。
         bool                                               allowCulling = true; ///< このフレームの上書きまで反映したカリング可否。
+        renderer::GraphQueue                               queue = renderer::GraphQueue::GRAPHICS; ///< Setup が望んだキュー (PassBuilder::UseQueue)。
         bool                                               setupPending = false; ///< 今回の CollectEnabledSetups で Setup を呼ぶ必要があるか (省略できたパスは false)。
         PlanCache                                          cache; ///< 計画の省略に使う前フレームの記録。
     };
@@ -385,6 +394,7 @@ private:
     std::vector<std::string> m_outputs; ///< 依存解決時にグラフの最終出力として残す論理資源名。
     std::vector<renderer::RenderPassOverride> m_overrides; ///< フレームをまたいで適用するパス単位の上書き設定。
     renderer::RenderGraphSchedulePolicy m_policy = renderer::RenderGraphSchedulePolicy::RegistrationOrder; ///< 複数の実行順が有効な場合に選択するグラフの方針。
+    bool m_asyncComputeQueue = false; ///< 描画キュー以外のキュー (非同期コンピュート) を使える構成か。組み立てで決まる。
     renderer::RenderGraph m_graph; ///< 構成の変化時だけ再生成するグラフと実行順。
     std::string m_lastPlanDescription; ///< パス構成が変わった時点で生成するグラフの診断テキスト。
 

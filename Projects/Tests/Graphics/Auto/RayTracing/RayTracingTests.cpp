@@ -320,9 +320,17 @@ TEST_F(RayTracingTest, RejectsBuildsOutsideDirectFrameAndWithStaleInputs)
     device.BeginComputeBatch();
     EXPECT_FALSE(device.BuildAccelerationStructure(bottomLevel, resources));
     device.EndComputeBatch();
-    if (device.BeginAsyncCompute(resources))
+    // 非同期コンピュートの区間 (描画グラフの受け渡しと同じ QUEUE_BEGIN) の中では構築を拒む。区間を開けない機械では描画キューのまま。
+    renderer::GraphBarrierCommand begin;
+    begin.kind = renderer::GraphBarrierKind::QUEUE_BEGIN;
+    begin.queue = renderer::GraphQueue::ASYNC_COMPUTE;
+    renderer::GraphBarrierCommand end = begin;
+    end.kind = renderer::GraphBarrierKind::QUEUE_END;
+    device.SubmitGraphBarriers(std::span(&begin, 1), resources);
+    if (device.GetCapabilities().asyncComputeQueue) {
         EXPECT_FALSE(device.BuildAccelerationStructure(bottomLevel, resources));
-    device.EndAsyncCompute();
+    }
+    device.SubmitGraphBarriers(std::span(&end, 1), resources);
     ASSERT_TRUE(device.BuildAccelerationStructure(bottomLevel, resources));
     ASSERT_TRUE(device.BuildAccelerationStructure(topLevel, resources));
     resources.Release(topLevel);

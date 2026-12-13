@@ -15,6 +15,7 @@ struct GraphicsCapabilities {
     bool rayTracingPipeline = false;  ///< レイトレーシングパイプラインを使えるか。
     bool depthRegionClear = false;  ///< 深度の部分領域クリアを使えるか。
     uint8_t viewInstancingTier = 0; ///< ビューインスタンシングの機能レベル。0 は未対応。
+    bool asyncComputeQueue = false; ///< 描画と並べて計算を走らせるコンピュートキューを使えるか。作れない機械と FBZZ_ASYNC_COMPUTE=0 では false。
 };
 
 }

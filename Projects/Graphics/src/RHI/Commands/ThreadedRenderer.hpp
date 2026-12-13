@@ -91,7 +91,6 @@ public:
     void Dispatch(const ComputeCall& call, ResourceManager& resources) override;
     void BeginComputeBatch() override;
     void EndComputeBatch() override;
-    void EndAsyncCompute() override;
     void SetVSync(bool enabled) override;
     void ClearDepth() override;
     void ClearDepthRegion(uint32_t x, uint32_t y, uint32_t width, uint32_t height) override;
@@ -120,7 +119,6 @@ public:
     bool TryDispatch(const ComputeCall& call, ResourceManager& resources) override;
     void TryDispatchSequence(std::span<const ComputeCall> calls, std::span<uint8_t> receipts,
         ResourceManager& resources, bool stopOnFailure);
-    bool BeginAsyncCompute(ResourceManager& resources) override;
     bool SetRenderTargetColors(std::span<const RenderTargetColorAttachment> colors, ResourceManager& resources) override;
     uint64_t GetLatePipelineBuildCount() const override;
     bool BuildAccelerationStructure(ResourceHandle<AccelerationStructureTag> handle, ResourceManager& resources) override;

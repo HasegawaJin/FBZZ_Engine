@@ -235,7 +235,8 @@ uint64_t DX12FrameSync::SubmitFrame()
     m_graphicsPixEvents.Discard(MakeFrameSyncPixEmitter(m_commandList.Get()));
     if (!CheckResult(m_commandList->Close(), "CommandList::Close")) {
         AbortFrameRecording();
-        // 未提出の描画は捨てるが、既に積んだコンピュート待機まではフェンスで回収する。
+        // 未提出の描画は捨てるが、提出済みのコンピュートまではフェンスで回収する。
+        (void)JoinSubmittedCompute();
         (void)SignalFrameFence();
         return 0;
     }
@@ -244,6 +245,12 @@ uint64_t DX12FrameSync::SubmitFrame()
     {
         const profiler::frame_timeline::Scope timelineSubmit(profiler::frame_timeline::Event::QUEUE_SUBMIT);
         m_commandQueue->ExecuteCommandLists(1, lists);
+    }
+    // 描画キューがまだ待っていないコンピュートがあれば、フレームのフェンスの前で待たせる。
+    // フレームのフェンスを «このフレームの GPU の仕事がすべて終わった» の印にし、記録メモリと資源をコンピュートが使い終わる前に再利用しないため。
+    if (!JoinSubmittedCompute()) {
+        AbortFrameRecording();
+        return 0;
     }
     const uint64_t fenceValue = SignalFrameFence();
     if (fenceValue == 0) {
@@ -259,6 +266,8 @@ void DX12FrameSync::AbortUnfinishedCompute()
     // コンピュート用リストを閉じ忘れたままフレームが終わったときの後始末。記録を放棄し、フェンスだけは進めて整合を保つ。
     FBZZ_LOG_ERROR("DX12Context: frame ended before the compute recording was closed");
     AbortFrameRecording();
+    // 前に提出した区間までは描画フェンスで回収する。
+    (void)JoinSubmittedCompute();
     (void)SignalFrameFence();
 }
 
@@ -516,41 +525,60 @@ ID3D12GraphicsCommandList* DX12FrameSync::BeginComputeList(uint64_t waitGraphics
 
 void DX12FrameSync::EndComputeList()
 {
-    // コンピュート用リストを閉じて、コンピュートキューへ提出し、描画キューが結果を待つよう手配する。
+    // コンピュート用リストを閉じてコンピュートキューへ提出し、その完了を表すフェンスを進める。
+    // 描画キューはここでは待たない。結果を使う描画の直前に WaitForSubmittedCompute で待つので、その間の描画はコンピュートと重なって走る。
     if (!IsComputeListOpen()) {
         return;
     }
     m_computePixEvents.Discard(MakeFrameSyncPixEmitter(m_computeList.Get()));
     if (!CheckResult(m_computeList->Close(), "ComputeList::Close")) {
         AbortFrameRecording();
+        // この区間は捨てるが、前に提出した区間までは描画フェンスで回収する。
+        (void)JoinSubmittedCompute();
         (void)SignalFrameFence();
         return;
     }
 
     ID3D12CommandList* lists[] = { m_computeList.Get() };
     m_computeQueue->ExecuteCommandLists(1, lists);
-    m_computeSubmissionPending = true;
-    if (!JoinSubmittedCompute()) {
+    // コンピュートキューに «ここまで終わったらフェンスをこの値にして» と頼む。描画キューは後でこの値を待つ。
+    const uint64_t value = m_nextComputeFenceValue++;
+    if (!CheckResult(m_computeQueue->Signal(m_computeFence.Get(), value), "ComputeQueue::Signal")) {
         AbortFrameRecording();
         return;
     }
+    m_pendingComputeFenceValue = value;
+    m_computeSubmissionPending = true;
     m_recordingPhase = RecordingPhase::GRAPHICS;
+}
+
+bool DX12FrameSync::WaitForSubmittedCompute()
+{
+    // 描画キューを、提出済みのコンピュートの完了に合流させる。結果を読む描画 (や同じ資源を書く描画) の直前に呼ぶ。
+    // 先にここまでの描画を投入してから待つ。待ちはその後に投入する描画にだけ効くので、ここまでの描画はコンピュートと重なって走る。
+    /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12commandqueue-wait ID3D12CommandQueue::Wait
+    if (!m_computeSubmissionPending) {
+        return true;
+    }
+    if (SplitGraphicsList() == 0) {
+        return false;
+    }
+    if (!JoinSubmittedCompute()) {
+        AbortFrameRecording();
+        return false;
+    }
+    return true;
 }
 
 bool DX12FrameSync::JoinSubmittedCompute()
 {
     // 提出済みのコンピュートに、描画キューを合流させる。
-    // コンピュートキューにフェンスを Signal させ、描画キューにその値を Wait させる。以降の描画はコンピュートの結果を使える。
+    // EndComputeList で進めたコンピュートのフェンスの値を、描画キューに Wait させる。以降に投入する描画はコンピュートの結果を使える。
     if (!m_computeSubmissionPending) {
         return true;
     }
-
-    const uint64_t value = m_nextComputeFenceValue++;
-    if (!CheckResult(m_computeQueue->Signal(m_computeFence.Get(), value), "ComputeQueue::Signal")) {
-        return false;
-    }
     // Signal できた値だけを待つ。以降の描画フェンスはコンピュート完了も含む。
-    if (!CheckResult(m_commandQueue->Wait(m_computeFence.Get(), value), "CommandQueue::Wait (compute)")) {
+    if (!CheckResult(m_commandQueue->Wait(m_computeFence.Get(), m_pendingComputeFenceValue), "CommandQueue::Wait (compute)")) {
         return false;
     }
     m_computeSubmissionPending = false;

@@ -64,7 +64,7 @@ struct RenderGraphResourceDesc {
     /// @note Buffer の頂点・要素幅 [byte]。raw / index Buffer と AS では 0。
     uint32_t stride = 0; ///< Buffer の要素幅 [byte]。raw Buffer、インデックス、加速構造は 0。
     /// @note false の資源は他の資源ともビューとも領域を共有せず、このビュー専用のヒープに専用の位置で置く。中身はグラフの後も保たれる。
-    /// @note 使い道: 非同期コンピュートで使う資源、グラフの後 (デバッグ表示) に読まれる資源。AS は常に置かない。
+    /// @note 使い道: グラフの後 (デバッグ表示) に読まれる資源。AS は常に置かない。別のキューで使う資源は、計画がキューの重なりを寿命に入れるので共有してよい。
     bool allowAliasing = true; ///< 寿命が重ならない一時資源との領域の共有 (ビューをまたぐ共有を含む) を許可するかどうか。
     bool withStencil = false; ///< RenderTarget の深度面にステンシルも持たせるか。
     bool reversedZ = false; ///< RenderTarget の深度を near = 1、far = 0 で扱うか。
@@ -88,6 +88,7 @@ struct RenderGraphPass {
     std::vector<RenderResourceAccess> accesses; ///< このパスが読み書きする論理資源と用途。
     RenderGraphExecuteFn execute; ///< 実行順が確定した後に呼ぶパス本体。
     bool allowCulling = true; ///< 最終出力に寄与しないパスを除外できるかどうか。
+    GraphQueue queue = GraphQueue::GRAPHICS; ///< パスが望むキュー (PassBuilder::UseQueue の申告)。実際に使うキューは計画が能力から決める (RenderGraphExecutionReport::passQueues)。
 
     /// @brief 読む資源名 (Read と ReadWrite) を申告順に返す。
     [[nodiscard]] FBZZ_GRAPHICS_API std::vector<std::string> Reads() const;
@@ -120,7 +121,7 @@ struct RenderGraphHeapLayout {
 };
 
 /// @brief 計画が決めたバリア 1 本。資源は寿命の一覧 (RenderGraphExecutionReport::lifetimes) の添字で指す。
-/// @note 1 本は資源の面 1 つを指す (描画先の色と深度は別々に切り替える)。テクスチャと AS_SYNC の面は COLOR。
+/// @note 1 本は資源の面 1 つを指す (描画先の色と深度は別々に切り替える)。テクスチャと AS_SYNC・QUEUE_* の面は COLOR。
 /// @note 実行のときに資源の実体のハンドルへ引いて GraphBarrierCommand にし、描画器へ渡す (RenderPipeline)。
 struct RenderGraphBarrier {
     static constexpr uint32_t NO_RESOURCE = UINT32_MAX; ///< 資源を指さない (AS_SYNC)。
@@ -129,9 +130,23 @@ struct RenderGraphBarrier {
     GraphResourceUse before = GraphResourceUse::EXTERNAL; ///< 前の使い方。
     GraphResourceUse after = GraphResourceUse::EXTERNAL; ///< 後の使い方。
     GraphResourcePlane plane = GraphResourcePlane::COLOR; ///< 対象の面。
+    GraphQueue queue = GraphQueue::GRAPHICS; ///< QUEUE_* では受け渡す相手のキュー。TRANSITION では切り替えた後の使い方で面を触るキュー (GraphBarrierCommand::queue)。
 
     /// @brief 全項目が等しいかを比較する。
     bool operator==(const RenderGraphBarrier&) const = default;
+};
+
+/// @brief 描画キュー以外のキューで続けて走るパスの組 (区間) と、描画キューがその完了を待つ位置。位置はどれも実行順の中の位置。
+/// @note 区間の前で描画キューがフェンスを進め、区間のキューがそれを待ってから走る (QUEUE_BEGIN)。区間の後で区間のキューがフェンスを進める (QUEUE_END)。
+/// @note 描画キューは、区間と依存のあるパスの直前まで待たない (QUEUE_WAIT)。その間の描画キューのパスは区間と重なって走る。
+struct RenderGraphQueueRun {
+    GraphQueue queue = GraphQueue::ASYNC_COMPUTE; ///< 区間を走らせるキュー。
+    size_t firstPass = 0; ///< 区間の最初のパスの位置。
+    size_t lastPass = 0; ///< 区間の最後のパスの位置。
+    size_t waitPass = 0; ///< 描画キューが区間の完了を待つパスの位置。グラフの最後まで依存が無ければ実行順の数 (最後のパスの後で待つ)。
+
+    /// @brief 全項目が等しいかを比較する。
+    bool operator==(const RenderGraphQueueRun&) const = default;
 };
 
 /// @brief パス 1 つの計測結果。
@@ -146,6 +161,8 @@ struct RenderGraphPassProfile {
 struct RenderGraphExecutionReport {
     std::vector<size_t> executionOrder; ///< 登録したパスの添字を実行順に並べた列。
     std::vector<size_t> culledPasses; ///< 出力への依存がなく除外した登録パスの添字列。
+    std::vector<GraphQueue> passQueues; ///< 登録したパスの添字 → 実行するキュー。望んだキューが使えなければ GRAPHICS。
+    std::vector<RenderGraphQueueRun> queueRuns; ///< 描画キュー以外で走る区間を実行順に並べたもの。すべて GRAPHICS なら空。
     std::vector<RenderGraphResourceLifetime> lifetimes; ///< 実行計画から求めた論理資源の寿命とヒープ上の配置。
     std::vector<RenderGraphHeapLayout> heaps; ///< ヒープの種類ごとの大きさ。lifetimes の heapIndex が指す。
     std::vector<std::vector<RenderGraphBarrier>> passBarriers; ///< 登録したパスの添字 → そのパスの直前に出すバリアの並び。除外したパスは空。

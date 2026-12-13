@@ -80,7 +80,6 @@ public:
         const RenderViewLayout& layout; ///< ビューの内部解像度。
         const RenderPassInputs& passInputs; ///< ディザの位相に使う時刻。
         const GTAOSettings& gtao; ///< GTAO の設定。
-        const GeometrySettings& geometry; ///< ジオメトリの設定 (非同期コンピュートを使うか)。
         const CommonRenderResources& common; ///< カメラの定数バッファ。
         const PostProcessResources& postProcessResources; ///< GTAO とぼかしのシェーダー・ポストプロセス定数バッファ。
         const RenderViewResources& view; ///< ビュー専用の作業テクスチャと拡張グラフィックス定数バッファ。
@@ -131,7 +130,6 @@ public:
         const ViewCore& core; ///< 描画の記録・資源の更新・申告した資源の取得。
         const RenderViewLayout& layout; ///< ビューの解像度。
         const PostProcessSettings& postProcess; ///< ポストプロセスの設定 (AO の強さ)。
-        const GeometrySettings& geometry; ///< ジオメトリの設定 (非同期コンピュートを使うか)。
         const CommonRenderResources& common; ///< フレームの定数バッファ。
         const PostProcessResources& postProcessResources; ///< AO とぼかしのシェーダー・ポストプロセス定数バッファ。
         const RenderViewResources& view; ///< ビュー専用の AO 作業用テクスチャ。

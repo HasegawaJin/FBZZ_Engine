@@ -413,7 +413,7 @@ GPU 定数レイアウト、機能別資源、View 状態、入力データを�
 | 役割 | クラス | 持つもの |
 |---|---|---|
 | 宣言 | [RenderGraphDeclaration](../../Projects/Graphics/include/Graphics/Frame/RenderGraph/RenderGraphDeclaration.hpp) | 登録したパス・論理出力・資源の形。パス側の申告は [PassBuilder](../../Projects/Graphics/include/Graphics/Frame/RenderGraph/PassBuilder.hpp) |
-| 計画 | [RenderGraphPlanner](../../Projects/Graphics/include/Graphics/Frame/RenderGraph/RenderGraphPlanner.hpp) | 依存解析・不要パスの除外・実行順・資源寿命とエイリアス・検査・計画の文字列化・Plan 失敗の報告 (デバッグフック) |
+| 計画 | [RenderGraphPlanner](../../Projects/Graphics/include/Graphics/Frame/RenderGraph/RenderGraphPlanner.hpp) | 依存解析・不要パスの除外・実行順・キューの割り当て・資源寿命とエイリアス・バリアの並び・検査・計画の文字列化・Plan 失敗の報告 (デバッグフック) |
 | 実行 | [RenderGraphExecutor](../../Projects/Graphics/include/Graphics/Frame/RenderGraph/RenderGraphExecutor.hpp) | 計画した順でのパス呼び出しと CPU/GPU 計測フック。資源の束縛は [RenderResourceRegistry](../../Projects/Graphics/include/Graphics/Frame/Resources/RenderResourceRegistry.hpp) と `PassResources` |
 | ブラックボード | [RenderBlackboard](../../Projects/Graphics/include/Graphics/Frame/RenderGraph/RenderBlackboard.hpp) | パス間の値 (6.2.1) |
 
@@ -442,6 +442,7 @@ ImGui の描画データの複製は `ThreadedImGuiRenderer`、`IRenderer&` か�
 - Plan: `IsEnabled` と `Setup` が読む部品。trivially copyable な部品だけを置ける。毎フレーム Plan の中身 (部品のバイト列) を前回と比べ、同じなら `IsEnabled` と `Setup` を呼ばずに前回の結果を使う (計画の省略)。省略の判断は `RenderPipeline` が行い、パスは意識しない。
 - Inputs: `Run` (描画の記録) が読む部品。計画の省略には関係しないので、毎フレーム変わる値・ポインターを含む部品も置ける。
 - Plan を持たないパス: 申告が Plan に置けないもの (登録簿の有無・シーンの中身・パスのコンストラクター引数) を読むときの形。`IsEnabled(const Inputs&)` と `Setup(PassBuilder&, const Inputs&)` を書ける。計画は省けず毎フレーム呼ばれる。例: `VolumetricLightPass`、`CompositePass`、`TaaPass`。
+- キュー: 描画キューと並べて走らせてよい計算だけのパスは、Setup で `builder.UseQueue(GraphQueue::ASYNC_COMPUTE)` と望む。使えるか (能力と設定) はパスが調べず、計画が決める。パスの中で `BeginAsyncCompute` などを呼ばない ([render-graph.md「キューの割り当て」](render-graph.md))。
 - 判定を状態の値へ落とす: Plan に置けない判定 (複数の節をまたぐ・環境変数・デバイスの能力に依存する) は、ビューを組む側で 1 回だけ決めて `Render*State` の bool に書き、Plan がそれを読む。例: `ssrPassPlanned` と `ssrQueueComposite` (`ResolveSsrQueueComposite`、`BuildViewPipeline` が書く)、`aoProvider`・`taaActive`。パスの中で同じ判定を計算し直さない。
 
 書き方の例 (`ContactShadowsPass` の宣言と定義の骨格):
@@ -785,7 +786,20 @@ Engine をリンクしない `FBZZTestsGraphicsStandalone` を追加した。Eng
 - 二重管理の解消: グラフが状態を決めた資源は `DX12StateTracker` が «保持中» として束縛のときの自動の遷移を出さない。計画と違う束縛は申告漏れとして数えて警告する (検証役)。`TransientResources` の活性化の一覧 (`ActivateBeforePass`・`OnFrameRecorded`)、`DX12RenderTarget::ActivatePlaced`、`DX12StateTracker::ActivateAliased`、加速構造の構築ごとの UAV バリアを消した。Dispatch 後の UAV バリアは `DX12StateTracker::RecordUavBarriers` に移し、数える。
 - 計測: `GpuProfilerSnapshot::barriers` (`GpuBarrierStats`) を Analysis パネルと `profiler.snapshot` に出す。前後の数は `Scratch/ReadabilityAudit/Measure-TransientBarriers.md`。
 - 振る舞いの変化: 専用ヒープの一時資源も毎フレーム領域を引き継ぐ (以前は作った直後の 1 フレームだけ)。グラフのシェーダー読み取りは、ピクセルとそれ以外の両方の読み取り状態にする。
-- 見送り: バッファの状態の計画 (申告から状態が決まらない)、split barrier (候補が少ない。実機で測ってから)、キューをまたぐ受け渡し (T5)。
+- 見送り: バッファの状態の計画 (申告から状態が決まらない)、split barrier (候補が少ない。実機で測ってから)。キューをまたぐ受け渡しは T5 (8.15) で入れた。
+
+### 8.15 非同期コンピュートを描画グラフに組み込む (T5、2026-12-13)
+
+利用者の決定は «今ある機能から増やさず、設計の拡張点を確保する»。非同期コンピュートへ載せるのは今と同じ AO (GTAO・SSAO) だけで、ほかのパスはパスの宣言 1 つで載せられる形にした。詳細は [render-graph.md「キューの割り当て」](render-graph.md)。
+
+- 宣言: `PassBuilder::UseQueue(GraphQueue)` (望むだけ)。使えるかは組み立てで 1 回、設定 `geometry.asyncCompute` と `GraphicsCapabilities::asyncComputeQueue` から決める (`RenderPipeline::SetAsyncComputeQueue`)。使えなければ計画は望まないときと同じ。
+- 計画: `RenderGraphPlanner::PlanQueues` が `passQueues` と区間 (`queueRuns`: 区間の最初・最後のパスと、描画キューが待つパス) を決め、`MarkQueueLeaders` が区間とその依存元を先に並べる。バリアの並びにキューの受け渡し (`QUEUE_BEGIN`・`QUEUE_END`・`QUEUE_WAIT`) を入れ、区間へ渡す面の切り替えは描画キューの側で済ませる。区間の資源の寿命は待つパスの手前まで延ばして詰める。
+- 実行: `DX12Renderer::SubmitGraphBarriers` が受け渡しを `DX12ComputeRecorder` (`BeginAsyncCompute`・`EndAsyncCompute`・`WaitForAsyncCompute`) と `DX12FrameSync` (`EndComputeList` は待たない・`WaitForSubmittedCompute`・`SubmitFrame` の合流) へ渡す。
+- 消したもの: «全部 COMMON» (`DX12StateTracker::QueueTransitionAllToCommon` とその計測 `dx12-common`)、パスの中の `BeginAsyncCompute`・`EndAsyncCompute` の呼び出しと `GeometrySettings` の部品、AO の資源を共有ヒープから外す特別扱い (`TransientTextureDesc` の `allowAliasing`)、`DX12RenderTargetBinder::RestoreGraphicsTargetState` (状態を変えずに張り直す `RebindAfterListSplit` にした)。
+- 残したもの: `IRenderContext::BeginAsyncCompute`・`EndAsyncCompute` は描画スレッドの代行 (`ThreadedRenderer`) と `DX12Renderer.hpp` の更新と一緒に消す (利用者の作業中のファイルのため、変更は `Scratch/ReadabilityAudit/T5-stages/pending-user-files.patch` に用意した)。描画パスはもう呼ばない。
+- 計測: `Scratch/ReadabilityAudit/Measure-TransientBarriers.md` §7。重なりの GPU 時間の効果は PIX でしか測れない。
+
+**RT-1b への拡張点 (BLAS/TLAS の構築をコンピュートキューへ)**: `RayBlasBuildPass`・`RayTlasBuildPass` の Setup に `builder.UseQueue(GraphQueue::ASYNC_COMPUTE)` を足せば、計画は構築の組を 1 つの区間にし、TLAS を `TRACE_READ` で読む最初の描画キューのパスの直前で待ち、依存の無い影・GBuffer などを重ねて並べる (TLAS の書きと読みは同じ ID の申告で «取り合う» と判定される)。そのほかに要る変更は 3 つ。(1) `DX12ComputeRecorder::BuildAccelerationStructure` が非同期の区間の中の構築を拒んでいるのを外す (構築の命令はコンピュートのリストへ記録できる)。(2) 構築の入力の頂点・インデックスのバッファは計画が状態を持たない (束縛のたびに状態の追跡が決める) ので、コンピュートキューで `VERTEX_AND_CONSTANT_BUFFER`・`INDEX_BUFFER` から切り替えないよう、`BUILD_INPUT` の申告のバッファを計画が受け渡しの前に描画キューで読み取り (ピクセル以外のシェーダー読み取り) へ切り替える (バッファの状態の計画を `BUILD_INPUT` に限って入れる)。(3) 構築の作業用のバッファ (scratch) を区間ごとに分け、重なって走る描画キューの構築と共有しない。加速構造の同期 (`AS_SYNC`) はどちらのキューでも出せる (Enhanced の `SYNC_BUILD_RAYTRACING_ACCELERATION_STRUCTURE` はコンピュートキューで使える同期)。
 
 ## 9. 検証と受け入れ基準
 

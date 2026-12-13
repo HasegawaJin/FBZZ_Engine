@@ -301,18 +301,6 @@ void ThreadedRenderer::EndComputeBatch()
     RecordCall<RendererCall::EndComputeBatch>([this] { m_native->EndComputeBatch(); });
 }
 
-// 非同期コンピュート (描画と並行して動く計算専用のキュー) の開始を描画スレッドで試し、成否を受け取る。
-bool ThreadedRenderer::BeginAsyncCompute(ResourceManager& resources)
-{
-    return SyncCall<RendererCall::BeginAsyncCompute>([&] { return m_native->BeginAsyncCompute(resources); });
-}
-
-// 非同期コンピュートの終了を積む。
-void ThreadedRenderer::EndAsyncCompute()
-{
-    RecordCall<RendererCall::EndAsyncCompute>([this] { m_native->EndAsyncCompute(); });
-}
-
 // ウィンドウが隠れていても描画を続けるかの設定を積む。
 void ThreadedRenderer::SetRenderWhenOccluded(bool enabled)
 {

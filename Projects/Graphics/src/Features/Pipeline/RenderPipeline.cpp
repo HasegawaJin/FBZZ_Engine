@@ -351,6 +351,7 @@ bool RenderPipeline::ResolvePassEnabled(RenderViewInputs& ctx, size_t index)
         slot.accesses.clear();
         slot.autoTarget.clear();
         slot.allowCulling = true;
+        slot.queue = renderer::GraphQueue::GRAPHICS;
         return false;
     }
     IRenderPass& pass = *m_entries[index];
@@ -370,6 +371,7 @@ bool RenderPipeline::ResolvePassEnabled(RenderViewInputs& ctx, size_t index)
     slot.accesses.clear();
     slot.autoTarget.clear();
     slot.allowCulling = true;
+    slot.queue = renderer::GraphQueue::GRAPHICS;
     const bool enabled = pass.IsEnabled(ctx) && !(over && !over->enabled);
     slot.setupPending = enabled;
 
@@ -396,6 +398,7 @@ void RenderPipeline::RunPassSetup(RenderViewInputs& ctx, size_t index)
     IRenderPass& pass = *m_entries[index];
     PassBuilder builder(std::move(setup.accesses), std::move(setup.autoTarget));
     pass.Setup(builder, ctx);
+    setup.queue = builder.Queue();
     builder.MoveOut(setup.accesses, setup.autoTarget);
     setup.allowCulling = pass.AllowCulling();
     setup.setupPending = false;
@@ -405,7 +408,7 @@ void RenderPipeline::RunPassSetup(RenderViewInputs& ctx, size_t index)
     }
     // 省略できるパスは、確定した申告の指紋を覚える。次フレームで省略できたとき、指紋の文字列混ぜも省ける。
     if (setup.cache.valid) {
-        setup.cache.passHash = GraphFingerprint::HashPass(pass.Name(), setup.allowCulling, setup.accesses);
+        setup.cache.passHash = GraphFingerprint::HashPass(pass.Name(), setup.allowCulling, setup.accesses, setup.queue);
     }
 }
 
@@ -447,12 +450,14 @@ void RenderPipeline::GraphFingerprint::MixOutput(std::string_view name)
 
 uint64_t RenderPipeline::GraphFingerprint::HashPass(
     std::string_view name, bool allowCulling,
-    const std::vector<renderer::RenderResourceAccess>& accesses)
+    const std::vector<renderer::RenderResourceAccess>& accesses, renderer::GraphQueue queue)
 {
     // 1 つのパスの申告だけを、新しい累積器で FNV-1a に畳む。パスの並びの途中の値には依存しない。
+    // 望むキューも混ぜる。キューが変われば区間と待つ位置 (と実行順) が変わるので、計画を作り直す必要がある。
     GraphFingerprint single;
     single.MixString(name);
     single.MixBytes(&allowCulling, sizeof(allowCulling));
+    single.MixBytes(&queue, sizeof(queue));
     for (const auto& access : accesses) {
         single.MixString(access.name);
         single.MixBytes(&access.usage, sizeof(access.usage));
@@ -469,13 +474,13 @@ void RenderPipeline::GraphFingerprint::MixPassHash(uint64_t passHash)
 
 void RenderPipeline::GraphFingerprint::MixPass(
     std::string_view name, bool allowCulling,
-    const std::vector<renderer::RenderResourceAccess>& accesses)
+    const std::vector<renderer::RenderResourceAccess>& accesses, renderer::GraphQueue queue)
 {
-    // パスの名前・カリング許可・資源へのアクセスを指紋へ混ぜる。
-    MixPassHash(HashPass(name, allowCulling, accesses));
+    // パスの名前・カリング許可・資源へのアクセス・望むキューを指紋へ混ぜる。
+    MixPassHash(HashPass(name, allowCulling, accesses, queue));
 }
 
-uint64_t RenderPipeline::ComputeGraphFingerprint(const std::vector<size_t>& enabled) const
+uint64_t RenderPipeline::ComputeGraphFingerprint(const std::vector<size_t>& enabled, bool asyncComputeQueue) const
 {
     // 有効なパス・資源・出力から、グラフの構成を表す指紋を計算する。
     // 前フレームと指紋が同じなら構成は同じと見なして、実行計画 (依存の解析) の作り直しを省ける。
@@ -486,6 +491,8 @@ uint64_t RenderPipeline::ComputeGraphFingerprint(const std::vector<size_t>& enab
     // 実行順の決め方そのものも鍵に含める。方針が変われば同じ申告でも別の順序になる。
     fingerprint.MixOutput(m_policy == renderer::RenderGraphSchedulePolicy::MinimizeLifetimes
                           ? "policy:MinimizeLifetimes" : "policy:RegistrationOrder");
+    // 別のキューを使えるかも鍵に含める。使えるかどうかで、同じ申告でもパスのキューと実行順が変わる。
+    fingerprint.MixOutput(asyncComputeQueue ? "queue:AsyncCompute" : "queue:GraphicsOnly");
     // 寸法も混ぜる。パス依存が同じでも Viewport リサイズ後は旧寸法の
     // 物理 RT を再利用できないため。
     for (const auto& resource : m_resources) {
@@ -500,13 +507,13 @@ uint64_t RenderPipeline::ComputeGraphFingerprint(const std::vector<size_t>& enab
         if (setup.cache.valid) {
             fingerprint.MixPassHash(setup.cache.passHash);
         } else {
-            fingerprint.MixPass(m_entries[i]->Name(), setup.allowCulling, setup.accesses);
+            fingerprint.MixPass(m_entries[i]->Name(), setup.allowCulling, setup.accesses, setup.queue);
         }
     }
     return fingerprint.Value();
 }
 
-void RenderPipeline::BuildGraph(const std::vector<size_t>& enabled)
+void RenderPipeline::BuildGraph(const std::vector<size_t>& enabled, bool asyncComputeQueue)
 {
     // 申告された資源・出力・有効なパスを、レンダーグラフ (パスの依存から実行順を決める仕組み) へ登録する。
     // 呼ばれる時期: 構成が前フレームから変わったときだけ。
@@ -515,6 +522,8 @@ void RenderPipeline::BuildGraph(const std::vector<size_t>& enabled)
     m_graph.Planner().SetScheduleMode(m_policy == renderer::RenderGraphSchedulePolicy::MinimizeLifetimes
         ? renderer::RenderGraphScheduleMode::MinimizeLifetimes
         : renderer::RenderGraphScheduleMode::RegistrationOrder);
+    // 別のキューを使えない構成では、パスが望んでもすべて描画キューで走る (計画は望まなかったときと同じ)。
+    m_graph.Planner().SetAsyncComputeQueue(asyncComputeQueue);
 
     for (const auto& resource : m_resources) {
         m_graph.Declaration().DeclareResource(resource.name, resource.desc);
@@ -524,7 +533,7 @@ void RenderPipeline::BuildGraph(const std::vector<size_t>& enabled)
     }
     for (const size_t index : enabled) {
         const auto& setup = m_setups[index];
-        m_graph.Declaration().AddPass(m_entries[index]->Name(), setup.accesses, {}, setup.allowCulling);
+        m_graph.Declaration().AddPass(m_entries[index]->Name(), setup.accesses, {}, setup.allowCulling, setup.queue);
     }
     // パスごとの CPU 時間を計測するため、パスの前後でプロファイラーの計測の開始と終了を呼ぶようにする。
     m_graph.Executor().SetProfilerHooks(
@@ -538,7 +547,7 @@ void RenderPipeline::BuildGraph(const std::vector<size_t>& enabled)
 }
 
 bool RenderPipeline::PlanGraphIfChanged(const std::vector<size_t>& enabledNow, uint64_t fingerprint, bool topologyChanged,
-                                        renderer::ResourceManager& resources)
+                                        bool asyncComputeQueue, renderer::ResourceManager& resources)
 {
     // 構成が変わったときだけ、グラフを作り直して依存の解析 (Plan) をやり直す。成功なら true。
     auto& graph = m_graph;
@@ -546,7 +555,7 @@ bool RenderPipeline::PlanGraphIfChanged(const std::vector<size_t>& enabledNow, u
         FBZZ_PROFILE_SCOPE("RenderPipeline::Plan");
         // 失敗 (循環した依存や、書き手の無い資源) したら、有効なパスを全部ログに出して終了する。
         if (topologyChanged) {
-            BuildGraph(enabledNow);
+            BuildGraph(enabledNow, asyncComputeQueue);
             // 資源の置く大きさはデバイスにしか分からない (テクスチャのタイル配置で、画素数から見積もった値より大きくなる)。計画のあいだだけ問い合わせる。
             graph.Planner().SetAllocationFn([&resources](const renderer::RenderGraphResourceDesc& desc) {
                 return QueryAllocation(resources, desc);
@@ -656,8 +665,8 @@ void RenderPipeline::SubmitPlannedBarriers(std::span<const renderer::RenderGraph
     const auto& lifetimes = m_graph.GetLastReport().lifetimes;
     m_barrierCommands.clear();
     for (const renderer::RenderGraphBarrier& barrier : planned) {
-        renderer::GraphBarrierCommand command{barrier.kind, barrier.before, barrier.after, {}, {}, barrier.plane};
-        // 加速構造の同期は資源を指さないので、そのまま渡す。
+        renderer::GraphBarrierCommand command{barrier.kind, barrier.before, barrier.after, {}, {}, barrier.plane, barrier.queue};
+        // 加速構造の同期とキューの受け渡しは資源を指さないので、そのまま渡す。
         if (barrier.resource != renderer::RenderGraphBarrier::NO_RESOURCE && barrier.resource < lifetimes.size()) {
             const renderer::RenderGraphResourceLifetime& lifetime = lifetimes[barrier.resource];
             if (lifetime.desc.kind == renderer::RenderGraphResourceKind::RenderTarget) {
@@ -690,13 +699,15 @@ bool RenderPipeline::Execute(RenderViewInputs& ctx, RenderPassOutputs& out, Rend
     // このフレームの資源とパスを確定し、前回の実行計画を再利用できるか調べる。
     BindDeclaredResources(ctx);
     const std::vector<size_t> enabledNow = CollectEnabledSetups(ctx);
-    const uint64_t fingerprint = ComputeGraphFingerprint(enabledNow);
+    // パスを撮影するフレームは別のキューを使わない。撮影はパスの直後に描画キューで写すので、別のキューで走るパスの結果をまだ読めない。
+    const bool asyncComputeQueue = m_asyncComputeQueue && capture == nullptr;
+    const uint64_t fingerprint = ComputeGraphFingerprint(enabledNow, asyncComputeQueue);
     const bool topologyChanged = !m_planValid
         || enabledNow != m_lastEnabledEntryIndices
         || fingerprint != m_lastGraphFingerprint;
 
     auto& graph = m_graph;
-    if (!PlanGraphIfChanged(enabledNow, fingerprint, topologyChanged, ctx.resources)) {
+    if (!PlanGraphIfChanged(enabledNow, fingerprint, topologyChanged, asyncComputeQueue, ctx.resources)) {
         return false;
     }
     // 実体を揃える。共有ヒープが他のビューの申告で作り直されていたら、ここで置き直す (毎フレーム、変化が無ければ epoch の比較だけ)。
@@ -737,15 +748,19 @@ bool RenderPipeline::Execute(RenderViewInputs& ctx, RenderPassOutputs& out, Rend
             const auto& setup = m_setups[index];
             // 計画で決めたこのパスの直前のバリア (使い方の切り替え・領域の引き継ぎと初期化・加速構造の同期) を出す。
             // ここで状態を決めた資源には、パスの中の束縛で描画器が自動の遷移を出さない。
+            // 別のキューへ渡す区間の始まりと終わり・描画キューの待ちも、この並びに入っている (記録先のキューはここで切り替わる)。
             const auto& plannedBarriers = graph.GetLastReport().passBarriers;
             if (passIndex < plannedBarriers.size()) {
                 SubmitPlannedBarriers(plannedBarriers[passIndex], ctx.resourceRegistry, ctx.commands, ctx.resources);
             }
-            if (poisonBindings) {
+            // 描画先の束縛は描画キューのパスだけ。コンピュートキューは描画先を持てない。
+            const auto& passQueues = graph.GetLastReport().passQueues;
+            const bool graphicsQueue = passIndex >= passQueues.size() || passQueues[passIndex] == renderer::GraphQueue::GRAPHICS;
+            if (poisonBindings && graphicsQueue) {
                 ctx.commands.SetRenderTarget(poison, ctx.resources);
             }
             // パスが自動の描画先を申告していれば、それを描画先に設定する。
-            if (!setup.autoTarget.empty()) {
+            if (!setup.autoTarget.empty() && graphicsQueue) {
                 const auto target = ctx.resourceRegistry.Target(renderer::GraphTargetId(setup.autoTarget));
                 if (target.IsValid()) {
                     ctx.commands.SetRenderTarget(target, ctx.resources);

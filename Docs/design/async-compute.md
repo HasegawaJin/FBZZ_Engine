@@ -4,75 +4,58 @@
 
 ## 1. 今の形
 
-DX12 のキューは 2 本ある (`DX12FrameSync.hpp` の `GetCommandQueue` / `GetComputeCommandQueue`)。
+DX12 のキューは 3 本ある (`DX12FrameSync.hpp` の `GetCommandQueue` / `GetComputeCommandQueue`、転送は `DX12UploadQueue`)。
 
 | キュー | 用途 |
 |-------|------|
-| `m_commandQueue` (DIRECT) | **このフレームの描画・Compute のすべて** |
+| `m_commandQueue` (DIRECT) | 描画と、描画グラフが描画キューに割り当てた Compute |
+| `m_computeQueue` (COMPUTE) | 描画グラフが非同期コンピュートに割り当てたパス (今は AO だけ) |
 | `m_copyQueue` (COPY) | テクスチャの非同期転送だけ |
 
-描画は 1 フレーム 1 本のコマンドリストに直列記録し、`EndFrame` でまとめて 1 回投入する (`DX12Context.cpp` の `DX12Context::EndFrame` と `DX12FrameSync::SubmitFrame`)。SSAO / GTAO / Bloom / SSR / MotionBlur / ContactShadows / VolumetricLight はすべて CS だが、全部この 1 本に並ぶので**ジオメトリ描画と重ならない**。
+どのパスをどのキューで走らせ、どこで受け渡し・待つかは描画グラフの計画が決める (2026-12-13、T5)。正本は [render-graph.md「キューの割り当て」](render-graph.md)。ここには、列を割る理由と DX12 の制約だけを残す。
 
 ## 2. 重ねるには列を割る必要がある
 
-キュー間の同期は「投入した順」でしか効かない (`ID3D12CommandQueue::Wait`)。描画を最後に 1 回投入する今の形のままコンピュートキューを足しても、
+キュー間の同期は「投入した順」でしか効かない (`ID3D12CommandQueue::Wait`)。描画を最後に 1 回投入するだけでは、
 
 - コンピュートを先に投入 → 描画がその完了を待つ → **直列のまま**
 - 描画を先に投入 → コンピュートは描画の完了を待つ → **直列のまま**
 
-にしかならない。重ねるには、描画の列を **[生産者] | [消費者]** に割り、その間でコンピュートを走らせる。
+にしかならない。重ねるには、描画の列を **[生産者] | [重ねる描画] | [消費者]** に割り、その間でコンピュートを走らせる。
 
 ```
-描画キュー   : [ Shadow → GBuffer ]──Signal(F)────────────[ Lighting → ... ]
-                                          ↘ Wait(F)  Signal(G) ↗ Wait(G)
-コンピュート :                            [ AO → AOBlur ]
+描画キュー   : [ Shadow → GBuffer ]─Signal(F)─[ DepthCopy → ContactShadows ]─Wait(G)─[ Lighting → ... ]
+                                     ↘ Wait(F)                  Signal(G) ↗
+コンピュート :                       [ AO → AOBlur ]
 ```
 
-`SplitGraphicsList()` がこの「閉じて投入し、同じアロケーターで開き直す」を行う。アロケーター自体は
+計画の `QUEUE_BEGIN` が 1 つ目の割れ目 (描画の Signal とコンピュートの Wait)、`QUEUE_END` がコンピュートの Signal、`QUEUE_WAIT` が 2 つ目の割れ目 (ここまでの描画を投入してから描画の Wait) になる。
+`SplitGraphicsList()` が «閉じて投入し、同じアロケーターで開き直す» を行う。アロケーター自体は
 フレーム末まで Reset しないので、投入済みのリストが参照している記録メモリは生きたまま残る。
 
 ### 列を割ると消えるもの
 
 `ID3D12GraphicsCommandList::Reset` はパイプライン状態を全部落とす。**描画先・ビューポート・シザー・
 ルートシグネチャ・PSO・ディスクリプタヒープが既定へ戻る**。`DX12Renderer` は「直前に何を束縛したか」を
-覚えて冗長な設定を省いているので、割った直後にその記憶を捨てないと、束縛していない状態を「設定済み」と
-誤認して描画が壊れる。`BeginFrame` が既に同じ後始末 (`DX12RootBindingCache::Invalidate`) を持っているので、
-割った後も同じ経路を通す。
+覚えて冗長な設定を省いているので、割った直後にその記憶を捨て (`DX12RootBindingCache::Invalidate`)、
+描画先のビューを状態を変えずに張り直す (`DX12RenderTargetBinder::RebindAfterListSplit`)。
 
 ## 3. キューをまたぐリソースの状態
 
 COMPUTE キューが扱える状態は限られている。`PIXEL_SHADER_RESOURCE` / `RENDER_TARGET` /
 `DEPTH_WRITE` はコンピュートキューでは**遷移も使用もできない**。
 
-@see https://learn.microsoft.com/en-us/windows/win32/direct3d12/using-resource-barriers-to-synchronize-resource-states-in-direct3d-12 «Multi-engine synchronization»
+@see https://microsoft.github.io/DirectX-Specs/d3d/D3D12EnhancedBarriers.html#command-queue-layout-compatibility «Command Queue Layout Compatibility»
 
-この制約を守る方法は 2 つある。
-
-| 方法 | 内容 | 採否 |
-|------|------|------|
-| 宣言する | 非同期区間が触るリソースを呼び出し側が全部並べ、描画キュー側で先に移しておく | **採らない** — 宣言漏れが «たまに壊れる» 形で出る。しかも漏れているかどうかは絵から分からない |
-| 全部 COMMON へ落とす | 区間へ入る前に、追跡中のリソースを描画キュー側でまとめて `COMMON` へ移す | **採る** |
-
-`COMMON` はどのキューでも合法で、コンピュートキューはそこから `UNORDERED_ACCESS` /
-`NON_PIXEL_SHADER_RESOURCE` へ自由に移せる。区間を抜けた後は、次に束縛する側が `COMMON` から必要な
-状態へ移し直す — `DX12StateTracker` は状態を 1 か所で持っているので、これは何も足さずに成り立つ。
-
-代償はバリアが増えること。区間 1 つにつき「追跡中で COMMON でないリソースの本数」ぶんのバリアが出る。
-宣言方式より遅いが、**宣言漏れによる «たまに壊れる» が構造的に起きない**。速さが問題になったら、
-そのとき測って宣言方式へ移せばよい。
+以前は区間へ入る前に追跡中のリソースをまとめて `COMMON` へ落としていた («全部 COMMON»)。今は描画グラフの申告から、
+区間が触る面だけを描画キューの側で区間の使い方へ切り替えてから渡す (宣言漏れは状態の追跡が «申告漏れ» として数えて警告する)。
+規則は [render-graph.md「キューの割り当て」の「受け渡しのバリア」](render-graph.md)。
 
 ## 4. どの区間を非同期にするか
 
-**まだ決めない。** 重ねて得をするのは「区間の GPU 時間」と「その間に描画キューが持っている仕事の量」の
-小さい方までで、今のパス順ではそれが分からない。
-
-- まず `IRenderer::GpuProfGetResults()` (パス単位の GPU 時間) を GreenWare の 3 ステージで取る
-- 区間の候補は「入力が確定していて、消費者が十分後ろにあるもの」。今の順では AO の消費者
-  (`DeferredLighting`) がすぐ後ろにいるので、**重なる窓は Sky と DepthCopy しかない**
-- 窓が足りなければ、区間を動かすのではなく**パス順の方**を見直す (AO を Shadow と重ねる等)
-
-最初に載せるのは AO (`SSAO` / `GTAO` とそのブラー)。入出力が曖昧さなく、CS だけで閉じているため、
-**仕組みが正しく動くかを確かめる対象**として適している。得になるかは §5 の測定で決める。
+最初に載せたのは AO (`SSAO` / `GTAO` とそのブラー)。入出力が曖昧さなく、CS だけで閉じているため。
+パスは Setup で `UseQueue(GraphQueue::ASYNC_COMPUTE)` と望むだけで、重なる窓 (どの描画と並べ、どこで待つか) は計画が依存から決める。
+得になるかは §5 の測定で決める。重なる窓が足りなければ、区間を動かすのではなく**パス順の方**を見直す (AO を Shadow と重ねる等)。
 
 ## 5. 既定は無効
 

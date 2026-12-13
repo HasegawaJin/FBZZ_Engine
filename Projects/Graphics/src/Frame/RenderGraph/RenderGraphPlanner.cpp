@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <optional>
 #include <unordered_map>
 #include <utility>
 
@@ -41,9 +42,11 @@ bool RenderGraphPlanner::Plan(const RenderGraphDeclaration& declaration,
         return false;
     }
 
-    // 決まった実行順と、その順で各リソースがどのパスからどのパスまで要るかを記録する。
+    // 決まった実行順と、各パスを走らせるキュー・別のキューへ渡す区間を記録する。
     report.executionOrder = order;
-    report.lifetimes      = AnalyzeLifetimes(declaration, order, report.heaps);
+    PlanQueues(declaration, report);
+    // その順で各リソースがどのパスからどのパスまで要るか (別のキューと重なる間を含む) を求め、ヒープ上の置き場所を決める。
+    report.lifetimes      = AnalyzeLifetimes(declaration, order, report.queueRuns, report.heaps);
     // 寿命と置き場所が決まったので、パスごとに出すバリアの並びを決める。計画を使い回すフレームは、この並びも使い回す。
     PlanBarriers(declaration, report);
     return true;
@@ -328,24 +331,33 @@ RenderGraphPlanner::LifetimeBook RenderGraphPlanner::BuildLifetimeBook(const std
     return book;
 }
 
-size_t RenderGraphPlanner::PickReadyIndex(const std::vector<size_t>& ready, LifetimeBook& book) const
+size_t RenderGraphPlanner::PickReadyIndex(const std::vector<size_t>& ready, const std::vector<bool>& leaders,
+                                          LifetimeBook& book) const
 {
-    size_t chosen = 0;
+    // 別のキューへ渡すパス (leaders) が実行できるなら、その中から選ぶ。
+    // 別のキューのパスを早く出すほど、後に並ぶ依存の無い描画キューのパスと重なって走る時間が延びる。印が無ければ全員が候補。
+    const bool leaderReady = std::any_of(ready.begin(), ready.end(), [&leaders](size_t pass) { return leaders[pass]; });
+    const auto eligible = [&](size_t index) { return !leaderReady || leaders[ready[index]]; };
+
+    std::optional<size_t> chosen;
     if (m_mode != RenderGraphScheduleMode::MinimizeLifetimes) {
         // 依存が同じなら常に登録順が最小のものを出す。
         // これにより «申告が正しければ実行順は登録順に一致する» が保たれる。
-        for (size_t index = 1; index < ready.size(); ++index) {
-            if (ready[index] < ready[chosen]) {
+        for (size_t index = 0; index < ready.size(); ++index) {
+            if (eligible(index) && (!chosen || ready[index] < ready[*chosen])) {
                 chosen = index;
             }
         }
-        return chosen;
+        return chosen.value_or(0);
     }
 
     // 寿命最小化: 新しく確保するリソースが少なく、使い終わって解放できるリソースが多いパスを優先する。
     // score = 新規に生きるリソース数 - 解放できるリソース数。小さいほど良い。同点なら登録順が早いほう。
     long long bestScore = 0;
     for (size_t index = 0; index < ready.size(); ++index) {
+        if (!eligible(index)) {
+            continue;
+        }
         long long allocated = 0;
         long long released  = 0;
         for (const auto& name : book.touches[ready[index]]) {
@@ -357,17 +369,18 @@ size_t RenderGraphPlanner::PickReadyIndex(const std::vector<size_t>& ready, Life
             }
         }
         const long long score = allocated - released;
-        if (index == 0 || score < bestScore
-            || (score == bestScore && ready[index] < ready[chosen])) {
+        if (!chosen || score < bestScore
+            || (score == bestScore && ready[index] < ready[*chosen])) {
             bestScore = score;
             chosen    = index;
         }
     }
-    return chosen;
+    return chosen.value_or(0);
 }
 
 bool RenderGraphPlanner::OrderPasses(const std::vector<PassInfo>& infos,
                                      const std::vector<bool>& live,
+                                     const std::vector<bool>& leaders,
                                      ScheduleGraph& graph,
                                      std::vector<size_t>* outOrder) const
 {
@@ -398,7 +411,7 @@ bool RenderGraphPlanner::OrderPasses(const std::vector<PassInfo>& infos,
     outOrder->reserve(liveCount);
     // 実行可能なパスの中から 1 つずつ選んで実行順に追加していく。選び方は方針 (m_mode) による。
     while (!ready.empty()) {
-        const size_t chosen = PickReadyIndex(ready, book);
+        const size_t chosen = PickReadyIndex(ready, leaders, book);
 
         // 選んだパスを ready から取り除いて (末尾と入れ替えて pop)、実行順の末尾に加える。
         const size_t pass = ready[chosen];
@@ -472,9 +485,10 @@ bool RenderGraphPlanner::BuildExecutionOrder(const RenderGraphDeclaration& decla
         }
     }
 
-    // 4・5. 辺を張り、依存を守る順に並べる。
+    // 4・5. 辺を張り、依存を守る順に並べる。別のキューへ渡すパスは、実行できるようになりしだい先に並べる。
     ScheduleGraph graph = BuildScheduleGraph(binding, live);
-    return OrderPasses(infos, live, graph, outOrder);
+    const std::vector<bool> leaders = MarkQueueLeaders(declaration, live);
+    return OrderPasses(infos, live, leaders, graph, outOrder);
 }
 
 } // namespace fbzz::renderer

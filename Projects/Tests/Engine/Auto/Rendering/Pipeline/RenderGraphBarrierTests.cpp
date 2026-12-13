@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-12
 /// @note 並びの中身 (種類・資源・面・前後の使い方)、読み → 読みの省略、面ごとの切り替え (色だけ・深度だけを読むパス)、領域の引き継ぎの順序、加速構造の同期の数、グラフの最後の受け渡しを固定する。
+/// @note キューの割り当て (非同期コンピュートの区間・描画キューが待つ位置・重ねる実行順・受け渡しのバリア・区間の資源の寿命) も固定する。
 #include <TestKit/TestKit.hpp>
 
 #include <Graphics/Frame/RenderGraph/GraphResourceId.hpp>
@@ -19,6 +20,7 @@ namespace fbzz::tests {
 namespace {
 
 using renderer::GraphBarrierKind;
+using renderer::GraphQueue;
 using renderer::GraphResourcePlane;
 using renderer::GraphResourceUse;
 using renderer::RenderGraphBarrier;
@@ -111,6 +113,78 @@ size_t CountKind(const std::vector<RenderGraphBarrier>& barriers, GraphBarrierKi
 {
     return static_cast<size_t>(std::count_if(barriers.begin(), barriers.end(),
         [kind](const RenderGraphBarrier& barrier) { return barrier.kind == kind; }));
+}
+
+/// @return 計画全体 (パスごとの並びと最後の並び) にある種類 kind のバリアの数。
+size_t CountKindInPlan(const RenderGraphExecutionReport& report, GraphBarrierKind kind)
+{
+    size_t count = CountKind(report.exitBarriers, kind);
+    for (const auto& barriers : report.passBarriers) {
+        count += CountKind(barriers, kind);
+    }
+    return count;
+}
+
+/// @return 実行順でのパスの名前の並び。
+std::vector<std::string> OrderNames(const RenderGraphDeclaration& declaration, const RenderGraphExecutionReport& report)
+{
+    std::vector<std::string> names;
+    for (const size_t passIndex : report.executionOrder) {
+        names.push_back(declaration.Passes()[passIndex].name);
+    }
+    return names;
+}
+
+/// @brief AO を非同期コンピュートで走らせる形のグラフ。GBuffer → (影) → AO → 深度のコピー → ライティング。
+/// @param[in] aoQueue AO が望むキュー。
+/// @note 登録順は GBuffer・影・AO・深度のコピー・ライティング。影は AO と依存が無く、深度のコピーは AO と同じ GBuffer を読むだけ。ライティングは AO を読む。
+RenderGraphDeclaration AsyncAoGraph(GraphQueue aoQueue)
+{
+    using U = RenderResourceUsage;
+    using P = RenderResourceAccessPurpose;
+    using Accesses = std::vector<renderer::RenderResourceAccess>;
+    RenderGraphDeclaration declaration;
+    declaration.DeclareResource("GBuffer", TransientTarget());
+    declaration.DeclareResource("Shadow", TransientDepthTarget());
+    declaration.DeclareResource("AoRaw", TransientTexture());
+    declaration.DeclareResource("Ao", TransientTexture());
+    declaration.DeclareResource("Depth", TransientDepthTarget());
+    declaration.DeclareResource("Output", ImportedTarget());
+    declaration.AddPass("GBuffer", Accesses{{"GBuffer", U::Write}}, [] {});
+    declaration.AddPass("Shadow", Accesses{{"Shadow", U::Write}}, [] {});
+    declaration.AddPass("AO", Accesses{{"GBuffer", U::Read}, {"AoRaw", U::Write}, {"Ao", U::Write}}, [] {}, true, aoQueue);
+    declaration.AddPass("DepthCopy", Accesses{{"GBuffer", U::Read, P::DEPTH_READ}, {"Depth", U::Write}}, [] {});
+    declaration.AddPass("Lighting", Accesses{{"GBuffer", U::Read}, {"Ao", U::Read}, {"Shadow", U::Read}, {"Depth", U::Read},
+        {"Output", U::Write}}, [] {});
+    declaration.SetOutputs({"Output"});
+    return declaration;
+}
+
+/// @brief 非同期コンピュートを使える計画器で計画する。
+RenderGraphExecutionReport PlanWithAsyncCompute(const RenderGraphDeclaration& declaration, bool available)
+{
+    RenderGraphPlanner planner;
+    planner.SetAsyncComputeQueue(available);
+    RenderGraphExecutionReport report;
+    EXPECT_TRUE(planner.Plan(declaration, report));
+    return report;
+}
+
+/// @return 計画の文字列 (Describe)。
+std::string DescribeWithAsyncCompute(const RenderGraphDeclaration& declaration, bool available)
+{
+    RenderGraphPlanner planner;
+    planner.SetAsyncComputeQueue(available);
+    RenderGraphExecutionReport report;
+    EXPECT_TRUE(planner.Plan(declaration, report));
+    return planner.Describe(declaration, report);
+}
+
+/// @return ヒープ上の領域 [heapOffset, heapOffset + placedBytes) が重なるか。
+bool SharesRegion(const renderer::RenderGraphResourceLifetime& a, const renderer::RenderGraphResourceLifetime& b)
+{
+    return a.heapIndex >= 0 && a.heapIndex == b.heapIndex && a.heapOffset < b.heapOffset + b.placedBytes
+        && b.heapOffset < a.heapOffset + a.placedBytes;
 }
 
 } // namespace
@@ -404,6 +478,172 @@ TEST_F(RenderGraphBarrierTest, PlanePurposesAreOnlyForReadingTargets)
     static_assert(!IsGraphAccessAllowed<renderer::TextureTag>(U::Read, P::COLOR_READ));
     static_assert(!IsGraphAccessAllowed<renderer::BufferTag>(U::Read, P::DEPTH_READ));
     SUCCEED();
+}
+
+/// @brief 非同期コンピュートを望む AO はコンピュートキューで走り、AO を読むライティングの直前で描画キューが待つ。依存の無い影と深度のコピーは AO の後に並び、待たずに重なる。
+TEST_F(RenderGraphBarrierTest, AsyncComputePassOverlapsIndependentGraphicsPasses)
+{
+    const RenderGraphDeclaration declaration = AsyncAoGraph(GraphQueue::ASYNC_COMPUTE);
+    const RenderGraphExecutionReport report = PlanWithAsyncCompute(declaration, true);
+
+    // AO は実行できるようになりしだい (GBuffer の後) 先に並べ、AO と依存の無い影を AO の後ろへ回す。
+    EXPECT_EQ(OrderNames(declaration, report), (std::vector<std::string>{"GBuffer", "AO", "Shadow", "DepthCopy", "Lighting"}));
+    EXPECT_EQ(report.passQueues.at(2), GraphQueue::ASYNC_COMPUTE);
+    EXPECT_EQ(report.passQueues.at(1), GraphQueue::GRAPHICS);
+    // 区間は AO だけ (位置 1)。描画キューはライティング (位置 4) の直前で待つ。
+    const std::vector<renderer::RenderGraphQueueRun> runs{{GraphQueue::ASYNC_COMPUTE, 1, 1, 4}};
+    EXPECT_EQ(report.queueRuns, runs);
+    // 受け渡しは AO の直前、区間の終わりは影の直前、待ちはライティングの直前にだけ並ぶ。
+    EXPECT_EQ(CountKind(BarriersOf(report, 2), GraphBarrierKind::QUEUE_BEGIN), 1u);
+    EXPECT_EQ(BarriersOf(report, 1).front().kind, GraphBarrierKind::QUEUE_END);
+    EXPECT_EQ(CountKind(BarriersOf(report, 1), GraphBarrierKind::QUEUE_WAIT), 0u);
+    EXPECT_EQ(CountKind(BarriersOf(report, 3), GraphBarrierKind::QUEUE_WAIT), 0u) << "AO と同じ GBuffer を読むだけのパスで待った";
+    EXPECT_EQ(BarriersOf(report, 4).front().kind, GraphBarrierKind::QUEUE_WAIT);
+    EXPECT_EQ(BarriersOf(report, 4).front().queue, GraphQueue::ASYNC_COMPUTE);
+}
+
+/// @brief キューの受け渡しのフェンスは最小。続けて走る非同期のパスは 1 つの区間にまとめ、区間ごとに受け渡し・終わり・待ちを 1 回ずつ。
+TEST_F(RenderGraphBarrierTest, ConsecutiveAsyncPassesShareOneHandOff)
+{
+    using U = RenderResourceUsage;
+    using Accesses = std::vector<renderer::RenderResourceAccess>;
+    RenderGraphDeclaration declaration;
+    declaration.DeclareResource("GBuffer", TransientTarget());
+    declaration.DeclareResource("AoRaw", TransientTexture());
+    declaration.DeclareResource("Ao", TransientTexture());
+    declaration.DeclareResource("Output", ImportedTarget());
+    declaration.AddPass("GBuffer", Accesses{{"GBuffer", U::Write}}, [] {});
+    declaration.AddPass("AoRaw", Accesses{{"GBuffer", U::Read}, {"AoRaw", U::Write}}, [] {}, true, GraphQueue::ASYNC_COMPUTE);
+    declaration.AddPass("AoBlur", Accesses{{"AoRaw", U::Read}, {"Ao", U::Write}}, [] {}, true, GraphQueue::ASYNC_COMPUTE);
+    declaration.AddPass("Lighting", Accesses{{"GBuffer", U::Read}, {"Ao", U::Read}, {"Output", U::Write}}, [] {});
+    declaration.SetOutputs({"Output"});
+
+    const RenderGraphExecutionReport report = PlanWithAsyncCompute(declaration, true);
+    ASSERT_EQ(report.queueRuns.size(), 1u);
+    EXPECT_EQ(report.queueRuns[0].firstPass, 1u);
+    EXPECT_EQ(report.queueRuns[0].lastPass, 2u);
+    EXPECT_EQ(CountKindInPlan(report, GraphBarrierKind::QUEUE_BEGIN), 1u);
+    EXPECT_EQ(CountKindInPlan(report, GraphBarrierKind::QUEUE_END), 1u);
+    EXPECT_EQ(CountKindInPlan(report, GraphBarrierKind::QUEUE_WAIT), 1u);
+    // 区間の中の切り替え (AoRaw を書いてから読む) はコンピュートキューで出し、コンピュートキューだけが読む状態にする。
+    const uint32_t aoRaw = IndexOf(report, "AoRaw");
+    const std::vector<RenderGraphBarrier> blur{
+        {GraphBarrierKind::TRANSITION, aoRaw, GraphResourceUse::UNORDERED_ACCESS, GraphResourceUse::SHADER_READ,
+            GraphResourcePlane::COLOR, GraphQueue::ASYNC_COMPUTE}};
+    EXPECT_EQ(BarriersOf(report, 2), blur);
+}
+
+/// @brief コンピュートキューを使えない (または設定で切った) 計画は、すべて描画キューで、非同期を望まない計画と同じになる。
+TEST_F(RenderGraphBarrierTest, UnavailableAsyncComputeKeepsTheGraphicsPlan)
+{
+    const RenderGraphDeclaration requested = AsyncAoGraph(GraphQueue::ASYNC_COMPUTE);
+    const RenderGraphDeclaration graphicsOnly = AsyncAoGraph(GraphQueue::GRAPHICS);
+    const RenderGraphExecutionReport report = PlanWithAsyncCompute(requested, false);
+
+    for (const GraphQueue queue : report.passQueues) {
+        EXPECT_EQ(queue, GraphQueue::GRAPHICS);
+    }
+    EXPECT_TRUE(report.queueRuns.empty());
+    EXPECT_EQ(OrderNames(requested, report), (std::vector<std::string>{"GBuffer", "Shadow", "AO", "DepthCopy", "Lighting"}));
+    EXPECT_EQ(CountKindInPlan(report, GraphBarrierKind::QUEUE_BEGIN), 0u);
+    // 計画の文字列 (実行順・ヒープ配置・バリアの並び) は、非同期を望まないグラフと 1 文字も違わない。使えても望むパスが無ければ同じ。
+    const std::string expected = DescribeWithAsyncCompute(graphicsOnly, false);
+    EXPECT_EQ(DescribeWithAsyncCompute(requested, false), expected);
+    EXPECT_EQ(DescribeWithAsyncCompute(graphicsOnly, true), expected);
+}
+
+/// @brief キューをまたぐ資源 (区間が触る資源) は、描画キューが区間の完了を待つまで、重なって走る描画キューのパスの一時資源と領域を共有しない。
+TEST_F(RenderGraphBarrierTest, CrossQueueResourcesDoNotShareMemoryWhileOverlapping)
+{
+    const RenderGraphDeclaration declaration = AsyncAoGraph(GraphQueue::ASYNC_COMPUTE);
+    const RenderGraphExecutionReport report = PlanWithAsyncCompute(declaration, true);
+    const auto& lifetimes = report.lifetimes;
+    const auto& aoRaw = lifetimes.at(IndexOf(report, "AoRaw"));
+    const auto& ao = lifetimes.at(IndexOf(report, "Ao"));
+    // AO の資源の寿命は、描画キューが待つライティング (位置 4) の手前まで延びる。
+    EXPECT_GE(aoRaw.lastPass, 3);
+    EXPECT_GE(ao.lastPass, 3);
+    // 重なって走る影と深度のコピーの資源とは、同じ領域に置かない。
+    for (const char* overlapping : {"Shadow", "Depth"}) {
+        const auto& graphics = lifetimes.at(IndexOf(report, overlapping));
+        EXPECT_FALSE(SharesRegion(aoRaw, graphics)) << overlapping;
+        EXPECT_FALSE(SharesRegion(ao, graphics)) << overlapping;
+    }
+}
+
+/// @brief 受け渡しのバリアは両側のキューで扱える。区間へ渡す面は描画キューの側で区間の使い方へ切り替えてから QUEUE_BEGIN、区間の結果は描画キューが待った後で読み取りへ切り替える。
+/// @note 区間が読むだけの GBuffer は両方のキューが読める状態 (描画キューの読み取り) で渡し、重なって深度を読む描画キューのパスでは切り替えない。区間が書く AO は区間のキューの使い方にする。
+TEST_F(RenderGraphBarrierTest, HandOffBarriersAreValidOnBothQueues)
+{
+    const RenderGraphDeclaration declaration = AsyncAoGraph(GraphQueue::ASYNC_COMPUTE);
+    const RenderGraphExecutionReport report = PlanWithAsyncCompute(declaration, true);
+    const uint32_t gbuffer = IndexOf(report, "GBuffer");
+    const uint32_t aoRaw = IndexOf(report, "AoRaw");
+    const uint32_t ao = IndexOf(report, "Ao");
+    const GraphResourcePlane color = GraphResourcePlane::COLOR;
+    const GraphResourcePlane depth = GraphResourcePlane::DEPTH;
+    const GraphQueue compute = GraphQueue::ASYNC_COMPUTE;
+    const auto barrier = [](GraphBarrierKind kind, uint32_t resource, GraphResourceUse before, GraphResourceUse after,
+                             GraphResourcePlane plane, GraphQueue queue) {
+        return RenderGraphBarrier{kind, resource, before, after, plane, queue};
+    };
+
+    // AO の直前: 描画キューで GBuffer を読み取りへ、AO の資源の領域を引き継いで UAV へ切り替え、最後に区間へ渡す。区間の側には何も残らない。
+    const std::vector<RenderGraphBarrier> handOff{
+        barrier(GraphBarrierKind::TRANSITION, gbuffer, GraphResourceUse::RENDER_TARGET, GraphResourceUse::SHADER_READ, color, GraphQueue::GRAPHICS),
+        barrier(GraphBarrierKind::TRANSITION, gbuffer, GraphResourceUse::RENDER_TARGET, GraphResourceUse::SHADER_READ, depth, GraphQueue::GRAPHICS),
+        barrier(GraphBarrierKind::ALIASING, ao, GraphResourceUse::UNDEFINED, GraphResourceUse::UNDEFINED, color, GraphQueue::GRAPHICS),
+        barrier(GraphBarrierKind::TRANSITION, ao, GraphResourceUse::UNDEFINED, GraphResourceUse::UNORDERED_ACCESS, color, compute),
+        barrier(GraphBarrierKind::ALIASING, aoRaw, GraphResourceUse::UNDEFINED, GraphResourceUse::UNDEFINED, color, GraphQueue::GRAPHICS),
+        barrier(GraphBarrierKind::TRANSITION, aoRaw, GraphResourceUse::UNDEFINED, GraphResourceUse::UNORDERED_ACCESS, color, compute),
+        barrier(GraphBarrierKind::QUEUE_BEGIN, RenderGraphBarrier::NO_RESOURCE, GraphResourceUse::EXTERNAL, GraphResourceUse::EXTERNAL, color, compute)};
+    const std::vector<RenderGraphBarrier> aoBarriers = BarriersOf(report, 2);
+    // 引き継ぎの資源の並び (Ao と AoRaw の順) は資源の添字の順なので、比べる前に揃える。
+    ASSERT_EQ(aoBarriers.size(), handOff.size());
+    for (const RenderGraphBarrier& expected : handOff) {
+        EXPECT_NE(std::find(aoBarriers.begin(), aoBarriers.end(), expected), aoBarriers.end())
+            << "kind=" << static_cast<int>(expected.kind) << " resource=" << expected.resource;
+    }
+    EXPECT_EQ(aoBarriers.back().kind, GraphBarrierKind::QUEUE_BEGIN);
+
+    // 深度のコピーは区間と重なって GBuffer の深度を読む。読み取りのまま切り替えない (区間が読んでいる最中に状態を変えない)。
+    EXPECT_TRUE(BarriersOfPlane(BarriersOf(report, 3), gbuffer, depth).empty());
+    // ライティング: 待ってから、AO を描画キューの読み取りへ切り替える。
+    const std::vector<RenderGraphBarrier> lighting = BarriersOf(report, 4);
+    ASSERT_FALSE(lighting.empty());
+    EXPECT_EQ(lighting.front().kind, GraphBarrierKind::QUEUE_WAIT);
+    const auto aoRead = BarriersOfPlane(lighting, ao, color);
+    ASSERT_EQ(aoRead.size(), 1u);
+    EXPECT_EQ(aoRead[0], barrier(GraphBarrierKind::TRANSITION, ao, GraphResourceUse::UNORDERED_ACCESS, GraphResourceUse::SHADER_READ,
+        color, GraphQueue::GRAPHICS));
+}
+
+/// @brief 描画先へ書くパスは、非同期コンピュートを望んでも描画キューで走る (コンピュートキューは描画先を扱えない)。
+TEST_F(RenderGraphBarrierTest, RenderTargetWritersStayOnTheGraphicsQueue)
+{
+    using U = RenderResourceUsage;
+    using Accesses = std::vector<renderer::RenderResourceAccess>;
+    RenderGraphDeclaration declaration;
+    declaration.DeclareResource("HDR", TransientTarget());
+    declaration.DeclareResource("Output", ImportedTarget());
+    declaration.AddPass("Geometry", Accesses{{"HDR", U::Write}}, [] {}, true, GraphQueue::ASYNC_COMPUTE);
+    declaration.AddPass("Composite", Accesses{{"HDR", U::Read}, {"Output", U::Write}}, [] {});
+    declaration.SetOutputs({"Output"});
+
+    const RenderGraphExecutionReport report = PlanWithAsyncCompute(declaration, true);
+    EXPECT_EQ(report.passQueues.at(0), GraphQueue::GRAPHICS);
+    EXPECT_TRUE(report.queueRuns.empty());
+}
+
+/// @brief 計画の文字列は、描画キュー以外で走るパスにキューを添え、受け渡しを Q>・Q<・W で示す。
+TEST_F(RenderGraphBarrierTest, DescriptionShowsQueuesAndHandOffs)
+{
+    const std::string text = DescribeWithAsyncCompute(AsyncAoGraph(GraphQueue::ASYNC_COMPUTE), true);
+    EXPECT_NE(text.find("pass 1 AO queue=ASYNC_COMPUTE\n"), std::string::npos) << text;
+    EXPECT_NE(text.find(" Q>:ASYNC_COMPUTE"), std::string::npos) << text;
+    EXPECT_NE(text.find("barriers 2 Q<:ASYNC_COMPUTE"), std::string::npos) << text;
+    EXPECT_NE(text.find("barriers 4 W:ASYNC_COMPUTE"), std::string::npos) << text;
+    EXPECT_EQ(text.find("pass 0 GBuffer queue="), std::string::npos) << "描画キューのパスにキューを添えた";
 }
 
 } // namespace fbzz::tests

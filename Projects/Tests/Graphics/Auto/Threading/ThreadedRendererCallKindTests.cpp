@@ -53,7 +53,6 @@ public:
     void SetRenderWhenOccluded(bool) override { m_hits.Hit(RendererCall::SetRenderWhenOccluded); }
     void BeginComputeBatch() override { m_hits.Hit(RendererCall::BeginComputeBatch); }
     void EndComputeBatch() override { m_hits.Hit(RendererCall::EndComputeBatch); }
-    void EndAsyncCompute() override { m_hits.Hit(RendererCall::EndAsyncCompute); }
     void PrecompileDraw(const renderer::DrawCall&, const renderer::DrawTargetBinding& target, renderer::ResourceManager&) override
     {
         m_hits.Hit(RendererCall::PrecompileDraw);
@@ -90,11 +89,6 @@ public:
     bool TryDispatch(const renderer::ComputeCall&, renderer::ResourceManager&) override
     {
         m_hits.Hit(RendererCall::TryDispatch);
-        return true;
-    }
-    bool BeginAsyncCompute(renderer::ResourceManager&) override
-    {
-        m_hits.Hit(RendererCall::BeginAsyncCompute);
         return true;
     }
     uint64_t GetLatePipelineBuildCount() const override
@@ -163,7 +157,6 @@ std::vector<CallProbe> MakeProbes()
         {RendererCall::Dispatch, RECORD, [](R& r, M& m) { r.Dispatch(renderer::ComputeCall{}, m); }},
         {RendererCall::BeginComputeBatch, RECORD, [](R& r, M&) { r.BeginComputeBatch(); }},
         {RendererCall::EndComputeBatch, RECORD, [](R& r, M&) { r.EndComputeBatch(); }},
-        {RendererCall::EndAsyncCompute, RECORD, [](R& r, M&) { r.EndAsyncCompute(); }},
         {RendererCall::SetVSync, RECORD, [](R& r, M&) { r.SetVSync(true); }},
         {RendererCall::ClearDepth, RECORD, [](R& r, M&) { r.ClearDepth(); }},
         {RendererCall::ClearDepthRegion, RECORD, [](R& r, M&) { r.ClearDepthRegion(0, 0, 1, 1); }},
@@ -180,7 +173,6 @@ std::vector<CallProbe> MakeProbes()
         {RendererCall::SetRenderTarget, PRESERVING, [](R& r, M& m) { r.SetRenderTarget({}, m); }},
         {RendererCall::RenderDebugPreview, SYNC, [](R& r, M& m) { (void)r.RenderDebugPreview(renderer::DrawCall{}, {}, m); }},
         {RendererCall::TryDispatch, SYNC, [](R& r, M& m) { (void)r.TryDispatch(renderer::ComputeCall{}, m); }},
-        {RendererCall::BeginAsyncCompute, SYNC, [](R& r, M& m) { (void)r.BeginAsyncCompute(m); }},
         {RendererCall::SetRenderTargetColors, SYNC, [](R& r, M& m) {
             const std::array<renderer::RenderTargetColorAttachment, 1> colors{};
             (void)r.SetRenderTargetColors(colors, m);

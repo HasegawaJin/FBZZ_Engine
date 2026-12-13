@@ -530,6 +530,8 @@ void BuildViewPipeline(RenderPipeline& pipeline, RenderViewInputs& passCtx,
     // エディターで設定された「このパスは載せない」「これを待つ」を、今フレームに反映する。
     pipeline.SetPassOverrides(rs.graph.passOverrides);
     pipeline.SetSchedulePolicy(rs.graph.schedulePolicy);
+    // 非同期コンピュートを使うかは、設定と描画器の能力 (コンピュートキューがあるか) からここで 1 回だけ決める。パスは UseQueue で望むだけ。
+    pipeline.SetAsyncComputeQueue(rs.geometry.asyncCompute && passCtx.info.GetCapabilities().asyncComputeQueue);
     const bool upscaleActive = viewTargets.needsUpscale && viewTargets.upscaleSrc.IsValid();
     const bool taaPhaseHistoryRegistered =
         DeclareRasterViewResources(pipeline, passCtx, viewTargets, opaquePlan.HasScreenSpaceInputs(), upscaleActive);

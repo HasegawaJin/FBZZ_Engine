@@ -25,9 +25,8 @@ namespace fbzz::renderer::view_pipeline_detail {
 /// @brief Compute 用テクスチャ 1 枚ぶんの一時資源の記述を作る。形式は RGBA16F。
 /// @param[in] width 幅 [px]。
 /// @param[in] height 高さ [px]。
-/// @param[in] allowAliasing 他の資源と同じメモリ領域を共有してよいか。非同期コンピュートで使う資源は false。
-/// @return DeclareTransientTexture へ渡せる記述。
-[[nodiscard]] RenderGraphResourceDesc TransientTextureDesc(uint32_t width, uint32_t height, bool allowAliasing = true);
+/// @return DeclareTransientTexture へ渡せる記述。寿命の重ならない他の一時資源と領域を共有してよい (非同期コンピュートで使う資源も、計画がキューの重なりを寿命に入れる)。
+[[nodiscard]] RenderGraphResourceDesc TransientTextureDesc(uint32_t width, uint32_t height);
 
 /// @brief ビューの中間資源をすべて一時資源として申告する。
 /// @param[in,out] pipeline 申告先のグラフ。

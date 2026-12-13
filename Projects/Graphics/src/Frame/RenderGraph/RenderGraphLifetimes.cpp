@@ -126,7 +126,7 @@ void RenderGraphPlanner::PlaceLifetimes(std::vector<RenderGraphResourceLifetime>
                                         std::vector<RenderGraphHeapLayout>& heaps) const
 {
     // ヒープに置ける資源だけを集め、大きさを問い合わせる。
-    // 共有してよい資源 (allowAliasing) はビューをまたいで使い回すヒープへ、そうでない資源 (非同期コンピュート・グラフの後に読まれるもの) はこのビュー専用のヒープへ分けて詰める。
+    // 共有してよい資源 (allowAliasing) はビューをまたいで使い回すヒープへ、そうでない資源 (グラフの後に読まれるもの) はこのビュー専用のヒープへ分けて詰める。
     PlacementGroup sharedGroup;
     PlacementGroup privateGroup;
     for (size_t index = 0; index < lifetimes.size(); ++index) {
@@ -157,10 +157,12 @@ void RenderGraphPlanner::PlaceLifetimes(std::vector<RenderGraphResourceLifetime>
 
 std::vector<RenderGraphResourceLifetime> RenderGraphPlanner::AnalyzeLifetimes(
     const RenderGraphDeclaration& declaration, const std::vector<size_t>& order,
-    std::vector<RenderGraphHeapLayout>& heaps) const
+    const std::vector<RenderGraphQueueRun>& queueRuns, std::vector<RenderGraphHeapLayout>& heaps) const
 {
     // 寿命を求め、そこからヒープ上の置き場所を決める。
     auto lifetimes = CollectLifetimes(declaration, order);
+    // 別のキューの区間が触る資源は、描画キューが完了を待つまで GPU が使っているかもしれない。その間は生きているものとして詰める。
+    ExtendLifetimesOverQueueRuns(declaration, order, queueRuns, lifetimes);
     PlaceLifetimes(lifetimes, heaps);
     return lifetimes;
 }

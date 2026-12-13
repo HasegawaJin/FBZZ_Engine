@@ -67,22 +67,12 @@ public:
     /// @note グラフが Enhanced Barriers のレイアウトで持っているテクスチャには、同じ意味の Enhanced Barrier を出す (同じ資源に従来のバリアを混ぜない)。
     FBZZ_GRAPHICS_API void RecordUavBarriers(ID3D12GraphicsCommandList* commands, std::span<ID3D12Resource* const> writtenResources);
 
-    /// @brief 追跡中のリソースをすべて COMMON へ移す遷移を溜める。グラフの保持もすべて外す。
-    /// @note 非同期コンピュート区間へ入る前に、描画キュー側で呼ぶ。COMPUTE キューは
-    /// @note       PIXEL_SHADER_RESOURCE / RENDER_TARGET / DEPTH_* を扱えず、その状態のまま渡すと
-    /// @note       コンピュート側で遷移も使用もできない。COMMON はどのキューでも合法で、そこからなら
-    /// @note       UNORDERED_ACCESS / NON_PIXEL_SHADER_RESOURCE へ自由に移せる。
-    /// @note 「区間が触るリソースだけ」を宣言させないのは、宣言漏れが «たまに壊れる» 形でしか
-    /// @note       現れず、絵から原因に辿りつけないため。
-    /// @see Docs/design/async-compute.md §3
-    FBZZ_GRAPHICS_API void QueueTransitionAllToCommon();
-
     /// @brief ヒープへ置いた資源を、追跡対象へ «未活性» で加える。最初の QueueGraphAliasing までは、バリアも状態の変更も出さない。
     /// @param[in] resource 置いた資源。
     /// @param[in] heap 置いたヒープ。
     /// @param[in] offset ヒープ先頭からの位置 [byte]。
     /// @param[in] sizeBytes 資源が使う範囲の大きさ [byte]。
-    /// @note 活性かどうかを持つのは、同じ領域を使う別の資源が使われているあいだ、こちらへバリアを出してはならないため (QueueTransitionAllToCommon が見る)。
+    /// @note 活性かどうかを持つのは、同じ領域を使う別の資源が使われているあいだ、こちらへバリアを出してはならないため。
     /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d12/memory-aliasing-and-data-inheritance Memory Aliasing and Data Inheritance
     FBZZ_GRAPHICS_API void RegisterPlaced(ID3D12Resource* resource, ID3D12Heap* heap, uint64_t offset, uint64_t sizeBytes);
 
@@ -97,11 +87,12 @@ public:
     /// @param[in] plane 色か深度か。
     /// @param[in] after 切り替えた後の使い方。
     /// @param[in] discard 中身を捨てて初期化するか (領域を引き継いだ描画先・深度の最初の使用)。
-    /// @note 前の状態は計画ではなく、ここで追っている実際の状態から取る (非同期コンピュートやグラフ外の読み戻しが間に入っても正しく切り替える)。
+    /// @param[in] queue 切り替えた後の使い方で面を触るキュー。コンピュートキューだけが読む面は、ピクセルの読み取りを含まない状態にする (LegacyStateOf)。
+    /// @note 前の状態は計画ではなく、ここで追っている実際の状態から取る (パスの中の読み書きの切り替えやグラフ外の読み戻しが間に入っても正しく切り替える)。
     /// @note Enhanced Barriers は、資源が UNDEFINED (領域を引き継いだ直後) か Enhanced のレイアウトにあるときだけ使う。従来の状態にある資源 (取り込んだ資源) は従来のバリアで切り替え、同じ資源にバリアの種類を混ぜない。
     /// @see https://microsoft.github.io/DirectX-Specs/d3d/D3D12EnhancedBarriers.html#interop-with-legacy-resourcebarrier D3D12 Enhanced Barriers: Interop with legacy ResourceBarrier
     FBZZ_GRAPHICS_API void QueueGraphTransition(ID3D12Resource* resource, GraphResourcePlane plane, GraphResourceUse after,
-        bool discard);
+        bool discard, GraphQueue queue);
     /// @brief グラフの保持を外し、グラフの外へ返す。Enhanced Barriers のレイアウトで持っていた資源は COMMON へ戻す。
     /// @param[in] resource 対象の面の資源。
     FBZZ_GRAPHICS_API void QueueGraphRelease(ID3D12Resource* resource);

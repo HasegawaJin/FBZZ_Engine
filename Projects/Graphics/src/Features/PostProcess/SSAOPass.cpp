@@ -37,13 +37,6 @@ void SSAOPass::Run(PassResources&, const Inputs& in, RenderPassOutputs&)
         return;
     }
 
-    // 入出力がこのパスに閉じているので、非同期コンピュートキューへ出せる。
-    // 使えなければ false が返り、そのまま描画キューで記録される (絵は変わらない)。
-    /// @see Docs/design/async-compute.md
-    // 非同期コンピュート (描画と並行して動く計算専用の GPU キューを使うこと) を試す。
-    // 描画の GPU 待ち時間を埋めて全体を速くするための仕組みで、使えなければ普通に描画キューで実行する。
-    const bool async = in.geometry.asyncCompute && r.BeginAsyncCompute(resources);
-
     // DeferredLighting が読むのは AO テクスチャ 1 枚。責務を PBR 合成に集中させ、
     // Compute の UAV/SRV 競合もこのパス内に閉じるため。
     // シェーダーへ渡す定数を作る。texelSize は 1 画素ぶんの UV の大きさ、screenSize は画面の画素数、ssaoIntensity は AO の強さ。
@@ -85,11 +78,6 @@ void SSAOPass::Run(PassResources&, const Inputs& in, RenderPassOutputs&)
     blurDC.dispatchZ = 1;
     // ぼかしを GPU に実行させる。
     r.Dispatch(blurDC, resources);
-
-    // 非同期コンピュートを始めていたなら、ここで区間を終える。
-    if (async) {
-        r.EndAsyncCompute();
-    }
 }
 
 
@@ -97,7 +85,9 @@ void SSAOPass::Setup(PassBuilder& builder, const Plan&) const
 {
     // レンダーグラフへの申告: GBuffer を読み、粗い AO (SSAO_RAW) と最終の SSAO テクスチャへ書く。
     // 2 つとも一時資源で、このパスの間だけ生きる。SSAO_RAW はこのパスの外から読まれない。
-    builder.Read(resname::GBUFFER).Write(resname::SSAO_RAW).Write(resname::SSAO);
+    // 入出力がこのパスに閉じた計算だけなので、非同期コンピュートキューで走らせてよいと申告する。
+    // 使えるかは計画が決め、使えなければ描画キューで同じ絵になる。描画キューはライティングの直前まで待たずに先へ進む。
+    builder.Read(resname::GBUFFER).Write(resname::SSAO_RAW).Write(resname::SSAO).UseQueue(GraphQueue::ASYNC_COMPUTE);
 }
 
 bool SSAOPass::IsEnabled(const Plan& plan) const

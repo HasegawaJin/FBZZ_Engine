@@ -20,8 +20,6 @@
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <Psapi.h>
-#include <dxgi1_4.h>
-#include <wrl/client.h>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Profiler/Profiler.hpp>
 #include <Core/Util/Fnv1a.hpp>
@@ -72,7 +70,6 @@
 #include "../../Engine/src/Rendering/Extraction/Terrain/TerrainPatchIndices.hpp"
 #include "../../Graphics/src/Frame/Visibility/RenderMeshFrustumQuery.hpp"
 #include "../../Graphics/src/Frame/Visibility/RenderMeshSpatialIndex.hpp"
-#include "../../Graphics/src/RHI/Platform/DX12/Commands/DX12StateTracker.hpp"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -764,81 +761,6 @@ Result WaterMediumCase(const std::string& scenario, int count, int warmup, int s
     return result;
 }
 
-Result StateTrackerCase(const std::string& scenario, int count, int warmup, int samples)
-{
-    Result result;
-    const bool pending = scenario == "half-pending";
-    if ((!pending && scenario != "registered") || count < 4 || count > 4096) {
-        result.valid = false;
-        return result;
-    }
-    using Microsoft::WRL::ComPtr;
-    ComPtr<IDXGIFactory4> factory;
-    ComPtr<IDXGIAdapter> adapter;
-    ComPtr<ID3D12Device> device;
-    if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))) ||
-        FAILED(factory->EnumWarpAdapter(IID_PPV_ARGS(&adapter))) ||
-        FAILED(D3D12CreateDevice(adapter.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device)))) {
-        result.valid = false;
-        return result;
-    }
-    ComPtr<ID3D12CommandAllocator> allocator;
-    ComPtr<ID3D12GraphicsCommandList> commands;
-    if (FAILED(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&allocator))) ||
-        FAILED(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator.Get(), nullptr, IID_PPV_ARGS(&commands))) ||
-        FAILED(commands->Close())) {
-        result.valid = false;
-        return result;
-    }
-
-    D3D12_HEAP_PROPERTIES heap{};
-    heap.Type = D3D12_HEAP_TYPE_DEFAULT;
-    D3D12_RESOURCE_DESC desc{};
-    desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-    desc.Width = 256;
-    desc.Height = 1;
-    desc.DepthOrArraySize = 1;
-    desc.MipLevels = 1;
-    desc.SampleDesc.Count = 1;
-    desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-    std::vector<ComPtr<ID3D12Resource>> resources(count);
-    for (int i = 0; i < count; ++i) {
-        const auto initial = pending && i % 4 == 0 ? D3D12_RESOURCE_STATE_COMMON : D3D12_RESOURCE_STATE_COPY_DEST;
-        if (FAILED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, initial, nullptr,
-                IID_PPV_ARGS(&resources[i])))) {
-            result.valid = false;
-            return result;
-        }
-    }
-    renderer::DX12StateTracker tracker;
-    Reserve(result, samples);
-    for (int i = 0; i < warmup + samples; ++i) {
-        tracker.Clear();
-        if (FAILED(allocator->Reset()) || FAILED(commands->Reset(allocator.Get(), nullptr))) {
-            result.valid = false;
-            return result;
-        }
-        for (int index = 0; index < count; ++index) {
-            auto* resource = resources[index].Get();
-            const auto initial = pending && index % 4 == 0 ? D3D12_RESOURCE_STATE_COMMON : D3D12_RESOURCE_STATE_COPY_DEST;
-            tracker.Register(resource, initial);
-            if (pending && index % 2 == 0) {
-                tracker.QueueTransition(resource, D3D12_RESOURCE_STATE_COPY_SOURCE);
-            }
-        }
-        const auto begin = Clock::now();
-        tracker.QueueTransitionAllToCommon();
-        const auto end = Clock::now();
-        tracker.FlushBarriers(commands.Get());
-        if (FAILED(commands->Close())) {
-            result.valid = false;
-            return result;
-        }
-        Append(result, i, warmup, Us(begin, end));
-    }
-    return result;
-}
-
 enum class LandscapePass { VEGETATION, GRASS, TERRAIN, TERRAIN_OCCLUSION, SHADOW, TERRAIN_SHADOW };
 
 renderer::RenderMeshItem LandscapeQuad(renderer::ResourceManager& resources)
@@ -1374,8 +1296,6 @@ int Measure(int argc, char** argv)
         core::Logger::SetMinLevel(core::LogLevel::INFO);
     } else if (family == "water-medium") {
         results.push_back(WaterMediumCase(scenario, count, warmup, samples));
-    } else if (family == "dx12-common") {
-        results.push_back(StateTrackerCase(scenario, count, warmup, samples));
     } else if (family == "vegetation") {
         results.push_back(LandscapeCase(LandscapePass::VEGETATION, scenario, count, warmup, samples));
     } else if (family == "grass") {

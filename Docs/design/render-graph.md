@@ -138,7 +138,7 @@ FNV-1a 指紋が前フレームと一致すれば、依存解決・カリング�
 
 - グラフの外の資源 (UI・ImGui・アップロード・グラフの外のパス・バッファ) は、従来どおり束縛のたびに遷移させる。
 - グラフが状態を決めた資源は «保持中» で、束縛のときは自動の遷移を出さない。計画の状態で使えない束縛は申告漏れとして数え (`undeclaredUses`)、資源ごとに 1 度だけ警告を出し、保持を外して従来どおり遷移させる (絵は壊さない)。グラフの最後の `EXTERNAL` で保持を外す。
-- 非同期コンピュートへ渡す前の «全部 COMMON» (`QueueTransitionAllToCommon`) は保持もすべて外す。区間の資源は次の計画のバリアが切り替え直す。キューをまたぐ受け渡しをグラフで扱うのは T5。
+- キューをまたぐ受け渡しも計画の並び (`QUEUE_*`) で行う (下の「キューの割り当て」)。以前の «全部 COMMON» (`QueueTransitionAllToCommon`) は消した。
 
 **数え方**
 
@@ -146,7 +146,55 @@ FNV-1a 指紋が前フレームと一致すれば、依存解決・カリング�
 
 **split barrier は使っていない**: 前の使い方を始めたパスと切り替えるパスの間が空いている切り替えは少なく (偽の描画器で 1 ビューあたり既定 3 本・高品質 10 本が上限。`Scratch/ReadabilityAudit/Measure-TransientBarriers.md` §6)、分けると呼び出しが増える。GPU の重なりは実機でしか測れないので、T5 (非同期コンピュート) の後に PIX で測ってから決める。
 
+**確かめ方 (キュー)**: 下の「キューの割り当て」の確かめ方を参照。
+
 **確かめ方**: `RenderGraphBarrierTest` (並びの中身・読み → 読みの省略・色だけ / 深度だけを読むパスでもう片方の面を切り替えないこと・同じパスの面の申告のまとめ方・触った面だけを外へ返すこと・面を選ぶ目的は描画先の読みだけ・領域の引き継ぎの順序・加速構造の同期の数・構成テキスト)、`GraphBarrierSubmissionTest` (WARP のデバイスで、保持中の資源に自動の遷移が出ないこと・申告漏れの数え方・従来と Enhanced Barriers の出し分け)、`TransientMemoryMeasureTest` (実際のビューの構成で申告漏れが 0、計画の使い回しで並びも使い回すこと、クッキーを焼くフレームだけアトラスを切り替えること、バリアの数の前後。空のシーンと、影とクッキーを使う物を置いたシーンの両方で、T4 の前の規則・従来のバリア・Enhanced Barriers の 3 通りに数え、«切り替えたのに束縛しなかった面» をパスごとに出す)。
+
+### キューの割り当て (T5、2026-12-13)
+
+パスが走るキュー (描画キュー `GRAPHICS` か非同期コンピュート `ASYNC_COMPUTE`) をグラフが持ち、キューをまたぐ依存とその受け渡し (フェンスの signal / wait とバリア) を計画が決める。描画キューが «本線» で、ほかのキューのパスは本線から «区間» として受け渡されて走る。型は [GraphBarrier.hpp](../../Projects/Graphics/include/Graphics/RHI/Commands/GraphBarrier.hpp) の `GraphQueue`、計画は [RenderGraphQueues.cpp](../../Projects/Graphics/src/Frame/RenderGraph/RenderGraphQueues.cpp)。
+
+**宣言と解決**
+
+- パスは Setup で `builder.UseQueue(GraphQueue::ASYNC_COMPUTE)` と «望む» だけ (`RenderGraphPass::queue`)。今は AO (`GTAOPass`・`SSAOPass`) だけが望む。
+- 使えるかはビューを組む側が組み立てのたびに 1 回だけ決める: `RenderPipeline::SetAsyncComputeQueue(設定の geometry.asyncCompute && GraphicsCapabilities::asyncComputeQueue)` (`ViewPipeline.cpp`)。`asyncComputeQueue` は DX12 がコンピュートキューを作れたか (`FBZZ_ASYNC_COMPUTE=0` で止まる)。パスの撮影 (Render Pass Viewer) をするフレームは使わない (撮影はパスの直後に描画キューで写すため)。
+- 計画 (`RenderGraphPlanner::PlanQueues`) が `passQueues` (パス → 実際のキュー) を決める。使えない構成と、描画先へ書くパス (コンピュートキューは描画先を扱えない) は `GRAPHICS`。すべて `GRAPHICS` なら、実行順・寿命・配置・バリアの並び・構成テキストは望まないときと 1 文字も違わない。
+- 使えるかどうかと望むキューは計画の指紋に入る (`queue:AsyncCompute` / `queue:GraphicsOnly`、`HashPass` のキュー)。
+
+**実行順 (重ねる)**
+
+- 別のキューのパスを `MarkQueueLeaders` が印にし、実行できるようになりしだい (依存元がすべて並んだら) 先に並べる (`PickReadyIndex`)。別のキューへ早く渡すほど、後に並ぶ依存の無い描画キューのパスと重なって走る時間が延びる。印が無ければ実行順は今までと同じ。
+- 描画キューのパスは今までどおり登録順の若いものから並べる (別のキューのパスの依存元をまとめて前へ動かすことはしない)。申告に出ない順序の前提 (例: `SkinningCompute` は何も申告しないが、登録順で GBuffer より前に走る) を崩さないため。
+- 例 (高品質・GTAO): `... TerrainGBuffer → GTAO (コンピュート) → DeferredDepthCopy → ContactShadows → (待つ) DeferredLighting`。GTAO と同じ GBuffer を読むだけのパスは待たずに重なる。
+
+**区間と待つ位置** (`RenderGraphExecutionReport::queueRuns`)
+
+- 同じキューで続くパスは 1 つの区間にまとめる (受け渡しは区間ごとに 1 回)。
+- 描画キューは、区間と資源を取り合う (どちらかが書く資源を共有する) 最初のパスの直前でだけ待つ。両方が読むだけの資源は取り合わない。グラフの最後まで取り合わなければ最後に待つ (次のビュー・フレームへ持ち越さない)。まだ待っていない区間がいくつあっても待ちは 1 回 (キューの中は投入順に終わる)。
+- 計画の並びに入る受け渡し: 区間の最初のパスの直前に `QUEUE_BEGIN` (描画キューが signal、コンピュートキューが wait)、区間の後の最初のパスの直前に `QUEUE_END` (コンピュートキューが signal)、待つパスの直前に `QUEUE_WAIT` (描画キューが wait)。構成テキストでは `pass N 名前 queue=ASYNC_COMPUTE` と `Q>:` `Q<:` `W:`。
+
+**受け渡しのバリア** (`RenderGraphBarriers.cpp` の `BarrierSequence`)
+
+- 区間が触る面は、`QUEUE_BEGIN` の前に描画キューの側で、区間の中で最初に使う使い方へ切り替える (一時資源の領域の引き継ぎ `ALIASING` もここ)。区間から戻った面は、待った後に描画キューの側で次の使い方へ切り替える。描画キューはどの状態・レイアウトも扱えるが、コンピュートキューは描画先・深度・ピクセルシェーダーの読み取りを扱えないため ([Command Queue Layout Compatibility](https://microsoft.github.io/DirectX-Specs/d3d/D3D12EnhancedBarriers.html#command-queue-layout-compatibility)・[Command Queue Sync Compatibility](https://microsoft.github.io/DirectX-Specs/d3d/D3D12EnhancedBarriers.html#command-queue-sync-compatibility))。
+- 区間が読むだけの面 (GBuffer) は、両方のキューが読める状態 (従来の状態はピクセルとそれ以外の読み取り、Enhanced は `SHADER_RESOURCE` レイアウト) のまま渡し、重なる間はどちらのキューも切り替えない。同じ状態の資源は複数のキューから読める ([Multi-queue resource access](https://learn.microsoft.com/en-us/windows/win32/direct3d12/user-mode-heap-synchronization))。
+- 区間が書く面は区間のキューだけが触るので、区間のキューの使い方として切り替える (`GraphBarrierCommand::queue`)。従来のバリアではシェーダーの読み取りをピクセル以外の読み取りにする (`LegacyStateOf(use, plane, queue)`)。コンピュートキューは `PIXEL_SHADER_RESOURCE` を含む状態から切り替えられないため。描画キューが後で読むときは、ピクセルの読み取りを足す切り替えを計画が並べる。
+- キューの受け渡し自体の同期とキャッシュの書き戻しはフェンスが受け持つ ([Cross Queue Synchronization](https://microsoft.github.io/DirectX-Specs/d3d/D3D12EnhancedBarriers.html#cross-queue-synchronization))。COMMON への受け渡しは使っていない (上の規則で両側のキューが扱える状態だけを通るので、余分な遷移を足さない)。
+
+**一時資源の寿命** (`ExtendLifetimesOverQueueRuns`)
+
+- 区間が触る資源は、区間の最初のパスから、描画キューが待つパスの手前まで生きているものとして詰める。重なって走る描画キューのパスの一時資源と同じ領域へ置かない。待った後のパスは領域を使い回してよい。
+- そのため AO の資源も共有ヒープへ置く (以前の「非同期コンピュートなら共有しない」特別扱いは消した)。グラフの最後で必ず待つので、後のビューと重ならない。
+
+**実行** (DX12)
+
+- `SubmitGraphBarriers` が並びを先頭から出し、`QUEUE_*` の前に溜めた分をそれまでのリストへ出し切ってから受け渡す (`DX12RendererBarriers.cpp`)。`QUEUE_BEGIN` は描画の列を割り (`SplitGraphicsList`)、コンピュートのリストを開く。`QUEUE_END` はコンピュートのリストを投入して signal するだけで、描画キューは待たない (`DX12FrameSync::EndComputeList`)。`QUEUE_WAIT` は、ここまでの描画を投入してから描画キューに wait を積む (`WaitForSubmittedCompute`)。待たないまま終わったフレームは `SubmitFrame` がフレームのフェンスの前で待つ。
+- 列を割ると描画先の束縛が落ちるので、状態を変えずにビューだけ張り直す (`DX12RenderTargetBinder::RebindAfterListSplit`)。
+- コンピュートキューを開けなかった (計画と描画器の能力が食い違う) ときは描画キューのまま記録する。区間のバリアも描画キューで出るが、描画キューはどの状態も扱えるので絵は変わらない。
+- GPU の計測は、受け渡しで列を割ったパス (区間の最初のパスと待つパス) を未計測にする (別のリストのタイムスタンプは比べられない)。
+
+**拡張点**: 別のパスを載せるには Setup で `UseQueue(GraphQueue::ASYNC_COMPUTE)` と書くだけ。計画 (区間・待つ位置・受け渡しのバリア・寿命) は申告から決まる。載せられるのは、描画先へ書かず、コンピュートキューで記録できる命令だけを使うパス。RT-1b (BLAS/TLAS の構築を compute へ) の手順は [graphics-library.md 8.15](graphics-library.md)。
+
+**確かめ方**: `RenderGraphBarrierTest` (AO が区間になり依存するパスの前で待つ・依存の無いパスが重なる順に並ぶ・使えなければ計画が 1 文字も変わらない・区間の資源が重なるパスの資源と領域を共有しない・続くパスが 1 つの区間になりフェンスが最小・受け渡しのバリアが両側のキューで扱える・描画先へ書くパスは描画キュー・構成テキスト)、`GraphBarrierSubmissionTest.ComputeQueueReadsExcludePixelShaderState` (コンピュートキューだけが読む面の従来の状態)、`TransientMemoryMeasureTest.MeasureAsyncComputeQueue` (実際の高品質のビューで GTAO が区間になり、受け渡しの状態で束縛が足りる (申告漏れ 0)。数は `Scratch/ReadabilityAudit/Measure-TransientBarriers.md` §7)、`DX12RecordingTest.AbortedComputeFrameRejectsNewRecording` (区間を閉じずに終えたフレームの中断)。
 
 ### 一時資源のヒープ配置 (オフセット詰め)
 
@@ -167,7 +215,7 @@ FNV-1a 指紋が前フレームと一致すれば、依存解決・カリング�
 
 共有してよい前提 (RenderSystem と DX12 の実装で確認済み):
 - `RenderSystem` は 1 つのスレッドから 1 ビューずつ呼ばれ、描画命令は呼ばれた順に同じキューへ並ぶ。ビューの中の一時資源はそのビューの最後のパスで死ぬ。
-- 非同期コンピュート (AO) は `EndAsyncCompute` で描画キューがすぐ完了を待つので、後のビューと重ならない。ただしキューをまたぐ共有の順序づけは持たないので、その資源は専用ヒープに置く。
+- 非同期コンピュート (AO) の区間は、計画がそのビューのグラフの中 (遅くともグラフの最後) で描画キューに待たせるので、後のビューと重ならない。区間と重なって走る描画キューのパスとの領域の共有は、計画が寿命を延ばして避ける (上の「キューの割り当て」)。
 - 別キュー・並列に実行するビューが現れたら共有してはならない (その資源は `allowAliasing=false` にする)。
 
 グラフの後に読まれる資源は共有から外す。デバッグオーバーレイ (パスビューア) が読む HDR・LDR は、`graph.passViewerEnabled` のときだけ `allowAliasing=false` で宣言し、`TransientResources::FindPersistentTarget` が専用ヒープの資源だけを返す。Render Pass Viewer の撮影 (プレビュー・ギャラリー) はパスの完了フックの中で自分の描画先へ写すので、共有のままでよい。

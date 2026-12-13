@@ -164,10 +164,13 @@ public:
     /// @return 記録先。使えないときは nullptr (呼び出し側は描画キューのまま続けてよい)。
     FBZZ_GRAPHICS_API ID3D12GraphicsCommandList* BeginComputeList(uint64_t waitGraphicsFenceValue);
 
-    /// @brief コンピュートリストを閉じて投入し、描画キューへ «通過するまで待て» を積む。
-    /// @note 描画キューへの Wait はこの後に投入される描画にだけ効く。区間を抜けた後の描画が
-    /// @note       結果を読むので、これで順序は足りる。
+    /// @brief コンピュートリストを閉じて投入し、コンピュートのフェンスを進める。描画キューはまだ待たない。
+    /// @note 結果を使う描画の前に WaitForSubmittedCompute を呼ぶ。呼ばなくても、フレームの提出 (SubmitFrame) が描画フェンスの前で待つ。
     FBZZ_GRAPHICS_API void EndComputeList();
+    /// @brief 提出済みのコンピュートの完了を、描画キューに待たせる。ここまでの描画は先に投入し、待たずに走らせる。
+    /// @return 待つものが無いか、待ちを積めたら true。投入や待ちに失敗したら記録を中断して false。
+    /// @warning 描画の列を割るので、Reset でパイプライン状態が全部落ちる (SplitGraphicsList と同じ後始末が要る)。
+    [[nodiscard]] FBZZ_GRAPHICS_API bool WaitForSubmittedCompute();
     [[nodiscard]] ID3D12GraphicsCommandList* GetComputeList() const { return m_computeList.Get(); }
     /// @}
 
@@ -216,7 +219,7 @@ private:
     /// @brief 現在のスロットに、描画キューの投入とキュー間待機を含むフェンスを記録する。
     /// @return Signal に成功したフェンス値。失敗時は既存の値を保ち 0 を返す。
     [[nodiscard]] uint64_t SignalFrameFence();
-    /// @brief 投入済みのコンピュートを描画キューのフェンスで回収できるようにする。
+    /// @brief 投入済みのコンピュートの完了を、描画キューに待たせる (これ以降に投入する描画と描画フェンスが待つ)。
     /// @return 未同期の投入がないか、描画キューに待機を積めた場合は true。
     [[nodiscard]] bool JoinSubmittedCompute();
     /// @brief 破棄するリストの資源状態を次のフレームで使わないよう、記録を停止する。
@@ -249,10 +252,11 @@ private:
     std::array<Microsoft::WRL::ComPtr<ID3D12CommandAllocator>, FRAME_COUNT> m_computeAllocators; ///< フレームスロットごとのコンピュート用アロケーター。
     Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> m_computeList; ///< コンピュートキュー用のリスト。
     uint64_t m_nextComputeFenceValue = 1; ///< 次に Signal するコンピュートフェンス値。
+    uint64_t m_pendingComputeFenceValue = 0; ///< 最後に投入したコンピュートの完了で進むフェンス値。描画キューがまだ待っていなければ JoinSubmittedCompute がこれを待つ。
     /// @note 機械が持っているか (作れたか + 強制停止していないか)。«使うか» は RenderSettings。
     bool m_useAsyncCompute = true; ///< 非同期 Compute を使える状態か。
     RecordingPhase m_recordingPhase = RecordingPhase::IDLE; ///< 次の記録先。中断後は再初期化まで FAILED を保つ。
-    bool m_computeSubmissionPending = false; ///< 投入済みで、描画キューに完了待機を積めていないコンピュートがあるか。
+    bool m_computeSubmissionPending = false; ///< 投入済みで、描画キューに完了待機を積めていないコンピュートがあるか (区間の後、結果を使う描画の前まで true)。
     bool m_backBufferWritten = false; ///< このフレームの記録がバックバッファへ書いたか。BeginRecording で false に戻る。
     DX12PixEventStack m_graphicsPixEvents; ///< DIRECT リスト側の PIX の論理スコープ。
     DX12PixEventStack m_computePixEvents; ///< コンピュートリスト側の PIX の論理スコープ。

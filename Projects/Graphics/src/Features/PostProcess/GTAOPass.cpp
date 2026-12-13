@@ -43,12 +43,6 @@ void GTAOPass::Run(PassResources&, const Inputs& in, RenderPassOutputs&)
         return;
     }
 
-    // 入出力がこのパスに閉じているので、非同期コンピュートキューへ出せる。
-    // 使えなければ false が返り、そのまま描画キューで記録される (絵は変わらない)。
-    /// @see Docs/design/async-compute.md
-    // 非同期コンピュート (描画と並行して動く計算専用の GPU キュー) を試す。使えなければ描画キューでそのまま実行する。
-    const bool async = in.geometry.asyncCompute && r.BeginAsyncCompute(resources);
-
     // GTAO は b8 のパラメータに加え、b5 の texelSize/screenSize でホライゾンの UV
     // オフセットを、time でスライス位相のディザを決める。b5 を更新するパスはこれより
     // 後 (SSAO/DeferredLighting/Composite) にしかなく、束縛だけして更新しないと前
@@ -103,11 +97,6 @@ void GTAOPass::Run(PassResources&, const Inputs& in, RenderPassOutputs&)
     blurDC.dispatchZ         = 1;
     // ぼかしを GPU に実行させる。
     r.Dispatch(blurDC, resources);
-
-    // 非同期コンピュートの区間を終える。
-    if (async) {
-        r.EndAsyncCompute();
-    }
 }
 
 
@@ -117,7 +106,9 @@ void GTAOPass::Setup(PassBuilder& builder, const Plan&) const
     // HDR は申告しない。GBuffer の法線と深度だけから作るので、本描画前の
     // HDR へ依存を張ると偽の順序制約になる。
     // GTAO_RAW (ぼかし前) と GTAO_RESULT は一時資源で、このパスの間だけ生きる。
-    builder.Read(resname::GBUFFER).Write(resname::GTAO_RAW).Write(resname::GTAO_RESULT);
+    // 入出力がこのパスに閉じた計算だけなので、非同期コンピュートキューで走らせてよいと申告する。
+    // 使えるかは計画が決め、使えなければ描画キューで同じ絵になる。描画キューはライティングの直前まで待たずに先へ進む。
+    builder.Read(resname::GBUFFER).Write(resname::GTAO_RAW).Write(resname::GTAO_RESULT).UseQueue(GraphQueue::ASYNC_COMPUTE);
 }
 
 bool GTAOPass::IsEnabled(const Plan& plan) const

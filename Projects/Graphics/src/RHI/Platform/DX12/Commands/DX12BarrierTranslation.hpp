@@ -19,9 +19,13 @@ namespace fbzz::renderer {
 /// @brief 使い方と面に当たる従来の資源の状態。
 /// @param[in] use 使い方。UNDEFINED と EXTERNAL は COMMON。
 /// @param[in] plane 面。描画先の深度は DEPTH_WRITE。
-/// @return シェーダーの読み取りは、ピクセルとそれ以外の両方の読み取り (どの段階から読まれても遷移が要らない)。
+/// @param[in] queue その使い方で面を触るキュー。
+/// @return シェーダーの読み取りは、描画キューが触るならピクセルとそれ以外の両方の読み取り (どの段階から読まれても遷移が要らない)、コンピュートキューだけが触るならピクセル以外の読み取り。
+/// @note コンピュートキューは PIXEL_SHADER_RESOURCE を含む状態から切り替えられない。コンピュートキューで書き換える面を、ピクセルの読み取りを含む状態にしてはならない。
 /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_resource_states D3D12_RESOURCE_STATES
-[[nodiscard]] FBZZ_GRAPHICS_API D3D12_RESOURCE_STATES LegacyStateOf(GraphResourceUse use, GraphResourcePlane plane);
+/// @see https://learn.microsoft.com/en-us/windows/win32/direct3d12/user-mode-heap-synchronization Multi-engine synchronization: Multi-queue resource access
+[[nodiscard]] FBZZ_GRAPHICS_API D3D12_RESOURCE_STATES LegacyStateOf(GraphResourceUse use, GraphResourcePlane plane,
+    GraphQueue queue = GraphQueue::GRAPHICS);
 
 /// @brief 束縛が求める従来の状態に当たる使い方。描画先・深度の書き込み・UAV・シェーダーの読み取り以外は空。
 /// @param[in] state 束縛が求める状態。

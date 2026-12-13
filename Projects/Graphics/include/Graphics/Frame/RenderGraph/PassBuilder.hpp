@@ -8,6 +8,7 @@
 #include <Graphics/Frame/RenderGraph/GraphResourceId.hpp>
 #include <Graphics/Frame/RenderGraph/RenderBlackboard.hpp>
 #include <Graphics/Frame/RenderGraph/RenderGraphAccess.hpp>
+#include <Graphics/RHI/Commands/GraphBarrier.hpp>
 
 #include <string>
 #include <string_view>
@@ -117,8 +118,21 @@ public:
         return *this;
     }
 
+    /// @brief パスを走らせたいキューを申告する。既定は描画キュー (GRAPHICS)。
+    /// @param[in] queue 望むキュー。ASYNC_COMPUTE は、描画キューの仕事と並べて走らせてよい計算だけのパスが選ぶ。
+    /// @note 申告は «望み» で、使えるかは計画が能力 (コンピュートキューの有無と設定) から 1 回だけ決める。使えなければ描画キューで走り、計画と絵は申告しないときと同じになる。
+    /// @note 描画先へ書くパスは、申告しても描画キューで走る (コンピュートキューは描画先を扱えない)。
+    /// @see Docs/design/render-graph.md
+    PassBuilder& UseQueue(GraphQueue queue)
+    {
+        m_queue = queue;
+        return *this;
+    }
+
     [[nodiscard]] const std::vector<Access>& Accesses() const { return m_accesses; }
     [[nodiscard]] const std::string& AutoTarget() const { return m_autoTarget; }
+    /// @brief 申告したキュー。UseQueue を呼ばなければ GRAPHICS。
+    [[nodiscard]] GraphQueue Queue() const { return m_queue; }
 
     /// @note Setup が終わった申告を呼び出し側の保管場所へ移す。呼び出し後のビルダーは空。
     /// @note パイプラインは毎フレーム全パスの Setup を引き直すため、コピーで受けるとパス数×申告数
@@ -138,6 +152,7 @@ private:
 
     std::vector<Access> m_accesses; ///< パスの構築中に収集するリソースのアクセス宣言。
     std::string         m_autoTarget; ///< パスが要求する自動ターゲットの名前。空なら自動束縛しない。
+    GraphQueue          m_queue = GraphQueue::GRAPHICS; ///< パスが望むキュー。
 };
 
 } // namespace fbzz::renderer

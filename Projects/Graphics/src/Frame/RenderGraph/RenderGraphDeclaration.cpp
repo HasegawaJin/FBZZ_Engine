@@ -65,15 +65,17 @@ void RenderGraphDeclaration::AddPass(std::string_view name,
 void RenderGraphDeclaration::AddPass(std::string_view name,
                                      std::vector<RenderResourceAccess> accesses,
                                      RenderGraphExecuteFn execute,
-                                     bool allowCulling)
+                                     bool allowCulling,
+                                     GraphQueue queue)
 {
-    // 本体。パス名・リソースの使い方・実行関数をまとめて 1 つのパスとして m_passes に積む。
+    // 本体。パス名・リソースの使い方・実行関数・望むキューをまとめて 1 つのパスとして m_passes に積む。
     // 積んだ順が宣言順になり、Plan が依存関係を見て実行順を決めるときの元になる。
     RenderGraphPass pass;
     pass.name = name;
     pass.accesses = std::move(accesses);
     pass.execute = std::move(execute);
     pass.allowCulling = allowCulling;
+    pass.queue = queue;
     m_passes.push_back(std::move(pass));
 }
 

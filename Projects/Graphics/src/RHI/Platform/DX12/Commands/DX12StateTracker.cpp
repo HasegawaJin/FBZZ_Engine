@@ -170,50 +170,6 @@ void DX12StateTracker::ReportUndeclaredUse(ID3D12Resource* resource, const Graph
         static_cast<unsigned>(hold.plane));
 }
 
-void DX12StateTracker::QueueTransitionAllToCommon()
-{
-    // 追跡中のすべてのリソースを COMMON 状態へ戻すバリアを積む。
-    // 別のキュー (非同期コンピュートなど) へ資源を渡す前に使い、どちらのキューからも触れる状態にそろえる。
-    // グラフの保持はすべて外す。次にグラフの計画が使い方を決めるとき、COMMON から切り替え直す。
-    while (!m_holds.empty()) {
-        const auto hold = m_holds.begin();
-        ReleaseHold(hold->first, hold->second);
-    }
-    // 先に既存の遷移を確定し、元から保留されていた資源の記録順を維持する。
-    // 保留中のバリアのうち、行き先が COMMON になるものを書き換え、不要になったもの (COMMON から COMMON) を取り除く。
-    // 残すものを配列の前へ詰めていく。
-    size_t retained = 0;
-    for (auto& barrier : m_pending.legacy) {
-        auto& transition = barrier.Transition;
-        const auto found = barrier.Type == D3D12_RESOURCE_BARRIER_TYPE_TRANSITION ? m_states.find(transition.pResource) : m_states.end();
-        if (found != m_states.end() && found->second != D3D12_RESOURCE_STATE_COMMON
-            && found->second != D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE) {
-            found->second = D3D12_RESOURCE_STATE_COMMON;
-            transition.StateAfter = D3D12_RESOURCE_STATE_COMMON;
-            if (transition.StateBefore == D3D12_RESOURCE_STATE_COMMON) {
-                continue;
-            }
-        }
-        m_pending.legacy[retained++] = barrier;
-    }
-    m_pending.legacy.resize(retained);
-    // 保留バリアに載っていなかったリソースも、COMMON でなければ COMMON へ戻すバリアを足す。
-    for (auto& [resource, state] : m_states) {
-        // 加速構造は、非同期コンピュートへの受け渡しを含めて加速構造の状態から出してはならない。
-        /// @see https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html#acceleration-structure-memory-restrictions AS state restrictions
-        if (state == D3D12_RESOURCE_STATE_COMMON
-            || state == D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE) {
-            continue;
-        }
-        D3D12_RESOURCE_BARRIER barrier{};
-        barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-        barrier.Transition = {resource, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
-            state, D3D12_RESOURCE_STATE_COMMON};
-        m_pending.legacy.push_back(barrier);
-        state = D3D12_RESOURCE_STATE_COMMON;
-    }
-}
-
 void DX12StateTracker::FlushBarriers(ID3D12GraphicsCommandList* commands)
 {
     // 束縛のたびに溜めたバリアを発行する。描画や転送など、資源を使う命令の直前に呼ぶ。
@@ -376,7 +332,7 @@ void DX12StateTracker::QueueGraphAliasing(ID3D12Resource* resource)
 }
 
 void DX12StateTracker::QueueGraphTransition(ID3D12Resource* resource, GraphResourcePlane plane, GraphResourceUse after,
-                                            bool discard)
+                                            bool discard, GraphQueue queue)
 {
     // 計画の使い方へ切り替え、以後は束縛のときの自動の遷移を出さない (保持中にする)。
     if (!resource) {
@@ -385,10 +341,11 @@ void DX12StateTracker::QueueGraphTransition(ID3D12Resource* resource, GraphResou
     const auto found = m_holds.find(resource);
     const GraphHold hold = found != m_holds.end() ? found->second : GraphHold{};
     const D3D12_RESOURCE_STATES current = m_states.contains(resource) ? m_states[resource] : D3D12_RESOURCE_STATE_COMMON;
-    const D3D12_RESOURCE_STATES required = LegacyStateOf(after, plane);
+    // 従来の状態は、切り替えた後に面を触るキューに合わせる (コンピュートキューだけが読む面はピクセル以外の読み取り)。
+    const D3D12_RESOURCE_STATES required = LegacyStateOf(after, plane, queue);
 
     // Enhanced Barriers を使うのは、領域を引き継いだ直後 (UNDEFINED) か、Enhanced のレイアウトで持っている資源だけ。
-    // 従来の状態にある資源 (グラフの外から取り込んだもの・非同期コンピュートで COMMON へ戻したもの) は従来のバリアで切り替え、同じ資源へ種類を混ぜない。
+    // 従来の状態にある資源 (グラフの外から取り込んだもの) は従来のバリアで切り替え、同じ資源へ種類を混ぜない。
     const bool fromUndefined = found != m_holds.end() && hold.use == GraphResourceUse::UNDEFINED;
     const bool enhanced = m_enhanced && (hold.enhanced || fromUndefined);
     if (enhanced) {

@@ -87,9 +87,8 @@ void DeclareScreenSpaceTextures(RenderPipeline& pipeline, const RenderViewInputs
     const auto& settings = context.settings;
     const uint32_t halfWidth = (std::max)(1u, view.width / AO_RESOLUTION_DIVISOR);
     const uint32_t halfHeight = (std::max)(1u, view.height / AO_RESOLUTION_DIVISOR);
-    // 非同期コンピュートで走る AO は別のキューで動く。別のキューとメモリを共有する安全な順序づけは持たないので、共有から外して専用のヒープに置く。
-    const bool alias = !settings.geometry.asyncCompute;
-    const auto half = TransientTextureDesc(halfWidth, halfHeight, alias);
+    // 非同期コンピュートで走る AO の資源も共有ヒープへ置く。重なって走る間の寿命は計画が延ばして詰めるので、描画キューの資源と領域を取り合わない。
+    const auto half = TransientTextureDesc(halfWidth, halfHeight);
     if (context.aoProvider == AoProvider::SSAO) {
         pipeline.DeclareTransientTexture(resname::SSAO, half);
         pipeline.DeclareTransientTexture(resname::SSAO_RAW, half);
@@ -119,14 +118,13 @@ RenderGraphResourceDesc TransientTargetDesc(uint32_t width, uint32_t height, con
     return desc;
 }
 
-RenderGraphResourceDesc TransientTextureDesc(uint32_t width, uint32_t height, bool allowAliasing)
+RenderGraphResourceDesc TransientTextureDesc(uint32_t width, uint32_t height)
 {
     RenderGraphResourceDesc desc;
     desc.kind = RenderGraphResourceKind::Texture;
     desc.width = width;
     desc.height = height;
     desc.format = Format::RGBA16F;
-    desc.allowAliasing = allowAliasing;
     return desc;
 }
 

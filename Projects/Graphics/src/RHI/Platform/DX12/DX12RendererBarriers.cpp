@@ -49,6 +49,36 @@ bool FollowedByDiscard(std::span<const GraphBarrierCommand> barriers, size_t ind
         && next.plane == current.plane;
 }
 
+/// @brief 描画グラフが計画した、キューをまたぐ受け渡し (QUEUE_*) を 1 つ行う。
+/// @param[in,out] compute 非同期コンピュートの区間を開閉・待つ記録器。
+/// @param[in] barrier 受け渡し。queue が相手のキュー。
+void SwitchGraphQueue(DX12ComputeRecorder& compute, const GraphBarrierCommand& barrier)
+{
+    // 描画グラフが計画した、キューをまたぐ受け渡しを 1 つ行う。区間へ渡す面の状態は、計画がこの前の並びで描画キューの側で揃えてある。
+    // フェンス (GPU のキューどうしが «ここまで終わった» を伝え合う数) の signal と wait は、ここで行う受け渡しにだけ置く。
+    /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d12/user-mode-heap-synchronization Multi-engine synchronization
+    if (barrier.queue != GraphQueue::ASYNC_COMPUTE) {
+        return;
+    }
+    switch (barrier.kind) {
+    case GraphBarrierKind::QUEUE_BEGIN:
+        // 描画キューのここまでを投入して signal し、コンピュートキューがそれを wait してから区間を記録する。
+        // コンピュートキューが使えなければ描画キューのまま続ける (区間のバリアも描画キューで出す。描画キューはどの状態も扱えるので絵は変わらない)。
+        (void)compute.BeginAsyncCompute();
+        break;
+    case GraphBarrierKind::QUEUE_END:
+        // 区間を閉じて投入し、コンピュートキューが signal する。描画キューはまだ待たず、依存の無い描画を先へ進める。
+        compute.EndAsyncCompute();
+        break;
+    case GraphBarrierKind::QUEUE_WAIT:
+        // 区間の結果を使う描画の直前で、描画キューがコンピュートキューの signal を wait する。
+        compute.WaitForAsyncCompute();
+        break;
+    default:
+        break;
+    }
+}
+
 } // namespace
 
 void DX12Renderer::SubmitGraphBarriers(std::span<const GraphBarrierCommand> barriers, ResourceManager& resources)
@@ -56,16 +86,22 @@ void DX12Renderer::SubmitGraphBarriers(std::span<const GraphBarrierCommand> barr
     // 描画グラフが計画で決めたバリアを、パスの直前 (とグラフの最後) にまとめて出す。
     // 状態の追跡 (DX12StateTracker) へ面ごとに溜め、Enhanced Barriers が使える機械では Barrier、使えなければ ResourceBarrier の 1 回の呼び出しにする。
     // ここで状態を決めた資源は «保持中» になり、パスの中の束縛では自動の遷移を出さない。
+    // キューの受け渡し (QUEUE_*) の前後で記録先のリスト (描画かコンピュートか) が変わるので、受け渡しの前に溜めた分をそれまでのリストへ出し切る。
     if (!m_context.GetFrameSync().IsFrameOpen() || barriers.empty()) {
         return;
     }
-    ID3D12GraphicsCommandList* const commands = m_context.GetFrameSync().GetCommandList();
     // 束縛のたびに溜めた分 (グラフの外) を先に出し、グラフのバリアと同じ呼び出しに混ぜない (数え分けるため)。
-    m_stateTracker.FlushBarriers(commands);
+    m_stateTracker.FlushBarriers(m_targets.RecordingList());
 
     for (size_t index = 0; index < barriers.size(); ++index) {
         const GraphBarrierCommand& barrier = barriers[index];
         switch (barrier.kind) {
+        case GraphBarrierKind::QUEUE_BEGIN:
+        case GraphBarrierKind::QUEUE_END:
+        case GraphBarrierKind::QUEUE_WAIT:
+            m_stateTracker.FlushGraphBarriers(m_targets.RecordingList());
+            SwitchGraphQueue(m_compute, barrier);
+            break;
         case GraphBarrierKind::AS_SYNC:
             // 加速構造の構築の完了待ち。資源を指さない全体の同期 1 本。
             m_stateTracker.QueueAccelerationStructureSync();
@@ -84,7 +120,7 @@ void DX12Renderer::SubmitGraphBarriers(std::span<const GraphBarrierCommand> barr
                     m_stateTracker.QueueGraphRelease(resource);
                     return;
                 }
-                m_stateTracker.QueueGraphTransition(resource, barrier.plane, barrier.after, discard);
+                m_stateTracker.QueueGraphTransition(resource, barrier.plane, barrier.after, discard, barrier.queue);
             });
             break;
         }
@@ -93,7 +129,7 @@ void DX12Renderer::SubmitGraphBarriers(std::span<const GraphBarrierCommand> barr
             break;
         }
     }
-    m_stateTracker.FlushGraphBarriers(commands);
+    m_stateTracker.FlushGraphBarriers(m_targets.RecordingList());
 }
 
 } // namespace fbzz::renderer

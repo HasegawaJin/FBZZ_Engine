@@ -54,10 +54,14 @@ public:
     void BeginComputeBatch();
     /// @brief バッチを終え、溜めた書き込み資源へ UAV バリアを記録する。
     void EndComputeBatch();
-    /// @brief 非同期コンピュートの区間を始める。使えなければ false。
-    [[nodiscard]] bool BeginAsyncCompute(ResourceManager& resources);
-    /// @brief 非同期コンピュートの区間を終え、コンピュートキューへ投入する。
+    /// @brief 非同期コンピュートの区間を始める。ここまでの描画を投入し、コンピュートキューがその完了を待ってから以降を記録する。使えなければ false。
+    /// @pre 区間へ渡す資源は、描画グラフの計画のバリアがコンピュートキューの扱える使い方へ切り替えてあること (QUEUE_BEGIN の前の並び)。
+    [[nodiscard]] bool BeginAsyncCompute();
+    /// @brief 非同期コンピュートの区間を終え、コンピュートキューへ投入してフェンスを進める。描画キューはまだ待たない。
     void EndAsyncCompute();
+    /// @brief 描画キューに、投入済みの非同期コンピュートの完了を待たせる。ここまでの描画は先に投入し、区間と重ねて走らせる。
+    /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d12/user-mode-heap-synchronization Multi-engine synchronization
+    void WaitForAsyncCompute();
 
 private:
     /// @brief TLAS と raw SRV のキュー・スロット・資源の契約を検証する。

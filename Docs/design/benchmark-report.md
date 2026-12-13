@@ -49,7 +49,6 @@ FBZZAlgorithmOptimizationBench.exe <family> <scenario> <before|after> <count> <w
 | `water-spline` | `river` / `lake`、`*-edit`、`river-steady` | 本番の形状生成。編集は計時外で制御点を交互に動かす。定常は構築済み形状の再利用判定 |
 | `water-cache` | `independent` / `zone-steady` / `zone-change` / `horizon-links` | CPU バックエンドで水面の抽出を一巡。Zone 有効化後の抽出は資源返却と再生成を含み、無効状態への復帰は計時外 |
 | `water-medium` | `unique` / `duplicates` | 候補の照合とビュー外判定、または所有キー重複の一括除外。GPU の媒体アトラス生成を含まない |
-| `dx12-common` | `registered` / `half-pending` | `QueueTransitionAllToCommon` の CPU 時間。資源生成、保留遷移の準備、コマンドへのバリア記録は計時外。WARP を使い GPU へ提出しない |
 
 各 JSON の `workers[].totalUs` は操作あたりの µs。複数操作をまとめて測る水面形状では `operationsPerSample` にその回数を記録する。同じ実行ファイルから比較する Release DLL を切り替えるときは、`runtimeModules` が指定の DLL を指すことを確認し、同条件の出力 checksum と標本数も照合する。
 

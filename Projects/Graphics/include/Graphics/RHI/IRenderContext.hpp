@@ -67,18 +67,6 @@ public:
     /// @brief BeginComputeBatch で始めたバッチを閉じ、まとめた UAV バリアを発行する。
     virtual void EndComputeBatch() {}
 
-    /// @brief ここから EndAsyncCompute までの Dispatch を非同期コンピュートキューへ記録する。
-    /// @return 非同期キューへ載せたなら true。false のときは何も変わらず描画キューのまま続く。
-    /// @pre 区間の中で Submit (描画) を呼ばないこと。描画先は区間の外で束縛し直される。
-    /// @note 呼ぶ側は true / false のどちらでも同じ結果になるように書くこと。使えるかどうかは
-    /// @note       機械と設定で変わり、絵が変わってはいけない。
-    /// @note 区間へ入る時点で描画の列を割るため、直前までの描画がそこで GPU へ投入される。
-    /// @see Docs/design/async-compute.md
-    virtual bool BeginAsyncCompute(ResourceManager&) { return false; }
-    /// @brief 非同期区間を閉じ、以降の描画がその完了を待つようにする。
-    /// @note BeginAsyncCompute が false を返した場合も呼んでよい (no-op)。
-    virtual void EndAsyncCompute() {}
-
     /// @brief 描画が引く PSO の作成を先回りして始める。待たない。生産側スレッドから呼べる。
     /// @param[in] call これから記録する描画。シェーダー・PSO 記述・トポロジー・メッシュシェーダー経路を使う。
     /// @param[in] target 描画のときに束縛されている描画先。
@@ -110,6 +98,7 @@ public:
     /// @param[in] resources ハンドルを解決する管理器。
     /// @note ここで状態を決めた資源には、束縛のときの自動の遷移を出さない (グラフの外の資源だけを束縛のときに遷移させる)。
     /// @note ヒープへ置いた資源の領域の切り替え (ALIASING) のあと、中身は未定義。前の中身を読んではならない。
+    /// @note QUEUE_BEGIN から QUEUE_END までの記録は非同期コンピュートキューへ載る。使えないバックエンドは描画キューのまま記録してよい (絵は変わらない)。
     /// @note 状態を持たないバックエンドは既定の no-op でよい。
     /// @see https://microsoft.github.io/DirectX-Specs/d3d/D3D12EnhancedBarriers.html D3D12 Enhanced Barriers
     virtual void SubmitGraphBarriers(std::span<const GraphBarrierCommand>, ResourceManager&) {}

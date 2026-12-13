@@ -32,6 +32,18 @@ const char* DescribeUse(GraphResourceUse use)
     return "?";
 }
 
+/// @brief キューの表示名。
+const char* DescribeQueue(GraphQueue queue)
+{
+    switch (queue) {
+    case GraphQueue::GRAPHICS:
+        return "GRAPHICS";
+    case GraphQueue::ASYNC_COMPUTE:
+        return "ASYNC_COMPUTE";
+    }
+    return "?";
+}
+
 /// @brief バリアが指す資源の面の名前を足す。色の面 (とテクスチャ) は資源名だけ、深度の面は資源名に ".depth" を付ける。
 void AppendPlaneName(std::string& out, const RenderGraphBarrier& barrier, const std::vector<RenderGraphResourceLifetime>& lifetimes)
 {
@@ -45,6 +57,7 @@ void AppendPlaneName(std::string& out, const RenderGraphBarrier& barrier, const 
 }
 
 /// @brief バリア 1 本を短い字句にして足す。T:面:前>後 (切り替え)、A:面 (領域の引き継ぎ)、D:面 (初期化)、S (加速構造の同期)。面は «資源名» か «資源名.depth»。
+/// @note キューの受け渡しは Q>:キュー (区間の開始)、Q<:キュー (区間の終わり)、W:キュー (描画キューが区間の完了を待つ)。
 void AppendBarrier(std::string& out, const RenderGraphBarrier& barrier, const std::vector<RenderGraphResourceLifetime>& lifetimes)
 {
     out += ' ';
@@ -67,6 +80,18 @@ void AppendBarrier(std::string& out, const RenderGraphBarrier& barrier, const st
         return;
     case GraphBarrierKind::AS_SYNC:
         out += 'S';
+        return;
+    case GraphBarrierKind::QUEUE_BEGIN:
+        out += "Q>:";
+        out += DescribeQueue(barrier.queue);
+        return;
+    case GraphBarrierKind::QUEUE_END:
+        out += "Q<:";
+        out += DescribeQueue(barrier.queue);
+        return;
+    case GraphBarrierKind::QUEUE_WAIT:
+        out += "W:";
+        out += DescribeQueue(barrier.queue);
         return;
     }
 }
@@ -96,6 +121,24 @@ void AppendBarrierLines(std::string& out, const RenderGraphExecutionReport& repo
     out += '\n';
 }
 
+/// @brief 実行順を 1 パス 1 行で足す。描画キュー以外で走るパスだけ、キューを添える (すべて描画キューなら以前と同じ行になる)。
+void AppendPassLines(std::string& out, const RenderGraphDeclaration& declaration, const RenderGraphExecutionReport& report)
+{
+    const auto& passes = declaration.Passes();
+    for (size_t index = 0; index < report.executionOrder.size(); ++index) {
+        const size_t passIndex = report.executionOrder[index];
+        out += "pass ";
+        out += std::to_string(index);
+        out += ' ';
+        out += passIndex < passes.size() ? passes[passIndex].name : std::string("<invalid>");
+        if (passIndex < report.passQueues.size() && report.passQueues[passIndex] != GraphQueue::GRAPHICS) {
+            out += " queue=";
+            out += DescribeQueue(report.passQueues[passIndex]);
+        }
+        out += '\n';
+    }
+}
+
 } // namespace
 
 std::string RenderGraphPlanner::Describe(const RenderGraphDeclaration& declaration,
@@ -119,13 +162,7 @@ std::string RenderGraphPlanner::Describe(const RenderGraphDeclaration& declarati
     // オーバーロード解決の候補が組み合わせで膨らむため。実際に MSVC が「'+' を std::string
     // に適用できない」と落ちた。+= の並びなら 1 手ずつ解決され足す順序もそのまま見える。
     // 実行順を 1 パス 1 行で出す。
-    for (size_t index = 0; index < report.executionOrder.size(); ++index) {
-        out += "pass ";
-        out += std::to_string(index);
-        out += ' ';
-        out += passName(report.executionOrder[index]);
-        out += '\n';
-    }
+    AppendPassLines(out, declaration, report);
 
     // 最終出力に関係ないため実行から外されたパス。
     for (const size_t passIndex : report.culledPasses) {

@@ -16,9 +16,11 @@ GraphicsCapabilities DX12Renderer::GetCapabilities() const
         return {};
     }
 
+    // コンピュートキューは初期化のときに作れたか (と環境変数で止めていないか) で決まる。描画グラフはこの値と設定から、パスを別のキューへ渡すかを決める。
     /// @see https://devblogs.microsoft.com/directx/dxr-1-1/ Inline Raytracing と DXR Tier 1.1。
     return { m_context.GetFeatures().SupportsBindless(), m_context.GetFeatures().SupportsInlineRaytracing(),
-             m_context.GetFeatures().SupportsRaytracingPipeline(), true, static_cast<uint8_t>(m_context.GetFeatures().GetViewInstancingTier()) };
+             m_context.GetFeatures().SupportsRaytracingPipeline(), true, static_cast<uint8_t>(m_context.GetFeatures().GetViewInstancingTier()),
+             m_context.GetFrameSync().SupportsAsyncCompute() };
 }
 
 }

@@ -42,6 +42,14 @@ public:
     /// @note 実デバイスのテクスチャは GetResourceAllocationInfo の結果でなければ置けないため、描画器が問い合わせる関数を渡す。
     void SetAllocationFn(RenderGraphAllocationFn fn) { m_allocation = std::move(fn); }
 
+    /// @brief 描画キュー以外のキュー (非同期コンピュート) を使えるかを設定する。次の Plan から効く。
+    /// @param[in] available コンピュートキューがあり、設定 (asyncCompute) で使うと決めたなら true。
+    /// @note 組み立てで 1 回だけ能力と設定から決めて渡す。false なら、ASYNC_COMPUTE を望んだパスもすべて描画キューで走り、計画は望まなかったときと同じになる。
+    void SetAsyncComputeQueue(bool available) { m_asyncComputeQueue = available; }
+
+    /// @brief 描画キュー以外のキューを使える設定か。
+    [[nodiscard]] bool GetAsyncComputeQueue() const { return m_asyncComputeQueue; }
+
     /// @brief Plan 失敗時にどのリソース依存が壊れているかを報告するフックを設定する。
     /// @param[in] fn 診断文字列を受け取る関数。空なら報告しない。
     void SetDebugLogHook(DebugLogFn fn) { m_debugLog = std::move(fn); }
@@ -117,18 +125,44 @@ private:
     [[nodiscard]] bool CheckUnresolvedReads(const std::vector<RenderGraphPass>& passes, const ReadBinding& binding, const std::vector<bool>& live) const;
     [[nodiscard]] static ScheduleGraph BuildScheduleGraph(const ReadBinding& binding, const std::vector<bool>& live);
     [[nodiscard]] static LifetimeBook BuildLifetimeBook(const std::vector<PassInfo>& infos, const std::vector<bool>& live);
-    [[nodiscard]] size_t PickReadyIndex(const std::vector<size_t>& ready, LifetimeBook& book) const;
-    [[nodiscard]] bool OrderPasses(const std::vector<PassInfo>& infos, const std::vector<bool>& live, ScheduleGraph& graph, std::vector<size_t>* outOrder) const;
+    /// @brief 実行できるパス (ready) から次に並べるパスを選び、ready の添字を返す。
+    /// @param[in] ready 依存元がすべて並んだパス。
+    /// @param[in] leaders 先に並べたいパス (別のキューのパス) の印 (MarkQueueLeaders)。印のあるパスが ready にあれば、その中から選ぶ。
+    /// @param[in,out] book MinimizeLifetimes の帳簿。
+    [[nodiscard]] size_t PickReadyIndex(const std::vector<size_t>& ready, const std::vector<bool>& leaders, LifetimeBook& book) const;
+    [[nodiscard]] bool OrderPasses(const std::vector<PassInfo>& infos, const std::vector<bool>& live, const std::vector<bool>& leaders,
+                                   ScheduleGraph& graph, std::vector<size_t>* outOrder) const;
+    /// @brief 描画キュー以外で走るパスに印を付ける (RenderGraphQueues.cpp)。
+    /// @param[in] declaration 望むキューを読む宣言。
+    /// @param[in] live パスが生きているか。
+    /// @return パスの添字 → 実行できるようになりしだい先に並べるか。描画キュー以外を使えなければすべて false (実行順は変わらない)。
+    /// @note 別のキューへ渡すパスを早く出すほど、依存の無い描画キューのパスと重なる時間が延びる。描画キューのパスは今までどおり登録順の若いものから並べる。
+    [[nodiscard]] std::vector<bool> MarkQueueLeaders(const RenderGraphDeclaration& declaration, const std::vector<bool>& live) const;
 
     /// @note ブラックボードのキーは資源名 "bb:<キー名>" で依存解析へ載る。GPU 資源ではないので寿命解析からは外す。
     [[nodiscard]] static bool IsBlackboardName(const std::string& name);
 
-    /// @note 寿命の解析 (CollectLifetimes) と、ヒープ上の置き場所の決定 (PlaceLifetimes) を続けて行う。
+    /// @brief 各パスを走らせるキュー (passQueues) と、描画キュー以外で走る区間とその完了を待つ位置 (queueRuns) を決める (RenderGraphQueues.cpp)。
+    /// @param[in] declaration 望むキューと申告を読む宣言。
+    /// @param[in,out] report executionOrder を読み、passQueues と queueRuns を書く。
+    void PlanQueues(const RenderGraphDeclaration& declaration, RenderGraphExecutionReport& report) const;
+    /// @brief パスが望むキューを、能力と申告から実際に使うキューへ落とす。
+    [[nodiscard]] GraphQueue ResolveQueue(const RenderGraphDeclaration& declaration, const RenderGraphPass& pass) const;
+
+    /// @note 寿命の解析 (CollectLifetimes)、キューの重なりの反映 (ExtendLifetimesOverQueueRuns)、ヒープ上の置き場所の決定 (PlaceLifetimes) を続けて行う。
     [[nodiscard]] std::vector<RenderGraphResourceLifetime> AnalyzeLifetimes(
         const RenderGraphDeclaration& declaration, const std::vector<size_t>& order,
-        std::vector<RenderGraphHeapLayout>& heaps) const;
+        const std::vector<RenderGraphQueueRun>& queueRuns, std::vector<RenderGraphHeapLayout>& heaps) const;
     [[nodiscard]] static std::vector<RenderGraphResourceLifetime> CollectLifetimes(
         const RenderGraphDeclaration& declaration, const std::vector<size_t>& order);
+    /// @brief 別のキューの区間が触る資源を、描画キューが区間の完了を待つ位置まで生きているものとして寿命を延ばす (RenderGraphQueues.cpp)。
+    /// @param[in] declaration 申告を読む宣言。
+    /// @param[in] order 実行順。
+    /// @param[in] queueRuns 区間とその完了を待つ位置。
+    /// @param[in,out] lifetimes 延ばす寿命の一覧。
+    /// @note 区間の資源は、重なって走る描画キューのパスの資源と同じ領域へ置いてはならない。延ばした寿命で詰めれば、重なる間は領域を共有しない。
+    static void ExtendLifetimesOverQueueRuns(const RenderGraphDeclaration& declaration, const std::vector<size_t>& order,
+        const std::vector<RenderGraphQueueRun>& queueRuns, std::vector<RenderGraphResourceLifetime>& lifetimes);
 
     /// @note 置く資源の大きさを問い合わせ、寿命が重ならない資源どうしが領域を共有するよう位置を決める (RenderGraphPacking.hpp)。
     void PlaceLifetimes(std::vector<RenderGraphResourceLifetime>& lifetimes, std::vector<RenderGraphHeapLayout>& heaps) const;
@@ -140,6 +174,7 @@ private:
     RenderGraphAllocationFn m_allocation; ///< 資源の置く大きさの問い合わせ。空なら EstimateAllocation の見積もり。
     DebugLogFn m_debugLog; ///< 実行計画を作れない場合に診断を受け取るフック。
     RenderGraphScheduleMode m_mode = RenderGraphScheduleMode::RegistrationOrder; ///< 依存条件を満たす候補から次のパスを選ぶ方針。
+    bool m_asyncComputeQueue = false; ///< 描画キュー以外のキュー (非同期コンピュート) を使えるか。
 };
 
 } // namespace fbzz::renderer

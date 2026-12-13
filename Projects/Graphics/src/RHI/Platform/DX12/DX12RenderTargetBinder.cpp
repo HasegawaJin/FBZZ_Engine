@@ -193,45 +193,33 @@ ID3D12GraphicsCommandList* DX12RenderTargetBinder::RecordingList() const
     return m_context.GetFrameSync().GetCommandList();
 }
 
-void DX12RenderTargetBinder::RestoreGraphicsTargetState(ResourceManager&)
+void DX12RenderTargetBinder::RebindAfterListSplit()
 {
-    // 非同期コンピュートの区間から戻ったとき、描画先を再び描き込める状態にして、束縛し直す。
-    // コンピュートへ渡す前に資源を COMMON 状態へ戻しているため、描画を再開するには状態を戻す必要がある。
+    // 描画の列を割った (リストを閉じて投入し、Reset で開き直した) 直後に、落ちた束縛 (描画先のビュー・ビューポート・シザー) を張り直す。
+    // 資源の状態は変えない。列を割るのはキューの受け渡しの所で、そこでは描画グラフの計画が状態を決めている (ここで描画先へ戻すと、別のキューへ渡した資源を切り替えてしまう)。
+    // 次のパスは自分の描画先を束縛し直すが、束縛しないまま描く呼び出し側のために、割る前と同じ束縛を残す。
     ID3D12GraphicsCommandList* commands = m_context.GetFrameSync().GetCommandList();
     if (!commands) {
         return;
     }
     if (m_targetState.IsRenderTargetLost()) {
-        m_targetState.ReportLostRenderTarget("RestoreGraphicsTargetState");
+        m_targetState.ReportLostRenderTarget("RebindAfterListSplit");
         return;
     }
-    // 独立した色面を束縛していた場合は、面ごとに RTV とその資源を解決する。
+    // 独立した色面を束縛していた場合は、面ごとに RTV を解決して並べ直す。
     if (m_targetState.GetColorAttachmentCount() != 0) {
-        // 個別の色面ごとに「描き込み先」の状態へ切り替え、RTV を集める。
         std::array<D3D12_CPU_DESCRIPTOR_HANDLE, DX12RenderTarget::MAX_COLOR> rtvs{};
         for (uint32_t index = 0; index < m_targetState.GetColorAttachmentCount(); ++index) {
             const auto* target = m_targetState.ResolveColorAttachment(index);
-            const auto colorIndex = m_targetState.GetColorAttachments()[index].colorIndex;
-            m_stateTracker.QueueTransition(target->GetColorResource(colorIndex), D3D12_RESOURCE_STATE_RENDER_TARGET);
-            rtvs[index] = target->GetRtv(colorIndex);
+            rtvs[index] = target->GetRtv(m_targetState.GetColorAttachments()[index].colorIndex);
         }
-        // 溜めたバリアを発行してから、描き込み先 (OMSetRenderTargets) を設定する。順序を逆にすると状態が違う資源へ描いてしまう。
-        m_stateTracker.FlushBarriers(commands);
         // 出力マージャー (描画結果を書き込む最終段) の描き込み先を、この RTV の並びに設定する。深度は使わない。
         commands->OMSetRenderTargets(m_targetState.GetColorAttachmentCount(), rtvs.data(), FALSE, nullptr);
         // 覚えているビューポートとシザー矩形を、コマンドリストへ再設定する。リストの Reset で消えているため。
         m_targetState.ApplyRasterRegion(*commands);
         return;
     }
-
-    // 非同期区間へ渡す前に COMMON にした描画先を、再び書き込める状態へ戻す。
-    // 専用の描画先があれば、描き込み・深度書き込みの状態への切り替えを予約する。
-    const auto* target = m_targetState.ResolveRenderTarget();
-    if (target) {
-        QueueDrawTargetWrites(*target);
-    }
-    m_stateTracker.FlushBarriers(commands);
-    BindDrawTargetViews(*commands, target);
+    BindDrawTargetViews(*commands, m_targetState.ResolveRenderTarget());
     m_targetState.ApplyRasterRegion(*commands);
 }
 

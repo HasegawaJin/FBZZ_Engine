@@ -68,8 +68,6 @@ public:
     bool BuildAccelerationStructure(ResourceHandle<AccelerationStructureTag> handle, ResourceManager& resources) override { return m_compute.BuildAccelerationStructure(handle, resources); }
     void BeginComputeBatch() override { m_compute.BeginComputeBatch(); }
     void EndComputeBatch() override { m_compute.EndComputeBatch(); }
-    bool BeginAsyncCompute(ResourceManager& resources) override { return m_compute.BeginAsyncCompute(resources); }
-    void EndAsyncCompute() override { m_compute.EndAsyncCompute(); }
     FBZZ_GRAPHICS_API void Resize(uint32_t width, uint32_t height) override;
     FBZZ_GRAPHICS_API void SetVSync(bool enabled) override;
     [[nodiscard]] FBZZ_GRAPHICS_API bool GetVSync() const override;

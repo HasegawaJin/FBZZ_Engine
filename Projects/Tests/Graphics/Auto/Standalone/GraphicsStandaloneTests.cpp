@@ -391,23 +391,25 @@ TEST_F(DX12RecordingTest, ComputeUnavailableKeepsGraphicsRecording)
 /// @brief 未終了の Compute を含むフレームを中断した後は、次の記録を開始できない。
 TEST_F(DX12RecordingTest, AbortedComputeFrameRejectsNewRecording)
 {
-    auto bundle = renderer::CreateRenderer(renderer::RendererBackend::DX12, m_window, WINDOW_SIZE, WINDOW_SIZE);
-    ASSERT_NE(bundle.renderer, nullptr);
-    auto& device = *bundle.renderer;
-    renderer::ResourceManager resources(device);
-    device.SetRenderWhenOccluded(true);
-    EXPECT_FALSE(device.BeginAsyncCompute(resources));
-    device.BeginFrame();
-    if (!device.BeginAsyncCompute(resources)) {
+    renderer::DX12Context context;
+    ASSERT_TRUE(context.Initialize(m_window, WINDOW_SIZE, WINDOW_SIZE));
+    context.GetSwapChain().SetRenderWhenOccluded(true);
+    // フレームの外ではコンピュートの記録を始められない。
+    EXPECT_EQ(context.GetFrameSync().BeginComputeList(0), nullptr);
+    ASSERT_TRUE(context.BeginFrame());
+    if (!context.GetFrameSync().SupportsAsyncCompute()) {
         // 専用キューがない場合は描画キューでフレームを正常終了できる。
-        device.EndFrame();
+        EXPECT_GT(context.EndFrame(), 0u);
         return;
     }
 
-    device.EndFrame();
-    EXPECT_FALSE(device.BeginAsyncCompute(resources));
-    device.BeginFrame();
-    EXPECT_FALSE(device.BeginAsyncCompute(resources));
+    // 描画の列を割ってコンピュートの記録を始め、閉じないままフレームを終える。フレームは中断され、次の記録を始められない。
+    const uint64_t graphicsDone = context.GetFrameSync().SplitGraphicsList();
+    ASSERT_NE(graphicsDone, 0u);
+    ASSERT_NE(context.GetFrameSync().BeginComputeList(graphicsDone), nullptr);
+    EXPECT_EQ(context.EndFrame(), 0u);
+    EXPECT_FALSE(context.BeginFrame());
+    EXPECT_EQ(context.GetFrameSync().BeginComputeList(0), nullptr);
 }
 
 /// @brief Embedded error shaders draw without external files and respect skinning.
@@ -740,8 +742,14 @@ TEST_F(GraphicsStandaloneTest, CubeFacesKeepDepthAcrossRebindsAndClearEachSelect
                 const float farDepth = nearDepth + 0.05f;
                 submitColor({1, 0, 0}, nearDepth);
                 if (face == 0 && mip == 0) {
-                    static_cast<void>(device.BeginAsyncCompute(resources));
-                    device.EndAsyncCompute();
+                    // 空の非同期コンピュートの区間を描画グラフと同じ受け渡し (QUEUE_BEGIN・QUEUE_END) で開閉し、描画の列を割る。
+                    renderer::GraphBarrierCommand begin;
+                    begin.kind = renderer::GraphBarrierKind::QUEUE_BEGIN;
+                    begin.queue = renderer::GraphQueue::ASYNC_COMPUTE;
+                    renderer::GraphBarrierCommand end = begin;
+                    end.kind = renderer::GraphBarrierKind::QUEUE_END;
+                    const std::array<renderer::GraphBarrierCommand, 2> emptyRun{begin, end};
+                    device.SubmitGraphBarriers(emptyRun, resources);
                 }
                 // プレビューから戻った場合やコマンドリストを分割した場合も、それまでの深度を保持する。
                 device.SetRenderTarget(output, resources);

@@ -354,7 +354,7 @@ GPU の使用期間は、ハンドルの生存とは別に守る。
 - BLAS の交換・compaction・解放では、参照する TLAS・GPU table と旧実体の最後の使用フェンスも追跡する。bindless 添字も同じ期間だけ維持する。
 - Asset 公開・shader reload・デバイス再生成は既存のフレーム境界に接続する。壊れた版や古い形状の AS を、今フレームの有効な代替として使わない。
 
-通常のリソースと違い、AS は `RAYTRACING_ACCELERATION_STRUCTURE` 状態を維持し、build → read 等の同期には UAV barrier を使う。現在の `DX12StateTracker::QueueTransitionAllToCommon()` は AS を除外する必要がある。これは RT 自体を DIRECT queue に置いても、他の AO 等が非同期区間へ入る場合に必要な修正である。[DXR の AS メモリと同期](https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html#synchronizing-acceleration-structure-memory-writesreads)
+通常のリソースと違い、AS は `RAYTRACING_ACCELERATION_STRUCTURE` 状態を維持し、build → read 等の同期には UAV barrier を使う。非同期コンピュートの区間へ渡すときも AS の状態は変えない (以前の «全部 COMMON» は T5 で消し、区間へ渡す資源は描画グラフの計画が描画キューの側で切り替える。AS には同期 `AS_SYNC` だけを並べる。[render-graph.md「キューの割り当て」](render-graph.md))。[DXR の AS メモリと同期](https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html#synchronizing-acceleration-structure-memory-writesreads)
 
 初期の AS 構築と trace は DIRECT queue で直列記録する。AS を通常の texture / buffer と alias させず、履歴も transient alias の対象にしない。非同期 RT は AS 専用同期と実測を満たした後の追加段とする。[async-compute.md](async-compute.md)
 

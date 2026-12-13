@@ -280,6 +280,10 @@ struct TransitionStats {
     size_t dispatches = 0; ///< Dispatch の回数。
     /// @note 申告しているのに束縛しない資源の棚卸しに使う。番号は 2 フレーム目の受け渡しの順で、構成テキストの barriers 行の順と同じ。
     std::map<size_t, size_t> unusedSwitches; ///< 計画の受け渡しの番号 → 計画が切り替えたのに、次に切り替えるまで一度も束縛しなかった面の数。
+    size_t queueBegins = 0; ///< 別のキューへの受け渡し (QUEUE_BEGIN) の回数。描画キューの signal とコンピュートキューの wait が 1 回ずつ。
+    size_t queueEnds = 0; ///< 区間の終わり (QUEUE_END) の回数。コンピュートキューの signal が 1 回。
+    size_t queueWaits = 0; ///< 描画キューの待ち (QUEUE_WAIT) の回数。描画キューの wait が 1 回。
+    size_t allToCommonEstimate = 0; ///< T5 の前の «全部 COMMON» なら受け渡しごとに出していた遷移の本数の見積もり (受け渡しの時点で COMMON でない面の数)。
 };
 
 /// @brief 資源の状態の種類。DX12StateTracker が覚える D3D12_RESOURCE_STATES のうち、束縛と計画が使うもの。
@@ -294,14 +298,14 @@ ResourceState WrittenState(bool compute, bool depth)
     return depth ? ResourceState::DEPTH_WRITE : ResourceState::RENDER_TARGET;
 }
 
-/// @brief 計画の使い方に当たる状態 (DX12 の LegacyStateOf と同じ対応)。シェーダーの読み取りはピクセルとそれ以外の両方。
-ResourceState StateOfUse(r::GraphResourceUse use, bool depth)
+/// @brief 計画の使い方に当たる状態 (DX12 の LegacyStateOf と同じ対応)。シェーダーの読み取りはピクセルとそれ以外の両方、コンピュートキューだけが触る面はピクセル以外の読み取り。
+ResourceState StateOfUse(r::GraphResourceUse use, bool depth, r::GraphQueue queue = r::GraphQueue::GRAPHICS)
 {
     switch (use) {
     case r::GraphResourceUse::RENDER_TARGET:
         return depth ? ResourceState::DEPTH_WRITE : ResourceState::RENDER_TARGET;
     case r::GraphResourceUse::SHADER_READ:
-        return ResourceState::ALL_SHADER_READ;
+        return queue == r::GraphQueue::ASYNC_COMPUTE ? ResourceState::NON_PIXEL_SHADER_READ : ResourceState::ALL_SHADER_READ;
     case r::GraphResourceUse::UNORDERED_ACCESS:
         return ResourceState::UNORDERED_ACCESS;
     default:
@@ -503,14 +507,36 @@ private:
                 break;
             case r::GraphBarrierKind::TRANSITION:
                 for (const auto& key : record.planes) {
-                    Transition(key, record.after, discard);
+                    Transition(key, record.after, discard, record.queue);
                 }
                 break;
             case r::GraphBarrierKind::DISCARD:
                 break;
+            case r::GraphBarrierKind::QUEUE_BEGIN:
+            case r::GraphBarrierKind::QUEUE_END:
+            case r::GraphBarrierKind::QUEUE_WAIT:
+                SwitchQueue(record.kind);
+                break;
             }
         }
         Flush(m_stats.graph);
+    }
+
+    /// @brief キューの受け渡し 1 つ (DX12Renderer::SubmitGraphBarriers の QUEUE_*)。受け渡しの前に溜めたバリアは、それまでのリストへ出し切る。
+    /// @note 受け渡しの回数と、T5 の前の «全部 COMMON» なら出していた遷移の本数 (その時点で COMMON でない面の数) を数える。
+    void SwitchQueue(r::GraphBarrierKind kind)
+    {
+        Flush(m_stats.graph);
+        if (!m_counted) {
+            return;
+        }
+        m_stats.queueBegins += kind == r::GraphBarrierKind::QUEUE_BEGIN ? 1 : 0;
+        m_stats.queueEnds += kind == r::GraphBarrierKind::QUEUE_END ? 1 : 0;
+        m_stats.queueWaits += kind == r::GraphBarrierKind::QUEUE_WAIT ? 1 : 0;
+        if (kind == r::GraphBarrierKind::QUEUE_BEGIN) {
+            m_stats.allToCommonEstimate += static_cast<size_t>(std::count_if(m_planes.begin(), m_planes.end(),
+                [](const auto& entry) { return entry.second.state != ResourceState::COMMON; }));
+        }
     }
 
     /// @brief T4 の前の領域の引き継ぎ (旧 ActivatePlacedRenderTarget / ActivatePlacedTexture)。計画のほかの切り替えは出さない。
@@ -557,8 +583,8 @@ private:
         }
     }
 
-    /// @brief 計画の使い方への切り替え (DX12StateTracker::QueueGraphTransition)。EXTERNAL はグラフの外へ返す。
-    void Transition(const Key& key, r::GraphResourceUse after, bool discard)
+    /// @brief 計画の使い方への切り替え (DX12StateTracker::QueueGraphTransition)。EXTERNAL はグラフの外へ返す。queue は切り替えた後に面を触るキュー。
+    void Transition(const Key& key, r::GraphResourceUse after, bool discard, r::GraphQueue queue)
     {
         const auto id = std::make_pair(key.base, key.sub);
         const bool depth = key.sub == tk::ResourceTrackingRenderer::DEPTH_SUB;
@@ -569,7 +595,7 @@ private:
             }
             return;
         }
-        const ResourceState required = StateOfUse(after, depth);
+        const ResourceState required = StateOfUse(after, depth, queue);
         // 初めて触る資源 (グラフの外から取り込んだもの) は、要求どおりの状態にあるとみなして数えない。
         const bool passWrites = after == r::GraphResourceUse::RENDER_TARGET || after == r::GraphResourceUse::UNORDERED_ACCESS;
         if (found == m_planes.end()) {
@@ -685,7 +711,10 @@ struct ViewMeasure {
     TransitionStats transitions; ///< 2 フレーム目のバリアの見積もり (従来のバリア)。
     TransitionStats enhancedTransitions; ///< 2 フレーム目のバリアの見積もり (Enhanced Barriers)。
     size_t splitCandidates = 0; ///< split barrier にできる候補の上限 (CountSplitCandidates)。
-    size_t plannedBarriers = 0; ///< 計画のバリアの本数 (passBarriers と exitBarriers の合計)。
+    size_t plannedBarriers = 0; ///< 計画のバリアの本数 (passBarriers と exitBarriers の合計)。キューの受け渡し (QUEUE_*) を含む。
+    size_t graphicsPasses = 0; ///< 描画キューで走るパスの数。
+    size_t asyncComputePasses = 0; ///< 非同期コンピュートキューで走るパスの数。
+    size_t queueRuns = 0; ///< 非同期コンピュートの区間の数。
 };
 
 /// @brief バイト数を MiB で表す。
@@ -714,6 +743,12 @@ void SummarizePlan(const r::RenderGraphExecutionReport& report, ViewMeasure& mea
     for (const auto& barriers : report.passBarriers) {
         measure.plannedBarriers += barriers.size();
     }
+    for (const size_t passIndex : report.executionOrder) {
+        const bool async = report.passQueues.at(passIndex) == r::GraphQueue::ASYNC_COMPUTE;
+        measure.asyncComputePasses += async ? 1 : 0;
+        measure.graphicsPasses += async ? 0 : 1;
+    }
+    measure.queueRuns = report.queueRuns.size();
     for (const auto& heap : report.heaps) {
         measure.plannedHeapBytes += heap.sizeBytes;
         measure.plannedSharedBytes += heap.shared ? heap.sizeBytes : 0;
@@ -887,6 +922,37 @@ void ReportTransitions(const char* quality, const char* viewName, const char* sc
     record(std::string("Barriers.") + viewName + ".UndeclaredUses", static_cast<double>(stats.undeclaredUses));
 }
 
+/// @brief キューの割り当て (T5) の数を出す。キューごとのパス数・受け渡しとフェンスの数・バリアの数。
+/// @param[in] label 測った条件の名前。
+/// @param[in] measure 測ったビュー。
+/// @param[in] record RecordProperty へ書く関数。
+void ReportQueues(const char* label, const ViewMeasure& measure, std::function<void(const std::string&, double)> record)
+{
+    const TransitionStats& legacy = measure.transitions;
+    const TransitionStats& enhanced = measure.enhancedTransitions;
+    // フェンス: 受け渡しで描画キューが signal・コンピュートキューが wait、区間の終わりでコンピュートキューが signal、待ちで描画キューが wait。
+    const size_t signals = legacy.queueBegins + legacy.queueEnds;
+    const size_t waits = legacy.queueBegins + legacy.queueWaits;
+    const auto barriers = [](const TransitionStats& stats) {
+        return stats.graph.transitions + stats.graph.aliasing + stats.graph.uav + stats.outside.transitions + stats.outside.aliasing
+            + stats.outside.uav;
+    };
+    const auto calls = [](const TransitionStats& stats) { return stats.graph.calls + stats.outside.calls; };
+    std::printf("[Transient:async] ## %s: 描画キューのパス %zu / 非同期コンピュートのパス %zu / 区間 %zu / 受け渡し %zu / 区間の終わり %zu / 待ち %zu / フェンスの signal %zu・wait %zu\n",
+        label, measure.graphicsPasses, measure.asyncComputePasses, measure.queueRuns, legacy.queueBegins, legacy.queueEnds,
+        legacy.queueWaits, signals, waits);
+    std::printf("[Transient:async] ## %s: バリアの本数 / 呼び出し legacy %zu / %zu (graph 遷移 %zu・aliasing %zu) enhanced %zu / %zu / 計画の並び %zu 本 / «全部 COMMON» なら足していた遷移の見積もり %zu 本 / 申告漏れ %zu\n",
+        label, barriers(legacy), calls(legacy), legacy.graph.transitions, legacy.graph.aliasing, barriers(enhanced), calls(enhanced),
+        measure.plannedBarriers, legacy.allToCommonEstimate, legacy.undeclaredUses);
+    const std::string prefix = std::string("Queues.") + label + ".";
+    record(prefix + "GraphicsPasses", static_cast<double>(measure.graphicsPasses));
+    record(prefix + "AsyncComputePasses", static_cast<double>(measure.asyncComputePasses));
+    record(prefix + "FenceSignals", static_cast<double>(signals));
+    record(prefix + "FenceWaits", static_cast<double>(waits));
+    record(prefix + "LegacyBarriers", static_cast<double>(barriers(legacy)));
+    record(prefix + "EnhancedBarriers", static_cast<double>(barriers(enhanced)));
+}
+
 /// @brief 偽の描画器・資源管理・カメラを 1 組そろえ、ビューを 3 フレーム実行して測る土台。
 class TransientMemoryMeasureTest : public ::testing::Test {
 protected:
@@ -961,6 +1027,10 @@ protected:
         r::PrepareAdvancedConstants(context, view, {});
         if (!r::PrepareViewRenderPlan(resources, device, settings, view, {shared}).IsValid()) {
             return false;
+        }
+        // 製品 (RenderSystem) と同じく、ビューの計画のあとで画面空間の効果 (AO の供給者など) を決める。T5 の測定だけが使う (それより前の測定の数を変えないため)。
+        if (prepareScreenSpace) {
+            static_cast<void>(r::PrepareScreenSpaceViewEffects(context, view, false, 0));
         }
         r::BuildViewPipeline(view.pipeline, context, view, shared, {});
         return view.pipeline.Execute(context, passOutputs);
@@ -1124,6 +1194,7 @@ protected:
     r::ResourceManager resources; ///< 資源管理。
     r::Camera camera; ///< 入力が借りるカメラ。
     SceneContent scene = SceneContent::EMPTY; ///< RunFrame がビューへ入れるシーン。
+    bool prepareScreenSpace = false; ///< RunFrame が画面空間の効果 (AO の供給者) を製品と同じ手順で決めるか。false なら AO のパスは載らない (T4 までの測定の条件)。
     std::shared_ptr<r::RenderInputs> shadowedObjects; ///< SHADOWED_OBJECTS のときの描画入力。最初に使うときに作る。
     r::ResourceHandle<r::TextureTag> cookieTexture; ///< スポットライトのクッキーの元テクスチャ。
     float cookieRotation = 0.0f; ///< スポットライトのクッキーの回転角 [rad]。変えると LightCookie のパスが焼き直す。
@@ -1293,6 +1364,42 @@ TEST_F(TransientMemoryMeasureTest, MeasureHighQualityWithShadowedObjects)
 {
     // 高品質の設定で、物と光源を置いてバリアの数を測る。
     MeasureShadowedScene(Quality::HIGH);
+}
+
+/// @brief T5: 高品質 (GTAO) で非同期コンピュートを有効にし、コンピュートキューを持たない描画器 (前: 今までと同じ計画) と持つ描画器 (後) で、
+/// @note キューごとのパス数・受け渡しとフェンスの数・バリアの数を比べる。両方で申告漏れが 0 (受け渡しの状態で束縛が足りる) であることも確かめる。
+TEST_F(TransientMemoryMeasureTest, MeasureAsyncComputeQueue)
+{
+    prepareScreenSpace = true;
+    auto settings = MakeSettings(Quality::HIGH);
+    settings.geometry.asyncCompute = true;
+    device.m_asyncComputeQueue = false;
+    const auto graphicsOnly = MeasureView(1, SCREEN_WIDTH, SCREEN_HEIGHT, settings);
+    device.m_asyncComputeQueue = true;
+    const auto async = MeasureView(2, SCREEN_WIDTH, SCREEN_HEIGHT, settings);
+    ASSERT_TRUE(graphicsOnly.ok);
+    ASSERT_TRUE(async.ok);
+    std::printf("[Transient:async] ## 構成テキスト (コンピュートキューなし)\n%s", graphicsOnly.description.c_str());
+    std::printf("[Transient:async] ## 構成テキスト (コンピュートキューあり)\n%s", async.description.c_str());
+    const auto record = [&](const std::string& key, double value) { RecordProperty(key, std::to_string(value)); };
+    ReportQueues("graphics-only", graphicsOnly, record);
+    ReportQueues("async-compute", async, record);
+
+    // コンピュートキューが無ければ、すべて描画キューで受け渡しも無い。
+    EXPECT_EQ(graphicsOnly.asyncComputePasses, 0u);
+    EXPECT_EQ(graphicsOnly.transitions.queueBegins, 0u);
+    // あれば GTAO だけがコンピュートキューへ載り、受け渡し・区間の終わり・待ちが 1 回ずつ (フェンスの signal 2・wait 2)。
+    EXPECT_EQ(async.asyncComputePasses, 1u);
+    EXPECT_EQ(async.graphicsPasses + async.asyncComputePasses, graphicsOnly.graphicsPasses);
+    EXPECT_EQ(async.queueRuns, 1u);
+    EXPECT_EQ(async.transitions.queueBegins, 1u);
+    EXPECT_EQ(async.transitions.queueEnds, 1u);
+    EXPECT_EQ(async.transitions.queueWaits, 1u);
+    EXPECT_NE(async.description.find("GTAO queue=ASYNC_COMPUTE"), std::string::npos) << async.description;
+    for (const ViewMeasure* view : {&graphicsOnly, &async}) {
+        EXPECT_EQ(view->transitions.undeclaredUses, 0u) << "受け渡しの状態で足りない束縛がある";
+        EXPECT_EQ(view->enhancedTransitions.undeclaredUses, 0u) << "受け渡しの状態で足りない束縛がある (Enhanced)";
+    }
 }
 
 /// @brief クッキーを焼き直すフレームだけ LightCookie のパスがアトラスへ書くと申告し、計画の省略をまたいでも並びが申告どおりになる。

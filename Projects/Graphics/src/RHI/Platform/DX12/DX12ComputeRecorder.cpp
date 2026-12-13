@@ -543,42 +543,36 @@ void DX12ComputeRecorder::EndComputeBatch()
     m_computeBatchActive = false;
 }
 
-bool DX12ComputeRecorder::BeginAsyncCompute(ResourceManager& resources)
+bool DX12ComputeRecorder::BeginAsyncCompute()
 {
     // 非同期コンピュートの区間を始める。描画キューと別のコンピュートキューで、描画と並行して計算を動かす。
-    // 使えない環境では false を返し、呼び出し側は描画キューで計算する。
+    // 使えない環境では false を返し、呼び出し側は描画キューのまま記録を続ける (区間のバリアも描画キューで出す。描画キューはどの状態も扱える)。
+    // 区間へ渡す資源の状態は、呼ぶ前に描画グラフの計画のバリアが描画キューの側で揃えてある (コンピュートキューが扱える使い方へ切り替え済み)。
     if (m_context.GetFrameSync().IsComputeListOpen()) {
         return true;
     }
     if (!m_context.GetFrameSync().IsFrameOpen() || !m_context.GetFrameSync().SupportsAsyncCompute()) {
         return false;
     }
-
-    // コンピュートキューは PIXEL_SHADER_RESOURCE / RENDER_TARGET / DEPTH_* を扱えない。
-    // 区間へ渡す前に、描画キュー側で追跡中のリソースをまとめて COMMON へ落とす。
-    /// @see Docs/design/async-compute.md §3
-    m_stateTracker.QueueTransitionAllToCommon();
+    // 束縛のたびに溜めたバリアが残っていれば、割る前の描画リストへ出し切る。
     m_stateTracker.FlushBarriers(m_context.GetFrameSync().GetCommandList());
 
-    // ここで描画の列を割る。直前までの描画が GPU へ投入され、その完了をコンピュートが待つ。
-    // ここまでの描画を GPU へ投入し、その完了を表すフェンス値を得る。コンピュートはその値まで待ってから始める。
+    // ここで描画の列を割る。直前までの描画を GPU へ投入し、その完了を表すフェンス値を得る。コンピュートはその値まで待ってから始める。
     const uint64_t waitValue = m_context.GetFrameSync().SplitGraphicsList();
     if (waitValue == 0) {
         return false;
     }
-
-    // 列を割ると Reset で全パイプライン状態が落ちる。束縛の記憶を捨て、描画先を張り直す。
+    // 列を割ると Reset で全パイプライン状態が落ちる。束縛の記憶を捨て、描画先のビューを張り直す。
     m_rootBindings.Invalidate();
-    // 描画先を再び描き込める状態にして束縛し直す。
-    m_targets.RestoreGraphicsTargetState(resources);
+    m_targets.RebindAfterListSplit();
 
-    // コンピュート用リストを開く。
+    // コンピュート用リストを開く。以降のバリアと Dispatch はコンピュートリストへ記録される。
     return m_context.GetFrameSync().BeginComputeList(waitValue) != nullptr;
 }
 
 void DX12ComputeRecorder::EndAsyncCompute()
 {
-    // 非同期コンピュートの区間を終え、コンピュートキューへ投入して、描画キューが完了を待つようにする。
+    // 非同期コンピュートの区間を終え、コンピュートキューへ投入する。描画キューはまだ待たない (WaitForAsyncCompute で待つ)。
     if (!m_context.GetFrameSync().IsComputeListOpen()) {
         return;
     }
@@ -586,6 +580,25 @@ void DX12ComputeRecorder::EndAsyncCompute()
     // コンピュート側で束縛したルートシグネチャ・ヒープは描画リストには載っていない。
     // 区間の前後で記憶が食い違わないよう、ここでも捨てる。
     m_rootBindings.Invalidate();
+}
+
+void DX12ComputeRecorder::WaitForAsyncCompute()
+{
+    // 描画キューに、投入済みの非同期コンピュートの完了を待たせる。区間の結果を使う (または区間が使う資源を書き換える) 描画の直前に呼ぶ。
+    // ここまでの描画は先に投入されるので、区間と重なって走る。待つものが無ければ何もしない。
+    if (!m_context.GetFrameSync().IsFrameOpen() || m_context.GetFrameSync().IsComputeListOpen()) {
+        return;
+    }
+    m_stateTracker.FlushBarriers(m_context.GetFrameSync().GetCommandList());
+    const uint64_t listSerial = m_context.GetFrameSync().GetGraphicsCommandListSerial();
+    if (!m_context.GetFrameSync().WaitForSubmittedCompute()) {
+        return;
+    }
+    // 待つために描画の列を割ったなら、Reset で落ちた束縛を張り直す。
+    if (listSerial != m_context.GetFrameSync().GetGraphicsCommandListSerial()) {
+        m_rootBindings.Invalidate();
+        m_targets.RebindAfterListSplit();
+    }
 }
 
 } // namespace fbzz::renderer

@@ -21,6 +21,7 @@ namespace {
 
 using Microsoft::WRL::ComPtr;
 using renderer::DX12StateTracker;
+using renderer::GraphQueue;
 using renderer::GraphResourcePlane;
 using renderer::GraphResourceUse;
 
@@ -118,11 +119,11 @@ TEST_F(GraphBarrierSubmissionTest, GraphHeldResourceGetsNoAutomaticTransition)
     const auto texture = CreateTexture(D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     tracker.Register(texture.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
-    tracker.QueueGraphTransition(texture.Get(), GraphResourcePlane::COLOR, GraphResourceUse::RENDER_TARGET, false);
+    tracker.QueueGraphTransition(texture.Get(), GraphResourcePlane::COLOR, GraphResourceUse::RENDER_TARGET, false, GraphQueue::GRAPHICS);
     tracker.FlushGraphBarriers(m_commands.Get());
     tracker.QueueTransition(texture.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET);
     tracker.FlushBarriers(m_commands.Get());
-    tracker.QueueGraphTransition(texture.Get(), GraphResourcePlane::COLOR, GraphResourceUse::SHADER_READ, false);
+    tracker.QueueGraphTransition(texture.Get(), GraphResourcePlane::COLOR, GraphResourceUse::SHADER_READ, false, GraphQueue::GRAPHICS);
     tracker.FlushGraphBarriers(m_commands.Get());
     tracker.QueueTransition(texture.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     tracker.QueueTransition(texture.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
@@ -146,7 +147,7 @@ TEST_F(GraphBarrierSubmissionTest, MismatchedBindingIsCountedAndFallsBackToTheTr
     const auto texture = CreateTexture(D3D12_RESOURCE_STATE_COMMON);
     tracker.Register(texture.Get(), D3D12_RESOURCE_STATE_COMMON);
 
-    tracker.QueueGraphTransition(texture.Get(), GraphResourcePlane::COLOR, GraphResourceUse::SHADER_READ, false);
+    tracker.QueueGraphTransition(texture.Get(), GraphResourcePlane::COLOR, GraphResourceUse::SHADER_READ, false, GraphQueue::GRAPHICS);
     tracker.FlushGraphBarriers(m_commands.Get());
     tracker.QueueTransition(texture.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET);
     tracker.FlushBarriers(m_commands.Get());
@@ -155,7 +156,7 @@ TEST_F(GraphBarrierSubmissionTest, MismatchedBindingIsCountedAndFallsBackToTheTr
     EXPECT_EQ(StateOf(tracker, texture.Get()), D3D12_RESOURCE_STATE_RENDER_TARGET);
 
     // グラフの最後に外へ返した資源は、外の束縛が自由に遷移させてよい。
-    tracker.QueueGraphTransition(texture.Get(), GraphResourcePlane::COLOR, GraphResourceUse::SHADER_READ, false);
+    tracker.QueueGraphTransition(texture.Get(), GraphResourcePlane::COLOR, GraphResourceUse::SHADER_READ, false, GraphQueue::GRAPHICS);
     tracker.QueueGraphRelease(texture.Get());
     tracker.FlushGraphBarriers(m_commands.Get());
     tracker.QueueTransition(texture.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -164,22 +165,34 @@ TEST_F(GraphBarrierSubmissionTest, MismatchedBindingIsCountedAndFallsBackToTheTr
     EXPECT_TRUE(SUCCEEDED(m_commands->Close()));
 }
 
-/// @brief 非同期コンピュートへ渡す前の «全部 COMMON» は、グラフの保持も外す。以後の束縛は申告漏れと数えない。
-TEST_F(GraphBarrierSubmissionTest, AllToCommonReleasesGraphHolds)
+/// @brief 従来のバリア: コンピュートキューだけが触る面の読み取りはピクセル以外の読み取りにし、描画キューが読む前にピクセルの読み取りを足す。
+/// @note コンピュートキューは PIXEL_SHADER_RESOURCE を含む状態から切り替えられないので、区間の中の切り替えはその状態を通らない。
+TEST_F(GraphBarrierSubmissionTest, ComputeQueueReadsExcludePixelShaderState)
 {
     DX12StateTracker tracker;
+    tracker.SetEnhancedBarriers(false);
     tracker.ResetFrameStats();
     const auto texture = CreateTexture(D3D12_RESOURCE_STATE_COMMON);
     tracker.Register(texture.Get(), D3D12_RESOURCE_STATE_COMMON);
-    tracker.QueueGraphTransition(texture.Get(), GraphResourcePlane::COLOR, GraphResourceUse::UNORDERED_ACCESS, false);
-    tracker.FlushGraphBarriers(m_commands.Get());
 
-    tracker.QueueTransitionAllToCommon();
-    tracker.FlushBarriers(m_commands.Get());
-    EXPECT_EQ(StateOf(tracker, texture.Get()), D3D12_RESOURCE_STATE_COMMON);
+    // 区間へ渡す前に描画キューで UAV へ、区間の中でコンピュートキューが読み取りへ切り替える。
+    tracker.QueueGraphTransition(texture.Get(), GraphResourcePlane::COLOR, GraphResourceUse::UNORDERED_ACCESS, false, GraphQueue::ASYNC_COMPUTE);
+    tracker.FlushGraphBarriers(m_commands.Get());
+    tracker.QueueGraphTransition(texture.Get(), GraphResourcePlane::COLOR, GraphResourceUse::SHADER_READ, false, GraphQueue::ASYNC_COMPUTE);
+    tracker.FlushGraphBarriers(m_commands.Get());
+    EXPECT_EQ(StateOf(tracker, texture.Get()), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    // コンピュートの束縛 (ピクセル以外の読み取り) は、保持中の状態のまま使える。
     tracker.QueueTransition(texture.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     tracker.FlushBarriers(m_commands.Get());
-    EXPECT_EQ(tracker.GetFrameStats().undeclaredUses, 0u);
+
+    // 区間の後、描画キューが読む前に、ピクセルの読み取りを足す。
+    tracker.QueueGraphTransition(texture.Get(), GraphResourcePlane::COLOR, GraphResourceUse::SHADER_READ, false, GraphQueue::GRAPHICS);
+    tracker.FlushGraphBarriers(m_commands.Get());
+    EXPECT_EQ(StateOf(tracker, texture.Get()), SHADER_READ_STATES);
+    const auto& stats = tracker.GetFrameStats();
+    EXPECT_EQ(stats.graph.transitions, 3u);
+    EXPECT_EQ(stats.outside.transitions, 0u);
+    EXPECT_EQ(stats.undeclaredUses, 0u);
     EXPECT_TRUE(SUCCEEDED(m_commands->Close()));
 }
 
@@ -192,7 +205,7 @@ TEST_F(GraphBarrierSubmissionTest, LegacyBarriersAliasTransitionDiscardAndSyncAc
     const auto texture = CreatePlacedTexture(tracker);
 
     tracker.QueueGraphAliasing(texture.Get());
-    tracker.QueueGraphTransition(texture.Get(), GraphResourcePlane::COLOR, GraphResourceUse::RENDER_TARGET, true);
+    tracker.QueueGraphTransition(texture.Get(), GraphResourcePlane::COLOR, GraphResourceUse::RENDER_TARGET, true, GraphQueue::GRAPHICS);
     tracker.QueueAccelerationStructureSync();
     tracker.FlushGraphBarriers(m_commands.Get());
 
@@ -220,7 +233,7 @@ TEST_F(GraphBarrierSubmissionTest, EnhancedBarriersFoldAliasingAndDiscardIntoOne
     const auto placed = CreatePlacedTexture(tracker);
 
     tracker.QueueGraphAliasing(placed.Get());
-    tracker.QueueGraphTransition(placed.Get(), GraphResourcePlane::COLOR, GraphResourceUse::RENDER_TARGET, true);
+    tracker.QueueGraphTransition(placed.Get(), GraphResourcePlane::COLOR, GraphResourceUse::RENDER_TARGET, true, GraphQueue::GRAPHICS);
     tracker.QueueAccelerationStructureSync();
     tracker.FlushGraphBarriers(m_commands.Get());
     const auto graph = tracker.GetFrameStats().graph;
@@ -237,7 +250,7 @@ TEST_F(GraphBarrierSubmissionTest, EnhancedBarriersFoldAliasingAndDiscardIntoOne
     EXPECT_EQ(tracker.GetFrameStats().undeclaredUses, 0u);
     EXPECT_EQ(tracker.GetFrameStats().outside.transitions, 1u);
     // 次のパスが読むと計画した: すでに読み取りのレイアウトなので、何も出さない。
-    tracker.QueueGraphTransition(placed.Get(), GraphResourcePlane::COLOR, GraphResourceUse::SHADER_READ, false);
+    tracker.QueueGraphTransition(placed.Get(), GraphResourcePlane::COLOR, GraphResourceUse::SHADER_READ, false, GraphQueue::GRAPHICS);
     tracker.FlushGraphBarriers(m_commands.Get());
     EXPECT_EQ(tracker.GetFrameStats().graph.transitions, 1u);
 
@@ -256,6 +269,8 @@ TEST_F(GraphBarrierSubmissionTest, TranslationMatchesTheSpecificationTables)
 {
     EXPECT_EQ(renderer::LegacyStateOf(GraphResourceUse::RENDER_TARGET, GraphResourcePlane::DEPTH), D3D12_RESOURCE_STATE_DEPTH_WRITE);
     EXPECT_EQ(renderer::LegacyStateOf(GraphResourceUse::SHADER_READ, GraphResourcePlane::COLOR), SHADER_READ_STATES);
+    EXPECT_EQ(renderer::LegacyStateOf(GraphResourceUse::SHADER_READ, GraphResourcePlane::COLOR, GraphQueue::ASYNC_COMPUTE),
+        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE) << "コンピュートキューだけが読む面にピクセルの読み取りを含めた";
     EXPECT_EQ(renderer::LegacyStateOf(GraphResourceUse::UNDEFINED, GraphResourcePlane::COLOR), D3D12_RESOURCE_STATE_COMMON);
     EXPECT_TRUE(renderer::SatisfiesState(SHADER_READ_STATES, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE));
     EXPECT_FALSE(renderer::SatisfiesState(D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, SHADER_READ_STATES));

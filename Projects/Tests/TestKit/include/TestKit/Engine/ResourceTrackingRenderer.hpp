@@ -35,6 +35,8 @@ public:
     bool m_supportMeshShaders = false; ///< メッシュシェーダーに対応した描画器として振る舞う場合に true。
     /// @note true の間は SupportsIndirectDraw が true を返し、配置物の GPU カリング (間接描画) の経路に入れる。Dispatch と描画は記録するだけで実行しない。
     bool m_supportIndirectDraw = false; ///< 間接描画に対応した描画器として振る舞う場合に true。
+    /// @note true の間は GetCapabilities が非同期コンピュートのキューを持つと答え、描画グラフがパスをコンピュートキューへ渡す計画を作る。受け渡し (QUEUE_*) は記録するだけで実行しない。
+    bool m_asyncComputeQueue = false; ///< 非同期コンピュートのキューを持つ描画器として振る舞う場合に true。
     /// @brief 実描画器が確保するはずの描画先・Compute テクスチャ 1 枚の要求。m_measureAllocations が true の間だけ記録する。
     struct Allocation {
         enum class Kind { RENDER_TARGET, COMPUTE_TEXTURE_2D, COMPUTE_TEXTURE_3D }; ///< 確保した資源の種別。
@@ -72,7 +74,8 @@ public:
         renderer::GraphBarrierKind kind = renderer::GraphBarrierKind::TRANSITION; ///< 種類。
         renderer::GraphResourceUse before = renderer::GraphResourceUse::EXTERNAL; ///< 計画が見込む前の使い方。
         renderer::GraphResourceUse after = renderer::GraphResourceUse::EXTERNAL; ///< 後の使い方。
-        std::vector<BindingKey> planes; ///< 対象の面の識別 (描画先の色の面なら色の全面、深度の面なら深度、テクスチャは 1 枚)。AS_SYNC と実体の無い資源は空。
+        std::vector<BindingKey> planes; ///< 対象の面の識別 (描画先の色の面なら色の全面、深度の面なら深度、テクスチャは 1 枚)。AS_SYNC・QUEUE_* と実体の無い資源は空。
+        renderer::GraphQueue queue = renderer::GraphQueue::GRAPHICS; ///< QUEUE_* の相手のキュー、または切り替えた後に面を触るキュー。
         bool operator==(const GraphBarrierRecord&) const = default;
     };
     /// @brief 描画先の設定・描画・Dispatch・グラフのバリアを、実行順に 1 件ずつ記録したもの。
@@ -96,6 +99,12 @@ public:
     void Shutdown() override {}
     bool SupportsMeshShaders() const override { return m_supportMeshShaders; }
     bool SupportsIndirectDraw() const override { return m_supportIndirectDraw; }
+    renderer::GraphicsCapabilities GetCapabilities() const override
+    {
+        renderer::GraphicsCapabilities capabilities;
+        capabilities.asyncComputeQueue = m_asyncComputeQueue;
+        return capabilities;
+    }
     void BeginFrame() override {}
     void EndFrame() override {}
     void Clear(const math::Vector4&) override {}
@@ -223,7 +232,7 @@ private:
         BindingEvent event;
         event.kind = BindingEvent::Kind::GRAPH_BARRIERS;
         for (const auto& barrier : barriers) {
-            GraphBarrierRecord record{barrier.kind, barrier.before, barrier.after, {}};
+            GraphBarrierRecord record{barrier.kind, barrier.before, barrier.after, {}, barrier.queue};
             if (const auto* target = barrier.target.IsValid() ? resources.Get(barrier.target) : nullptr) {
                 // バリアが指す面 (色の全面か深度) だけを残す。
                 const bool depthPlane = barrier.plane == renderer::GraphResourcePlane::DEPTH;

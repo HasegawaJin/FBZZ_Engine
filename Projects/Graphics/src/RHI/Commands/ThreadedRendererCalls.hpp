@@ -57,7 +57,6 @@ enum class RendererInterface : uint8_t {
     X(Dispatch, RECORD, RENDER_CONTEXT) \
     X(BeginComputeBatch, RECORD, RENDER_CONTEXT) \
     X(EndComputeBatch, RECORD, RENDER_CONTEXT) \
-    X(EndAsyncCompute, RECORD, RENDER_CONTEXT) \
     X(SetVSync, RECORD, FRAME_CONTROL) \
     X(ClearDepth, RECORD, RENDER_CONTEXT) \
     X(ClearDepthRegion, RECORD, RENDER_CONTEXT) \
@@ -79,7 +78,6 @@ enum class RendererInterface : uint8_t {
     X(RenderDebugPreview, SYNC, RENDER_CONTEXT) \
     X(TryDispatch, SYNC, RENDER_CONTEXT) \
     X(TryDispatchSequence, SYNC, THREADED_ONLY) \
-    X(BeginAsyncCompute, SYNC, RENDER_CONTEXT) \
     X(SetRenderTargetColors, SYNC, RENDER_CONTEXT) \
     X(GetLatePipelineBuildCount, SYNC, RENDER_CONTEXT) \
     X(BuildAccelerationStructure, SYNC, RAY_TRACING_DEVICE) \

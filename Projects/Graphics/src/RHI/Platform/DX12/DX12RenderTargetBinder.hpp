@@ -51,10 +51,10 @@ public:
     /// @brief いま記録すべきコマンドリスト。非同期区間ではコンピュートリストを返す。
     /// @note Submit / SetRenderTarget は常に描画リストを使う。区間の中で描画は呼ばない契約。
     [[nodiscard]] ID3D12GraphicsCommandList* RecordingList() const;
-    /// @brief 列を割った後の描画リストへ、描画先・ビューポート・その状態を張り直す。
-    /// @note Reset で束縛が全部落ちるうえ、区間へ入る前に束縛中の RT も COMMON へ落としてある。
-    /// @note       呼び出し側が SetRenderTarget を呼び直すとは限らないので、ここで揃える。
-    void RestoreGraphicsTargetState(ResourceManager& resources);
+    /// @brief 列を割った後の描画リストへ、描画先のビュー・ビューポート・シザーを張り直す。資源の状態は変えない。
+    /// @note Reset で束縛が全部落ちる。呼び出し側が SetRenderTarget を呼び直すとは限らないので、割る前と同じ束縛を残す。
+    /// @note 状態を変えないのは、列を割るのがキューの受け渡しの所で、そこでは描画グラフの計画が資源の状態を決めているため。
+    void RebindAfterListSplit();
 
 private:
     /// @brief 束縛中の描画先の色・深度をシェーダーで読む状態へ遷移する予約をする。

@@ -16,13 +16,17 @@ constexpr D3D12_BARRIER_SUBRESOURCE_RANGE ALL_SUBRESOURCES{0xffffffffu, 0, 0, 0,
 
 } // namespace
 
-D3D12_RESOURCE_STATES LegacyStateOf(GraphResourceUse use, GraphResourcePlane plane)
+D3D12_RESOURCE_STATES LegacyStateOf(GraphResourceUse use, GraphResourcePlane plane, GraphQueue queue)
 {
     // 計画の使い方を、従来のバリアが使う資源の状態へ読み替える。
     switch (use) {
     case GraphResourceUse::RENDER_TARGET:
         return plane == GraphResourcePlane::DEPTH ? D3D12_RESOURCE_STATE_DEPTH_WRITE : D3D12_RESOURCE_STATE_RENDER_TARGET;
     case GraphResourceUse::SHADER_READ:
+        // コンピュートキューだけが触る面は、ピクセル以外の読み取りにする。コンピュートキューはピクセルの読み取りを含む状態から切り替えられないため。
+        if (queue == GraphQueue::ASYNC_COMPUTE) {
+            return D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+        }
         // 計画はどのシェーダー段階が読むかを知らないので、ピクセルとそれ以外の両方の読み取りにする (描画もコンピュートも遷移なしで読める)。
         return D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
     case GraphResourceUse::UNORDERED_ACCESS:

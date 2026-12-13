@@ -60,10 +60,12 @@ public:
     /// @param[in] accesses 資源へのアクセス申告。
     /// @param[in] execute パス本体。
     /// @param[in] allowCulling 最終出力に寄与しないとき除外してよいか。
+    /// @param[in] queue パスが望むキュー (PassBuilder::UseQueue の申告)。使えるかは計画が決める。
     FBZZ_GRAPHICS_API void AddPass(std::string_view name,
                                    std::vector<RenderResourceAccess> accesses,
                                    RenderGraphExecuteFn execute,
-                                   bool allowCulling = true);
+                                   bool allowCulling = true,
+                                   GraphQueue queue = GraphQueue::GRAPHICS);
 
     /// @brief 論理資源の形を宣言する。同じ名前は上書きする。AccelerationStructure は alias 対象から外す。
     /// @param[in] name 論理資源名。
