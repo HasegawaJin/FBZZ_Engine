@@ -706,6 +706,56 @@ TEST_F(AssetStreamingTest, UnusedAssetStaysResidentWithoutGraceOrBudget)
     EXPECT_EQ(m_streamer->GetStatus(handle).state, AssetLoadState::Ready) << "既定では解放しない";
 }
 
+/// @brief 一時実行の親と依存先だけを返し、元の常駐・外部の利用権・同期固定を残す。
+TEST_F(AssetStreamingTest, TransientSessionReleasesOnlyNewUnusedAssetsAndTheirDependencies)
+{
+    const std::string type(asset::AssetStreamTypeName<StreamTestAsset>());
+    auto edit = LoadReady("Edit");
+    const auto editHandle = edit.Handle();
+    edit.Release();
+    m_streamer->BeginTransientSession();
+    const auto shared = LoadReady("Shared");
+    auto pinned = LoadReady("Pinned");
+    const auto pinnedHandle = pinned.Handle();
+    asset::AssetStore<StreamTestAsset>::Get().Pin(pinnedHandle);
+    pinned.Release();
+    m_channel->scripts["Parent"].dependencies = {{type, "Child", true}};
+    auto parent = m_streamer->Request<StreamTestAsset>("Parent");
+    PumpTimes(6);
+    ASSERT_EQ(StateOf(parent), AssetLoadState::Ready);
+    ASSERT_TRUE(m_streamer->IsTrackedRaw(type, "Child"));
+    parent.Release();
+
+    m_streamer->EndTransientSession();
+
+    EXPECT_FALSE(m_streamer->IsTrackedRaw(type, "Parent"));
+    EXPECT_FALSE(m_streamer->IsTrackedRaw(type, "Child"));
+    EXPECT_NE(m_streamer->TryGet(editHandle), nullptr);
+    EXPECT_NE(m_streamer->TryGet(pinnedHandle), nullptr);
+    EXPECT_EQ(StateOf(shared), AssetLoadState::Ready);
+    EXPECT_EQ(m_streamer->GetStats().residentBytes, 30u);
+}
+
+/// @brief 一時実行で公開した資産の再読み込みが進行中でも、終了後に古いジョブを再公開しない。
+TEST_F(AssetStreamingTest, TransientSessionDropsLateReloadWithoutTouchingANewRequest)
+{
+    m_streamer->BeginTransientSession();
+    auto first = LoadReady("Play");
+    const auto handle = first.Handle();
+    ASSERT_TRUE(m_streamer->Reload(handle));
+    m_streamer->Pump();
+    ASSERT_EQ(m_jobs.size(), 1u);
+    first.Release();
+
+    m_streamer->EndTransientSession();
+    EXPECT_EQ(m_streamer->TryGet(handle), nullptr);
+    const auto next = LoadReady("Play");
+
+    EXPECT_NE(next.Handle(), handle);
+    EXPECT_EQ(StateOf(next), AssetLoadState::Ready);
+    EXPECT_EQ(m_streamer->GetStats().staleCompletionsDropped, 1u);
+}
+
 /// @brief Unused asset is evicted after the grace period.
 TEST_F(AssetStreamingTest, UnusedAssetIsEvictedAfterTheGracePeriod)
 {
@@ -832,6 +882,42 @@ TEST_F(AssetStreamingTest, DesiredQualityIsAppliedOnlyAfterTheHoldPeriod)
     EXPECT_EQ(status.residentQuality, 2);
     EXPECT_EQ(m_streamer->TryGet(handle)->quality, 2) << "ハンドルはそのままで中身だけ差し替わる";
     EXPECT_EQ(status.residentBytes, 2u);
+}
+
+/// @brief 大きい実体の一段だけの品質低下は短時間なら転送せず、要求が続いたら反映する。
+TEST_F(AssetStreamingTest, LargeResidentSurvivesBriefSingleLevelChanges)
+{
+    m_channel->qualitySupported = true;
+    m_channel->scripts["A"].bytes = 32u * 1024u * 1024u;
+    AssetStreamer::Config config;
+    config.qualityHoldPumps = 3;
+    CreateStreamer(config);
+    auto lease = LoadReady("A");
+    const int uploads = m_channel->uploads;
+    lease.SetDesiredQuality(1);
+    PumpTimes(10);
+    lease.SetDesiredQuality(0);
+    PumpTimes(10);
+    EXPECT_EQ(m_channel->uploads, uploads);
+    lease.SetDesiredQuality(1);
+    PumpTimes(75);
+    EXPECT_EQ(m_streamer->GetStatus(lease.Handle()).residentQuality, 1);
+    EXPECT_EQ(m_channel->uploads, uploads + 1);
+}
+
+/// @brief 予算が不足したら大容量でも余分に保持しない。
+TEST_F(AssetStreamingTest, LargeResidentDoesNotDelayBudgetRelief)
+{
+    m_channel->qualitySupported = true;
+    m_channel->scripts["A"].bytes = 32u * 1024u * 1024u;
+    AssetStreamer::Config config;
+    config.qualityHoldPumps = 3;
+    config.residentBudgetBytes = 24u * 1024u * 1024u;
+    CreateStreamer(config);
+    auto lease = LoadReady("A");
+    PumpTimes(12);
+    EXPECT_GE(m_streamer->GetStatus(lease.Handle()).residentQuality, 1);
+    EXPECT_FALSE(m_streamer->GetStats().overBudget);
 }
 
 /// @brief Quality aggregates to the best among leases.

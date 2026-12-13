@@ -6,6 +6,7 @@
 /// @brief Load<T>() はヘッダーでインライン化し、ここでは型ごとの特殊化と Init を実装する。
 #include <Engine/Asset/Model/Import/ModelSource.hpp>
 #include <Engine/Asset/AssetManager.hpp>
+#include <Engine/Asset/PlayAssetLoadScope.hpp>
 #include <Engine/Asset/Streaming/CellAssetStreaming.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/ExternalCallbackBoundary.hpp>
@@ -67,6 +68,7 @@
 #include <filesystem>
 #include <limits>
 #include <type_traits>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <Engine/Asset/Registry/AssetKind.hpp>
@@ -782,6 +784,144 @@ std::unique_ptr<Model> detail::BuildBundledModel(std::unique_ptr<ModelAsset> ass
     return BuildBundledModelImpl(std::move(asset));
 }
 
+namespace {
+
+/// @note 同期ストアと同じメインスレッドで管理する。Play の最中もスコープ外の Editor 操作には固定を残す。
+thread_local bool s_playLoads = false;
+thread_local bool s_hasPlayPins = false;
+
+template<typename T>
+constexpr bool PLAY_DRAW_ASSET = std::is_same_v<T, Model> || std::is_same_v<T, ModelAsset>
+    || std::is_same_v<T, MaterialAsset> || std::is_same_v<T, TextureAsset>;
+
+struct PlayPin {
+    std::string key; ///< ストアとストリーミングの双方で照合する正規化済みのパス。
+    uint32_t generation = 0; ///< 同じスロットを別のアセットが使い直していないか判定する世代。
+    bool created = false; ///< Play の同期ロードが新しく作ったスロットか。
+    bool createdTexture = false; ///< 画像キャッシュにも無かったテクスチャか。
+};
+
+template<typename T>
+auto& PlayPins()
+{
+    static thread_local std::unordered_map<uint32_t, PlayPin> pins;
+    return pins;
+}
+
+template<typename T>
+void KeepEditorAsset(AssetHandle<T> handle)
+{
+    if constexpr (PLAY_DRAW_ASSET<T>) {
+        if (!s_hasPlayPins || s_playLoads || !handle.IsValid()) {
+            return;
+        }
+        // MeshResolver はキャッシュ命中時に Load を通さず、Get から直接 Mesh* を渡す。
+        auto& pins = PlayPins<T>();
+        const auto pin = pins.find(handle.id);
+        if (pin != pins.end() && pin->second.generation == handle.gen) {
+            pins.erase(pin);
+        }
+    }
+}
+
+template<typename T>
+void PinSynchronous(AssetStore<T>& store, const std::string& key, AssetHandle<T> handle,
+                    bool created, bool createdTexture = false)
+{
+    if constexpr (PLAY_DRAW_ASSET<T>) {
+        if (s_playLoads && store.IsLive(handle) && !store.IsPinned(handle)) {
+            PlayPins<T>().insert_or_assign(handle.id, PlayPin{key, handle.gen, created, createdTexture});
+            s_hasPlayPins = true;
+        } else {
+            KeepEditorAsset(handle);
+        }
+    }
+    store.Pin(handle);
+}
+
+struct PlayTexture {
+    std::string source; ///< 画像の実パス。ストアのキーが .meta でも元画像で照合する。
+    renderer::ResourceHandle<renderer::TextureTag> gpu; ///< 公開中の実体を世代込みで照合するハンドル。
+    bool flipGreen = false; ///< 同じ画像の法線用と通常用を別々に管理する。
+};
+
+/// @brief 同じ GPU テクスチャを参照する別のスロットや直接の Load があるときは返さない。
+void ReleasePlayTexture(const PlayTexture& texture)
+{
+    if (!Mgr().resources || !texture.gpu.IsValid()) {
+        return;
+    }
+    auto& textures = Mgr().resources->Textures();
+    if (textures.FindCached(texture.source, texture.flipGreen) != texture.gpu) {
+        return;
+    }
+    for (const auto& slot : AssetStore<TextureAsset>::Get().slots) {
+        if (slot.occupied && slot.asset && slot.asset->gpuHandle == texture.gpu) {
+            return;
+        }
+    }
+    (void)textures.EvictStreamed(texture.source, texture.flipGreen);
+}
+
+template<typename T>
+void ReleasePlayPins(std::vector<PlayTexture>& textures)
+{
+    auto& store = AssetStore<T>::Get();
+    auto& pins = PlayPins<T>();
+    for (const auto& [id, pin] : pins) {
+        const AssetHandle<T> handle{id, pin.generation};
+        const auto cached = store.cache.find(pin.key);
+        if (cached == store.cache.end() || cached->second != handle || !store.IsLive(handle)) {
+            continue;
+        }
+        // 非同期要求に合流した場合は Play の固定だけを外す。解放の判断は利用権を数える側に任せる。
+        store.slots[id - 1u].pinned = false;
+        // 移動・別名の再解決を挟んでも、利用権が結び付いたスロットと世代を直接照合する。
+        if (!pin.created || AssetStreamer::Engine().GetStatus(handle).state != AssetLoadState::None) {
+            continue;
+        }
+        if constexpr (std::is_same_v<T, TextureAsset>) {
+            const auto* image = store.GetPtr(handle);
+            if (image && pin.createdTexture) {
+                textures.push_back({image->sourcePath, image->gpuHandle, image->settings.flipGreen});
+            }
+        }
+        // ストリーミングの台帳にない同期専用スロット。Model と ModelAsset は破棄時に頂点と索引を返す。
+        store.cache.erase(cached);
+        store.Free(handle);
+    }
+    pins.clear();
+}
+
+} // namespace
+
+PlayAssetLoadScope::PlayAssetLoadScope(bool enabled) noexcept
+    : m_previous(std::exchange(s_playLoads, enabled))
+{
+}
+
+PlayAssetLoadScope::~PlayAssetLoadScope()
+{
+    s_playLoads = m_previous;
+}
+
+void PlayAssetLoadScope::ReleasePlayAssets()
+{
+    if (!s_hasPlayPins) {
+        return;
+    }
+    std::vector<PlayTexture> textures;
+    ReleasePlayPins<Model>(textures);
+    ReleasePlayPins<ModelAsset>(textures);
+    ReleasePlayPins<MaterialAsset>(textures);
+    ReleasePlayPins<TextureAsset>(textures);
+    s_hasPlayPins = false;
+    // ストアの全候補を返した時点で、編集側に残った別名の参照だけを調べる。
+    for (const auto& texture : textures) {
+        ReleasePlayTexture(texture);
+    }
+}
+
 /// @name アセット管理の初期化と一括解放
 
 void AssetManager::Init(renderer::ResourceManager& resources, const std::string& basePath)
@@ -818,6 +958,13 @@ void AssetManager::Init(renderer::ResourceManager& resources, const std::string&
 
 void AssetManager::UnloadAll()
 {
+    if (s_hasPlayPins) {
+        PlayPins<Model>().clear();
+        PlayPins<ModelAsset>().clear();
+        PlayPins<MaterialAsset>().clear();
+        PlayPins<TextureAsset>().clear();
+        s_hasPlayPins = false;
+    }
     // ストアを畳む前に非同期要求を捨てる。転送中の GPU 候補は ResourceManager が生きているうちに返し、
     // 実行中ジョブの結果は epoch の不一致で棄却させる。
     AssetStreamer::Engine().ResetForProjectSwitch();
@@ -880,24 +1027,42 @@ AssetHandle<T> AssetManager::LoadFromStore(const std::string& relativePath)
         }
         // 同期 API で配ったものは明示的な Unload まで固定する。非同期側の自動解放はこれを外さない。
         if (!store.IsPending(it->second)) {
-            store.Pin(it->second);
+            PinSynchronous(store, key, it->second, false);
         }
         return it->second;
     }
 
     std::unique_ptr<T> asset;
+    bool createdTexture = false;
     if (store.importer) {
         (void)core::NotifyBeforeExternalCallback();
-        asset = store.importer->Import(importPathOf(), S_res());
-    } else
+        const auto path = importPathOf();
+        if constexpr (std::is_same_v<T, TextureAsset>) {
+            // 元画像と緑反転版は別の GPU リソース。今回使った実体だけが既存かどうかを調べる。
+            std::string source;
+            if (s_playLoads && S_res() && TexDescSerializer::ResolveSourcePath(path, source)) {
+                const auto& textures = S_res()->Textures();
+                const auto original = textures.FindCached(source);
+                const auto flipped = textures.FindCached(source, true);
+                asset = store.importer->Import(path, S_res());
+                createdTexture = asset && asset->gpuHandle.IsValid()
+                    && asset->gpuHandle != original && asset->gpuHandle != flipped;
+            } else {
+                asset = store.importer->Import(path, S_res());
+            }
+        } else {
+            asset = store.importer->Import(path, S_res());
+        }
+    } else {
         FBZZ_LOG_ERROR("AssetManager: importer is not registered [%s]", key.c_str());
+    }
 
     if (!asset) {
         store.cache[key] = AssetHandle<T>::Null();
         return AssetHandle<T>::Null();
     }
     const AssetHandle<T> h = store.Alloc(std::move(asset));
-    store.Pin(h);
+    PinSynchronous(store, key, h, true, createdTexture);
     store.cache[key] = h;
     return h;
 }
@@ -919,6 +1084,7 @@ std::string AssetManager::ResolveImportPath(const std::string& key, bool modelCo
 template<typename T>
 T* AssetManager::GetFromStore(AssetHandle<T> h)
 {
+    KeepEditorAsset(h);
     return AssetStore<T>::Get().GetPtr(h);
 }
 

@@ -320,22 +320,28 @@ public:
     }
 
 protected:
-    /// @note Textures().Load で外へ配られたことのある GPU 実体は外さない。その場合は TextureAsset のスロットも残す。
+    /// @note 同じ GPU 実体を指す最後のスロットだけがパスと品質を返す。直接 Load の固定はその時点で確認する。
     [[nodiscard]] bool ReleaseResident(RawAssetHandle handle) override
     {
         const TextureAsset* asset = TypedGet(handle);
         if (!asset) {
             return true;
         }
-        // 同じ画像を別の書き方 (絶対パスと Assets/ 起点) で引いた TextureAsset は GPU 実体を共有する。
-        // 片方が生きている間は実体を外さない。
+        // 同じパスで別の世代が公開済みなら、古い CPU スロットだけを返す。
+        auto& textures = m_resources.Textures();
+        if (textures.FindCached(asset->sourcePath, asset->settings.flipGreen) != asset->gpuHandle) {
+            return true;
+        }
+
+        // 元画像と .meta のような別名は GPU 実体を共有する。互いの退役を待たせず、
+        // 別のスロットが残る間はパスキャッシュと常駐品質を維持する。
         for (const auto& slot : AssetStore<TextureAsset>::Get().slots) {
             if (slot.occupied && slot.asset && slot.asset.get() != asset
                 && slot.asset->gpuHandle == asset->gpuHandle) {
-                return false;
+                return true;
             }
         }
-        if (!m_resources.Textures().EvictStreamed(asset->sourcePath, asset->settings.flipGreen)) {
+        if (!textures.EvictStreamed(asset->sourcePath, asset->settings.flipGreen)) {
             return false;
         }
         m_residentQuality.erase(TextureVariantKey(asset->sourcePath, asset->settings.flipGreen));

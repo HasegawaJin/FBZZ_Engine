@@ -373,6 +373,12 @@ public:
     /// @note Scene 更新と描画コマンドの記録より前 (レンダラーのフレーム外) で呼ぶ。
     FBZZ_ENGINE_API void Pump();
 
+    /// @brief 一時実行の開始点を記録する。重ねて開始しても最初の境界を保つ。
+    FBZZ_ENGINE_API void BeginTransientSession();
+    /// @brief 一時実行で初めて要求した資産のうち、利用権も同期固定もないものを返す。
+    /// @note メインスレッドの描画記録外で、一時実行側の利用権を返した後に呼ぶ。
+    FBZZ_ENGINE_API void EndTransientSession();
+
     /// @brief プロジェクト切り替え。epoch を進め、全要求と経路を捨てる。実行中ジョブの結果は棄却される。
     /// @note ResourceManager が生きているうちに呼ぶ (転送中の候補を返すため)。
     FBZZ_ENGINE_API void ResetForProjectSwitch();
@@ -411,6 +417,11 @@ public:
     /// @note 明示的な退役はメインスレッド専用。直接・依存リースや保留中の作業があれば退役を拒否する。
     /// @return 未使用の項目を退役できたら true。同期ピンとチャネルが所有する外部利用者は引き続き保護する。
     [[nodiscard]] FBZZ_ENGINE_API bool EvictUnusedRaw(std::string_view typeName, const std::string& reference);
+    /// @brief 同期キャッシュの整理時に、利用権や非同期処理を持ち得る台帳の管理対象かを調べる。
+    /// @param[in] typeName アセット型の名前。
+    /// @param[in] reference パスまたは GUID 参照。
+    /// @return 登録された経路がこのキーを管理していれば true。
+    [[nodiscard]] FBZZ_ENGINE_API bool IsTrackedRaw(std::string_view typeName, const std::string& reference) const;
     FBZZ_ENGINE_API void ReleaseLease(std::uint64_t leaseId);
     FBZZ_ENGINE_API void SetLeasePriority(std::uint64_t leaseId, AssetPriority priority);
     FBZZ_ENGINE_API void SetLeaseQuality(std::uint64_t leaseId, AssetQuality quality);

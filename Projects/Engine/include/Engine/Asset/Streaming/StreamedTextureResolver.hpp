@@ -59,6 +59,16 @@ public:
 
     /// @brief フレームの終わりに呼ぶ。releaseAfterFrames の間引かれなかった参照の利用権を手放す。
     FBZZ_ENGINE_API void EndFrame();
+    /// @brief 今回の描画で参照したうち、最初の GPU 実体の公開を待つ画像の件数を返す。
+    /// @note 起動画面の引き渡し判定用。描画記録後、次の EndFrame より前にメインスレッドから呼ぶ。
+    [[nodiscard]] FBZZ_ENGINE_API std::size_t PendingTextureCountThisFrame() const;
+
+    /// @brief 編集側の描画利用権と台帳を保護し、一時実行で初めて使う参照の追跡を始める。
+    FBZZ_ENGINE_API void BeginTransientSession();
+    /// @brief 一時実行側の描画利用権を手放してから、台帳の未使用資産を退役させる。
+    /// @note 一時シーンの破棄後、編集シーンの描画再開前にメインスレッドで呼ぶ。
+    FBZZ_ENGINE_API void EndTransientSession();
+
     /// @brief 全利用権を手放す (プロジェクト切り替え)。
     FBZZ_ENGINE_API void Reset();
 
@@ -84,6 +94,7 @@ private:
         float                    maxScreenPixels = 0.0f; ///< このフレームで引かれた中で最も大きい画面上の直径 [px]。0 は不明。
         bool                     screenSizeKnown = true; ///< 現在の品質要求の根拠となる投影サイズを得られたか。
         AssetQuality             appliedQuality = 0; ///< 台帳の利用権に最後に渡した要求品質段。
+        bool transient = false; ///< 一時実行中に初めて取得した描画利用権。
     };
 
     /// @return 非同期経路で扱えないなら nullptr。
@@ -92,6 +103,7 @@ private:
 
     std::unordered_map<std::string, Entry, TextureReferenceHash, std::equal_to<>> m_entries; ///< テクスチャ参照から常駐要求を引くキャッシュ。
     std::uint64_t m_frame = 0; ///< 利用されていないテクスチャを判定する現在のビュー更新番号。
+    bool m_transientSession = false; ///< 編集側の利用権の期限を止め、一時実行側の参照を区別している間は true。
     std::uint32_t m_releaseAfterFrames = 300; ///< 最後の参照後に利用権を維持するフレーム数。
     MissPolicy    m_missPolicy = MissPolicy::Placeholder; ///< 非同期テクスチャを取得できないときの代替表示方式。
 };

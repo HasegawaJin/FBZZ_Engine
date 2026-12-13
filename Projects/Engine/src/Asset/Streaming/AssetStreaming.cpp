@@ -124,6 +124,7 @@ struct AssetStreamer::Impl {
     std::unordered_map<std::uint64_t, Lease> leases; ///< 利用権を ID で引く表。
 
     std::uint64_t nextEntryId = 1; ///< 次に発行するエントリー ID。
+    std::uint64_t firstTransientEntryId = 0; ///< 一時実行で発行する最初の ID。追跡していない間は 0。
     std::uint64_t nextLeaseId = 1; ///< 次に発行する利用権 ID。
     std::uint64_t epoch = 1; ///< 現在の世代。メインスレッドだけが読み書きする。ジョブ投入時の値をワーカーが持ち帰り、ResetForProjectSwitch で進んだ後の古い結果を捨てる判定に使う。
     std::uint64_t pumpIndex = 0; ///< Pump を呼んだ回数。
@@ -383,6 +384,11 @@ struct AssetStreamer::Impl {
         const std::shared_ptr<IAssetStreamChannel>& channel = channelIt->second;
         const std::string key = channel->MakeKey(reference);
 
+        // 取消後に同期ロードが同じキーを埋めている場合がある。空の予約を再利用せず通常の Lookup に戻す。
+        if (Entry* canceled = FindByKey(typeName, key);
+            canceled && canceled->canceled && !canceled->handle.IsValid() && canceled->leaseIds.empty()) {
+            DropEntry(*canceled);
+        }
         if (Entry* existing = FindByKey(typeName, key)) {
             if (!existing->handle.IsValid() || !existing->channel->IsLive(existing->handle)) {
                 // 取り下げでスロットを返した後の再要求。新しいスロットと新しい attempt で始め直す。
@@ -896,8 +902,36 @@ struct AssetStreamer::Impl {
     }
 
     /// @brief 希望品質が保持期間を越えて続いたら、公開中の実体を残したままその品質で作り直す。
+    /// @brief 短い距離変化で大きな実体を何度も転送し直さないよう、一段の縮小だけ猶予を延ばす。
+    bool HoldLargeResident(const Entry& entry, AssetQuality target, std::uint64_t& remainingBytes) const
+    {
+        if (overBudget || qualityBias != 0 || target != entry.residentQuality + 1) {
+            return false;
+        }
+
+        // 拡大は通常どおり進める。保持期間は通常の猶予に比例し、設定が 0 なら追加保持もしない。
+        constexpr std::uint64_t MAX_EXTRA_HOLD = 600;
+        constexpr std::uint64_t HOLD_MULTIPLIER = 20;
+        const auto extraHold = (std::min)(MAX_EXTRA_HOLD, HOLD_MULTIPLIER * config.qualityHoldPumps);
+        if (pumpIndex - entry.desiredSincePump >= config.qualityHoldPumps + extraHold) {
+            return false;
+        }
+
+        // 公開済みの実体をそのまま使う。別の品質のコピーを追加で作らない。
+        constexpr std::uint64_t LARGE_UPLOAD_BYTES = 16ull * 1024 * 1024;
+        const auto bytes = MeasureResident(entry);
+        if (bytes < LARGE_UPLOAD_BYTES || bytes > remainingBytes) {
+            return false;
+        }
+        remainingBytes -= bytes;
+        return true;
+    }
+
     void UpdateQuality()
     {
+        // 常駐予算が無制限のプロジェクトでも、縮小を延期する実体の合計量は制限する。
+        constexpr std::uint64_t MAX_HELD_BYTES = 160ull * 1024 * 1024;
+        std::uint64_t remainingBytes = MAX_HELD_BYTES;
         for (auto& [id, entry] : entries) {
             if (!IsPublished(*entry) || entry->phase != Phase::Idle || entry->leaseIds.empty()) {
                 continue;
@@ -917,10 +951,30 @@ struct AssetStreamer::Impl {
             if (pumpIndex - entry->desiredSincePump < config.qualityHoldPumps) {
                 continue;
             }
+            if (HoldLargeResident(*entry, target, remainingBytes)) {
+                continue;
+            }
             entry->requestedQuality = target;
             ++entry->requestedRevision;
             Enqueue(*entry);
         }
+    }
+
+    /// @brief 利用権のない資産を明示的に返す。同期固定やほかの GPU 利用者があれば処理中の候補も保つ。
+    bool EvictUnleased(Entry& entry)
+    {
+        if (!entry.leaseIds.empty()) {
+            return false;
+        }
+        if (entry.handle.IsValid() && entry.channel->IsLive(entry.handle)
+            && !entry.channel->Evict(entry.handle, entry.key)) {
+            return false;
+        }
+
+        // 経路がスロットを返した。台帳と転送候補を破棄し、到着が遅れた結果は ID 照合で弾く。
+        DropEntry(entry);
+        ++evictions;
+        return true;
     }
 
     void DropEntry(Entry& entry)
@@ -1094,6 +1148,16 @@ void AssetStreamer::ReleaseLease(std::uint64_t leaseId)
     m_impl->ReleaseLease(leaseId);
 }
 
+bool AssetStreamer::IsTrackedRaw(std::string_view typeName, const std::string& reference) const
+{
+    const auto channel = m_impl->channels.find(std::string(typeName));
+    if (channel == m_impl->channels.end()) {
+        return false;
+    }
+    const auto* entry = m_impl->FindByKey(typeName, channel->second->MakeKey(reference));
+    return entry && entry->handle.IsValid() && entry->channel->IsLive(entry->handle);
+}
+
 bool AssetStreamer::EvictUnusedRaw(std::string_view typeName, const std::string& reference)
 {
     const auto channel = m_impl->channels.find(std::string(typeName));
@@ -1105,20 +1169,15 @@ bool AssetStreamer::EvictUnusedRaw(std::string_view typeName, const std::string&
         return false;
     }
     const uint64_t bytes = Impl::IsPublished(*entry) ? m_impl->MeasureResident(*entry) : 0;
-    if (entry->handle.IsValid() && entry->channel->IsLive(entry->handle)
-        && !entry->channel->Evict(entry->handle, entry->key)) {
+    if (!m_impl->EvictUnleased(*entry)) {
         return false;
     }
-    m_impl->entryByHandle.erase(HandleKey(entry->typeName, entry->handle));
-    entry->handle = {};
-    m_impl->DropEntry(*entry);
     m_impl->residentBytes -= (std::min)(m_impl->residentBytes, bytes);
     m_impl->overBudget = m_impl->config.residentBudgetBytes != 0
         && m_impl->residentBytes > m_impl->config.residentBudgetBytes;
     if (!m_impl->overBudget) {
         m_impl->overBudgetReported = false;
     }
-    ++m_impl->evictions;
     return true;
 }
 
@@ -1172,6 +1231,58 @@ void AssetStreamer::Configure(const Config& config)
     }
 }
 
+void AssetStreamer::BeginTransientSession()
+{
+    if (m_impl->firstTransientEntryId == 0) {
+        m_impl->firstTransientEntryId = m_impl->nextEntryId;
+    }
+}
+
+void AssetStreamer::EndTransientSession()
+{
+    Impl& impl = *m_impl;
+    const auto first = std::exchange(impl.firstTransientEntryId, 0);
+    if (first == 0 || first == impl.nextEntryId) {
+        return;
+    }
+
+    // 破棄すると台帳自体が変わるので、先に新しい ID だけを集める。
+    std::vector<std::uint64_t> candidates;
+    for (const auto& [id, entry] : impl.entries) {
+        if (id >= first) {
+            candidates.push_back(id);
+        }
+    }
+
+    // 親を返すと子の最後の利用権が外れる。列挙順が子から親でも、残った依存先を再確認する。
+    // 同期固定や経路側の拒否は再試行せず、外部の利用権が残るものにも触れない。
+    bool released = false;
+    do {
+        released = false;
+        std::erase_if(candidates, [&](std::uint64_t id) {
+            Impl::Entry* entry = impl.FindEntry(id);
+            if (!entry) {
+                return true;
+            }
+            if (!entry->leaseIds.empty()) {
+                return false;
+            }
+            if (impl.EvictUnleased(*entry)) {
+                released = true;
+            }
+            return true;
+        });
+    } while (released && !candidates.empty());
+
+    // 同期完了分や破棄した候補の CPU データも含め、次の Pump を待たずに常駐量を更新する。
+    std::vector<Impl::Entry*> unused;
+    impl.residentBytes = impl.MeasureResidentAndCollectCandidates(unused);
+    impl.overBudget = impl.config.residentBudgetBytes != 0 && impl.residentBytes > impl.config.residentBudgetBytes;
+    if (!impl.overBudget) {
+        impl.overBudgetReported = false;
+    }
+}
+
 void AssetStreamer::ResetForProjectSwitch()
 {
     // プロジェクトを切り替えるときに、台帳を空にする。呼ばれるスレッド: メインスレッド。
@@ -1181,6 +1292,7 @@ void AssetStreamer::ResetForProjectSwitch()
     // 受付を止めてから epoch を進める。実行中ジョブは走りきって完了キューへ積むが、epoch が
     //       一致しないので次の Pump で捨てられる (jobsInFlight はそこで戻る)。
     ++impl.epoch;
+    impl.firstTransientEntryId = 0;
     for (auto& [id, entry] : impl.entries) {
         impl.DiscardCandidate(*entry);
     }

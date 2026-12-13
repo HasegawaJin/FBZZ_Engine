@@ -7,6 +7,9 @@
 #include <Editor/Play/PlaySettingsBirthTable.hpp>
 #include <Editor/Play/PlaySettingsAdoption.hpp>
 #include <Editor/Play/PlayChangesAdoption.hpp>
+#include <Engine/Asset/PlayAssetLoadScope.hpp>
+#include <Engine/Rendering/UI/UISystem.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Rendering/DebugViewSettings.hpp>
 #include <Graphics/Frame/View/RenderSettings.hpp>
@@ -208,11 +211,20 @@ void PlayModeController::Cancel()
         m_clearTemporarySettings();
     }
     m_clearTemporarySettings = {};
-    if (m_playRuntime) {
-        m_playRuntime->Shutdown();
+    // Stop、プロジェクト切替、ウィンドウを閉じた場合に共通。前の描画入力を読み終えてから返す。
+    if (m_trackingPlayResources) {
+        m_host.renderer->WaitForCpuFrame();
     }
-    m_playScene.reset();
-    m_playRuntime.reset();
+    {
+        const asset::PlayAssetLoadScope playAssets(m_trackingPlayResources);
+        if (m_playRuntime) {
+            m_playRuntime->Shutdown();
+        }
+        m_playScene.reset();
+        m_playRuntime.reset();
+        m_playSceneUI.reset();
+    }
+    EndPlayResources();
     if (m_editScene) {
         m_editScene->SetExecutionParked(false);
     }

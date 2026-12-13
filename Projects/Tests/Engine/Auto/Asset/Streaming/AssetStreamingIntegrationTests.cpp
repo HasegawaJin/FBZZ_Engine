@@ -9,6 +9,7 @@
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <TestKit/Support/TempDir.hpp>
 #include <Engine/Asset/AssetManager.hpp>
+#include <Engine/Asset/PlayAssetLoadScope.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/Streaming/AssetStreaming.hpp>
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
@@ -809,6 +810,142 @@ TEST_F(AssetStreamingIntegrationTest, CachePublicationFailureStillUploadsAndPubl
     EXPECT_EQ(temporaries, 0u);
 }
 
+/// @brief Play 先行の同期ロードだけを停止時に返す。編集中の取得と同一スロットの再利用も保護する。
+TEST_F(AssetStreamingIntegrationTest, StopOnlyReleasesExclusivePlayLoads)
+{
+    using asset::AssetManager;
+    using asset::MaterialAsset;
+    using asset::PlayAssetLoadScope;
+    for (const char* file : {"Edit.mat", "Play.mat", "Browser.mat", "Replaced.mat"}) {
+        asset::MaterialAssetAuthoring material;
+        material.params["roughness"] = {0.4f};
+        ASSERT_TRUE(asset::SaveMaterialAssetToFile(m_temp.File(file).generic_string(), material));
+    }
+    const auto editPath = m_temp.File("Edit.mat").generic_string();
+    const auto playPath = m_temp.File("Play.mat").generic_string();
+    const auto browserPath = m_temp.File("Browser.mat").generic_string();
+    const auto replacedPath = m_temp.File("Replaced.mat").generic_string();
+    const auto edit = AssetManager::Load<MaterialAsset>(editPath);
+    ASSERT_TRUE(edit.IsValid());
+    asset::AssetHandle<MaterialAsset> play;
+    asset::AssetHandle<MaterialAsset> browser;
+    {
+        PlayAssetLoadScope scope;
+        EXPECT_EQ(AssetManager::Load<MaterialAsset>(editPath), edit);
+        browser = AssetManager::Load<MaterialAsset>(browserPath);
+        ASSERT_TRUE(browser.IsValid());
+        {
+            PlayAssetLoadScope editor(false);
+            EXPECT_EQ(AssetManager::Load<MaterialAsset>(browserPath), browser);
+        }
+        play = AssetManager::Load<MaterialAsset>(playPath);
+        ASSERT_TRUE(play.IsValid());
+        ASSERT_TRUE(AssetManager::Load<MaterialAsset>(replacedPath).IsValid());
+    }
+    AssetManager::Unload<MaterialAsset>(replacedPath);
+    const auto replacement = AssetManager::Load<MaterialAsset>(replacedPath);
+    PlayAssetLoadScope::ReleasePlayAssets();
+    PlayAssetLoadScope::ReleasePlayAssets();
+    EXPECT_EQ(AssetManager::Get(play), nullptr);
+    EXPECT_NE(AssetManager::Get(edit), nullptr);
+    EXPECT_NE(AssetManager::Get(browser), nullptr);
+    EXPECT_NE(AssetManager::Get(replacement), nullptr);
+    EXPECT_NE(AssetManager::Load<MaterialAsset>(playPath), play);
+}
+
+/// @brief 編集側の予約取消後に Play が同期読み込みした画像を再要求しても、空きスロットで上書きしない。
+TEST_F(AssetStreamingIntegrationTest, CanceledRequestAdoptsSynchronousPlayTexture)
+{
+    auto& streamer = asset::AssetStreamer::Engine();
+    const auto path = TexturePath();
+    const auto type = asset::AssetStreamTypeName<asset::TextureAsset>();
+    auto canceled = streamer.Request<asset::TextureAsset>(path);
+    ASSERT_TRUE(canceled.IsHeld());
+    canceled.Release();
+    EXPECT_FALSE(streamer.IsTrackedRaw(type, path));
+
+    streamer.BeginTransientSession();
+    renderer::ResourceHandle<renderer::TextureTag> gpu;
+    {
+        asset::PlayAssetLoadScope scope;
+        const auto loaded = asset::AssetManager::Load<asset::TextureAsset>(path);
+        const auto* image = asset::AssetManager::Get(loaded);
+        ASSERT_NE(image, nullptr);
+        gpu = image->gpuHandle;
+        auto draw = streamer.Request<asset::TextureAsset>(path);
+        EXPECT_EQ(draw.Handle(), loaded);
+        EXPECT_EQ(streamer.TryGet(draw.Handle()), image);
+    }
+    asset::PlayAssetLoadScope::ReleasePlayAssets();
+    streamer.EndTransientSession();
+    EXPECT_FALSE(streamer.IsTrackedRaw(type, path));
+    EXPECT_EQ(m_resources.Get(gpu), nullptr);
+}
+
+/// @brief Play で読み込んだ画像は CPU と GPU の双方を返し、別途取得した利用権の寿命を守る。
+TEST_F(AssetStreamingIntegrationTest, StopReleasesSyncTextureButKeepsStreamConsumer)
+{
+    using asset::AssetManager;
+    using asset::PlayAssetLoadScope;
+    using asset::TextureAsset;
+    const auto path = TexturePath();
+    asset::AssetHandle<TextureAsset> texture;
+    renderer::ResourceHandle<renderer::TextureTag> gpu;
+    {
+        PlayAssetLoadScope scope;
+        texture = AssetManager::Load<TextureAsset>(path);
+        const auto* image = AssetManager::Get(texture);
+        ASSERT_NE(image, nullptr);
+        gpu = image->gpuHandle;
+        ASSERT_NE(m_resources.Get(gpu), nullptr);
+    }
+    PlayAssetLoadScope::ReleasePlayAssets();
+    EXPECT_EQ(AssetManager::Get(texture), nullptr);
+    EXPECT_EQ(m_resources.Get(gpu), nullptr);
+
+    auto& streamer = asset::AssetStreamer::Engine();
+    auto lease = streamer.Request<TextureAsset>(path);
+    ASSERT_TRUE(lease.IsHeld());
+    {
+        PlayAssetLoadScope scope;
+        EXPECT_EQ(AssetManager::Load<TextureAsset>(path), lease.Handle());
+    }
+    PlayAssetLoadScope::ReleasePlayAssets();
+    ASSERT_NE(streamer.TryGet(lease.Handle()), nullptr);
+    const auto heldGpu = streamer.TryGet(lease.Handle())->gpuHandle;
+    ASSERT_NE(m_resources.Get(heldGpu), nullptr);
+    lease.Release();
+    EXPECT_TRUE(streamer.EvictUnusedRaw(asset::AssetStreamTypeName<TextureAsset>(), path));
+    EXPECT_EQ(m_resources.Get(heldGpu), nullptr);
+}
+
+/// @brief 元画像を編集側が使っていても、Play で初めて作った緑反転版は停止時に返す。
+TEST_F(AssetStreamingIntegrationTest, StopReleasesOnlyPlayTextureVariant)
+{
+    const auto path = TexturePath();
+    ASSERT_TRUE(util::file_io::WriteText(path + ".meta", "[texture]\nflip_green = true\n"));
+    auto& textures = m_resources.Textures();
+    const auto original = textures.LoadUnpinned(path);
+    ASSERT_NE(m_resources.Get(original), nullptr);
+    renderer::ResourceHandle<renderer::TextureTag> flipped;
+    {
+        asset::PlayAssetLoadScope scope;
+        const auto handle = asset::AssetManager::Load<asset::TextureAsset>(path);
+        const auto* image = asset::AssetManager::Get(handle);
+        ASSERT_NE(image, nullptr);
+        ASSERT_TRUE(image->settings.flipGreen);
+        flipped = image->gpuHandle;
+        ASSERT_NE(flipped, original);
+        ASSERT_NE(m_resources.Get(flipped), nullptr);
+    }
+
+    asset::PlayAssetLoadScope::ReleasePlayAssets();
+    EXPECT_EQ(m_resources.Get(flipped), nullptr);
+    EXPECT_FALSE(textures.FindCached(path, true).IsValid());
+    EXPECT_EQ(textures.FindCached(path), original);
+    EXPECT_NE(m_resources.Get(original), nullptr);
+}
+
 /// @brief Relative absolute GUID and dot paths share material and unload.
 TEST_F(AssetStreamingIntegrationTest, RelativeAbsoluteGuidAndDotPathsShareMaterialAndUnload)
 {
@@ -833,6 +970,113 @@ TEST_F(AssetStreamingIntegrationTest, RelativeAbsoluteGuidAndDotPathsShareMateri
     EXPECT_FLOAT_EQ(viaAbsolute->Authoring().params.at("roughness")[0], 0.75f);
     asset::AssetManager::Unload<asset::MaterialAsset>("guid:" + guid);
     EXPECT_EQ(asset::AssetManager::Get<asset::MaterialAsset>(relative), nullptr);
+}
+
+/// @brief 起動時は今回描く未公開の画像だけを待ち、先読みと前の画面の参照は待たない。
+TEST_F(AssetStreamingIntegrationTest, StartupWaitsOnlyForDrawnUnpublishedTextures)
+{
+    const auto path = TexturePath();
+    std::string error;
+    ASSERT_TRUE(asset::texturecache::BakeDistributionTexture(path, error)) << error;
+    auto& resolver = asset::StreamedTextureResolver::Engine();
+    auto& streamer = asset::AssetStreamer::Engine();
+    auto request = streamer.Request<asset::TextureAsset>(path);
+    ASSERT_TRUE(request.IsHeld());
+    EXPECT_EQ(resolver.PendingTextureCountThisFrame(), 0u);
+
+    const auto white = m_resources.Textures().GetWhite();
+    EXPECT_EQ(resolver.ResolveGpu(m_resources, path), white);
+    EXPECT_EQ(resolver.ResolveGpu(m_resources, path), white);
+    EXPECT_EQ(resolver.PendingTextureCountThisFrame(), 1u);
+
+    resolver.EndFrame();
+    EXPECT_EQ(resolver.PendingTextureCountThisFrame(), 0u);
+    EXPECT_EQ(resolver.ResolveGpu(m_resources, path), white);
+    EXPECT_EQ(resolver.PendingTextureCountThisFrame(), 1u);
+
+    ASSERT_TRUE(streamer.CompleteNow(request.Handle()));
+    EXPECT_NE(resolver.ResolveGpu(m_resources, path), white);
+    EXPECT_EQ(resolver.PendingTextureCountThisFrame(), 0u);
+}
+
+/// @brief Play 中に初めて表示した画像だけを Stop で返し、猶予を超えた編集側の画像も再利用できる。
+TEST_F(MaterialPathScratchTest, TransientSessionRestoresEditTexturesWithoutWaitingForCacheExpiry)
+{
+    auto& resolver = asset::StreamedTextureResolver::Engine();
+    auto& streamer = asset::AssetStreamer::Engine();
+    streamer.Configure({});
+    const auto editPath = MakeTexture("edit.tga");
+    const auto playPath = MakeTexture("play.tga");
+    const auto edit = resolver.ResolveGpu(m_resources, editPath);
+    ASSERT_NE(edit, m_resources.Textures().GetWhite());
+
+    resolver.BeginTransientSession();
+    resolver.EndFrame();
+    resolver.EndFrame();
+    const auto play = resolver.ResolveGpu(m_resources, playPath);
+    ASSERT_NE(play, m_resources.Textures().GetWhite());
+    ASSERT_NE(m_resources.Get(play), nullptr);
+    resolver.EndTransientSession();
+
+    EXPECT_EQ(m_resources.Get(play), nullptr);
+    EXPECT_EQ(resolver.HeldCount(), 1u);
+    EXPECT_NE(m_resources.Get(edit), nullptr);
+    EXPECT_EQ(resolver.ResolveGpu(m_resources, editPath), edit);
+}
+
+/// @brief 画像とその .meta が同じ GPU 実体を指す場合、最初の退役で別名だけ、最後の退役で GPU も返す。
+TEST_F(AssetStreamingIntegrationTest, TextureAliasRetiresBeforeTheLastGpuConsumer)
+{
+    auto& streamer = asset::AssetStreamer::Engine();
+    const auto type = asset::AssetStreamTypeName<asset::TextureAsset>();
+    const auto path = TexturePath();
+    const auto sidecar = path + ".meta";
+    auto original = streamer.Request<asset::TextureAsset>(path);
+    ASSERT_TRUE(streamer.CompleteNow(original.Handle()));
+    auto alias = streamer.Request<asset::TextureAsset>(sidecar);
+    ASSERT_TRUE(streamer.CompleteNow(alias.Handle()));
+    ASSERT_NE(alias.Handle(), original.Handle());
+    const auto* image = streamer.TryGet(original.Handle());
+    const auto* viaSidecar = streamer.TryGet(alias.Handle());
+    ASSERT_NE(image, nullptr);
+    ASSERT_NE(viaSidecar, nullptr);
+    const auto gpu = image->gpuHandle;
+    ASSERT_EQ(viaSidecar->gpuHandle, gpu);
+    ASSERT_NE(m_resources.Get(gpu), nullptr);
+
+    alias.Release();
+    EXPECT_TRUE(streamer.EvictUnusedRaw(type, sidecar));
+    EXPECT_FALSE(streamer.IsTrackedRaw(type, sidecar));
+    EXPECT_EQ(m_resources.Textures().FindCached(path), gpu);
+    EXPECT_NE(m_resources.Get(gpu), nullptr);
+
+    original.Release();
+    EXPECT_TRUE(streamer.EvictUnusedRaw(type, path));
+    EXPECT_FALSE(m_resources.Textures().FindCached(path).IsValid());
+    EXPECT_EQ(m_resources.Get(gpu), nullptr);
+}
+
+/// @brief 外部で同じパスの画像を作り直した後、古い CPU スロットの退役で新しい GPU 実体を消さない。
+TEST_F(AssetStreamingIntegrationTest, TextureRetirementPreservesReplacedPathGeneration)
+{
+    auto& streamer = asset::AssetStreamer::Engine();
+    auto& textures = m_resources.Textures();
+    const auto path = TexturePath();
+    auto request = streamer.Request<asset::TextureAsset>(path);
+    ASSERT_TRUE(streamer.CompleteNow(request.Handle()));
+    const auto* image = streamer.TryGet(request.Handle());
+    ASSERT_NE(image, nullptr);
+    const auto oldGpu = image->gpuHandle;
+    ASSERT_NE(m_resources.Get(oldGpu), nullptr);
+    ASSERT_EQ(textures.Evict(path), 1u);
+    const auto replacement = textures.LoadUnpinned(path);
+    ASSERT_NE(replacement, oldGpu);
+    ASSERT_NE(m_resources.Get(replacement), nullptr);
+
+    request.Release();
+    EXPECT_TRUE(streamer.EvictUnusedRaw(asset::AssetStreamTypeName<asset::TextureAsset>(), path));
+    EXPECT_EQ(textures.FindCached(path), replacement);
+    EXPECT_NE(m_resources.Get(replacement), nullptr);
 }
 
 /// @brief Checks consumer lease prevents eviction and reloads after unused frames.

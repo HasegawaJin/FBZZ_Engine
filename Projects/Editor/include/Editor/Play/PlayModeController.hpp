@@ -14,6 +14,7 @@ namespace fbzz::scene {
 class Scene;
 class ProjectRuntime;
 struct DebugViewSettings;
+struct UISystemContext;
 }
 namespace fbzz::renderer {
 class ResourceManager;
@@ -149,6 +150,8 @@ public:
     bool HasPendingRestore() const { return m_restorePending; }
     scene::Scene* PlayScene() const { return m_playScene.get(); }
     scene::ProjectRuntime* PlayRuntime() const { return m_playRuntime.get(); }
+    /// @brief Play の Scene View 専用の描画資源。編集時と別プロセスでの実行時は nullptr。
+    scene::UISystemContext* PlaySceneUI() const { return m_playSceneUI.get(); }
     scene::Scene* ParkedEditScene() const { return m_editScene; }
     uint64_t ParkedGeneration() const { return m_parkedGeneration; }
     const std::string& Diagnostic() const { return m_diagnostic; }
@@ -176,6 +179,10 @@ public:
     void DiscardAdoptionDraft(uint64_t id);
 private:
     EditorContext& Ctx() { return *m_host.ctx; }
+    /// @brief Play の同期取得・ストリーミング・描画資源を追跡し始める。
+    void BeginPlayResources();
+    /// @brief クローンの破棄後、実行前から存在した資源を残して追加分を返す。
+    void EndPlayResources();
     /// @brief 編集側のシーンを返す。
     scene::Scene* EditScene();
     /// @brief Game View 最大化レイアウトへ入る。
@@ -194,6 +201,7 @@ private:
     void LaunchStandalone(bool allowPhysicalInput);
 
     PlayModeHost m_host; ///< Editor との協調相手。Bind で結ぶ。
+    bool m_trackingPlayResources = false; ///< このコントローラーが実行用資源の寿命を管理している間だけ true。
     bool m_allowsPhysicalInput = true; ///< 現在の Play セッションの実機入力を許可するか。
     bool m_inputPolicyApplied = false; ///< Play 用入力ポリシーを適用し、停止時に復元する必要があるか。
     bool m_previousPhysicalInputAllowed = true; ///< Play 開始直前の実機入力ポリシー。終了時に戻す。
@@ -214,6 +222,7 @@ private:
     scene::Scene* m_editScene = nullptr; ///< Play 中に退避している編集側のシーン。借用で、所有は Editor 側。
     std::unique_ptr<scene::Scene> m_playScene; ///< Play 用に複製したシーン。Play 終了で破棄する。
     std::unique_ptr<scene::ProjectRuntime> m_playRuntime; ///< Play 用シーンを動かすランタイム。
+    std::unique_ptr<scene::UISystemContext> m_playSceneUI; ///< 実行中だけ使う Scene View の頂点プールとフォント。
     std::unique_ptr<UndoStack> m_temporaryUndo; ///< Play 用シーンの編集を記録する一時的な Undo 履歴。
     bool m_temporarySettingsChanged = false; ///< Play 中に一時的な設定が変更されたなら true。
     std::function<void()> m_clearTemporarySettings; ///< 一時的な設定を元へ戻す関数。

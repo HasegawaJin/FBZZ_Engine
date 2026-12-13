@@ -45,6 +45,7 @@ StreamedTextureResolver::Entry* StreamedTextureResolver::Acquire(std::string_vie
             return nullptr;
         }
         it = m_entries.emplace(std::move(key), Entry{ std::move(lease) }).first;
+        it->second.transient = m_transientSession;
     }
     it->second.lastUsedFrame = m_frame;
     return &it->second;
@@ -157,6 +158,33 @@ renderer::ResourceHandle<renderer::TextureTag> StreamedTextureResolver::ResolveG
     return handle;
 }
 
+std::size_t StreamedTextureResolver::PendingTextureCountThisFrame() const
+{
+    const auto& streamer = AssetStreamer::Engine();
+    std::size_t pending = 0;
+    for (const auto& item : m_entries) {
+        const Entry& entry = item.second;
+        // 前の画面で使った画像と、公開済みの画像のミップ更新は起動を止めない。
+        if (entry.lastUsedFrame != m_frame || streamer.TryGet(entry.lease.Handle())) {
+            continue;
+        }
+
+        // 失敗やキャンセルには待てば届く実体がない。通常の代替表示に任せる。
+        switch (streamer.GetStatus(entry.lease.Handle()).state) {
+        case AssetLoadState::Queued:
+        case AssetLoadState::Decoding:
+        case AssetLoadState::WaitingDependencies:
+        case AssetLoadState::UploadQueued:
+        case AssetLoadState::Uploading:
+            ++pending;
+            break;
+        default:
+            break;
+        }
+    }
+    return pending;
+}
+
 void StreamedTextureResolver::EndFrame()
 {
     AssetStreamer& streamer = AssetStreamer::Engine();
@@ -180,6 +208,10 @@ void StreamedTextureResolver::EndFrame()
                 entry.appliedQuality = quality;
             }
         }
+        else if (m_transientSession && !entry.transient) {
+            // 一時シーンを表示したフレームは、裏にある編集シーンの未使用期間に数えない。
+            ++entry.lastUsedFrame;
+        }
         entry.maxScreenPixels = 0.0f;
         entry.screenSizeKnown = true;
     }
@@ -198,8 +230,27 @@ void StreamedTextureResolver::EndFrame()
     }
 }
 
+void StreamedTextureResolver::BeginTransientSession()
+{
+    AssetStreamer::Engine().BeginTransientSession();
+    m_transientSession = true;
+}
+
+void StreamedTextureResolver::EndTransientSession()
+{
+    if (!m_transientSession) {
+        return;
+    }
+
+    // 描画用の最終利用権がここで返る。編集時から使っている同じ画像はそのまま残す。
+    m_transientSession = false;
+    std::erase_if(m_entries, [](const auto& item) { return item.second.transient; });
+    AssetStreamer::Engine().EndTransientSession();
+}
+
 void StreamedTextureResolver::Reset()
 {
+    m_transientSession = false;
     m_entries.clear();
 }
 

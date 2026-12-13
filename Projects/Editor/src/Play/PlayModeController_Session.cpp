@@ -13,7 +13,11 @@
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Editor/Script/Managed/ManagedScriptEditor.hpp>
 #include <Editor/UI/Widgets/Toast.hpp>
+#include <Engine/Asset/AssetManager.hpp>
+#include <Engine/Asset/PlayAssetLoadScope.hpp>
 #include <Engine/Asset/RenderSettings/RenderPipelineAsset.hpp>
+#include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
+#include <Engine/Rendering/UI/UISystem.hpp>
 #include <Engine/Audio/AudioManager.hpp>
 #include <Engine/Application.hpp>
 #include <Engine/Core/Platform/Cursor.hpp>
@@ -24,13 +28,47 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/ScriptValidation.hpp>
 #include <Engine/Scene/Systems/Lighting/DirectionalShadowBakeSystem.hpp>
+#include <Graphics/Features/Geometry/MaterialPipelineCache.hpp>
+#include <Graphics/Features/Geometry/TransientDrawBuffers.hpp>
 #include <Graphics/Frame/View/RenderSettings.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/PathUtil.hpp>
 #include <utility>
 
 namespace fbzz::editor {
+
+void PlayModeController::BeginPlayResources()
+{
+    // 前のフレームで描画スレッドが追加した分も、編集側の貸出本数に含める。
+    m_host.renderer->WaitForCpuFrame();
+    m_host.renderer->ExecuteResourceOperation([this] {
+        renderer::BeginTransientDrawBuffers(*m_host.resources);
+        renderer::BeginTransientMaterialPipelines(*m_host.resources);
+        m_host.resources->Shaders().BeginTransientScene();
+    });
+    asset::StreamedTextureResolver::Engine().BeginTransientSession();
+    m_trackingPlayResources = true;
+}
+
+void PlayModeController::EndPlayResources()
+{
+    if (!m_trackingPlayResources) {
+        return;
+    }
+    m_trackingPlayResources = false;
+    m_host.renderer->ExecuteResourceOperation([this] {
+        renderer::EndTransientDrawBuffers(*m_host.resources);
+        renderer::EndTransientMaterialPipelines(*m_host.resources);
+        m_host.resources->Shaders().EndTransientScene();
+    });
+    // OnDestroy までに取得した同期固定を先に外し、利用中の資産をストリーマーに判定させる。
+    asset::PlayAssetLoadScope::ReleasePlayAssets();
+    asset::StreamedTextureResolver::Engine().EndTransientSession();
+    // 次の実行で同じアドレスが別モデルに再利用されても、前の骨アニメーションの計算結果を引かない。
+    asset::AssetManager::BumpAssetGeneration();
+}
 
 void PlayModeController::StartSession(const SessionStartOptions& options)
 {
@@ -97,8 +135,14 @@ void PlayModeController::StartSession(const SessionStartOptions& options)
     core::Cursor::SetPhysicalInputAllowed(allowPhysicalInput);
     Ctx().requests.Cancel<request::FocusGameViewport>();
     Ctx().requests.Cancel<request::CaptureGameCursor>();
-    Play(*EditScene(), Ctx().currentScenePath, m_host.resources);
+    // 複製時の同期ロードと非同期要求も追跡する。検証で起動を中止した場合はここで返す。
+    BeginPlayResources();
+    {
+        const asset::PlayAssetLoadScope playAssets;
+        Play(*EditScene(), Ctx().currentScenePath, m_host.resources);
+    }
     if (!IsPlaying()) {
+        EndPlayResources();
         core::Cursor::SetPhysicalInputAllowed(m_previousPhysicalInputAllowed);
         m_inputPolicyApplied = false;
         Toast::Error(Diagnostic());
@@ -115,8 +159,11 @@ void PlayModeController::StartSession(const SessionStartOptions& options)
     RestoreEntitySelection(Ctx(), std::move(restored));
     // Editor 専用の表示状態をクローン側へ戻す。元の作成中のオブジェクトには触れない。
     m_host.removeEditorHiding();
+    const asset::PlayAssetLoadScope runtimeAssets;
     auto& runtime = ActiveRuntime();
     runtime.ApplySettings(Ctx().projectSettings);
+    m_playSceneUI = std::make_unique<scene::UISystemContext>();
+    runtime.ApplyAdditionalUIContext(Ctx().projectSettings, *m_playSceneUI);
     runtime.GetSceneManager().SetAudioManager(core::Application::Get().GetAudioManager());
     runtime.RegisterScenes(util::path_util::FromUtf8(Ctx().projectRoot), *m_host.resources);
     core::Cursor::ClearRequests();
