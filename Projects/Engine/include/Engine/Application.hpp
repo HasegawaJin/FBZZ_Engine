@@ -30,6 +30,9 @@ class ResourceManager;
 namespace fbzz::core {
 
 class IModule;
+namespace splash_detail {
+class TextureWait;
+}
 
 class Application {
 public:
@@ -109,6 +112,14 @@ private:
     [[nodiscard]] bool BeginInputFrame(IModule* module);
     /// @brief 正常に実行したフレームの計測とメモリ追跡を締める。
     void EndFrame();
+    /// @brief 起動画面が残っている間、描いたフレームの表示結果を見て主ウィンドウへの引き渡しを進める。
+    /// @param[in,out] textureWait 最初の画面で使う画像の待ち状態。起動中の全フレームで同じものを渡す。
+    /// @note 描画スレッドの完了を待つので、起動画面が残っているフレームだけで呼ぶ。
+    void HandOffStartup(splash_detail::TextureWait& textureWait);
+    /// @brief 最初の画面に必要な画像がそろったかを更新し、待ち始めと待ち終わりを起動画面とログへ知らせる。
+    /// @param[in,out] textureWait 前のフレームまでの待ち状態。このフレームの未公開の画像数で更新する。
+    /// @note エディターではゲームの画像を待たないので、何もしない。
+    void UpdateStartupTextureWait(splash_detail::TextureWait& textureWait);
 
     bool m_isRunning = true; ///< メインループを続けるか。false でループを抜ける。
     uint64_t m_resourceOwner = 0; ///< GPU リソースの所有者 ID。終了時に一括解放する単位。

@@ -29,6 +29,7 @@
 #include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Editor/EditorApp.hpp>
+#include <Editor/UI/Localization.hpp>
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -414,14 +415,14 @@ int Run()
         editor::EditorApp editorApp;
         const int startupFailure = batch ? 2 : 1;
         if (!editorApp.Init(renderer, imguiRenderer, resources, app.GetWindow(), args.enableViewports)) {
-            startup.Fail(L"エディターの初期化に失敗しました。");
+            startup.Fail(StringUtils::ToWide(LOCT("Failed to initialize the editor.")));
             return startupFailure;
         }
         startup.Report(L"Opening project", 0.50f);
         if (!editorApp.GetProjectSession().Open(StringUtils::PathToUtf8(project.root),
                                    StringUtils::PathToUtf8(project.settingsFile),
                                    StringUtils::PathToUtf8(project.sceneFile))) {
-            startup.Fail(L"プロジェクトを開けませんでした。\n" + project.root.wstring());
+            startup.Fail(StringUtils::ToWide(LOCT("Could not open the project.")) + L"\n" + project.root.wstring());
             return startupFailure;
         }
         if (!args.batchScenario.empty()) {

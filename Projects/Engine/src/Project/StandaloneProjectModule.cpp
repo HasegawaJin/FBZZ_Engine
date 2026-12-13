@@ -130,7 +130,7 @@ StandaloneProjectModule::StandaloneProjectModule(renderer::IRenderer& renderer,
 
 bool StandaloneProjectModule::OnInit()
 {
-    m_startedSuccessfully = false;
+    m_startup.BeginInit();
     auto& startup = core::Application::Get().GetWindow().Startup();
     startup.Report(L"Starting C# runtime", 0.42f);
 
@@ -140,7 +140,7 @@ bool StandaloneProjectModule::OnInit()
     if (!InitializeManagedGame(m_projectRoot, util::dir_util::GetExecutableDirectory() / L"Managed",
         FBZZ_CMAKE_CONFIG, m_managedLoaded, diagnostic)) {
         FBZZ_LOG_ERROR("Standalone C# startup failed: %s", diagnostic.c_str());
-        startup.Fail(L"C# の初期化に失敗しました。\n" + util::StringUtils::ToWide(diagnostic));
+        startup.Fail(L"C# initialization failed.\n" + util::StringUtils::ToWide(diagnostic));
         return false;
     }
     m_runtime.ApplySettings(m_settings);
@@ -174,8 +174,9 @@ bool StandaloneProjectModule::OnInit()
     core::Cursor::ClearClipRegion();
     (void)core::Cursor::AcquireGameInput();
     // 実際のファイル読み込みは最初の Update で行う。配布版もそこで成否を確認する。
+    // 確認の前に起動画面を閉じた場合は、初期化を終えているので失敗にしない。
     startup.Report(L"Loading " + m_startSceneFile.filename().wstring(), 0.72f);
-    m_waitingForStartScene = true;
+    m_startup.FinishInit();
     return true;
 }
 
@@ -194,13 +195,13 @@ void StandaloneProjectModule::OnUpdate(float dt)
     const auto& window = core::Application::Get().GetWindow();
     m_runtime.UpdateScriptViewport(window.GetWidth(), window.GetHeight());
     m_runtime.Update(dt, m_settings, true);
-    if (m_waitingForStartScene) {
-        m_waitingForStartScene = false;
-        m_startedSuccessfully = m_runtime.GetActiveScene() != nullptr;
-        if (!m_startedSuccessfully) {
+    if (m_startup.WaitingForStartScene()) {
+        const bool loaded = m_runtime.GetActiveScene() != nullptr;
+        m_startup.ResolveStartScene(loaded);
+        if (!loaded) {
             FBZZ_LOG_ERROR("Standalone could not load its selected scene.");
             core::Application::Get().GetWindow().Startup().Fail(
-                L"開始シーンを読み込めませんでした。\n" + m_startSceneFile.wstring());
+                L"Could not load the start scene.\n" + m_startSceneFile.wstring());
             core::Application::Get().Quit();
             return;
         }

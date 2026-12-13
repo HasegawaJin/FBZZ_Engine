@@ -19,6 +19,8 @@
 #include <Engine/Rendering/RenderSystem.hpp>
 #include <Core/Util/DirectoryUtil.hpp>
 #include <Core/Util/PathUtil.hpp>
+#include <Core/Util/StringUtils.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Graphics/RHI/UI/IImGuiRenderer.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
@@ -137,7 +139,8 @@ void StandaloneApp::OnUpdate(float dt)
     auto& startup = app.GetWindow().Startup();
     if (startup.Pending()) {
         if (!m_runtime.GetActiveScene()) {
-            startup.Fail(L"開始シーンを読み込めませんでした。\n" + m_project.sceneFile.wstring());
+            const std::wstring reason = util::StringUtils::ToWide(LOCT("Could not load the start scene."));
+            startup.Fail(reason + L"\n" + m_project.sceneFile.wstring());
             app.Quit();
             return;
         }

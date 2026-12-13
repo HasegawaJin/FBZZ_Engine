@@ -7,6 +7,7 @@
 #include <Engine/Core/Platform/StartupSplash.hpp>
 #include "Core/Platform/SplashTransition.hpp"
 #include <Engine/Project/SplashHandoff.hpp>
+#include <Engine/Project/StandaloneProjectModule.hpp>
 #include "Core/Platform/SplashPainter.hpp"
 #include <fstream>
 
@@ -132,5 +133,74 @@ TEST_F(StartupSplashTest, EditorPlaySkipsMinimumAndDisabledSplashHasNoPreview)
     settings.enabled = false;
     EXPECT_FALSE(core::StartupSplash::Preview(settings, {}, L"Disabled"));
 }
+
+/// @brief 読み込み表示のバーは、進捗の割合だけを前景色で塗り、残りを溝の色で残す。
+TEST_F(StartupSplashTest, BarIndicatorFillsOnlyReachedPartOfTrack)
+{
+    core::SplashSettings settings;
+    settings.indicator = core::SplashIndicator::BAR;
+
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    ASSERT_TRUE(SUCCEEDED(com) || com == RPC_E_CHANGED_MODE);
+    HDC dc = CreateCompatibleDC(nullptr);
+    HBITMAP surface = CreateBitmap(320, 180, 1, 32, nullptr);
+    const HGDIOBJ previous = SelectObject(dc, surface);
+    {
+        // 320x180 のゲーム用レイアウトでは、バーは x = 106..214、y = 162..163 に置かれる。
+        // 経過 0 秒では流れる光が到達済みの区間に入らないので、塗りの境目だけを見られる。
+        core::SplashPainter painter(settings, {}, false, L"Test");
+        painter.Paint(dc, 320, 180, L"", 0.5f, 0.0f);
+        EXPECT_EQ(GetPixel(dc, 110, 162), RGB(237, 242, 251));
+        EXPECT_EQ(GetPixel(dc, 158, 163), RGB(237, 242, 251));
+        EXPECT_EQ(GetPixel(dc, 170, 162), RGB(43, 55, 74));
+        EXPECT_EQ(GetPixel(dc, 210, 163), RGB(43, 55, 74));
+        EXPECT_EQ(GetPixel(dc, 100, 162), RGB(11, 14, 19));
+        EXPECT_EQ(GetPixel(dc, 160, 165), RGB(11, 14, 19));
+    }
+    SelectObject(dc, previous);
+    DeleteObject(surface);
+    DeleteDC(dc);
+    if (SUCCEEDED(com)) {
+        CoUninitialize();
+    }
+}
+
+/// @brief 開始シーンを確かめる前に起動画面を閉じても、起動の失敗にしない。
+TEST_F(StartupSplashTest, ClosingBeforeStartSceneCheckIsNotStartupFailure)
+{
+    // OnInit の途中で終わった (C# の初期化の失敗など) 場合は失敗。
+    scene::StandaloneStartupState initFailed;
+    initFailed.BeginInit();
+    EXPECT_FALSE(initFailed.Succeeded());
+    EXPECT_FALSE(initFailed.WaitingForStartScene());
+
+    // OnInit を終え、最初の Update の前に閉じられた場合は失敗ではない。
+    scene::StandaloneStartupState closedEarly;
+    closedEarly.BeginInit();
+    closedEarly.FinishInit();
+    EXPECT_TRUE(closedEarly.WaitingForStartScene());
+    EXPECT_TRUE(closedEarly.Succeeded());
+
+    // 最初の Update で開始シーンを読み込めなかった場合は失敗。確認は 1 度だけ行う。
+    scene::StandaloneStartupState missingScene;
+    missingScene.BeginInit();
+    missingScene.FinishInit();
+    missingScene.ResolveStartScene(false);
+    EXPECT_FALSE(missingScene.WaitingForStartScene());
+    EXPECT_FALSE(missingScene.Succeeded());
+
+    // 開始シーンを読み込めた場合は成功。
+    scene::StandaloneStartupState started;
+    started.BeginInit();
+    started.FinishInit();
+    started.ResolveStartScene(true);
+    EXPECT_FALSE(started.WaitingForStartScene());
+    EXPECT_TRUE(started.Succeeded());
+
+    // 起動し直すときは、前回の結果を持ち越さない。
+    started.BeginInit();
+    EXPECT_FALSE(started.Succeeded());
+}
+
 } // namespace
 } // namespace fbzz::tests

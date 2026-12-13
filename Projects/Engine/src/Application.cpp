@@ -72,16 +72,16 @@ renderer::RendererBackend SelectRendererBackend(renderer::RendererBackend fallba
     return fallback;
 }
 
-/// @brief ウィンドウタイトルに付ける描画バックエンドの識別サフィックス。
+/// @brief 利用者に見せる描画バックエンドの名前。ウィンドウタイトルと起動画面で共有する。
 /// @note  バックエンドが 1 つになった後も残すのは、実行中のバイナリがどの API で
 /// @note 動いているかをスクリーンショットだけで判別できるようにするため。
-const wchar_t* BackendTitleTag(renderer::RendererBackend backend)
+std::wstring BackendDisplayName(renderer::RendererBackend backend)
 {
     switch (backend) {
     case renderer::RendererBackend::DX12:
-        return L" [DirectX 12]";
+        return L"DirectX 12";
     }
-    return L" [Unknown Renderer]";
+    return L"Unknown Renderer";
 }
 
 } // namespace
@@ -152,7 +152,8 @@ bool Application::Init(const Window::Config& windowConfig,
     const renderer::RendererBackend backend = SelectRendererBackend(preferredBackend);
     FBZZ_LOG_INFO("Application::Init: render backend = %s", renderer::ToString(backend));
     Window::Config windowConfigTagged = windowConfig;
-    windowConfigTagged.title += BackendTitleTag(backend);
+    const std::wstring backendName = BackendDisplayName(backend);
+    windowConfigTagged.title += L" [" + backendName + L"]";
 
     m_window = std::make_unique<Window>();
     if (!m_window->Initialize(windowConfigTagged)) {
@@ -175,14 +176,15 @@ bool Application::Init(const Window::Config& windowConfig,
     // バックエンド具象の選択と生成は RendererFactory に集約してある。
     // 合成ルートである Application は RendererBackend を指定するだけで具象を直接知らない。
     FBZZ_LOG_INFO("Application::Init: creating the renderer");
-    m_window->Startup().Report(L"Initializing DirectX 12", 0.13f);
+    // 起動画面にも、実際に生成するバックエンドの名前を出す (--renderer=dx11 は DX12 へ倒した後の名前になる)。
+    m_window->Startup().Report(L"Initializing " + backendName, 0.13f);
     auto rendererBundle = renderer::CreateRenderer(
         backend,
         m_window->GetHandle(), m_window->GetWidth(), m_window->GetHeight());
     if (!rendererBundle.renderer || !rendererBundle.imguiRenderer) {
         FBZZ_LOG_ERROR("Application::Init: failed to create the renderer (backend=%s) - aborting startup",
                        renderer::ToString(backend));
-        m_window->Startup().Fail(L"DirectX 12 の初期化に失敗しました。");
+        m_window->Startup().Fail(L"Failed to initialize " + backendName + L".");
         return false;
     }
     FBZZ_LOG_INFO("Application::Init: renderer created");
@@ -396,7 +398,7 @@ bool Application::Run(IModule& module) {
     Time::Tick();
 
     if (!module.OnInit()) {
-        startup.Fail(L"起動時の初期化に失敗しました。ログを確認してください。");
+        startup.Fail(L"Startup initialization failed. Check the log for details.");
         module.OnShutdown();
         return false;
     }
@@ -447,44 +449,7 @@ bool Application::Run(IModule& module) {
 
         EndFrame();
         if (startup.Pending() && m_isRunning) {
-            // 描画スレッドへ積んだだけでは引き渡さない。通常動作中にこの同期は行わない。
-            m_renderer->WaitForCpuFrame();
-            const auto status = m_renderer->GetPresentStatus();
-            if (!IsEditorHosted()) {
-                // Pump が実体を公開した後、実際にその画像で描画したフレームから引き渡す。
-                const auto pending = asset::StreamedTextureResolver::Engine().PendingTextureCountThisFrame();
-                const bool wasWaiting = textureWait.Waiting();
-                const bool waiting = textureWait.Update(pending, splash_detail::TextureWait::Clock::now());
-                if (waiting && !wasWaiting) {
-                    startup.Report(L"Preparing textures", 0.96f);
-                    FBZZ_LOG_INFO("Startup: waiting for %zu visible texture references.", pending);
-                }
-                if (wasWaiting && !waiting) {
-                    if (textureWait.Stalled()) {
-                        FBZZ_LOG_WARN("Startup: texture streaming stalled with %zu references pending.", pending);
-                    } else {
-                        FBZZ_LOG_INFO("Startup: all visible texture requests settled (pending=0).");
-                    }
-                }
-            }
-            switch (splash_detail::DecideHandoff(status, textureWait.Waiting())) {
-            case splash_detail::Handoff::FADE:
-                startup.Reveal(true);
-                Cursor::SetWindowActive(GetForegroundWindow() == m_window->GetHandle());
-                if (!IsEditorHosted() && !startup.Cancelled() && Cursor::GetState().windowActive) {
-                    (void)Cursor::AcquireGameInput();
-                }
-                break;
-            case splash_detail::Handoff::REVEAL_BEHIND:
-                startup.Reveal(false);
-                break;
-            case splash_detail::Handoff::FAIL:
-                startup.Fail(L"最初の画面を表示できませんでした。描画ログを確認してください。");
-                Quit();
-                break;
-            case splash_detail::Handoff::WAIT:
-                break;
-            }
+            HandOffStartup(textureWait);
         }
     }
 
@@ -492,6 +457,62 @@ bool Application::Run(IModule& module) {
     m_renderer->WaitForCpuFrame();
     module.OnShutdown();
     return !startup.Failed();
+}
+
+void Application::UpdateStartupTextureWait(splash_detail::TextureWait& textureWait)
+{
+    // Pump が実体を公開した後、実際にその画像で描画したフレームから引き渡す。
+    // エディターは自分の画面を描くだけなので、ゲームの画像を待たない。
+    if (IsEditorHosted()) {
+        return;
+    }
+    auto& startup = m_window->Startup();
+    const auto pending = asset::StreamedTextureResolver::Engine().PendingTextureCountThisFrame();
+    const bool wasWaiting = textureWait.Waiting();
+    const bool waiting = textureWait.Update(pending, splash_detail::TextureWait::Clock::now());
+
+    // 待ち始めと待ち終わりの 1 回ずつだけ、起動画面とログへ知らせる。
+    if (waiting && !wasWaiting) {
+        startup.Report(L"Preparing textures", 0.96f);
+        FBZZ_LOG_INFO("Startup: waiting for %zu visible texture references.", pending);
+    }
+    if (!wasWaiting || waiting) {
+        return;
+    }
+    if (textureWait.Stalled()) {
+        FBZZ_LOG_WARN("Startup: texture streaming stalled with %zu references pending.", pending);
+    } else {
+        FBZZ_LOG_INFO("Startup: all visible texture requests settled (pending=0).");
+    }
+}
+
+void Application::HandOffStartup(splash_detail::TextureWait& textureWait)
+{
+    auto& startup = m_window->Startup();
+    // 描画スレッドへ積んだだけでは引き渡さない。通常動作中にこの同期は行わない。
+    m_renderer->WaitForCpuFrame();
+    const auto status = m_renderer->GetPresentStatus();
+    UpdateStartupTextureWait(textureWait);
+
+    // 表示の結果と画像の待ち状態から、起動画面を閉じるか・窓だけ先に出すか・失敗とするかを決める。
+    switch (splash_detail::DecideHandoff(status, textureWait.Waiting())) {
+    case splash_detail::Handoff::FADE:
+        startup.Reveal(true);
+        Cursor::SetWindowActive(GetForegroundWindow() == m_window->GetHandle());
+        if (!IsEditorHosted() && !startup.Cancelled() && Cursor::GetState().windowActive) {
+            (void)Cursor::AcquireGameInput();
+        }
+        break;
+    case splash_detail::Handoff::REVEAL_BEHIND:
+        startup.Reveal(false);
+        break;
+    case splash_detail::Handoff::FAIL:
+        startup.Fail(L"Could not display the first frame. Check the rendering log for details.");
+        Quit();
+        break;
+    case splash_detail::Handoff::WAIT:
+        break;
+    }
 }
 
 void Application::Quit() {

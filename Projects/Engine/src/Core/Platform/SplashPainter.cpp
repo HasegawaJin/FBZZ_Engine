@@ -167,14 +167,27 @@ void Fill(HDC dc, RECT area, COLORREF color)
     FillRect(dc, &area, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
 }
 
-void Label(HDC dc, const std::wstring& text, RECT area, int size, int weight, COLORREF color, UINT align = DT_LEFT)
+/// @brief 1 行の文字の見た目。描く位置は Label の引数で別に渡す。
+struct TextStyle {
+    int size = 0; ///< 文字の高さ [px]。CreateFontW へ負の値で渡し、行間を除いた字面の高さとして扱う。
+    int weight = FW_NORMAL; ///< 文字の太さ。FW_NORMAL や FW_SEMIBOLD などの GDI の値。
+    COLORREF color = FOREGROUND; ///< 文字の色。
+    UINT align = DT_LEFT; ///< 枠の中での横の揃え方。DT_LEFT・DT_CENTER・DT_RIGHT のいずれか。
+};
+
+/// @brief 枠の中で縦に中央揃えした 1 行の文字を描く。収まらない分は末尾を省略記号にする。
+/// @param[in] dc 描画先。呼び出し側が所有する。
+/// @param[in] text 表示する文字列。
+/// @param[in] area 文字を収める枠 [px]。
+/// @param[in] style 文字の大きさ・太さ・色・横の揃え方。
+void Label(HDC dc, const std::wstring& text, RECT area, const TextStyle& style)
 {
-    HFONT font = CreateFontW(-size, 0, 0, 0, weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+    HFONT font = CreateFontW(-style.size, 0, 0, 0, style.weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                              OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI");
     HGDIOBJ old = SelectObject(dc, font);
     SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, color);
-    DrawTextW(dc, text.c_str(), -1, &area, align | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+    SetTextColor(dc, style.color);
+    DrawTextW(dc, text.c_str(), -1, &area, style.align | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
     SelectObject(dc, old);
     DeleteObject(font);
 }
@@ -195,7 +208,7 @@ void EngineLogo(HDC dc, int left, int top, int size, COLORREF textColor = FOREGR
     SelectObject(dc, old);
     DeleteObject(pen);
     Label(dc, L"FBZZ Engine", {left + size * 5 / 4, top, left + size * 6, top + size},
-          size * 5 / 8, FW_SEMIBOLD, textColor);
+          {size * 5 / 8, FW_SEMIBOLD, textColor});
 }
 
 /// @brief 画面右側に地形の等高線を描く。再計算は表示サイズが変わったときだけ。
@@ -221,28 +234,42 @@ void EditorBackdrop(SplashSurface& surface, const std::wstring& project)
     const int margin = w / 18;
     EngineLogo(surface.dc, margin, h / 12, h / 10);
     Label(surface.dc, util::StringUtils::ToWide(FBZZ_ENGINE_VERSION_STRING),
-          {w / 2, h / 12, w - margin, h / 12 + h / 10}, h / 25, FW_MEDIUM, FOREGROUND, DT_RIGHT);
-    Label(surface.dc, project, {margin, h / 2, w - margin, h * 7 / 10}, h / 10, FW_SEMIBOLD, FOREGROUND);
+          {w / 2, h / 12, w - margin, h / 12 + h / 10}, {h / 25, FW_MEDIUM, FOREGROUND, DT_RIGHT});
+    Label(surface.dc, project, {margin, h / 2, w - margin, h * 7 / 10}, {h / 10, FW_SEMIBOLD, FOREGROUND});
 }
 
-void Progress(HDC dc, int width, int height, const std::wstring& status, float progress, float seconds, bool editor)
+/// @brief 進捗バーの 1 回分の描画に使う値。
+struct ProgressView {
+    const std::wstring& status; ///< エディターで左に出す現在の処理名。ゲームでは描かない。
+    float progress = 0.0f; ///< バーの塗る割合 [0, 1]。
+    float seconds = 0.0f; ///< 表示開始からの経過時間 [秒]。流れる光の位置を決める。
+    bool editor = false; ///< true ならエディター用の幅・色で、処理名と百分率も描く。
+};
+
+/// @brief 画面下部に進捗バーを描く。エディターでは処理名と百分率を添える。
+/// @param[in] dc 描画先。呼び出し側が所有する。
+/// @param[in] width 描画先の幅 [px]。
+/// @param[in] height 描画先の高さ [px]。
+/// @param[in] view 処理名・進捗・経過時間・レイアウトの種類。
+void Progress(HDC dc, int width, int height, const ProgressView& view)
 {
-    const int left = editor ? width / 18 : width / 3;
+    const int left = view.editor ? width / 18 : width / 3;
     const int right = width - left;
     const int y = height - height / 10;
     const int thickness = std::max(2, height / 120);
-    const int end = left + static_cast<int>((right - left) * progress);
-    if (editor) {
-        Label(dc, status, {left, y - height / 8, right - width / 9, y}, height / 24, FW_NORMAL, RGB(177, 196, 221));
-        Label(dc, std::to_wstring(std::lround(progress * 100)) + L"%",
-              {right - width / 9, y - height / 8, right, y}, height / 24, FW_SEMIBOLD, FOREGROUND, DT_RIGHT);
+    const int end = left + static_cast<int>((right - left) * view.progress);
+    if (view.editor) {
+        Label(dc, view.status, {left, y - height / 8, right - width / 9, y},
+              {height / 24, FW_NORMAL, RGB(177, 196, 221)});
+        Label(dc, std::to_wstring(std::lround(view.progress * 100)) + L"%",
+              {right - width / 9, y - height / 8, right, y}, {height / 24, FW_SEMIBOLD, FOREGROUND, DT_RIGHT});
     }
     Fill(dc, {left, y, right, y + thickness}, RGB(43, 55, 74));
-    Fill(dc, {left, y, end, y + thickness}, editor ? ACCENT : FOREGROUND);
+    Fill(dc, {left, y, end, y + thickness}, view.editor ? ACCENT : FOREGROUND);
 
     // 長い処理でも動作中だと分かるよう、到達済みの区間だけに光を流す。
     const int span = (right - left) / 9;
-    const int x = left - span + static_cast<int>((end - left + span) * std::fmod(seconds / 1.6f, 1.0f));
+    const int x = left - span + static_cast<int>((end - left + span) * std::fmod(view.seconds / 1.6f, 1.0f));
     Fill(dc, {std::max(left, x), y, std::min(end, x + span), y + thickness}, RGB(143, 209, 255));
 }
 
@@ -305,8 +332,8 @@ struct SplashPainter::State {
             const int luma = 299 * GetRValue(color) + 587 * GetGValue(color) + 114 * GetBValue(color);
             const COLORREF textColor = !hasBackground && luma > 150000 ? RGB(19, 27, 40) : FOREGROUND;
             if (!hasLogo && !hasBackground) {
-                Label(backdrop.dc, project, {width / 10, 0, width - width / 10, height},
-                      std::lround(46 * scale), FW_SEMIBOLD, textColor, DT_CENTER);
+                const TextStyle titleStyle{static_cast<int>(std::lround(46 * scale)), FW_SEMIBOLD, textColor, DT_CENTER};
+                Label(backdrop.dc, project, {width / 10, 0, width - width / 10, height}, titleStyle);
             }
             if (settings.showEngineLogo) {
                 const int size = std::lround(28 * scale);
@@ -371,7 +398,8 @@ void SplashPainter::Paint(HDC dc, int width, int height, const std::wstring& sta
     if (state.editor || state.settings.indicator == SplashIndicator::BAR) {
         const int y = height * 3 / 4;
         BitBlt(frame.dc, 0, y, width, height - y, state.backdrop.dc, 0, y, SRCCOPY);
-        Progress(frame.dc, width, height, status, std::clamp(progress, 0.0f, 1.0f), elapsedSeconds, state.editor);
+        const ProgressView view{status, std::clamp(progress, 0.0f, 1.0f), elapsedSeconds, state.editor};
+        Progress(frame.dc, width, height, view);
     } else if (state.settings.indicator == SplashIndicator::SPINNER) {
         const int size = std::max(36, std::min(width, height) / 9);
         BitBlt(frame.dc, width - size, height - size, size, size, state.backdrop.dc,
