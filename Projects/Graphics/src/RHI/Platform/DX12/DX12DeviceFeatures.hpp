@@ -34,6 +34,9 @@ public:
     /// @brief Enhanced Barriers (レイアウト・同期範囲・アクセス範囲を明示するバリア) が使えるか。
     /// @see https://microsoft.github.io/DirectX-Specs/d3d/D3D12EnhancedBarriers.html D3D12 Enhanced Barriers
     bool SupportsEnhancedBarriers() const { return m_enhancedBarriersSupported; }
+    /// @brief 初期データのある大きな頂点・索引バッファを CPU から直接 GPU メモリーへ書けるか。
+    /// @note FBZZ_DX12_GPU_UPLOAD=0 の場合は対応機でも従来の UPLOAD を使う。
+    [[nodiscard]] bool UsesGpuUploadHeaps() const { return m_useGpuUploadHeaps; }
     /// @brief 描画グラフのバリアを Enhanced Barriers で出すか。対応していても、環境変数 FBZZ_DX12_LEGACY_BARRIERS=1 なら従来の ResourceBarrier に落とす。
     /// @note 対応している機械で、従来のバリアへの落とし先を確かめるための切り替え。
     bool UsesEnhancedBarriers() const { return m_enhancedBarriersSupported && !m_legacyBarriersForced; }
@@ -70,6 +73,7 @@ private:
     D3D12_RESOURCE_HEAP_TIER m_resourceHeapTier = D3D12_RESOURCE_HEAP_TIER_1; ///< リソースヒープの機能レベル。
     bool m_enhancedBarriersSupported = false; ///< Enhanced Barriers に対応するか。
     bool m_legacyBarriersForced = false; ///< 環境変数 FBZZ_DX12_LEGACY_BARRIERS で、対応していても従来のバリアを使うよう指定されたか。
+    bool m_useGpuUploadHeaps = false; ///< デバイスと実行設定がともに GPU_UPLOAD を許可するか。
 };
 
 } // namespace fbzz::renderer

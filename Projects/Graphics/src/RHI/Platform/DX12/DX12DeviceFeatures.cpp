@@ -74,6 +74,14 @@ void DX12DeviceFeatures::Query(ID3D12Device* device)
     // 対応している機械でも従来のバリアへの落とし先を確かめられるよう、環境変数で従来のバリアに固定できる。
     const char* const legacyBarriers = std::getenv("FBZZ_DX12_LEGACY_BARRIERS");
     m_legacyBarriersForced = legacyBarriers != nullptr && std::strcmp(legacyBarriers, "1") == 0;
+
+    // GPU_UPLOAD は任意機能。未対応・照会失敗・明示的な無効化時は通常の UPLOAD へ戻す。
+    /// @see https://microsoft.github.io/DirectX-Specs/d3d/D3D12GPUUploadHeaps.html D3D12 GPU Upload Heaps
+    D3D12_FEATURE_DATA_D3D12_OPTIONS16 uploadOptions{};
+    const char* const gpuUpload = std::getenv("FBZZ_DX12_GPU_UPLOAD");
+    const bool enabled = !gpuUpload || std::strcmp(gpuUpload, "0") != 0;
+    m_useGpuUploadHeaps = enabled && SUCCEEDED(device->CheckFeatureSupport(
+        D3D12_FEATURE_D3D12_OPTIONS16, &uploadOptions, sizeof(uploadOptions))) && uploadOptions.GPUUploadHeapSupported;
 }
 
 bool DX12DeviceFeatures::ValidateRequired() const
@@ -96,8 +104,8 @@ bool DX12DeviceFeatures::ValidateRequired() const
     // 一時資源のヒープの置き方 (Tier) と、描画グラフのバリアの出し方 (Enhanced Barriers か従来のバリアか) を残す。
     const char* const barrierMode = UsesEnhancedBarriers() ? "supported (used)"
         : (m_enhancedBarriersSupported ? "supported (legacy forced by FBZZ_DX12_LEGACY_BARRIERS)" : "unsupported (legacy ResourceBarrier)");
-    FBZZ_LOG_INFO("DX12Context: Resource Heap Tier %u / Enhanced Barriers=%s",
-                  static_cast<unsigned int>(m_resourceHeapTier), barrierMode);
+    FBZZ_LOG_INFO("DX12Context: Resource Heap Tier %u / Enhanced Barriers=%s / Mesh GPU_UPLOAD=%s",
+                  static_cast<unsigned int>(m_resourceHeapTier), barrierMode, UsesGpuUploadHeaps() ? "enabled" : "disabled");
     // このエンジンのシェーダーは SM 6.8 を前提にしているため、満たさない GPU / ドライバーでは起動を止める。
     if (m_highestShaderModel < D3D_SHADER_MODEL_6_8) {
         FBZZ_LOG_ERROR("DX12Context: this engine requires DXC / SM 6.8. "

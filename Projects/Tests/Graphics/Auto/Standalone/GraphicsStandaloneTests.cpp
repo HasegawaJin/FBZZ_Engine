@@ -27,14 +27,19 @@
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
 #include "../../../../Graphics/src/RHI/Platform/DX12/DX12Context.hpp"
+#include "../../../../Graphics/src/RHI/Platform/DX12/Commands/DX12UploadArena.hpp"
+#include "../../../../Graphics/src/RHI/Platform/DX12/Resources/DX12Buffer.hpp"
 #include "../../../../Graphics/src/RHI/Platform/DX12/Resources/DX12Texture.hpp"
 #include <objbase.h>
 #pragma comment(lib, "ole32.lib")
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <d3dcommon.h>
 #include <array>
 #include <filesystem>
@@ -66,6 +71,147 @@ protected:
     }
     HWND m_window = nullptr; ///< このテストでスワップチェーンを作成するウィンドウ。
 };
+
+/// @brief 頂点と索引の初期値は GPU_UPLOAD がない場合も DEFAULT に置き、部分更新で元のアドレスを上書きしない。
+TEST_F(DX12RecordingTest, MeshBuffersKeepInitialDataResidentUntilFirstUpdate)
+{
+    renderer::DX12Context context;
+    ASSERT_TRUE(context.Initialize(m_window, WINDOW_SIZE, WINDOW_SIZE));
+    auto* device = context.GetDevice();
+    D3D12_FEATURE_DATA_D3D12_OPTIONS16 options{};
+    const bool supported = SUCCEEDED(device->CheckFeatureSupport(
+        D3D12_FEATURE_D3D12_OPTIONS16, &options, sizeof(options))) && options.GPUUploadHeapSupported;
+    const auto* setting = std::getenv("FBZZ_DX12_GPU_UPLOAD");
+    const bool enabled = !setting || std::strcmp(setting, "0") != 0;
+    const auto expectedHeap = supported && enabled ? D3D12_HEAP_TYPE_GPU_UPLOAD : D3D12_HEAP_TYPE_DEFAULT;
+
+    // 初回提出と別スロットでの再提出はアリーナを消費しない。
+    using Buffer = renderer::DX12Buffer;
+    constexpr size_t RESIDENT_BYTES = 16 * 1024;
+    constexpr size_t ELEMENT_COUNT = RESIDENT_BYTES / sizeof(uint32_t);
+    std::vector<uint32_t> data(ELEMENT_COUNT, 1u);
+    data.back() = 2u;
+    const size_t bytes = data.size() * sizeof(uint32_t);
+    renderer::DX12UploadArena arena;
+    ASSERT_TRUE(arena.Initialize(device, 2 * bytes));
+    for (const auto kind : {Buffer::Kind::Vertex, Buffer::Kind::Index}) {
+        Buffer buffer;
+        ASSERT_TRUE(buffer.Init(&context, data.data(), bytes, sizeof(uint32_t), kind));
+        D3D12_HEAP_PROPERTIES heap{};
+        ASSERT_TRUE(SUCCEEDED(buffer.GetResource()->GetHeapProperties(&heap, nullptr)));
+        EXPECT_EQ(heap.Type, expectedHeap);
+        std::vector<uint32_t> initialCopy(ELEMENT_COUNT);
+        ASSERT_TRUE(buffer.CopyData(0, bytes, initialCopy.data()));
+        EXPECT_EQ(initialCopy, data);
+        const auto address = [&]() {
+            return kind == Buffer::Kind::Vertex ? buffer.GetVertexView(arena).BufferLocation
+                                                : buffer.GetIndexView(arena).BufferLocation;
+        };
+        const auto initial = buffer.GetResource()->GetGPUVirtualAddress();
+        arena.BeginFrame(0);
+        EXPECT_EQ(address(), initial);
+        arena.BeginFrame(1);
+        EXPECT_EQ(address(), initial);
+        EXPECT_EQ(arena.GetFrameUsage(1).usedBytes, 0u);
+        ASSERT_NE(buffer.GetBindlessSrvIndex(), renderer::INVALID_BINDLESS_INDEX);
+        EXPECT_EQ(buffer.GetSrvResource(), buffer.GetResource());
+
+        // 先頭だけの変更では末尾を保ち、IA と SRV は新しい内容を別の領域から読む。
+        constexpr uint32_t REPLACEMENT = 3;
+        buffer.Update(&REPLACEMENT, sizeof(REPLACEMENT));
+        const auto updated = address();
+        EXPECT_NE(updated, 0u);
+        EXPECT_NE(updated, initial);
+        EXPECT_EQ(updated, address());
+        ASSERT_NE(buffer.GetBindlessSrvIndex(), renderer::INVALID_BINDLESS_INDEX);
+        EXPECT_NE(buffer.GetSrvResource(), buffer.GetResource());
+        uint32_t last = 0;
+        ASSERT_TRUE(buffer.CopyData(bytes - sizeof(last), sizeof(last), &last));
+        EXPECT_EQ(last, data.back());
+        if (kind == Buffer::Kind::Index) {
+            EXPECT_FALSE(buffer.ValidateIndexRange(0, ELEMENT_COUNT, REPLACEMENT));
+            EXPECT_TRUE(buffer.ValidateIndexRange(0, ELEMENT_COUNT, REPLACEMENT + 1));
+        }
+    }
+
+    // しきい値未満と、容量だけを指定して後で埋めるバッファは従来どおり UPLOAD に置く。
+    Buffer smallBuffer;
+    ASSERT_TRUE(smallBuffer.Init(&context, data.data(), bytes - sizeof(uint32_t), sizeof(uint32_t), Buffer::Kind::Index));
+    D3D12_HEAP_PROPERTIES heap{};
+    ASSERT_TRUE(SUCCEEDED(smallBuffer.GetResource()->GetHeapProperties(&heap, nullptr)));
+    EXPECT_EQ(heap.Type, D3D12_HEAP_TYPE_UPLOAD);
+    Buffer dynamic;
+    ASSERT_TRUE(dynamic.Init(&context, nullptr, bytes, sizeof(uint32_t), Buffer::Kind::Vertex));
+    ASSERT_TRUE(SUCCEEDED(dynamic.GetResource()->GetHeapProperties(&heap, nullptr)));
+    EXPECT_EQ(heap.Type, D3D12_HEAP_TYPE_UPLOAD);
+}
+
+/// @brief 描画キューが停止中でもメッシュの作成は戻り、フレーム開始の前後に作った実体を同じ描画提出から読める。
+TEST_F(DX12RecordingTest, MeshBuffersUploadBeforeFirstGpuReadWithoutCpuWait)
+{
+    renderer::DX12Context context;
+    ASSERT_TRUE(context.Initialize(m_window, WINDOW_SIZE, WINDOW_SIZE));
+    context.GetSwapChain().SetRenderWhenOccluded(true);
+    auto* device = context.GetDevice();
+    auto& sync = context.GetFrameSync();
+    sync.Flush();
+
+    // 先行する描画を止め、初期転送ごとに GPU の完了まで待たないことを確かめる。
+    using Buffer = renderer::DX12Buffer;
+    constexpr size_t ELEMENT_COUNT = 16384;
+    constexpr size_t BYTES = ELEMENT_COUNT * sizeof(uint32_t);
+    std::vector<uint32_t> vertices(ELEMENT_COUNT);
+    for (size_t i = 0; i < vertices.size(); ++i) {
+        vertices[i] = static_cast<uint32_t>(i + 1);
+    }
+    Buffer vertex;
+    Microsoft::WRL::ComPtr<ID3D12Fence> gate;
+    ASSERT_TRUE(SUCCEEDED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&gate))));
+    ASSERT_TRUE(SUCCEEDED(sync.GetCommandQueue()->Wait(gate.Get(), 1)));
+    auto upload = std::async(std::launch::async, [&] {
+        return vertex.Init(&context, vertices.data(), BYTES, sizeof(uint32_t), Buffer::Kind::Vertex);
+    });
+    // 同期処理に退行した場合も待ちを解除してからテストを終了する。
+    const auto whileBlocked = upload.wait_for(std::chrono::seconds(5));
+    ASSERT_TRUE(SUCCEEDED(gate->Signal(1)));
+    EXPECT_EQ(whileBlocked, std::future_status::ready);
+    ASSERT_TRUE(upload.get());
+
+    // 頂点の初期値、フレーム中に作る索引の初期値と部分更新後の SRV を別々の領域に集める。
+    D3D12_HEAP_PROPERTIES heap{};
+    heap.Type = D3D12_HEAP_TYPE_READBACK;
+    auto description = vertex.GetResource()->GetDesc();
+    description.Width = 3 * BYTES;
+    description.Flags = D3D12_RESOURCE_FLAG_NONE;
+    Microsoft::WRL::ComPtr<ID3D12Resource> readback;
+    ASSERT_TRUE(SUCCEEDED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE,
+        &description, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&readback))));
+
+    ASSERT_TRUE(context.BeginFrame());
+    std::vector<uint32_t> indices(vertices.rbegin(), vertices.rend());
+    Buffer index;
+    ASSERT_TRUE(index.Init(&context, indices.data(), BYTES, sizeof(uint32_t), Buffer::Kind::Index));
+    auto* commands = sync.GetCommandList();
+    commands->CopyBufferRegion(readback.Get(), 0, vertex.GetResource(), 0, BYTES);
+    commands->CopyBufferRegion(readback.Get(), BYTES, index.GetResource(), 0, BYTES);
+    constexpr uint32_t REPLACEMENT = 37;
+    index.Update(&REPLACEMENT, sizeof(REPLACEMENT));
+    ASSERT_NE(index.GetBindlessSrvIndex(), renderer::INVALID_BINDLESS_INDEX);
+    commands->CopyBufferRegion(readback.Get(), 2 * BYTES, index.GetSrvResource(), 0, BYTES);
+    ASSERT_GT(context.EndFrame(), 0u);
+    sync.Flush();
+
+    // CPU 側の保持データで成功と判定せず、GPU が見た各バイトを元の配列と照合する。
+    void* mapped = nullptr;
+    ASSERT_TRUE(SUCCEEDED(readback->Map(0, nullptr, &mapped)));
+    const auto* data = static_cast<const uint8_t*>(mapped);
+    EXPECT_EQ(std::memcmp(data, vertices.data(), BYTES), 0);
+    EXPECT_EQ(std::memcmp(data + BYTES, indices.data(), BYTES), 0);
+    indices.front() = REPLACEMENT;
+    EXPECT_EQ(std::memcmp(data + 2 * BYTES, indices.data(), BYTES), 0);
+    const D3D12_RANGE noWrite{0, 0};
+    readback->Unmap(0, &noWrite);
+}
 
 /// @brief デバイス削除を表すフェンス値で非同期テクスチャを公開しない。
 TEST_F(DX12RecordingTest, RemovedFenceDoesNotCompleteTextureUpload)

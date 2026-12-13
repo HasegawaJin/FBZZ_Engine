@@ -42,8 +42,7 @@ DX12Buffer::~DX12Buffer()
     }
 }
 
-// 頂点バッファまたはインデックスバッファを作る。CPU から書ける Upload ヒープに置き、最初のデータを書き込んでおく。
-// モデルの読み込み時や動的メッシュ (UI など) の作成時に呼ばれる。
+/// @brief 初期値のある大きなメッシュは GPU 側に置き、影や複数のビューで同じ頂点を再利用する。
 bool DX12Buffer::Init(DX12Context* context, const void* data, size_t sizeBytes, uint32_t stride, Kind kind)
 {
     if (!context || sizeBytes == 0) {
@@ -56,20 +55,47 @@ bool DX12Buffer::Init(DX12Context* context, const void* data, size_t sizeBytes, 
     m_kind = kind;
     m_dataSize = data ? sizeBytes : 0;
     m_contentVersion = 1;
-    // UPLOAD ヒープは CPU が書き込めて GPU も読める領域。頂点やインデックスは一度書いたら読むだけなので、この種類で足りる。
-    D3D12_HEAP_PROPERTIES heap = HeapProps(D3D12_HEAP_TYPE_UPLOAD);
-    // バッファはテクスチャと違い、幅 = バイト数、高さと奥行き = 1、ミップ = 1、レイアウトは行優先 (ROW_MAJOR) と決まっている。
-    D3D12_RESOURCE_DESC desc = MakeBufferResourceDesc(sizeBytes);
-    void* mapped = nullptr;
-    // CreateCommittedResource でリソースとその置き場 (ヒープ) を 1 つ作り、Map で CPU から書けるアドレスを得る。
-    // Upload ヒープは GENERIC_READ 状態で作る決まりで、Map したままにしておける。
-    if (FAILED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
-            D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&m_resource)))
-        || FAILED(m_resource->Map(0, nullptr, &mapped))) {
+
+    // 直接 Map して一度だけ書く。メッシュごとの転送コマンドやフェンス待ちは発生しない。
+    const auto desc = MakeBufferResourceDesc(sizeBytes);
+    const auto createMapped = [&](D3D12_HEAP_TYPE type) {
+        const auto heap = HeapProps(type);
+        Microsoft::WRL::ComPtr<ID3D12Resource> buffer;
+        if (FAILED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
+                D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&buffer)))) {
+            return false;
+        }
+        const D3D12_RANGE noReads{0, 0};
+        void* mapped = nullptr;
+        if (FAILED(buffer->Map(0, type == D3D12_HEAP_TYPE_GPU_UPLOAD ? &noReads : nullptr, &mapped))) {
+            return false;
+        }
+        m_mapped = static_cast<uint8_t*>(mapped);
+        m_resource = std::move(buffer);
+        return true;
+    };
+
+    // 初期値付きの大きなメッシュだけを常駐させる。直接書けない場合は DEFAULT へ初回だけ転送する。
+    constexpr size_t MIN_RESIDENT_BYTES = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT / 4;
+    if (data && sizeBytes >= MIN_RESIDENT_BYTES) {
+        const bool direct = context->GetFeatures().UsesGpuUploadHeaps() && createMapped(D3D12_HEAP_TYPE_GPU_UPLOAD);
+        if (direct || context->GetUploads().CreateDefaultMeshBuffer(data, sizeBytes, m_resource)) {
+            // 索引の検証・読み戻し・部分更新は CPU 側で行い、VRAM を読み戻さない。
+            const auto* bytes = static_cast<const uint8_t*>(data);
+            m_cpuData.assign(bytes, bytes + sizeBytes);
+            if (direct) {
+                std::memcpy(m_mapped, data, sizeBytes);
+            }
+            return true;
+        }
+    }
+
+    // 小容量・予約だけのバッファと、常駐用の確保や転送ができなかった場合は UPLOAD を使う。
+    if (!createMapped(D3D12_HEAP_TYPE_UPLOAD)) {
         FBZZ_LOG_ERROR("DX12Buffer: failed to create a %zu byte buffer", sizeBytes);
         return false;
     }
-    m_mapped = static_cast<uint8_t*>(mapped);
+
     if (data) {
         std::memcpy(m_mapped, data, sizeBytes);
     }
@@ -199,7 +225,7 @@ uint32_t DX12Buffer::GetBindlessSrvIndex() const
 bool DX12Buffer::CreateRawReadSnapshot(size_t readableBytes,
                                       Microsoft::WRL::ComPtr<ID3D12Resource>& readable) const
 {
-    if (m_cpuData.empty()) {
+    if (!m_cpuUpdated) {
         readable = m_resource;
         return true;
     }
@@ -223,11 +249,11 @@ bool DX12Buffer::CreateRawReadSnapshot(size_t readableBytes,
 // CPU から見える最新の内容を output へコピーする (テストやデバッグの読み出し用)。範囲外や GPU 専用バッファでは false。
 bool DX12Buffer::CopyData(size_t offset, size_t sizeBytes, void* output) const
 {
-    if (!m_mapped || !m_contentVersion || !output || !sizeBytes
+    const auto* source = m_cpuData.empty() ? m_mapped : m_cpuData.data();
+    if (!source || !m_contentVersion || !output || !sizeBytes
         || offset > m_dataSize || sizeBytes > m_dataSize - offset) {
         return false;
     }
-    const auto* source = m_cpuData.empty() ? m_mapped : m_cpuData.data();
     std::memcpy(output, source + offset, sizeBytes);
     return true;
 }
@@ -267,8 +293,8 @@ std::shared_ptr<prepared_skinning_detail::BufferWriteVersion> DX12Buffer::Retain
 // GPU が前フレームの描画で元データを読んでいる最中でも壊さないためで、実際の転送は PrepareForSubmit で行う。
 void DX12Buffer::Update(const void* data, size_t sizeBytes)
 {
-    // GPU 書き込み専用バッファは CPU から更新しない (m_mapped が null)。
-    if (!m_mapped) {
+    // DEFAULT に転送したメッシュは Map されていなくても CPU 側のコピーを更新できる。
+    if (!m_mapped && m_cpuData.empty()) {
         FBZZ_LOG_ERROR("DX12Buffer: a GPU-write-only buffer cannot be updated from the CPU");
         return;
     }
@@ -285,6 +311,7 @@ void DX12Buffer::Update(const void* data, size_t sizeBytes)
     }
     std::memcpy(m_cpuData.data(), data, sizeBytes);
     m_dataSize = (std::max)(m_dataSize, sizeBytes);
+    m_cpuUpdated = true;
     m_dirty = true;
     ++m_contentVersion;
 }
@@ -292,7 +319,7 @@ void DX12Buffer::Update(const void* data, size_t sizeBytes)
 // 描画コマンドの提出直前に、このバッファの GPU アドレスを返す。更新がなければ元のリソースのアドレス、更新があれば Upload Arena (毎フレーム使い回す転送用メモリ) へコピーした先のアドレス。
 D3D12_GPU_VIRTUAL_ADDRESS DX12Buffer::PrepareForSubmit(DX12UploadArena& arena)
 {
-    if (m_cpuData.empty()) {
+    if (!m_cpuUpdated) {
         return m_resource->GetGPUVirtualAddress();
     }
     if (!m_dirty && m_cachedAddress != 0 && m_cachedEpoch == arena.GetEpoch()) {

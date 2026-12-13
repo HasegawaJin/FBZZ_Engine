@@ -405,7 +405,7 @@ bool DX12UploadQueue::UploadTexture2DMipsAsync(std::span<const TextureMip> mips,
     }
 
     // 描画キューで転送した場合は、フレームの完了フェンスで完了を判断する。
-    outFenceValue = RetainDirectTextureUpload(std::move(upload));
+    outFenceValue = RetainDirectUpload(std::move(upload));
     if (outFenceValue == 0) {
         texture.Reset();
         return false;
@@ -432,12 +432,12 @@ bool DX12UploadQueue::SubmitTextureRegionUpload(Microsoft::WRL::ComPtr<ID3D12Com
     // 転送のコマンドリストを描画キューで実行する。
     ID3D12CommandList* lists[] = {list.Get()};
     m_frameSync->GetCommandQueue()->ExecuteCommandLists(1, lists);
-    const uint64_t retirementFence = RetainDirectTextureUpload({std::move(allocator), std::move(list),
+    const uint64_t retirementFence = RetainDirectUpload({std::move(allocator), std::move(list),
         std::move(upload), std::move(destination)});
     return retirementFence != 0 && (!frameOpen || m_frameSync->WaitForSynchronousQueue());
 }
 
-uint64_t DX12UploadQueue::RetainDirectTextureUpload(PendingUpload upload)
+uint64_t DX12UploadQueue::RetainDirectUpload(PendingUpload upload)
 {
     // 描画キューで投入した転送の資源 (アロケーター・コマンドリスト・アップロードバッファ) を、完了するまで保持リストへ入れる。
     // 記録中のフレームがあれば、そのフレームの末尾のフェンスを共有する。戻り値は完了を判断するフェンス値 (失敗時は 0)。
@@ -446,7 +446,7 @@ uint64_t DX12UploadQueue::RetainDirectTextureUpload(PendingUpload upload)
     uint64_t retirementFence = upload.fenceValue;
     if (!m_frameSync->IsFrameOpen()) {
         uint64_t signaledValue = 0;
-        if (!m_frameSync->SignalNextFence(signaledValue, "Signal (texture upload)")) {
+        if (!m_frameSync->SignalNextFence(signaledValue, "Signal (direct upload)")) {
             retirementFence = 0;
         }
     }
@@ -561,62 +561,93 @@ bool DX12UploadQueue::SubmitTextureUpload(
 bool DX12UploadQueue::CreateDefaultBuffer(
     const void* data, size_t sizeBytes, Microsoft::WRL::ComPtr<ID3D12Resource>& buffer)
 {
-    // データ入りの GPU 専用バッファを作る。アップロードバッファへ書いてから GPU でコピーし、完了まで待つ (起動時の少量の転送向け)。
-    // UAV (GPU が自由に読み書きする) を許可するフラグ付きで作る。
-    if (sizeBytes == 0) {
+    // コンピュート用の従来の契約を維持する。容量予約だけなら転送も待機も発生しない。
+    PendingUpload transfer;
+    if (!SubmitInitialBuffer(data, sizeBytes, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, transfer)) {
         return false;
     }
-    D3D12_RESOURCE_DESC desc = MakeBufferResourceDesc(sizeBytes);
-    // GPU が読み書きできるバッファにする。コンピュートシェーダーの入出力に使えるようにするため。
-    desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-    D3D12_HEAP_PROPERTIES defaultHeap = HeapProps(D3D12_HEAP_TYPE_DEFAULT);
-    // Buffer は COMMON で生成し、最初の CopyBufferRegion で COPY_DEST へ暗黙昇格する。
-    /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d12/using-resource-barriers-to-synchronize-resource-states-in-direct3d-12 Common state promotion
+    if (data) {
+        m_frameSync->Flush();
+    }
+    buffer = std::move(transfer.destination);
+    return true;
+}
+
+bool DX12UploadQueue::CreateDefaultMeshBuffer(
+    const void* data, size_t sizeBytes, Microsoft::WRL::ComPtr<ID3D12Resource>& buffer)
+{
+    // コンピュート側が待つ描画フェンスは記録開始時に決まる。その後の転送は同じ区間から安全に読めない。
+    if (!data || !m_frameSync || m_frameSync->IsFailed() || m_frameSync->IsComputeListOpen()
+        || !m_frameSync->HasCommandQueue() || !m_frameSync->GetFrameRetirementFence()) {
+        return false;
+    }
+
+    // 起動時の一括読み込みでも先に完了した転送領域を回収し、全メッシュ分を初回描画まで残さない。
+    if (!m_frameSync->IsFrameOpen()) {
+        CollectCompletedUploads();
+    }
+    PendingUpload transfer;
+    if (!SubmitInitialBuffer(data, sizeBytes, D3D12_RESOURCE_FLAG_NONE, transfer)) {
+        return false;
+    }
+
+    // 作成直後に呼び出し元がメッシュを捨てても転送先が生きるよう、キューにも参照を残す。
+    auto destination = transfer.destination;
+    if (RetainDirectUpload(std::move(transfer)) == 0) {
+        return false;
+    }
+    buffer = std::move(destination);
+    return true;
+}
+
+bool DX12UploadQueue::SubmitInitialBuffer(
+    const void* data, size_t sizeBytes, D3D12_RESOURCE_FLAGS flags, PendingUpload& transfer)
+{
+    if (!m_device || sizeBytes == 0) {
+        return false;
+    }
+
+    // 初回のコピーで COMMON から COPY_DEST に暗黙昇格する。
+    auto desc = MakeBufferResourceDesc(sizeBytes);
+    desc.Flags = flags;
+    const auto defaultHeap = HeapProps(D3D12_HEAP_TYPE_DEFAULT);
     if (FAILED(m_device->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &desc,
-            D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&buffer)))) {
+            D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&transfer.destination)))) {
         return false;
     }
     if (!data) {
         return true;
     }
-    D3D12_HEAP_PROPERTIES uploadHeap = HeapProps(D3D12_HEAP_TYPE_UPLOAD);
-    // アップロード用のバッファには UAV 許可は要らない。同じ設定構造体を使い回しているのでフラグだけ戻す。
+
+    // 転送元は CPU が一度だけ書き込む。転送先にだけ必要な UAV フラグは引き継がない。
+    const auto uploadHeap = HeapProps(D3D12_HEAP_TYPE_UPLOAD);
     desc.Flags = D3D12_RESOURCE_FLAG_NONE;
-    Microsoft::WRL::ComPtr<ID3D12Resource> upload;
     if (FAILED(m_device->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &desc,
-            D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&upload)))) {
+            D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&transfer.upload)))) {
         return false;
     }
+    const D3D12_RANGE noReads{0, 0};
     void* mapped = nullptr;
-    if (FAILED(upload->Map(0, nullptr, &mapped))) {
+    if (FAILED(transfer.upload->Map(0, &noReads, &mapped))) {
         return false;
     }
     std::memcpy(mapped, data, sizeBytes);
-    upload->Unmap(0, nullptr);
-    Microsoft::WRL::ComPtr<ID3D12CommandAllocator> allocator;
-    Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> list;
-    if (FAILED(m_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&allocator)))
-        || FAILED(m_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator.Get(), nullptr,
-                                              IID_PPV_ARGS(&list)))) {
+    transfer.upload->Unmap(0, nullptr);
+
+    // 描画と別の提出にする。バッファはこの提出の完了で COMMON に戻り、後続の描画で読み取りに昇格する。
+    /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d12/using-resource-barriers-to-synchronize-resource-states-in-direct3d-12 State decay to common
+    /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12commandqueue-executecommandlists ID3D12CommandQueue::ExecuteCommandLists
+    constexpr auto TYPE = D3D12_COMMAND_LIST_TYPE_DIRECT;
+    if (FAILED(m_device->CreateCommandAllocator(TYPE, IID_PPV_ARGS(&transfer.allocator)))
+        || FAILED(m_device->CreateCommandList(0, TYPE, transfer.allocator.Get(), nullptr, IID_PPV_ARGS(&transfer.list)))) {
         return false;
     }
-    // アップロードバッファから GPU 専用バッファへ、全体をコピーする命令。
-    list->CopyBufferRegion(buffer.Get(), 0, upload.Get(), 0, sizeBytes);
-    D3D12_RESOURCE_BARRIER barrier{};
-    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    barrier.Transition.pResource = buffer.Get();
-    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-    // コピー先の状態から COMMON へ戻して、他の用途 (描画・コンピュート) で使えるようにする。
-    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
-    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_COMMON;
-    list->ResourceBarrier(1, &barrier);
-    if (FAILED(list->Close())) {
+    transfer.list->CopyBufferRegion(transfer.destination.Get(), 0, transfer.upload.Get(), 0, sizeBytes);
+    if (FAILED(transfer.list->Close())) {
         return false;
     }
-    ID3D12CommandList* lists[] = {list.Get()};
+    ID3D12CommandList* lists[] = {transfer.list.Get()};
     m_frameSync->GetCommandQueue()->ExecuteCommandLists(1, lists);
-    // 転送の完了まで待つ。アップロードバッファやリストは関数を出ると破棄されるため、GPU が使い終わってからでないと解放できない。
-    m_frameSync->Flush();
     return true;
 }
 

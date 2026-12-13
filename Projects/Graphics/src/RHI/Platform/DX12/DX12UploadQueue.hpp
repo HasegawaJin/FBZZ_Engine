@@ -77,6 +77,13 @@ public:
 
     FBZZ_GRAPHICS_API bool CreateDefaultBuffer(const void* data, size_t sizeBytes,
                              Microsoft::WRL::ComPtr<ID3D12Resource>& buffer);
+    /// @brief 頂点・索引の初期値を DEFAULT へ転送する。CPU は完了を待たず、後続の描画から読める。
+    /// @param[in] data 呼び出し中だけ借用する初期データ。
+    /// @param[in] sizeBytes 初期データの大きさ [byte]。
+    /// @param[out] buffer 成功時に渡す読み取り用の実体。失敗時は変更しない。
+    /// @return 非同期コンピュートの記録中、または確保・提出に失敗した場合は false。
+    [[nodiscard]] bool CreateDefaultMeshBuffer(const void* data, size_t sizeBytes,
+        Microsoft::WRL::ComPtr<ID3D12Resource>& buffer);
     FBZZ_GRAPHICS_API bool StageBufferCopy(ID3D12Resource* destination, const void* data, size_t sizeBytes, size_t destinationOffset = 0);
     /// @brief 別リストに記録した矩形転送を描画キューへ投入する。
     /// @param[in] allocator 閉じたリストの記録メモリ。転送完了まで保持する。
@@ -90,11 +97,11 @@ public:
         Microsoft::WRL::ComPtr<ID3D12Resource> destination);
 
 private:
-    /// @note 投入済みで GPU がまだ読んでいるかもしれないテクスチャ転送 1 件。
+    /// @note 投入済みで GPU がまだ読んでいるかもしれない転送 1 件。
     struct PendingUpload {
         Microsoft::WRL::ComPtr<ID3D12CommandAllocator> allocator; ///< この提出で使ったコマンド用メモリ。
         Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> list; ///< GPU に提出したコマンド列。
-        Microsoft::WRL::ComPtr<ID3D12Resource> upload; ///< GPU が画素を読み取るステージングバッファ。
+        Microsoft::WRL::ComPtr<ID3D12Resource> upload; ///< GPU が転送元を読み取るステージングバッファ。
         Microsoft::WRL::ComPtr<ID3D12Resource> destination; ///< 転送または読み取り遷移の完了まで保持する転送先。
         uint64_t fenceValue = 0; ///< 選択したキューでこの提出を回収できる最小の値。
         bool onCopyQueue = false; ///< コピーキューに提出した場合に true。
@@ -108,7 +115,14 @@ private:
     /// @brief 投入済みの DIRECT 転送を描画フェンスで退役させる。
     /// @param[in] upload GPU が参照する転送資源の所有権。Signal が失敗しても保持する。
     /// @return 退役用フェンス値。Signal 失敗時は 0。
-    [[nodiscard]] uint64_t RetainDirectTextureUpload(PendingUpload upload);
+    [[nodiscard]] uint64_t RetainDirectUpload(PendingUpload upload);
+    /// @brief DEFAULT バッファを作り、初期値があれば独立した DIRECT リストで転送する。
+    /// @param[in] data 初期値。nullptr なら確保だけ行う。
+    /// @param[in] sizeBytes バッファの大きさ [byte]。
+    /// @param[in] flags 転送先に許可する用途。
+    /// @param[out] transfer 転送先と提出に使った資源。成功時は呼び出し側が完了まで保持する。
+    [[nodiscard]] bool SubmitInitialBuffer(const void* data, size_t sizeBytes, D3D12_RESOURCE_FLAGS flags,
+        PendingUpload& transfer);
     /// @brief 転送を記録してキューへ投入する。待機もフェンスの Signal もしない。
     /// @param[in] onCopyQueue true ならコピーキューへ (遷移は記録しない)。コピーキューが無ければ失敗する。
     bool SubmitTextureUpload(const D3D12_RESOURCE_DESC& textureDesc,

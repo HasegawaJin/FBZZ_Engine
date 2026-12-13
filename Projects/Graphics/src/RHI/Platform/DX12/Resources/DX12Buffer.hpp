@@ -37,13 +37,13 @@ public:
     size_t GetSize() const override { return m_size; }
     uint32_t GetStride() const override { return m_stride; }
     Kind GetKind() const { return m_kind; }
-    size_t GetDataSize() const { return m_mapped ? m_dataSize : m_size; }
+    size_t GetDataSize() const { return IsGpuWritable() ? m_size : m_dataSize; }
     /// @note CPU-updated indices are checked against the same snapshot consumed by GetIndexView.
     FBZZ_GRAPHICS_API bool ValidateIndexRange(uint32_t firstIndex, uint32_t indexCount, uint32_t vertexCount) const;
     FBZZ_GRAPHICS_API D3D12_VERTEX_BUFFER_VIEW GetVertexView(DX12UploadArena& arena);
     FBZZ_GRAPHICS_API D3D12_INDEX_BUFFER_VIEW GetIndexView(DX12UploadArena& arena);
 
-    /// @note InitGpuWritableVertex で作った場合のみ有効。それ以外は nullptr / 空ハンドル。
+    /// @brief 初期データを格納した実体、または GPU 書き込み用の実体を返す。CPU 更新後の内容は描画ビューから読む。
     ID3D12Resource*             GetResource() const { return m_resource.Get(); }
     bool                        IsGpuWritable() const { return m_uavCpuIndex != INVALID_BINDLESS_INDEX; }
     FBZZ_GRAPHICS_API D3D12_CPU_DESCRIPTOR_HANDLE GetUav() const;
@@ -64,11 +64,12 @@ public:
 private:
     FBZZ_GRAPHICS_API D3D12_GPU_VIRTUAL_ADDRESS PrepareForSubmit(DX12UploadArena& arena);
     FBZZ_GRAPHICS_API bool CreateRawReadSnapshot(size_t readableBytes, Microsoft::WRL::ComPtr<ID3D12Resource>& readable) const;
-    std::vector<uint8_t> m_cpuData;  ///< CPU 側の内容。GPU への転送前に保持する。
+    std::vector<uint8_t> m_cpuData;  ///< GPU_UPLOAD・DEFAULT に置いた初期値の読み取り用コピー、または CPU 更新後の最新内容。
     size_t m_dataSize = 0;  ///< m_cpuData の有効なバイト数。
     uint64_t m_cachedEpoch = 0;  ///< m_cachedAddress を配ったアップロードアリーナの世代。
     D3D12_GPU_VIRTUAL_ADDRESS m_cachedAddress = 0;  ///< 前回配られた GPU アドレス。同じ世代なら使い回す。
     bool m_dirty = false;  ///< GPU へ未転送の変更があるか。
+    bool m_cpuUpdated = false; ///< 初回の CPU 更新以降は初期データの実体と異なる領域へ描画用データを転送する。
     Microsoft::WRL::ComPtr<ID3D12Resource> m_resource;  ///< GPU 側のバッファ資源。
     uint32_t m_uavCpuIndex = INVALID_BINDLESS_INDEX;  ///< UAV の CPU 側記述子の番号。UAV が無ければ無効値。
     /// @note 下の 4 つの mutable は、添字と読み取り用スナップショットを初回参照まで確保しない遅延初期化のキャッシュ。
