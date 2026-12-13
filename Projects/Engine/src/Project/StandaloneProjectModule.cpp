@@ -3,6 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-22
 #include <Engine/Project/StandaloneProjectModule.hpp>
+#include "../Rendering/Extraction/StandaloneShaders.hpp"
+#include "../Scene/Prefab/PrefabWarmup.hpp"
 #include <Engine/Asset/RenderSettings/RenderPipelineAsset.hpp>
 
 #include <Engine/Audio/AudioManager.hpp>
@@ -17,15 +19,90 @@
 #include <Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <Core/Util/PathUtil.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <Engine/Scene/Hierarchy/SceneUtils.hpp>
 #include <Engine/Rendering/RenderSystem.hpp>
 #include <Engine/Rendering/Extension/RayTracingExtensionSet.hpp>
 #include <Physics/Collision/Filtering/Layer.hpp>
 
+#include <toml++/toml.hpp>
+#include <string_view>
 #include <utility>
 
 namespace fbzz::scene {
+
+namespace {
+
+/// @brief 描画と同じプロジェクト相対キーだけを許可する。
+bool IsProjectAssetPath(std::string_view path, std::string_view extension)
+{
+    if (!path.starts_with("Assets/") || !path.ends_with(extension)) {
+        return false;
+    }
+    return path.find_first_of(":\\") == std::string_view::npos && path.find('\0') == std::string_view::npos
+        && path.find("/../") == std::string_view::npos && path.find("/./") == std::string_view::npos
+        && path.find("//") == std::string_view::npos;
+}
+
+/// @brief 個別の読み込み失敗は起動を止めず、通常の描画時に再試行する。
+void WarmProjectShader(renderer::ResourceManager& resources, const std::string& path)
+{
+    if (!IsProjectAssetPath(path, ".hlsl")) {
+        FBZZ_LOG_WARN("Ignoring invalid shader warmup path: %s", path.c_str());
+        return;
+    }
+    if (!resources.Shaders().Load(path).IsValid()) {
+        FBZZ_LOG_WARN("Shader warmup failed, retrying on demand: %s", path.c_str());
+    }
+}
+
+/// @brief 任意の起動設定で選んだプレハブだけを先読みする。
+void WarmProjectPrefabs(renderer::ResourceManager& resources, const toml::array& prefabs)
+{
+    for (const auto& node : prefabs) {
+        const auto path = node.value_or(std::string{});
+        if (IsProjectAssetPath(path, ".prefab")) {
+            prefab_detail::WarmPrefabResources(resources, path);
+        }
+    }
+}
+
+} // namespace
+
+void PrepareStandaloneShaders(renderer::ResourceManager& resources, const std::filesystem::path& manifest)
+{
+    ReleaseStandaloneShaders(resources);
+    if (!util::file_io::Exists(manifest)) {
+        return;
+    }
+
+    FBZZ_PROFILE_SCOPE("Standalone::PrepareShaders");
+    std::string text;
+    if (!util::file_io::ReadText(manifest, text)) {
+        FBZZ_LOG_WARN("Could not read shader warmup settings: %s", util::path_util::ToUtf8(manifest).c_str());
+        return;
+    }
+    const auto parsed = toml::parse(text);
+    if (!parsed) {
+        FBZZ_LOG_WARN("Invalid shader warmup settings: %s", util::path_util::ToUtf8(manifest).c_str());
+        return;
+    }
+    if (parsed.table()["static_shader_metadata"].value_or(false)) {
+        render_extraction_detail::EnableStaticShaderMetadata(resources);
+    }
+    if (const auto* prefabs = parsed.table()["prefabs"].as_array()) {
+        WarmProjectPrefabs(resources, *prefabs);
+    }
+    const auto* shaders = parsed.table()["shaders"].as_array();
+    if (!shaders) {
+        return;
+    }
+    for (const auto& node : *shaders) {
+        WarmProjectShader(resources, node.value_or(std::string{}));
+    }
+}
 
 StandaloneProjectModule::StandaloneProjectModule(renderer::IRenderer& renderer,
                                                  renderer::ResourceManager& resources,
@@ -172,6 +249,7 @@ void StandaloneProjectModule::OnRender()
 
 void StandaloneProjectModule::OnShutdown()
 {
+    ReleaseStandaloneShaders(m_resources);
     // PhysicsProxy が破棄済み World を参照しないよう、managed runtime を止める前に scene context を解除する。
     m_runtime.Shutdown();
     if (m_managedLoaded) {

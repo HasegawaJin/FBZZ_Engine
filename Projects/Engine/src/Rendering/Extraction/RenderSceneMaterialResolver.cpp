@@ -3,8 +3,10 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-21
 #include "RenderSceneMaterialResolver.hpp"
+#include "StandaloneShaders.hpp"
 
 #include <Core/Profiler/ProfileScope.hpp>
+#include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
 #include <Graphics/RHI/Shaders/IShader.hpp>
@@ -15,6 +17,69 @@
 #include <cstdlib>
 #include <string_view>
 #include <utility>
+
+namespace fbzz::scene {
+
+namespace {
+
+/// @brief 単体実行だけが所有する判定表。GPU リソースや材質原本は保持しない。
+struct StandaloneShaderMetadata {
+    uint64_t owner = 0; ///< 対象のリソース管理先。0 は無効。
+    renderer::ResourceEpoch epoch{}; ///< GPU リソースの世代。
+    uint64_t shaderVersion = 0; ///< シェーダー再読込の版。
+    uint64_t databaseRevision = 0; ///< GUID とパスの対応表の版。
+    int assetGeneration = -1; ///< アセット差し替えの世代。
+    std::unordered_map<std::string, bool> capabilities; ///< 宣言から判定した GBuffer 互換性。
+};
+
+/// @note 単体実行の初期化・ビュー抽出・終了は同じスレッドで行う。別スレッドは通常の再照合に戻る。
+thread_local StandaloneShaderMetadata standaloneMetadata;
+
+bool ReadShaderMetadata(const std::string& path, uint64_t owner, renderer::ResourceEpoch epoch,
+    uint64_t shaderVersion, int assetGeneration)
+{
+    auto& cache = standaloneMetadata;
+    const bool reuse = owner != 0 && owner == cache.owner;
+    if (reuse) {
+        const uint64_t revision = asset::AssetDatabase::Revision();
+        if (cache.epoch != epoch || cache.shaderVersion != shaderVersion
+            || cache.assetGeneration != assetGeneration || cache.databaseRevision != revision) {
+            cache.capabilities.clear();
+            cache.epoch = epoch;
+            cache.shaderVersion = shaderVersion;
+            cache.assetGeneration = assetGeneration;
+            cache.databaseRevision = revision;
+        }
+        if (const auto found = cache.capabilities.find(path); found != cache.capabilities.end()) {
+            return found->second;
+        }
+    }
+
+    FBZZ_PROFILE_SCOPE("RenderSceneExtractor::ShaderCapabilities");
+    const bool supported = IsGBufferEquivalentShader(path);
+    constexpr size_t MAX_CACHED_SHADERS = 512;
+    if (reuse && cache.capabilities.size() < MAX_CACHED_SHADERS) {
+        cache.capabilities.emplace(path, supported);
+    }
+    return supported;
+}
+
+} // namespace
+
+void ReleaseStandaloneShaders(renderer::ResourceManager& resources)
+{
+    if (standaloneMetadata.owner == resources.GetInstanceId()) {
+        standaloneMetadata = {};
+    }
+}
+
+void render_extraction_detail::EnableStaticShaderMetadata(renderer::ResourceManager& resources)
+{
+    standaloneMetadata = {};
+    standaloneMetadata.owner = resources.GetInstanceId();
+}
+
+} // namespace fbzz::scene
 
 namespace fbzz::scene::render_extraction_detail {
 
@@ -66,9 +131,9 @@ renderer::GeometryMaterialInput RenderMaterialResolver::ExtractCapabilities(cons
         RefreshCapabilitiesEpoch();
         auto found = m_shaderCapabilities.find(material->shaderPath);
         if (found == m_shaderCapabilities.end()) {
-            FBZZ_PROFILE_SCOPE("RenderSceneExtractor::ShaderCapabilities");
-            found = m_shaderCapabilities.emplace(material->shaderPath,
-                IsGBufferEquivalentShader(material->shaderPath)).first;
+            const bool supported = ReadShaderMetadata(material->shaderPath, m_resourceOwner,
+                m_epoch, m_shaderVersion, m_assetGeneration);
+            found = m_shaderCapabilities.emplace(material->shaderPath, supported).first;
         }
         return found->second;
     }();

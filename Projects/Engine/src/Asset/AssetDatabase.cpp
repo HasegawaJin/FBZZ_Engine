@@ -41,6 +41,13 @@ AssetDatabaseState& GetAssetDatabaseState() noexcept
     return state;
 }
 
+uint64_t DirectMeshPathRevision()
+{
+    auto& state = GetAssetDatabaseState();
+    std::lock_guard lock(state.mutex);
+    return state.revision - state.unrelatedInsertions;
+}
+
 } // namespace detail
 
 namespace {
@@ -62,6 +69,11 @@ void SetMappingLocked(std::unordered_map<std::string, std::string>& index,
     const auto [entry, inserted] = index.try_emplace(key, value);
     if (inserted) {
         ++Db().revision;
+        // LibraryBakedPath はモデル原本の GUID から生成先を引く。双方向の索引のどちらに
+        // 原本が現れても無効化し、移動・削除・上書き・リセットもすべて通常の版の進行に従う。
+        if (!IsModelSourcePath(key) && !IsModelSourcePath(value)) {
+            ++Db().unrelatedInsertions;
+        }
         return;
     }
 

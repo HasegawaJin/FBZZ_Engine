@@ -3,11 +3,16 @@
 /// @author  Hasegawa Jin
 /// @date    2026-08-26
 #include <Engine/Scene/Prefab/PrefabInstantiate.hpp>
+#include "PrefabWarmup.hpp"
+#include <vector>
+#include <Engine/Asset/Material/MaterialAsset.hpp>
+#include <Engine/Scene/Geometry/MeshResolver.hpp>
 
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/References/GuidRefCodec.hpp>
 #include <Core/Logger/Logger.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Engine/Scene/Components/Animation/BoneComponent.hpp>
 #include <Engine/Scene/Components/Animation/IKSolverComponent.hpp>
@@ -47,7 +52,7 @@ struct PrefabInstantiationContext {
     std::shared_ptr<const PreparedPrefabDefinition> prepared;
     bool sceneReuseAllowed = true;
     bool scenePrepared = false;
-    std::unordered_set<uint32_t> existingEntities;
+    std::vector<uint8_t> existingEntities;
     std::unordered_set<std::string> usedNames;
     std::unordered_map<std::string, size_t> nextSuffixes;
 };
@@ -96,30 +101,42 @@ bool ReadToml(const std::string& path, toml::table& outTable)
 /// @note 展開は «読む → TOML 解析 → 木を複製する» の順で、同じファイルなら結果が変わらないため
 /// @note 取り置く。更新時刻を見るのは保存し直したら次の生成から反映させるためで、読み直すより
 /// @note 時刻の問い合わせの方が桁で安い。
-const toml::table* CachedPrefabDoc(const std::string& diskPath, uint64_t* revision = nullptr)
+const toml::table* CachedPrefabDoc(const std::string& diskPath, uint64_t* revision = nullptr,
+    uint64_t prepareOwner = 0, uint64_t requiredOwner = 0)
 {
     struct Entry {
         toml::table                    doc;
         std::filesystem::file_time_type stamp{};
         uint64_t revision = 0;
+        uint64_t warmOwner = 0; ///< この文書を起動時に準備した描画環境。0 は通常の読み込み。
     };
     static std::unordered_map<std::string, Entry> cache;
     static uint64_t nextRevision = 0;
 
+    const auto found = cache.find(diskPath);
+    if (requiredOwner && (found == cache.end() || found->second.warmOwner != requiredOwner)) {
+        return nullptr;
+    }
     std::error_code error;
     const std::filesystem::file_time_type stamp =
         std::filesystem::last_write_time(std::filesystem::path(diskPath), error);
 
-    const auto found = cache.find(diskPath);
     // 実体の削除・読込失敗を古い取り置きで隠さず、差し替えを拒否する。
     if (!error && found != cache.end() && found->second.stamp == stamp) {
+        if (prepareOwner) {
+            found->second.warmOwner = prepareOwner;
+        }
         if (revision) {
             *revision = found->second.revision;
         }
         return &found->second.doc;
     }
 
+    if (requiredOwner) {
+        return nullptr;
+    }
     Entry entry;
+    entry.warmOwner = prepareOwner;
     if (!ReadToml(diskPath, entry.doc)) {
         return nullptr;
     }
@@ -134,6 +151,44 @@ const toml::table* CachedPrefabDoc(const std::string& diskPath, uint64_t* revisi
 }
 
 } // namespace
+
+const toml::table* prefab_detail::FindWarmPrefab(const renderer::ResourceManager* resources, const std::string& diskPath)
+{
+    return resources ? CachedPrefabDoc(diskPath, nullptr, 0, resources->GetInstanceId()) : nullptr;
+}
+
+void prefab_detail::WarmPrefabResources(renderer::ResourceManager& resources, const std::string& reference)
+{
+    const auto diskPath = asset::AssetManager::ResolveAssetPath(reference);
+    const auto* document = CachedPrefabDoc(diskPath, nullptr, resources.GetInstanceId());
+    const auto* objects = document ? (*document)["gameobjects"].as_array() : nullptr;
+    if (!objects) {
+        FBZZ_LOG_WARN("Could not prepare prefab %s", reference.c_str());
+        return;
+    }
+
+    // 読み込みのコールバックが文書を更新しても走査中の参照を失わないように、先にパスを取り出す。
+    std::vector<std::pair<std::string, std::string>> dependencies;
+    dependencies.reserve(objects->size());
+    for (const auto& object : *objects) {
+        const auto* table = object.as_table();
+        if (!table) {
+            continue;
+        }
+        dependencies.emplace_back((*table)["MeshRenderer"]["mesh"].value_or(std::string{}),
+            (*table)["MaterialComponent"]["material"].value_or(std::string{}));
+    }
+
+    (void)asset::AssetDatabase::TryGetGuidFromPath(diskPath);
+    for (const auto& [mesh, material] : dependencies) {
+        if (!mesh.empty()) {
+            (void)ResolveMeshPath(mesh, resources);
+        }
+        if (!material.empty()) {
+            (void)asset::AssetManager::Load<asset::MaterialAsset>(asset::DecodeGuidRef(material));
+        }
+    }
+}
 
 PrefabInstantiationBatch::PrefabInstantiationBatch(Scene& scene)
     : m_context(std::make_unique<PrefabInstantiationContext>(scene))
@@ -441,10 +496,10 @@ struct PrefabInstantiation {
     std::shared_ptr<const PreparedPrefabDefinition> retainedDefinition; ///< 再入生成でも生かすバッチの定義。
     const toml::array* prefabObjects = nullptr; ///< 準備済み文書のオブジェクトの配列。
     std::vector<SavedPrefabIdentity> replacedIdentities; ///< 置き換える旧階層の識別子。
-    std::unordered_set<uint32_t> localExistingEntities; ///< バッチを使わないときの既存エンティティ。
+    std::vector<uint8_t> localExistingEntities; ///< バッチを使わないときの既存スロットの占有状況。
     std::unordered_set<std::string> localUsedNames; ///< バッチを使わないときの使用済みの名前。
     std::unordered_set<std::string> replacedGuids; ///< 置き換える旧階層の GUID。
-    std::unordered_set<uint32_t>* existingEntities = nullptr; ///< 使う既存エンティティの集合。
+    std::vector<uint8_t>* existingEntities = nullptr; ///< 失敗時の巻き戻しで使う占有状況。
     std::unordered_set<std::string>* usedNames = nullptr; ///< 使う使用済みの名前の集合。
     bool reuseScene = false; ///< バッチの既存の集合を使い回すか。
     PrefabRemapTables remap; ///< 旧名・旧 GUID から新名・新 GUID への対応表。
@@ -502,6 +557,7 @@ void StorePreparedDefinition(PrefabInstantiation& st, uint64_t revision)
 /// @return 文書の読み込みか階層の検査に失敗したら false。
 bool LoadPreparedDocument(PrefabInstantiation& st)
 {
+    FBZZ_PROFILE_SCOPE("Prefab::LoadDocument");
     const auto& request = st.request;
     st.diskPath = ResolvePrefabAssetPath(request.path);
 
@@ -575,6 +631,7 @@ bool CollectReplacementTarget(PrefabInstantiation& st)
 /// @brief 既存のエンティティと名前の集合を用意する。バッチなら、前の結果を使い回す。
 void PrepareSceneNames(PrefabInstantiation& st)
 {
+    FBZZ_PROFILE_SCOPE("Prefab::PrepareSceneNames");
     auto* batch = st.batch;
     st.reuseScene = batch && batch->sceneReuseAllowed && !st.retainedDefinition->hasScripts;
     st.existingEntities = st.reuseScene ? &batch->existingEntities : &st.localExistingEntities;
@@ -582,11 +639,19 @@ void PrepareSceneNames(PrefabInstantiation& st)
     if (st.reuseScene && batch->scenePrepared) {
         return;
     }
-    st.existingEntities->clear();
+    // 単体の生成で UniqueName が調べるのは、元の名前とそれに連番を付けた名前だけ。
+    // バッチの索引は次のプレハブでも使うので全名を保持する。
+    std::string prefix;
+    if (!st.reuseScene && st.prefabObjects->size() == 1) {
+        if (const auto* only = st.prefabObjects->front().as_table()) {
+            prefix = (*only)["name"].value_or(std::string{"GameObject"});
+        }
+    }
+    st.existingEntities->assign(st.scene.EntitySlotCount(), 0);
     st.usedNames->clear();
     for (auto& gameObject : st.scene.GameObjects()) {
-        st.existingEntities->insert(gameObject.GetID().index);
-        if (!st.replacedGuids.contains(gameObject.instanceId)) {
+        (*st.existingEntities)[gameObject.GetID().index] = 1;
+        if (gameObject.name.starts_with(prefix) && !st.replacedGuids.contains(gameObject.instanceId)) {
             st.usedNames->insert(gameObject.name);
         }
     }
@@ -780,7 +845,7 @@ void RollBackFailedAppend(PrefabInstantiation& st)
 {
     std::vector<EntityID> addedEntities;
     for (auto& object : st.scene.GameObjects())
-        if (!st.existingEntities->contains(object.GetID().index)) {
+        if (object.GetID().index >= st.existingEntities->size() || !(*st.existingEntities)[object.GetID().index]) {
             addedEntities.push_back(object.GetID());
         }
     st.scene.DestroyGameObjects(addedEntities);
@@ -800,6 +865,7 @@ void RollBackFailedAppend(PrefabInstantiation& st)
 /// @return 追加に失敗したら、巻き戻して false。
 bool AppendInstanceHierarchy(PrefabInstantiation& st, const std::string& text)
 {
+    FBZZ_PROFILE_SCOPE("Prefab::AppendHierarchy");
     for (const auto& identity : st.replacedIdentities) {
         if (auto* object = st.scene.GetGameObject(identity.entity)) {
             object->instanceId = util::GenerateUUID();
@@ -899,7 +965,10 @@ void ResolveInstanceReferences(PrefabInstantiation& st, Scene& prefabScene, cons
     if (st.reuseScene)
         for (const auto& [source, live] : preparedEntities) {
             (void)source;
-            st.existingEntities->insert(live.index);
+            if (live.index >= st.existingEntities->size()) {
+                st.existingEntities->resize(static_cast<size_t>(live.index) + 1);
+            }
+            (*st.existingEntities)[live.index] = 1;
         }
     CopyPreparedPrefabComponents(prefabScene, scene, preparedEntities);
 
@@ -966,6 +1035,7 @@ void FinishInstantiation(PrefabInstantiation& st)
 /// @return 生成したルートが 1 つ以上あれば true。
 bool InstantiatePrefabAssetImpl(const PrefabInstantiateRequest& request)
 {
+    FBZZ_PROFILE_SCOPE("Prefab::Instantiate");
     request.outRootEntities.clear();
     if (request.overrides && request.overrides->hasStructuralOverrides) {
         FBZZ_LOG_WARN("Prefab preserve refresh refused local hierarchy changes");
@@ -984,7 +1054,10 @@ bool InstantiatePrefabAssetImpl(const PrefabInstantiateRequest& request)
     const std::string text = stream.str();
 
     // 全コンポーネントの復元まで済ませ、旧階層は追加が成功するまで生かす。
-    auto prefabScene = SceneSerializer::LoadFromText(text, st.scene.GetResourceManager(), st.diskPath);
+    auto prefabScene = [&] {
+        FBZZ_PROFILE_SCOPE("Prefab::LoadTemporaryScene");
+        return SceneSerializer::LoadFromText(text, st.scene.GetResourceManager(), st.diskPath);
+    }();
     if (!prefabScene || prefabScene->GameObjectCount() != st.prefabObjects->size()) {
         return false;
     }

@@ -86,6 +86,11 @@ public sealed partial class ManagedScriptRuntime : IDisposable, IScriptComponent
                 foreach (ScriptFieldDescriptor field in type.Fields.Where(field => field.IsSetting))
                     _ = ManagedFieldSchema.Build(field.ValueType);
             string diagnostics = string.Join("\n", result.Diagnostics.Select((ScriptDiagnostic value) => $"{value.Code} {value.TypeName}.{value.MemberName}: {value.Message}"));
+            // 設定があるゲームの初回準備に限定し、ホットリロードとエンジン内部の候補には負担を加えない。
+            if (!internalMode && m_generations.Count == 0)
+            {
+                StartupMethods.PrepareGame(assembly);
+            }
             m_generations.Add(generation, new(context, catalog, diagnostics, internalMode));
             return new(BridgeStatus.OK);
         }

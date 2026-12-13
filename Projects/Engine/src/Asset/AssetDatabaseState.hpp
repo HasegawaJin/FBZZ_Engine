@@ -30,6 +30,7 @@ struct AssetDatabaseState {
     std::unordered_map<std::string, std::string> movedPathAliases; ///< 移動・改名前の旧パスから GUID を引く一時エイリアス。
     std::mutex  mutex; ///< 索引の全フィールドを守る排他。Init は登録中ずっと保持する。
     uint64_t    revision = 0; ///< 索引が変わるたびに進む版番号。Shutdown を跨いでも巻き戻さない。
+    uint64_t    unrelatedInsertions = 0; ///< 直接指定した .mesh の解決先に影響しない索引追加の累計。revision と同じ寿命。
     bool        initialized = false; ///< Init 済みで Shutdown 前か。
     std::string assetsRoot; ///< Init に渡された Assets ルート (末尾 '/' 付き正規化)。Shutdown では消さない。
     std::string sharedAssetsRoot; ///< 読み取り専用 Engine Assets ルート (末尾 '/' 付き正規化)。
@@ -42,5 +43,8 @@ struct AssetDatabaseState {
 /// @brief AssetDatabase の状態への唯一の入口。初回呼び出しで生成され、静的初期化順に依存しない。
 /// @return プロセス全体で共有される状態への参照。
 [[nodiscard]] AssetDatabaseState& GetAssetDatabaseState() noexcept;
+
+/// @brief 直接指定した .mesh の探索先が変わり得る索引の版。GUID 参照では通常の Revision を使う。
+[[nodiscard]] uint64_t DirectMeshPathRevision();
 
 } // namespace fbzz::asset::detail

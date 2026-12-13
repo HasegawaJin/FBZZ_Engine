@@ -26,6 +26,7 @@ static class Program
         (string Name, Action Test)[] tests =
         [
             ("PublicAndPrivateSettings", PublicAndPrivateSettings),
+            ("StartupMethodsDoNotRunUserCode", StartupMethodsDoNotRunUserCode),
             ("OverriddenLifecycleAndScope", OverriddenLifecycleAndScope),
             ("InheritedLifecycleAndConstructor", InheritedLifecycleAndConstructor),
             ("CatalogRejectsInvalidContracts", CatalogRejectsInvalidContracts),
@@ -96,6 +97,24 @@ static class Program
     internal static string FixturePath(string version) => Path.Combine(AppContext.BaseDirectory, "Fixtures", version, "Fbzz.ManagedFixtures.dll");
 
     /// @brief The host exposes public and attributed private settings with their declared metadata and preserves values after invalid writes.
+    static bool s_warmupInvoked;
+
+    static class StartupFixture
+    {
+        static StartupFixture() { s_warmupInvoked = true; }
+        internal static void Step() { s_warmupInvoked = true; }
+        internal static void Unknown<T>() { s_warmupInvoked = true; }
+    }
+
+    static void StartupMethodsDoNotRunUserCode()
+    {
+        string name = typeof(StartupFixture).FullName!;
+        string[] methods = [name + "::Step", name + "::Step", name + "::Unknown", "unrelated", "Missing::Step", "System.String::Trim"];
+        int prepared = StartupMethods.Prepare(typeof(Program).Assembly, methods);
+        Check(prepared == 1, "Warmup must prepare each matching non-generic method once.");
+        Check(!s_warmupInvoked, "Warmup invoked the initializer or the method.");
+    }
+
     static void PublicAndPrivateSettings()
     {
         using HostFixture fixture = new();

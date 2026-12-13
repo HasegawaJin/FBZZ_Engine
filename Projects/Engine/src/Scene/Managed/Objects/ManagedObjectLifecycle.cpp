@@ -3,6 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-04
 #include "ManagedObjectLifecycle.hpp"
+#include "../../Prefab/PrefabWarmup.hpp"
+#include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Prefab/PrefabInstantiate.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -20,7 +22,6 @@
 #include <cmath>
 #include <limits>
 #include <string>
-#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -165,22 +166,22 @@ struct ExistingObject {
 void SnapshotExisting(Scene& scene, std::vector<uint32_t>& generations,
     std::vector<ExistingObject>& originals)
 {
+    FBZZ_PROFILE_SCOPE("Prefab::SnapshotExisting");
     generations.resize(scene.EntitySlotCount());
     originals.reserve(scene.GameObjectCount());
-    std::unordered_map<uint32_t, int> childSiblings;
-    childSiblings.reserve(scene.GameObjectCount());
+    // 既存世代と同じスロットを使い、兄弟順の退避に子ごとの動的確保を発生させない。
+    std::vector<int> childSiblings(generations.size());
     for (GameObject& object : scene.GameObjects())
         for (int childIndex = 0; childIndex < object.GetChildCount(); ++childIndex)
             if (GameObject* child = object.GetChild(childIndex)) {
-                childSiblings.emplace(child->GetID().index, childIndex);
+                childSiblings[child->GetID().index] = childIndex;
             }
     int rootSibling = 0;
     for (GameObject& object : scene.GameObjects()) {
         const EntityID entity = object.GetID();
         generations[entity.index] = entity.generation;
         GameObject* parent = object.GetParent();
-        const auto childSibling = childSiblings.find(entity.index);
-        const int sibling = parent ? (childSibling != childSiblings.end() ? childSibling->second : 0) : rootSibling++;
+        const int sibling = parent ? childSiblings[entity.index] : rootSibling++;
         originals.push_back({entity, parent ? parent->GetID() : EntityID::INVALID, sibling, object.transform});
     }
 }
@@ -227,18 +228,9 @@ void RollbackAdded(Scene& scene, const std::vector<uint32_t>& previous,
     }
 }
 
-ManagedBridgeStatus InspectPrefab(Scene& scene, const std::string& reference, size_t* entityCount = nullptr)
+ManagedBridgeStatus InspectObjects(Scene& scene, const toml::table& document, size_t* entityCount)
 {
-    const std::string path = ResolvePrefabAssetPath(reference);
-    std::string text;
-    if (path.empty() || !util::file_io::ReadText(path, text)) {
-        return ManagedBridgeStatus::NOT_FOUND;
-    }
-    const toml::parse_result document = toml::parse(text);
-    if (!document) {
-        return ManagedBridgeStatus::INVALID_ARGUMENT;
-    }
-    const toml::array* objects = document.table()["gameobjects"].as_array();
+    const toml::array* objects = document["gameobjects"].as_array();
     if (!objects || objects->empty()) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
@@ -260,6 +252,24 @@ ManagedBridgeStatus InspectPrefab(Scene& scene, const std::string& reference, si
         *entityCount = objects->size();
     }
     return scene.CanCreateGameObjects(objects->size()) ? ManagedBridgeStatus::OK : ManagedBridgeStatus::CAPACITY_LIMIT;
+}
+
+ManagedBridgeStatus InspectPrefab(Scene& scene, const std::string& reference, size_t* entityCount = nullptr)
+{
+    FBZZ_PROFILE_SCOPE("Prefab::Inspect");
+    const std::string path = ResolvePrefabAssetPath(reference);
+    if (const auto* prepared = prefab_detail::FindWarmPrefab(scene.GetResourceManager(), path)) {
+        return InspectObjects(scene, *prepared, entityCount);
+    }
+    std::string text;
+    if (path.empty() || !util::file_io::ReadText(path, text)) {
+        return ManagedBridgeStatus::NOT_FOUND;
+    }
+    const toml::parse_result document = toml::parse(text);
+    if (!document) {
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
+    return InspectObjects(scene, document.table(), entityCount);
 }
 
 ManagedBridgeStatus ValidateTarget(Scene& scene, const GameObject& target)

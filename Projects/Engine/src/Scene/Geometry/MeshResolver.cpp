@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-08-26
 #include <Engine/Scene/Geometry/MeshResolver.hpp>
+#include "../../Asset/AssetDatabaseState.hpp"
 
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
@@ -29,25 +30,27 @@ struct MeshResolutionCache {
     uint64_t indexRevision = 0; ///< パスの解決に使ったアセット索引の版。
     int assetGeneration = -1; ///< アセットストアの世代。負値は未初期化。
     std::unordered_map<std::string, Entry> entries; ///< 参照文字列ごとの解決結果。失敗は格納しない。
-    bool Matches(const renderer::ResourceManager& resources) const
+    bool Matches(const renderer::ResourceManager& resources, uint64_t revision) const
     {
         return resourceOwner == resources.GetInstanceId() && resourceEpoch.IsCurrent(resources)
             && assetGeneration == asset::AssetManager::GetAssetGeneration()
-            && indexRevision == asset::AssetDatabase::Revision();
+            && indexRevision == revision;
     }
-    void Refresh(const renderer::ResourceManager& resources)
+    void Refresh(const renderer::ResourceManager& resources, uint64_t revision)
     {
-        if (Matches(resources)) {
+        if (Matches(resources, revision)) {
             return;
         }
         entries.clear();
         resourceOwner = resources.GetInstanceId();
         resourceEpoch = resources.Lifetime().CurrentEpoch();
         assetGeneration = asset::AssetManager::GetAssetGeneration();
-        indexRevision = asset::AssetDatabase::Revision();
+        indexRevision = revision;
     }
 };
-thread_local MeshResolutionCache s_meshResolutionCache;
+/// @note GUID の移動追従と直接パスの探索先では索引の有効期間が異なる。
+thread_local MeshResolutionCache s_guidMeshCache;
+thread_local MeshResolutionCache s_directMeshCache;
 }
 
 
@@ -162,9 +165,12 @@ renderer::Mesh* ResolveMeshPath(const std::string& path, renderer::ResourceManag
     const bool directProjectMesh = path.starts_with("Assets/") && path.ends_with(".mesh");
     const bool cacheReference = asset::AssetDatabase::IsGuidRef(path)
         || (IsDirectMeshCacheEnabled() && directProjectMesh);
-    auto& cache = s_meshResolutionCache;
+    auto& cache = directProjectMesh ? s_directMeshCache : s_guidMeshCache;
+    const auto revision = [directProjectMesh] {
+        return directProjectMesh ? asset::detail::DirectMeshPathRevision() : asset::AssetDatabase::Revision();
+    };
     if (cacheReference) {
-        cache.Refresh(resources);
+        cache.Refresh(resources, revision());
         if (auto* cached = FindCachedMesh(cache, path)) {
             return cached;
         }
@@ -184,7 +190,7 @@ renderer::Mesh* ResolveMeshPath(const std::string& path, renderer::ResourceManag
     }
     // 保持するキー数には上限を設ける。Load 中の資源コールバックで検索世代が変わる可能性がある。
     constexpr size_t MAX_CACHED_REFERENCES = 4096;
-    if (cacheReference && cache.Matches(resources) && cache.entries.size() < MAX_CACHED_REFERENCES) {
+    if (cacheReference && cache.Matches(resources, revision()) && cache.entries.size() < MAX_CACHED_REFERENCES) {
         cache.entries.insert_or_assign(path, MeshResolutionCache::Entry{handle, meshIndex});
     }
     return model->meshes[meshIndex].get();

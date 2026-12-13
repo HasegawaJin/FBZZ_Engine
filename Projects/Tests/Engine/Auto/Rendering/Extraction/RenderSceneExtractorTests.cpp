@@ -26,6 +26,8 @@
 #include "../../../../../Engine/src/Scene/Managed/Services/ManagedServiceCall.hpp"
 #include "../../../../../Engine/src/Scene/Managed/Services/ManagedServicesBridge.hpp"
 #include "../../../../../Engine/src/Rendering/Extraction/MaterialDemandTrace.hpp"
+#include "../../../../../Engine/src/Rendering/Extraction/StandaloneShaders.hpp"
+#include "../../../../../Engine/src/Scene/Managed/Objects/ManagedObjectLifecycle.hpp"
 #include <limits>
 #include <thread>
 #include <TestKit/Engine/EngineFixture.hpp>
@@ -330,6 +332,8 @@ protected:
         profiler::Profiler::EndFrame();
         return result;
     }
+
+    renderer::ResourceManager& ViewResources() { return *m_resources; }
 
     size_t ShaderCapabilitySampleCount() const
     {
@@ -1660,6 +1664,68 @@ TEST_F(RenderSceneExtractorMaterialTest, FullViewsRecheckMetadataAndSlotEditsWit
     EXPECT_EQ(first->items[0].material.capabilities.blend, renderer::BlendMode::OPAQUE_BLEND);
 }
 
+/// @brief 単体実行の固定メタデータはビューを跨いで再利用し、実行終了時に破棄する。
+TEST_F(RenderSceneExtractorMaterialTest, StandaloneReusesOnlyStableShaderMetadata)
+{
+    ASSERT_TRUE(WriteShader("Fixed.hlsl", true));
+    asset::MaterialAssetAuthoring material;
+    material.shaderPath = ShaderPath("Fixed.hlsl");
+    const auto handle = LoadMaterial("Fixed.mat", material);
+    ASSERT_TRUE(handle.IsValid());
+    AddMaterialObject(handle).RawSlotAt(0).visible = false;
+    const auto manifest = m_temp.File("RuntimeWarmup.toml");
+    ASSERT_TRUE(util::file_io::WriteText(manifest.generic_string(), "static_shader_metadata = true\n"));
+    scene::PrepareStandaloneShaders(ViewResources(), manifest);
+    struct Release {
+        renderer::ResourceManager& resources;
+        ~Release() { scene::ReleaseStandaloneShaders(resources); }
+    } release{ViewResources()};
+
+    const auto extract = [&] {
+        scene::RenderFrameGeometryCache cache;
+        profiler::Profiler::BeginFrame();
+        const auto view = ExtractView({}, cache);
+        profiler::Profiler::EndFrame();
+        EXPECT_EQ(view->items.size(), 1u);
+        return !view->items.empty() && view->items.front().material.capabilities.gbufferEquivalentShader;
+    };
+    EXPECT_TRUE(extract());
+    EXPECT_EQ(ShaderCapabilitySampleCount(), 1u);
+    EXPECT_TRUE(extract());
+    EXPECT_EQ(ShaderCapabilitySampleCount(), 0u);
+    asset::AssetManager::BumpAssetGeneration();
+    EXPECT_TRUE(extract());
+    EXPECT_EQ(ShaderCapabilitySampleCount(), 1u);
+    EXPECT_TRUE(extract());
+    EXPECT_EQ(ShaderCapabilitySampleCount(), 0u);
+    scene::ReleaseStandaloneShaders(ViewResources());
+    EXPECT_TRUE(extract());
+    EXPECT_EQ(ShaderCapabilitySampleCount(), 1u);
+}
+
+/// @brief 起動設定がないプロジェクトでは事前読み込みを行わない。
+TEST_F(RenderSceneExtractorMaterialTest, StandaloneIgnoresMissingWarmupSettings)
+{
+    testkit::ResourceTrackingRenderer device;
+    renderer::ResourceManager resources(device);
+    scene::PrepareStandaloneShaders(resources, m_temp.File("RuntimeWarmup.toml"));
+    EXPECT_EQ(device.m_shadersCreated, 0u);
+}
+
+/// @brief 起動設定に登録したシェーダーだけを準備し、重複と通常描画からは同じ実体を参照する。
+TEST_F(RenderSceneExtractorMaterialTest, StandalonePreparesOnlyProjectShadersOnce)
+{
+    testkit::ResourceTrackingRenderer device;
+    renderer::ResourceManager resources(device);
+    const auto manifest = m_temp.File("RuntimeWarmup.toml");
+    ASSERT_TRUE(util::file_io::WriteText(manifest.generic_string(),
+        "shaders = ['Assets/Shaders/Test.hlsl', 'Assets/Shaders/Test.hlsl', 'Assets/../Other.hlsl', 'Assets/Test.mat', 3]\n"));
+    scene::PrepareStandaloneShaders(resources, manifest);
+    EXPECT_EQ(device.m_shadersCreated, 1u);
+    const auto reused = resources.Shaders().Load("Assets/Shaders/Test.hlsl");
+    EXPECT_TRUE(reused.IsValid() && device.m_shadersCreated == 1u);
+}
+
 /// @brief Shares poses across views while keeping selection and materials independent.
 TEST_F(RenderSceneExtractorMaterialTest, SharesPosesAcrossViewsWhileKeepingSelectionAndMaterialsIndependent)
 {
@@ -2978,6 +3044,47 @@ TEST_F(GuidMeshResolutionTest, RepeatedGuidLoadsObserveExplicitUnloadAndCurrentM
     EXPECT_EQ(third->indexCount, 9u);
 }
 
+/// @brief 起動時に指定したプレハブのメッシュは、初回のインスタンス化より先に読み込まれる。
+TEST_F(GuidMeshResolutionTest, StandalonePreparesPrefabGeometryBeforeInstantiation)
+{
+    const auto model = MakeReference("early.ply");
+    const auto prefab = m_temp.File("first.prefab");
+    ASSERT_TRUE(util::file_io::WriteText(prefab.generic_string(),
+        "[[gameobjects]]\n[gameobjects.MeshRenderer]\nmesh = '" + model + "'\n"));
+    const auto manifest = m_temp.File("RuntimeWarmup.toml");
+    ASSERT_TRUE(util::file_io::WriteText(manifest.generic_string(), "prefabs = ['Assets/first.prefab']\n"));
+    scene::PrepareStandaloneShaders(*m_resources, manifest);
+    // 初回ロードがここまで遅れたら、差し替えた方のインデックス数になってしまう。
+    m_marker = 12;
+    WriteModel(m_temp.File("early.ply").generic_string());
+    auto* mesh = scene::ResolveMeshPath(model, *m_resources);
+    ASSERT_NE(mesh, nullptr);
+    EXPECT_EQ(mesh->indexCount, 3u);
+    scene::ReleaseStandaloneShaders(*m_resources);
+}
+
+/// @brief 先読み済みでもファイルの差し替え・削除による生成エラーを隠さない。
+TEST_F(GuidMeshResolutionTest, PreparedPrefabObservesReplacementAndRemoval)
+{
+    const auto prefab = m_temp.File("changed.prefab");
+    const auto manifest = m_temp.File("RuntimeWarmup.toml");
+    ASSERT_TRUE(util::file_io::WriteText(prefab.generic_string(), "[[gameobjects]]\nname = 'one'\n"));
+    ASSERT_TRUE(util::file_io::WriteText(manifest.generic_string(), "prefabs = ['Assets/changed.prefab']\n"));
+    scene::PrepareStandaloneShaders(*m_resources, manifest);
+    scene::Scene world;
+    world.SetResourceManager(m_resources.get());
+    scene::GameObject* object = nullptr;
+    const auto stamp = std::filesystem::last_write_time(prefab);
+    ASSERT_TRUE(util::file_io::WriteText(prefab.generic_string(), "gameobjects = []\n"));
+    std::filesystem::last_write_time(prefab, stamp + std::chrono::seconds(2));
+    using Lifecycle = scene::managed_detail::ManagedObjectLifecycle;
+    EXPECT_EQ(Lifecycle::Instantiate(world, prefab.generic_string(), object), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
+    ASSERT_TRUE(std::filesystem::remove(prefab));
+    EXPECT_EQ(Lifecycle::Instantiate(world, prefab.generic_string(), object), scene::ManagedBridgeStatus::NOT_FOUND);
+    EXPECT_EQ(object, nullptr);
+    scene::ReleaseStandaloneShaders(*m_resources);
+}
+
 /// @brief GUID を持たない配置メッシュは通常のパスで読み、毎フレームのパス解決を省く。
 TEST_F(GuidMeshResolutionTest, RepeatedDirectMeshLoadsSkipPathResolutionAndObserveUnload)
 {
@@ -2992,6 +3099,13 @@ TEST_F(GuidMeshResolutionTest, RepeatedDirectMeshLoadsSkipPathResolutionAndObser
     const auto* first = scene::ResolveMeshPath(reference, *m_resources);
     ASSERT_NE(first, nullptr);
     EXPECT_EQ(first->indexCount, 3u);
+
+    // 無関係な資産の初回登録で、配置済みの全メッシュを再解決しない。
+    const auto unrelated = m_temp.File("signal.mat").generic_string();
+    ASSERT_TRUE(util::file_io::WriteText(unrelated, "signal"));
+    const auto revision = asset::AssetDatabase::Revision();
+    ASSERT_FALSE(asset::AssetDatabase::GuidFromPath(unrelated).empty());
+    ASSERT_GT(asset::AssetDatabase::Revision(), revision);
 
     const bool wasEnabled = profiler::Profiler::IsEnabled();
     profiler::Profiler::SetEnabled(true);
