@@ -33,6 +33,56 @@ namespace fbzz::tests {
 namespace {
 class GraphicsStandaloneTest : public testkit::Fixture {};
 
+/// @brief 内容署名が確定した静止光の深度は周期を越えて使い、余白を越えたときは捨てる。
+TEST_F(GraphicsStandaloneTest, CachedShadowSignatureRetainsStableProjectionUntilCoverageChanges)
+{
+    namespace r = renderer;
+    r::RenderSettings settings;
+    settings.shadow.cascadeCount = 2;
+    const r::ShadowBounds bounds{{}, 500.0f, true};
+    const math::Vector3 direction{0.0f, -1.0f, 0.0f};
+    r::Camera camera;
+    r::ShadowCascadeCache cache;
+    const auto prepare = [&](uint64_t frame) {
+        auto shadows = r::PrepareShadows(camera, settings, bounds, direction, {150.0f, 1.0f, true});
+        return r::PrepareShadowCascadeCache(cache, shadows, camera, direction, {}, {frame, 1});
+    };
+    EXPECT_FALSE(prepare(7));
+    cache.valid = true;
+    cache.contentKey = 123u;
+    for (uint64_t frame = 8; frame < 25; ++frame) {
+        camera.m_position.x += 0.02f;
+        EXPECT_TRUE(prepare(frame)) << frame;
+    }
+    EXPECT_EQ(cache.updateFrame, 7u);
+    camera.m_position.x += 80.0f;
+    EXPECT_FALSE(prepare(25));
+}
+
+/// @brief 手前のタイル外へしか影を落とせない物体を除き、画面外の遮蔽物とブレンド域を残す。
+TEST_F(GraphicsStandaloneTest, ShadowReceiverFootprintKeepsOffscreenCastersAndFilterBorder)
+{
+    namespace r = renderer;
+    r::RenderSettings settings;
+    settings.shadow.cascadeCount = 2;
+    settings.shadow.pcssEnabled = true;
+    settings.shadow.pcssLightRadius = 5.0f;
+    const r::ShadowBounds bounds{{}, 500.0f, true};
+    r::Camera camera;
+    camera.m_position = {};
+    const auto shadows = r::PrepareShadows(camera, settings, bounds, {0, -1, 0}, {150.0f, 1.0f, true});
+    const auto& nearTile = shadows.cascades[0];
+    const auto& farTile = shadows.cascades[1];
+    const float split = nearTile.splitFar;
+    const math::Vector3 farOnly{0, 0, split * 1.5f};
+    EXPECT_TRUE(math::Frustum::FromViewProjection(nearTile.viewProjection).IntersectsSphere(farOnly, 0.1f));
+    EXPECT_FALSE(nearTile.frustum.IntersectsSphere(farOnly, 0.1f));
+    EXPECT_TRUE(farTile.frustum.IntersectsSphere(farOnly, 0.1f));
+    EXPECT_TRUE(nearTile.frustum.IntersectsSphere({0, 90, split * 0.95f}, 0.1f));
+    EXPECT_TRUE(farTile.frustum.IntersectsSphere({0, 90, split * 0.95f}, 0.1f));
+    EXPECT_TRUE(nearTile.frustum.IntersectsSphere({0, 0, split + 49.0f * nearTile.texelWorldSize}, 0.1f));
+}
+
 /// @brief Cached far shadow keeps its projection and refreshes on the eighth frame.
 TEST_F(GraphicsStandaloneTest, CachedFarShadowKeepsItsProjectionAndRefreshesOnTheEighthFrame)
 {

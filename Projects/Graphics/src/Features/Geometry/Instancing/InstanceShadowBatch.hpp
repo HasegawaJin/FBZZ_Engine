@@ -27,6 +27,7 @@ struct InstanceShadowView {
     uint32_t viewportY = 0;  ///< アトラス上の描画領域の上端 [px]。
     uint32_t viewportSize = 0;  ///< アトラス上の描画領域の一辺 [px]。
     GpuHiZ hierarchy;  ///< Hi-Z 階層。
+    std::vector<uint32_t> cachedInstances{}; ///< このタイルに復元した配置群のシーン内添字。昇順。
 };
 
 /// @note Each bit identifies a light view that may use a current-frame shadow depth hierarchy.

@@ -22,8 +22,9 @@ namespace fbzz::renderer::shadow_detail {
 /// @param[in] cacheAtlas 静的深度を持つアトラス。
 /// @param[in] cascadeCount 方向光のカスケード数。
 /// @note out.staticShadowCache.cascadeMask (ShadowPass が入力の値から決めた、このフレームに使うカスケード) が 0 なら何もしない。
-void UpdateStaticDirectionalShadowDepth(const ViewVisibility& visibility, const RenderShadowState& state, RenderPassOutputs& out, const std::vector<ShadowCaster>& casters,
-    ResourceHandle<RenderTargetTag> cacheAtlas, int cascadeCount);
+using CachedInstanceIndices = std::array<std::vector<uint32_t>, kMaxShadowCascades>;
+void UpdateStaticDirectionalShadowDepth(const ShadowViewParts& parts, RenderPassOutputs& out, const std::vector<ShadowCaster>& casters,
+    ResourceHandle<RenderTargetTag> cacheAtlas, int cascadeCount, CachedInstanceIndices& cachedInstances);
 
 /// @brief 同じライト投影・同じ静的形状が入っているタイルだけを再利用する。
 /// @param[in] visibility 可視性の束 (コマンド・資源)。

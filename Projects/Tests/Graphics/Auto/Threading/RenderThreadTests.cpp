@@ -1134,6 +1134,42 @@ protected:
     }
 };
 
+/// @brief 個別に描く影の頂点は通常の頂点入力で参照し、インスタンス用 SRV を同期取得しない。
+TEST_F(OwnedSkinningOperationTest, SmallDeformedShadowBatchDoesNotWaitForSrvLookup)
+{
+    const SkinningBatchEnvironment environment("1", "0", "1");
+    m_probe.bindless = true;
+    m_settings.geometry.gpuInstancing = true;
+    auto& common = m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>();
+    common.objectCB = m_resources->Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
+    renderer::RenderViewInputs context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u}};
+    renderer::RenderPassOutputs outputs;
+    context.skinningRequests = {Request(), Request()};
+    context.skinningMatrices = {math::Matrix4::Identity()};
+    renderer::ExecuteSkinningRequests(renderer::ViewCore{context}, outputs);
+    const auto& writes = outputs.skinningBatchReceipt.writes;
+    ASSERT_EQ(writes.size(), 2u);
+
+    renderer::DrawCall call;
+    call.shader = m_resources->Shaders().Load(renderer::SHADOW_SHADER_PATH);
+    ASSERT_TRUE(call.shader.IsValid());
+    call.vertexCount = 3;
+    const renderer::SkinnedVertex source{};
+    call.deformationSource = m_resources->Buffers().CreateVertex(&source, sizeof(source), sizeof(source));
+    const renderer::ViewVisibility visibility{context};
+    renderer::InstanceBatcher batch(visibility, outputs, call.shader, call.shader, true);
+    const auto reads = m_probe.srvReads;
+    const auto draws = m_result.submittedVertices.size();
+    for (const auto& write : writes) {
+        ASSERT_TRUE(write.recorded);
+        call.vertexBuffer = write.output;
+        batch.Add(call, renderer::PerObjectCB{});
+    }
+    batch.Flush();
+    EXPECT_EQ(m_result.submittedVertices.size(), draws + writes.size());
+    EXPECT_EQ(m_probe.srvReads, reads);
+}
+
 /// @brief Deformed readiness reuses lookup without moving completion.
 TEST_F(OwnedSkinningOperationTest, DeformedReadinessReusesLookupWithoutMovingCompletion)
 {

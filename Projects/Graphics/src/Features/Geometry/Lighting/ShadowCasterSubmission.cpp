@@ -135,16 +135,16 @@ bool BindCasterGeometry(const CommonRenderResources& common, const ShadowCaster&
     return true;
 }
 
-/// 材質に合わせた影の PSO を選ぶ。色を出さず深度だけを描ける条件 (切り抜きではない・スキンではない・LOD ディザ中ではない・CPU 描画モード) なら、深度専用の PSO を使う。
+/// 材質と LOD の遷移状態に合わせて影の PSO を選ぶ。
 void SelectCasterPipeline(const ViewVisibility& vis, const ShadowCaster& caster, bool maskedSurface, DrawCall& dc)
 {
     if (!caster.item) {
         return;
     }
     const auto& material = caster.item->material;
-    // 通常の影 PS は LOD 遷移時の画素破棄だけを行う。
-    const bool depthOnly = !maskedSurface && !caster.skinned && caster.lodDither == 0.0f
-        && vis.geometry.drawMode == GeometryDrawMode::CPU;
+    // スキニングとメッシュレットは頂点の生成だけを変える。通常の影で PS が行うのは
+    // LOD 遷移時の破棄だけなので、切り抜き・風・遷移のない描画は深度だけを書き込む。
+    const bool depthOnly = !maskedSurface && caster.lodDither == 0.0f;
     if (depthOnly) {
         dc.pipelineState = GetOrCreateOpaqueShadowPSO(vis.core.Resources(), material.doubleSided,
             material.depthBias, material.depthBiasSlope);

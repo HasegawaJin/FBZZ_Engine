@@ -205,10 +205,18 @@ DrawCall InstanceSetSubmitter::MakeBaseDraw(const SetDraw& set,const RenderInsta
     draw.indexBuffer=part.mesh.Geometry().indexBuffer;
     draw.indexCount=part.mesh.Geometry().indexCount;
     draw.vertexCount=part.mesh.Geometry().vertexCount;
-    // PSO。影と撮影は不透明で固定、他は材質から決める。
-    draw.pipelineState=pass==InstancePass::SHADOW || pass==InstancePass::CAPTURE
-        ? GetOrCreateMaterialPSO(m_resources,BlendMode::OPAQUE_BLEND,material.doubleSided,material.depthBias,material.depthBiasSlope,renderer::MaterialFillMode::SOLID)
-        : MaterialPipeline(visibility,material);
+    // 配置物は LOD を個体ごとに選び、objectParams.x は 0。切り抜きと風がない影では
+    // ピクセルシェーダーと材質の転送を省き、両面設定と深度バイアスを維持する。
+    const bool depthOnly = pass == InstancePass::SHADOW && !UsesAlphaShadow(material);
+    if (depthOnly) {
+        draw.pipelineState = GetOrCreateOpaqueShadowPSO(m_resources, material.doubleSided,
+            material.depthBias, material.depthBiasSlope);
+    } else if (pass == InstancePass::SHADOW || pass == InstancePass::CAPTURE) {
+        draw.pipelineState = GetOrCreateMaterialPSO(m_resources, BlendMode::OPAQUE_BLEND, material.doubleSided,
+            material.depthBias, material.depthBiasSlope, renderer::MaterialFillMode::SOLID);
+    } else {
+        draw.pipelineState = MaterialPipeline(visibility, material);
+    }
     draw.constantBuffers[cb::CAMERA] = m_plan.CameraBuffer(core);
     draw.constantBuffers[cb::OBJECT]=core.Owner<CommonRenderResources>().objectCB;
     draw.constantBuffers[cb::ADVANCED_GRAPHICS]=m_parts.view.advancedGraphicsCB;
@@ -217,11 +225,13 @@ DrawCall InstanceSetSubmitter::MakeBaseDraw(const SetDraw& set,const RenderInsta
     PerObjectCB identity{};
     identity.objectParams.y = set.cardWireframe;
     m_resources.Update(core.Owner<CommonRenderResources>().objectCB,&identity,sizeof(identity));
-    for (size_t i=0;i<material.textures.size();++i) {
-        draw.textures[i]=material.textures[i];
+    if (!depthOnly) {
+        for (size_t index = 0; index < material.textures.size(); ++index) {
+            draw.textures[index] = material.textures[index];
+        }
+        m_resources.Update(cache.material, material.gbufferParams.data(), material.gbufferParams.size());
+        draw.constantBuffers[cb::MATERIAL] = cache.material;
     }
-    m_resources.Update(cache.material,material.gbufferParams.data(),material.gbufferParams.size());
-    draw.constantBuffers[cb::MATERIAL]=cache.material;
     // 常駐データを読んで描くシェーダー。
     draw.shader = cache.shaders[ResidentShaderSlot(pass, material)];
     return draw;

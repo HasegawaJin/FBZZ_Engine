@@ -178,6 +178,12 @@ PreparedInstanceShadowBatch::State::Admission PreparedInstanceShadowBatch::State
     Admission result;
     for (size_t viewIndex=0;viewIndex<views.size();++viewIndex) {
         auto& light=views[viewIndex];
+        if (!light.input.cachedInstances.empty()) {
+            const auto index = static_cast<uint32_t>(&input - scene->View().instances.data());
+            if (std::binary_search(light.input.cachedInstances.begin(), light.input.cachedInstances.end(), index)) {
+                continue;
+            }
+        }
         const float shadowLodScale=ShadowLodScale(light.input,input.vegetationBudget.enabled);
         if (SourceShadowMinimumLod(source,shadowLodScale)==SHADOW_CASTER_CULLED
             || SourceVisibility(source,commonView,light.input.frustum)!=VisibilityResult::VISIBLE) {

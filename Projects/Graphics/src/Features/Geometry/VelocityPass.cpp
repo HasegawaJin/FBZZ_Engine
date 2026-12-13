@@ -237,10 +237,11 @@ void ExecuteVelocityPass(const GeometryDrawParts& parts, RenderPassOutputs& out)
 
     // スキンドでない物体を順に処理する。ワールド行列が前フレームと同じ (動いていない) 物体は、速度が 0 なので描かない。
     for (const auto& object : scope.input.Objects()) {
-        if (object.skinned || !MatchesView(core.CullingMask(), object) || !IsRenderObjectVisible(visibility, out, object)) {
+        if (object.skinned || !MatchesView(core.CullingMask(), object)) {
             continue;
         }
-        if (SameMatrix(object.world, object.previousWorld)) {
+        // 動いていない剛体は深度再投影を使うため、境界球と可視性を再計算しない。
+        if (SameMatrix(object.world, object.previousWorld) || !IsRenderObjectVisible(visibility, out, object)) {
             continue;
         }
         DrawStaticVelocityItems(scope, batcher, object);

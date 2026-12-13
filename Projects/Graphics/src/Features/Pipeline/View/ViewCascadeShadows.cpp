@@ -211,6 +211,51 @@ ShadowCascade BuildCascade(const CascadeFit& fit, const CascadeLightFrame& light
     return cascade;
 }
 
+/// @brief 受光する範囲をライトの XY 軸に投影し、影を落とす側の判定だけを絞る。
+/// 太陽に向かって延長しても XY は変わらないため、画面外の建物が落とす影も残る。
+/// Z と実際の描画行列は変更しない。投影に収まらない手前のタイルからの参照も含める。
+void FitReceiverFrustum(ShadowCascade& cascade, const Camera& camera, const ShadowSettings& shadow)
+{
+    if (IsOrthographicProjection(camera.m_projection) || cascade.viewportSize == 0) {
+        return;
+    }
+    const auto projection = camera.GetProjectionMatrix();
+    const float scaleX = std::abs(projection.m[0][0]);
+    const float scaleY = std::abs(projection.m[1][1]);
+    if (!(scaleX > 0.0f && scaleY > 0.0f)) {
+        return;
+    }
+    // Shadow.hlsli の PCSS 遮蔽物探索は光源半径の 10 倍、最終 PCF は最大 8 テクセル。
+    // 補間とテクセル丸め用にさらに 2 テクセル、画面のジッター用に投影幅の 1% を残す。
+    const float filter = shadow.pcssEnabled ? std::max(8.0f, 10.0f * std::abs(shadow.pcssLightRadius)) : 0.0f;
+    const float border = 2.0f * (std::max(filter, static_cast<float>(shadow.pcfRadius)) + 2.0f)
+        / static_cast<float>(cascade.viewportSize);
+    const auto forward = camera.GetForward();
+    const auto right = camera.GetRight();
+    const auto up = camera.GetUp();
+    auto clip = cascade.viewProjection;
+    for (int axis = 0; axis < 2; ++axis) {
+        // 正射影の行はワールド座標から直接 NDC へ変換する。深さ 0 と分割遠端の
+        // 断面の和集合を取り、カスケードの境界で両タイルが必要な範囲を残す。
+        auto& row = clip.m[axis];
+        const math::Vector3 normal{row[0], row[1], row[2]};
+        const float eye = math::Vector3::Dot(normal, camera.m_position) + row[3];
+        const float center = eye + math::Vector3::Dot(normal, forward) * cascade.splitFar;
+        const float extent = 1.01f * cascade.splitFar * (std::abs(math::Vector3::Dot(normal, right)) / scaleX
+            + std::abs(math::Vector3::Dot(normal, up)) / scaleY);
+        const float lower = std::max(-1.0f, std::min(eye, center - extent) - border);
+        const float upper = std::min(1.0f, std::max(eye, center + extent) + border);
+        if (!(upper > lower)) {
+            return;
+        }
+        row[3] -= (upper + lower) * 0.5f;
+        for (auto& value : row) {
+            value *= 2.0f / (upper - lower);
+        }
+    }
+    cascade.frustum = math::Frustum::FromViewProjection(clip);
+}
+
 /// アトラス内のタイル位置 (2x2 を左上から Z 字順に埋める) と、アトラス内の UV の矩形を決める。
 void AssignAtlasTile(ShadowCascade& cascade, int index, const ShadowAtlasLayout& layout)
 {
@@ -263,6 +308,11 @@ PreparedShadows PrepareShadows(const Camera& camera, const RenderSettings& setti
         const CascadeFit cascadeFit = FitCascade(camera, bounds, slice, light, layout.tileSize, pad);
         cascades[i] = BuildCascade(cascadeFit, light, bounds.radius, fit.bias, sliceFar);
         AssignAtlasTile(cascades[i], i, layout);
+        // キャッシュを使うタイルの描画範囲は、カメラが移動しても全域のまま保持する。
+        // 最遠タイルも従来どおり lightVP を直接参照する描画に備えて残す。
+        if (!pad && i + 1 < cascadeCount) {
+            FitReceiverFrustum(cascades[i], camera, settings.shadow);
+        }
         cascadeSliceNear = sliceFar;
     }
 
@@ -282,7 +332,7 @@ bool PrepareShadowCascadeCache(ShadowCascadeCache& cache, PreparedShadows& shado
 {
     const auto [frame, index] = slot;
     // 遠景のカスケードを前フレームの結果で使い回せるかを判定する。
-    // 条件: キーが同じ、次のフレームである、更新の周期 (遠いほど長い) に達していない、カメラとライトの向きの変化が小さい、位置のずれが余白に収まる、など。
+    // 署名を毎フレーム検証できる静止光では、周期だけを理由に投影を作り直さない。
     // 使い回せるなら、前のカスケードの内容へ差し替えて true を返し、そうでなければ今回のカスケードを新しい基準として保存する。
     constexpr float MIN_CAMERA_FORWARD_DOT = 0.966f;
     constexpr float MIN_LIGHT_DIRECTION_DOT = 0.9999905f;
@@ -298,8 +348,14 @@ bool PrepareShadowCascadeCache(ShadowCascadeCache& cache, PreparedShadows& shado
     const float radius = cache.cascade.texelWorldSize * static_cast<float>(cache.cascade.viewportSize) * 0.5f;
     // 投影の余白を一部残し、テクセル丸めとライトの微小回転でも受光範囲が端から外れないようにする。
     const float translationLimit = radius * CACHED_SHADOW_PADDING * 0.5f;
+    // 公開済みの深度で光軸と解像度が変わらない場合に限る。移動量は初回の投影から測り、
+    // 微小な移動を繰り返しても余白を使い切る前に描き直す。回転する光は従来の周期を守る。
+    const bool stable = cache.contentKey != 0 && cache.lightDirection.x == lightDirection.x
+        && cache.lightDirection.y == lightDirection.y && cache.lightDirection.z == lightDirection.z
+        && cascade.texelWorldSize > 0.0f && cascade.biasNDC != 0.0f;
+    const bool inPeriod = frame % interval != phase && frame - cache.updateFrame < interval;
     const bool reuse = cache.valid && cache.key == key && frame == cache.previousFrame + 1
-        && frame % interval != phase && frame - cache.updateFrame < interval && cache.precedingSplit == precedingSplit
+        && (stable || inPeriod) && cache.precedingSplit == precedingSplit
         && cache.cascade.splitFar == cascade.splitFar && cache.cascade.viewportSize == cascade.viewportSize
         && cache.cascade.viewportX == cascade.viewportX && cache.cascade.viewportY == cascade.viewportY
         && std::abs(cache.cascade.texelWorldSize - cascade.texelWorldSize) <= cache.cascade.texelWorldSize * 0.01f

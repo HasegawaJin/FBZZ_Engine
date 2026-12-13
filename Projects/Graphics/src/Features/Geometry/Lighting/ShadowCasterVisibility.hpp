@@ -54,10 +54,11 @@ inline uint32_t ComputeCascadeMask(const RenderLightingInput& lighting, uint32_t
             continue;
         }
         const ShadowCascade& cascade = lighting.shadowCascades[i];
-        if (!cascade.frustum.IntersectsSphere(bounds.center, bounds.radius)) {
+        // 影の解像度に満たない物体は、視錐台の各平面を調べる前に除く。
+        if (!IsShadowRelevant(cascade, bounds)) {
             continue;
         }
-        if (!IsShadowRelevant(cascade, bounds)) {
+        if (!cascade.frustum.IntersectsSphere(bounds.center, bounds.radius)) {
             continue;
         }
         mask |= (1u << i);

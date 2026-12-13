@@ -384,7 +384,8 @@ void ShadowPass::Run(PassResources&, const Inputs& in, RenderPassOutputs& out)
     }
 
     // 静的キャッシュの深度を、必要なら更新する (動かない物体の影を、キャッシュ用のアトラスへ描く)。
-    UpdateStaticDirectionalShadowDepth(view.draw.visibility, in.shadowState, out, casters, cacheAtlas, cascadeCount);
+    CachedInstanceIndices cachedInstances;
+    UpdateStaticDirectionalShadowDepth(view, out, casters, cacheAtlas, cascadeCount, cachedInstances);
 
     const int localViewCount = needPunctual ? punctualViewCount : 0;
     // 点光源・スポットライト側の静的な深度キャッシュを準備する。
@@ -393,6 +394,10 @@ void ShadowPass::Run(PassResources&, const Inputs& in, RenderPassOutputs& out)
     // ここからは、今フレーム実際に描くビューを配列へ集める。
     ShadowViewSet viewSet;
     GatherShadowViews(lighting, out, {cascadeCount, localViewCount, directionalUpdateMask, bakedCascadeIndex}, viewSet);
+    // タイルへ復元した配置物だけを、そのカスケードの通常描画から除く。
+    for (size_t index = 0; index < viewSet.directionalViewCount; ++index) {
+        viewSet.visibilityViews[index].cachedInstances = std::move(cachedInstances[viewSet.directionalIndices[index]]);
+    }
     ShadowPassRun run{view, out, viewSet, casters, directionalBatchOrder, shadowAtlas, core.Res().Target(resname::PUNCTUAL_SHADOW_MAP),
         staticDepth, staticPunctualDepth, core.PassInputs().renderInputs, resources.Lifetime().CurrentEpoch(), resources.Lifetime().FrameStamp()};
     run.Run();

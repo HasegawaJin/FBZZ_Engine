@@ -126,6 +126,8 @@ void ShadowCasterCollector::Collect(std::vector<ShadowCaster>& outCasters, bool 
         return;
     }
     // 物体 1 つを調べて、影を落とすメッシュ項目を outCasters へ足す関数 (ラムダ)。
+    // カメラと距離判定の条件は、このビューの全候補で共通。
+    const auto distanceQuery = MakeVisibilityQuery(view.draw.visibility);
     const auto collectObject = [&](const RenderObject& object) {
         // 指定した種類 (静的/スキン) と違う物体、このビューに映らない物体、影を落とさない設定の物体、色を描けない物体は対象外。
         if (object.skinned != skinned || !MatchesView(core.CullingMask(), object) || !object.castShadows || !object.colorEligible) {
@@ -135,7 +137,7 @@ void ShadowCasterCollector::Collect(std::vector<ShadowCaster>& outCasters, bool 
         const auto bounds = RenderBounds(view.draw.visibility.culling, object);
         const bool hasBounds = bounds.radius > 0.0f;
         // 描画距離の外にある物体は、影も落とさない。
-        if (hasBounds && !renderer::IsWithinDrawDistance(MakeVisibilityQuery(view.draw.visibility),
+        if (hasBounds && !renderer::IsWithinDrawDistance(distanceQuery,
             { bounds.center, bounds.radius, DrawDistance(view.draw.visibility.culling, object) })) {
             return;
         }

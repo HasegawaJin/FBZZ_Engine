@@ -184,6 +184,14 @@ bool InstancePassExecutor::IsInputRejected(const RenderInstanceInput& input) con
 {
     // このパスで描かない入力は、飛ばす。選択専用の入力は選択のパスだけで描く。不正な入力、パスの計画が受け付けない入力、除外指定の入力も飛ばす。
     const InstancePassPlan& plan = m_plan;
+    // GPU 選択が失効して CPU で再提出する場合も、復元済みの配置物は二重描画しない。
+    if (plan.shadowView && !plan.shadowView->cachedInstances.empty()) {
+        const auto& cached = plan.shadowView->cachedInstances;
+        const auto index = static_cast<uint32_t>(&input - m_scene->View().instances.data());
+        if (std::binary_search(cached.begin(), cached.end(), index)) {
+            return true;
+        }
+    }
     if (input.selectionOnly && m_pass != InstancePass::SELECTION) {
         return true;
     }

@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include "StaticShadowCache.hpp"
+#include "StaticInstanceShadow.hpp"
 #include "../Surfaces/TerrainShadowBatch.hpp"
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
@@ -252,9 +253,12 @@ ResourceHandle<TextureTag> PrepareStaticPunctualDepth(const ViewVisibility& visi
     return depth;
 }
 
-void UpdateStaticDirectionalShadowDepth(const ViewVisibility& visibility, const RenderShadowState& state, RenderPassOutputs& out, const std::vector<ShadowCaster>& casters,
-    ResourceHandle<RenderTargetTag> cacheAtlas, int cascadeCount)
+void UpdateStaticDirectionalShadowDepth(const ShadowViewParts& parts, RenderPassOutputs& out, const std::vector<ShadowCaster>& casters,
+    ResourceHandle<RenderTargetTag> cacheAtlas, int cascadeCount, CachedInstanceIndices& cachedInstances)
 {
+    const auto& visibility = parts.draw.visibility;
+    const auto& state = parts.state;
+    const auto& cascades = visibility.core.PassInputs().Lighting().shadowCascades;
     // 方向光の静的キャッシュを更新する関数。署名を作り、前回と違うカスケード (または再利用できない状態) のカスケードだけ描き直す。
     auto& renderer = visibility.core.Commands();
     auto& resources = visibility.core.Resources();
@@ -262,7 +266,12 @@ void UpdateStaticDirectionalShadowDepth(const ViewVisibility& visibility, const 
     auto& result = out.staticShadowCache;
     const uint32_t cascadeMask = result.cascadeMask;
     if (cascadeMask != 0) {
-        const auto keys = StaticShadowContentKeys(visibility, casters, cascadeMask);
+        auto keys = StaticShadowContentKeys(visibility, casters, cascadeMask);
+        for (int index = 0; index < cascadeCount; ++index) {
+            if ((cascadeMask & (1u << index)) != 0) {
+                CollectStaticPlacements(visibility, out, cascades[index], keys[index], cachedInstances[index]);
+            }
+        }
         // 描き直すカスケードのビットマスク。再利用できない状態のものと、署名が前回と違うものを入れる。
         uint32_t updates = cascadeMask & ~cache.reuseMask;
         for (int index = 0; index < cascadeCount; ++index) {
@@ -276,7 +285,8 @@ void UpdateStaticDirectionalShadowDepth(const ViewVisibility& visibility, const 
             renderer.SetRenderTarget(cacheAtlas, resources);
             for (int index = 0; index < cascadeCount; ++index) {
                 if ((updates & (1u << index)) != 0) {
-                    UpdateStaticShadowCascade(visibility, out, visibility.core.PassInputs().Lighting().shadowCascades[index], index, casters);
+                    UpdateStaticShadowCascade(visibility, out, cascades[index], index, casters);
+                    DrawStaticPlacements(parts.draw, out, cascades[index], cachedInstances[index]);
                 }
             }
         }

@@ -27,6 +27,7 @@
 #include <Graphics/RHI/Geometry/MeshletGeometry.hpp>
 #include <Graphics/Frame/View/Camera.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
+#include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/Frame/Constants/AdvancedGraphicsConstantsCB.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #define WIN32_LEAN_AND_MEAN
@@ -703,7 +704,7 @@ TEST_F(InstancedMeshTest, DirectionalCascadeBatchMatchesFourIndependentMaskedWin
         ctx.Lighting().shadowCascadeCount = CASCADE_COUNT;
         ctx.directionalShadowBakeEnabled = autoBake;
         ctx.occlusionCullingEnabled = occlusion;
-        ctx.resourceRegistry.BindTarget("ShadowMap", m_shadow);
+        ctx.resourceRegistry.BindTarget(r::resname::SHADOW_MAP, m_shadow);
         for (uint32_t i = 0; i < CASCADE_COUNT; ++i) {
             r::Camera light = m_camera;
             light.m_orthoHeight = 4.0f + static_cast<float>(i) * 0.2f;
@@ -841,6 +842,91 @@ TEST_F(InstancedMeshTest, DirectionalCascadeBatchMatchesFourIndependentMaskedWin
     expectFarReduction();
 }
 
+/// @brief 影の深度が固定時・移動時とも通常描画と一致し、再利用時の提出が減る。
+TEST_F(InstancedMeshTest, CachedCascadeReusesOpaquePlacementsAndRefreshesAfterMovement)
+{
+    const auto scene = Scene(48);
+    auto& input = scene->EditView().instances.front();
+    for (auto& part : input.parts) {
+        auto& material = part.mesh.material;
+        material.alphaCutoff = 0;
+        material.gbufferParams.fill({});
+        material.shaderCapabilities.opacity = r::ShaderOpacityContract::OPAQUE_OUTPUT;
+    }
+    auto& common = m_resources->Lifetime().AcquireOwnedSystem<r::CommonRenderResources>();
+    common.depthCopyShader = m_resources->Shaders().Load("Assets/Shaders/Pipeline/Deferred/DepthCopy.hlsl");
+    common.defaultPSO = m_resources->Pipelines().Create({r::RasterizerMode::SOLID,
+        r::BlendMode::OPAQUE_BLEND, r::DepthMode::DEPTH_ON});
+    r::StaticShadowCacheView cache;
+    cache.atlas = m_resources->RenderTargets().Create(m_width, m_height, {0, r::Format::RGBA16F, true, false});
+    cache.cascadeMask = 1;
+    m_settings.shadow.enabled = true;
+    m_settings.shadow.mapResolution = m_width;
+    m_settings.geometry.gpuInstancing = true;
+    int triangles = 0;
+    const auto render = [&](bool cached, uint32_t expectedUpdates) {
+        r::RenderViewInputs ctx{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, m_target, UINT32_MAX}};
+        ctx.viewResources = &m_viewRes;
+        ctx.renderInputs = scene;
+        ctx.Lighting().shadowCascadeCount = 1;
+        ctx.resourceRegistry.BindTarget(r::resname::SHADOW_MAP, m_shadow);
+        auto& view = ctx.Lighting().shadowCascades[0];
+        view.view = m_camera.GetViewMatrix();
+        view.viewProjection = m_camera.GetViewProjection();
+        view.frustum = math::Frustum::FromViewProjection(view.viewProjection);
+        view.eyePos = m_camera.m_position;
+        view.viewportSize = m_width;
+        if (cached) {
+            ctx.staticShadowCache = cache;
+            ctx.resourceRegistry.BindTarget(r::resname::STATIC_SHADOW_MAP, cache.atlas);
+        }
+        r::RenderPassOutputs outputs;
+        r::SeedStaticShadowKeys(ctx, outputs);
+        Begin();
+        r::ShadowPass pass;
+        renderer_test::ExecutePassOutsideGraph(pass, ctx, outputs);
+        End();
+        triangles = outputs.statsShadowTriangleCount;
+        if (cached) {
+            EXPECT_EQ(outputs.staticShadowCache.updateMask, expectedUpdates);
+            cache.contentKeys = outputs.staticShadowCache.contentKeys;
+            cache.reuseMask = outputs.staticShadowCache.readyMask;
+        }
+        return Read(true, true);
+    };
+    const auto original = render(false, 0);
+    const int liveTriangles = triangles;
+    ASSERT_GT(liveTriangles, 1);
+    Same(original, render(true, 1));
+    Same(original, render(true, 0));
+    EXPECT_LT(triangles, liveTriangles);
+    input.world.m[0][3] += 1.0f;
+    const auto moved = render(false, 0);
+    EXPECT_NE(moved, original);
+    Same(moved, render(true, 1));
+    // エンジン既定のアルファカットを持つ固定の看板も再利用する。UV が変われば再生成する。
+    const auto setCutout = [&](float offset) {
+        for (auto& part : input.parts) {
+            InstanceMaterial constants;
+            constants.offset.x = offset;
+            auto& material = part.mesh.material;
+            material.alphaCutoff = constants.cutoff;
+            material.shaderCapabilities.opacity = r::ShaderOpacityContract::ALPHA_CLIP;
+            std::memcpy(material.gbufferParams.data(), &constants, sizeof(constants));
+        }
+    };
+    setCutout(0.0f);
+    const auto cutout = render(false, 0);
+    EXPECT_NE(cutout, moved);
+    Same(cutout, render(true, 1));
+    Same(cutout, render(true, 0));
+    EXPECT_LT(triangles, liveTriangles);
+    setCutout(0.125f);
+    const auto shifted = render(false, 0);
+    Same(shifted, render(true, 1));
+    m_resources->Release(cache.atlas);
+}
+
 /// @brief Conflicting instance identity keeps both shapes in one shadow batch.
 TEST_F(InstancedMeshTest, ConflictingInstanceIdentityKeepsBothShapesInOneShadowBatch)
 {
@@ -859,7 +945,7 @@ TEST_F(InstancedMeshTest, ConflictingInstanceIdentityKeepsBothShapesInOneShadowB
         r::RenderPassOutputs ctxOutputs;
         ctx.renderInputs = scene;
         ctx.Lighting().shadowCascadeCount = 1;
-        ctx.resourceRegistry.BindTarget("ShadowMap", m_shadow);
+        ctx.resourceRegistry.BindTarget(r::resname::SHADOW_MAP, m_shadow);
         auto& view = ctx.Lighting().shadowCascades[0];
         view.view = m_camera.GetViewMatrix();
         view.viewProjection = m_camera.GetViewProjection();

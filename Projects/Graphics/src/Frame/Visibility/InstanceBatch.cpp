@@ -307,7 +307,9 @@ void InstanceBatcher::Add(const renderer::DrawCall& prototype, const PerObjectCB
         && !prototype.indirectArguments.IsValid() && prototype.meshGroupCountX == 0;
     if (batchable && prototype.deformationSource.IsValid()) {
         // Get は CPU 描画完了を待つため、束ねられる候補だけ native の内容版を照合する。
-        batchable = m_deformedShader.IsValid() && CheckDeformedReadiness(prototype.vertexBuffer);
+        // 影の個別描画は通常の頂点入力を使い、変形後の SRV を読まない。ここで実体を取得すると
+        // カスケードごとに描画キューが分断される。束ねるときだけ Flush 内で全員の SRV を確認する。
+        batchable = m_deformedShader.IsValid() && (m_shadow || CheckDeformedReadiness(prototype.vertexBuffer));
     }
 
     // 束ねられないものは、順序を保つため貯めたものを先に出し、この描画を 1 つだけ出す。
