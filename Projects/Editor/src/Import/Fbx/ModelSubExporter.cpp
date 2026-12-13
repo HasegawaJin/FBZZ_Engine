@@ -143,36 +143,6 @@ Vertex ConvertVertexWithNodeTransform(const aiMesh* mesh, uint32_t i, float scal
     return v;
 }
 
-Vertex ConvertVertexWithStaticAxisFix(const aiMesh* mesh,
-                                      uint32_t i,
-                                      float scale,
-                                      const aiMatrix4x4& transform,
-                                      const aiQuaternion& axisInvQ,
-                                      float axisInvS)
-{
-    Vertex v = ConvertVertex(mesh, i, 1.0f);
-    const aiVector3D nodePos = TransformPoint(transform, mesh->mVertices[i]);
-    const aiVector3D pos = axisInvQ.Rotate(nodePos * axisInvS);
-    v.position[0] = pos.x * scale;
-    v.position[1] = pos.y * scale;
-    v.position[2] = pos.z * scale;
-    if (mesh->mNormals) {
-        const aiVector3D nodeN = TransformDirection(transform, mesh->mNormals[i]);
-        const aiVector3D n = axisInvQ.Rotate(nodeN);
-        v.normal[0] = n.x;
-        v.normal[1] = n.y;
-        v.normal[2] = n.z;
-    }
-    if (mesh->mTangents) {
-        const aiVector3D nodeT = TransformDirection(transform, mesh->mTangents[i]);
-        const aiVector3D t = axisInvQ.Rotate(nodeT);
-        v.tangent[0] = t.x;
-        v.tangent[1] = t.y;
-        v.tangent[2] = t.z;
-    }
-    return v;
-}
-
 void CollectMeshNodeTransforms(const aiNode* node,
                                const aiMatrix4x4& parent,
                                std::unordered_map<uint32_t, aiMatrix4x4>& outTransforms)
@@ -275,9 +245,6 @@ aiVector3D TransformVector(const aiMatrix4x4& m, const aiVector3D& v)
 /// @param[in] unitScale インポート元の位置差分に掛ける単位変換倍率。
 /// @param[in] applyNodeTransform 差分にノードの変換を適用する場合は true。
 /// @param[in] transform ベースメッシュに適用したノード変換。
-/// @param[in] applyAxisFix 差分にインポート元の軸補正を適用する場合は true。
-/// @param[in] axisInvQ 軸補正に使う逆回転。
-/// @param[in] axisInvScale 軸補正時に位置差分へ掛ける倍率。
 /// @param[in] bakeQ スキン頂点に焼き込んだバインド回転。静的メッシュはノード変換で回転済みなので単位回転を渡す。
 /// @return 全ターゲットの書き込み後にストリームが正常なら true。
 bool WriteMorphTargets(std::ofstream& out,
@@ -285,9 +252,6 @@ bool WriteMorphTargets(std::ofstream& out,
                        float unitScale,
                        bool applyNodeTransform,
                        const aiMatrix4x4& transform,
-                       bool applyAxisFix,
-                       const aiQuaternion& axisInvQ,
-                       float axisInvScale,
                        const aiQuaternion& bakeQ)
 {
     using namespace asset;
@@ -308,9 +272,6 @@ bool WriteMorphTargets(std::ofstream& out,
             if (applyNodeTransform) {
                 positionDelta = TransformVector(transform, positionDelta);
             }
-            if (applyAxisFix) {
-                positionDelta = axisInvQ.Rotate(positionDelta * axisInvScale);
-            }
             positionDelta *= unitScale;
             positionDelta = bakeQ.Rotate(positionDelta);
 
@@ -322,10 +283,6 @@ bool WriteMorphTargets(std::ofstream& out,
                     targetNormal = TransformDirection(transform, targetNormal);
                     baseNormal = TransformDirection(transform, baseNormal);
                 }
-                if (applyAxisFix) {
-                    targetNormal = axisInvQ.Rotate(targetNormal);
-                    baseNormal = axisInvQ.Rotate(baseNormal);
-                }
                 normalDelta = bakeQ.Rotate(targetNormal - baseNormal);
             }
 
@@ -336,10 +293,6 @@ bool WriteMorphTargets(std::ofstream& out,
                 if (applyNodeTransform) {
                     targetTangent = TransformDirection(transform, targetTangent);
                     baseTangent = TransformDirection(transform, baseTangent);
-                }
-                if (applyAxisFix) {
-                    targetTangent = axisInvQ.Rotate(targetTangent);
-                    baseTangent = axisInvQ.Rotate(baseTangent);
                 }
                 tangentDelta = bakeQ.Rotate(targetTangent - baseTangent);
             }
@@ -531,9 +484,6 @@ bool WriteMergedMesh(
         const auto transformIt = meshTransforms ? meshTransforms->find(mi) : std::unordered_map<uint32_t, aiMatrix4x4>::const_iterator{};
         const bool applyNodeTransform = meshTransforms && transformIt != meshTransforms->end();
         const aiMatrix4x4 transform = applyNodeTransform ? transformIt->second : aiMatrix4x4();
-        const bool applyStaticAxisFix = ctx && ctx->applyStaticNodeTransforms;
-        const aiQuaternion axisInvQ;
-        const float axisInvS = ctx ? (1.0f / ctx->axisFixScale) : 1.0f;
         // スキンメッシュは .fzasset 側と同じバインド回転を焼く。ここを揃えないと
         // 統合 .mesh (CPU 側コピー) だけ Z-up のまま残る。
         const bool bakeThisMesh = ctx && mesh->HasBones();
@@ -542,11 +492,9 @@ bool WriteMergedMesh(
                            ctx->bindBakeRotation[1], ctx->bindBakeRotation[2])
             : aiQuaternion();
         for (uint32_t vi = 0; vi < mesh->mNumVertices; ++vi) {
-            Vertex v = applyStaticAxisFix
-                ? ConvertVertexWithStaticAxisFix(mesh, vi, unitScale, transform, axisInvQ, axisInvS)
-                : (applyNodeTransform
-                    ? ConvertVertexWithNodeTransform(mesh, vi, unitScale, transform)
-                    : ConvertVertex(mesh, vi, unitScale));
+            Vertex v = applyNodeTransform
+                ? ConvertVertexWithNodeTransform(mesh, vi, unitScale, transform)
+                : ConvertVertex(mesh, vi, unitScale);
             if (bakeThisMesh) {
                 RotateInPlace(v.position, bakeQ);
                 RotateInPlace(v.normal,   bakeQ);
@@ -729,6 +677,8 @@ bool ModelSubExporter::Export(FbxImportContext& ctx)
         });
     };
 
+    // 静的 Blender FBX のノード変換は、NormalizeBlenderRootTransforms がルート直下から 100 倍を外した後の値で、
+    // 外した倍率は ctx.unitScale へ移してある。頂点へ焼くときに axisFixScale で割り直すと 1/100 の大きさになる。
     std::unordered_map<uint32_t, aiMatrix4x4> staticMeshTransforms;
     if (ctx.applyStaticNodeTransforms && ms && ms->mRootNode) {
         CollectMeshNodeTransforms(ms->mRootNode, aiMatrix4x4(), staticMeshTransforms);
@@ -814,14 +764,10 @@ bool ModelSubExporter::Export(FbxImportContext& ctx)
             const auto transformIt = staticMeshTransforms.find(mi);
             const bool applyNodeTransform = transformIt != staticMeshTransforms.end();
             const aiMatrix4x4 transform = applyNodeTransform ? transformIt->second : aiMatrix4x4();
-            const aiQuaternion axisInvQ;
-            const float axisInvS = 1.0f / ctx.axisFixScale;
             for (uint32_t i=0; i<mesh->mNumVertices; ++i) {
-                verts[i] = ctx.applyStaticNodeTransforms
-                    ? ConvertVertexWithStaticAxisFix(mesh, i, ctx.unitScale, transform, axisInvQ, axisInvS)
-                    : (applyNodeTransform
-                        ? ConvertVertexWithNodeTransform(mesh, i, ctx.unitScale, transform)
-                        : ConvertVertex(mesh, i, ctx.unitScale));
+                verts[i] = applyNodeTransform
+                    ? ConvertVertexWithNodeTransform(mesh, i, ctx.unitScale, transform)
+                    : ConvertVertex(mesh, i, ctx.unitScale);
             }
             ComputeBoundsV(verts[0].position, verts.size(), sizeof(Vertex)/sizeof(float),
                            smHdr.boundsCenter, smHdr.boundsRadius);
@@ -884,7 +830,6 @@ bool ModelSubExporter::Export(FbxImportContext& ctx)
         const auto transformIt = staticMeshTransforms.find(mi);
         const bool applyNodeTransform = transformIt != staticMeshTransforms.end();
         const aiMatrix4x4 transform = applyNodeTransform ? transformIt->second : aiMatrix4x4();
-        const aiQuaternion axisInvQ;
         // 静的メッシュは transform 側で既に回っているのでモーフの追加回転は不要。
         // スキンメッシュのみ、頂点へ焼いた R を同じくデルタへ適用する。
         const bool meshIsSkinned = skinned && mesh->HasBones();
@@ -892,9 +837,7 @@ bool ModelSubExporter::Export(FbxImportContext& ctx)
             ? aiQuaternion(ctx.bindBakeRotation[3], ctx.bindBakeRotation[0],
                            ctx.bindBakeRotation[1], ctx.bindBakeRotation[2])
             : aiQuaternion();
-        if (!WriteMorphTargets(out, *mesh, ctx.unitScale, applyNodeTransform, transform,
-                               ctx.applyStaticNodeTransforms, axisInvQ,
-                               1.0f / ctx.axisFixScale, morphBakeQ)) {
+        if (!WriteMorphTargets(out, *mesh, ctx.unitScale, applyNodeTransform, transform, morphBakeQ)) {
             return false;
         }
     }
