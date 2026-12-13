@@ -178,6 +178,14 @@ TEST_F(UIInteractionTest, DrawsFilledImageThenTextBeforeAndAfterResourceReset)
         EXPECT_EQ(textDraw.textures[0], glyphTexture);
         EXPECT_EQ(textDraw.vertexCount, 12u);
         EXPECT_NE(imageDraw.vertexBuffer, textDraw.vertexBuffer);
+        // HUD の短いラベルは画像と同じ容量のプールを利用し、同時に使う実体は分ける。
+        renderer::BufferResourceMetadata imageInfo{};
+        renderer::BufferResourceMetadata textInfo{};
+        ASSERT_TRUE(resources.Buffers().GetMetadata(imageDraw.vertexBuffer, imageInfo));
+        ASSERT_TRUE(resources.Buffers().GetMetadata(textDraw.vertexBuffer, textInfo));
+        EXPECT_EQ(textInfo.sizeBytes, imageInfo.sizeBytes);
+        EXPECT_GE(textInfo.sizeBytes, textDraw.vertexCount * sizeof(scene::UIVertex2D));
+        EXPECT_LE(textInfo.sizeBytes, 256u * sizeof(scene::UIVertex2D));
 
         std::array<scene::UIVertex2D, 6> imageVertices{};
         const auto* imageBuffer = resources.Get(imageDraw.vertexBuffer);

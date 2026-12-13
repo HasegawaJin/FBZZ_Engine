@@ -139,7 +139,7 @@ const TrailMaterialBinding* ResolveTrailMaterialBinding(
         binding.loadedShaderPath = shaderPath;
         binding.shader = shaderPath.empty()
             ? renderer::ResourceHandle<renderer::ShaderTag>{}
-            : resources.Shaders().Load(shaderPath);
+            : resources.Shaders().LoadForScene(shaderPath);
         // 黙って組み込みへ落ちると «前と同じ絵» が出るだけで、材質を書いた側からは
         // 「効いていない」としか見えない。コンパイル漏れが一番起きやすい。
         if (!shaderPath.empty() && !binding.shader.IsValid()

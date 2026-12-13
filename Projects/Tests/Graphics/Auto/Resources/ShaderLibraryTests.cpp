@@ -17,6 +17,28 @@ protected:
 };
 } // namespace
 
+/// @brief 実行中の描画で追加したものだけを返す。通常の利用者に渡ったものと、編集側の既存シェーダーは維持する。
+TEST_F(ShaderLibraryTest, TransientSceneKeepsSharedAndPromotedShaders)
+{
+    renderer::ResourceManager resources(m_device);
+    auto& library = resources.Shaders();
+    const auto edit = library.LoadForScene("Shaders/Test/edit.hlsl");
+    for (int cycle = 0; cycle < 2; ++cycle) {
+        const auto version = library.Version();
+        library.BeginTransientScene();
+        EXPECT_EQ(library.LoadForScene("Shaders/Test/edit.hlsl"), edit);
+        const auto play = library.LoadForScene("Shaders/Test/play.hlsl");
+        const auto shared = library.LoadForScene("Shaders/Test/shared.hlsl");
+        EXPECT_EQ(library.Load("Shaders\\Test\\shared.hlsl"), shared);
+        EXPECT_TRUE(resources.IsLive(play));
+        library.EndTransientScene();
+        EXPECT_FALSE(resources.IsLive(play));
+        EXPECT_TRUE(resources.IsLive(edit));
+        EXPECT_TRUE(resources.IsLive(shared));
+        EXPECT_GT(library.Version(), version);
+    }
+}
+
 /// @brief 同じパスは区切りが違っても 1 つのシェーダーを返し、二重に作らない。
 TEST_F(ShaderLibraryTest, LoadCachesByNormalizedPath)
 {

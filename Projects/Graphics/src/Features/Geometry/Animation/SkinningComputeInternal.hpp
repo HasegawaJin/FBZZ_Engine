@@ -94,6 +94,11 @@ struct OwnedSkinningWork {
 
 void ReleaseOwnedSkinningCache(ResourceManager& resources);
 
+/// @brief 描画処理と同じ直列の列で、実行前の骨パレットと行の貸出本数を記録または復元する。
+/// @param[in,out] resources スキニングを実行している管理器。
+/// @param[in] restore true なら追加分を回収、false なら既存の本数を記録する。
+void UpdateTransientSkinningPools(ResourceManager& resources, bool restore);
+
 void RunOwnedSkinningWork(OwnedSkinningWork& work, IRenderContext& facade, ResourceManager& resources);
 
 void AddOwnedSkinningCounters(skinning_trace_detail::RequestCounters& destination, const skinning_trace_detail::RequestCounters& source);

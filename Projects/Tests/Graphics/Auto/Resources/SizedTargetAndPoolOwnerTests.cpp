@@ -5,6 +5,7 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
 #include <Graphics/Features/Geometry/Effects/ParticleResources.hpp>
+#include <Graphics/Features/Geometry/TransientDrawBuffers.hpp>
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/RHI/Resources/Buffers/DynamicBufferPool.hpp>
@@ -35,6 +36,33 @@ protected:
     testkit::ResourceTrackingRenderer m_device; ///< GPU を持たない資源の数え役。
 };
 } // namespace
+
+/// @brief 使われたレーンが切り替わっても、実行前からあったバッファだけが同じハンドルで残る。
+TEST_F(SizedTargetAndPoolOwnerTest, TransientDrawBuffersRestoreEachLaneAndCapacity)
+{
+    renderer::ResourceManager resources(m_device);
+    auto& particles = resources.Lifetime().AcquireOwnedSystem<renderer::ParticleResources>();
+    auto& pool = particles.particleCpuInstancePool;
+    const auto edit = pool.Acquire(resources, 4, 16);
+    ASSERT_NE(resources.Get(edit), nullptr);
+    for (int cycle = 0; cycle < 2; ++cycle) {
+        renderer::BeginTransientDrawBuffers(resources);
+        const auto extra = pool.Acquire(resources, 4, 16);
+        const auto large = pool.Acquire(resources, 200, 16);
+        resources.Lifetime().AdvanceFrame();
+        const auto next = pool.Acquire(resources, 4, 16);
+        ASSERT_EQ(pool.GetBufferCount(), 4u);
+
+        renderer::EndTransientDrawBuffers(resources);
+        EXPECT_EQ(pool.GetBufferCount(), 1u);
+        EXPECT_EQ(resources.Get(extra), nullptr);
+        EXPECT_EQ(resources.Get(large), nullptr);
+        EXPECT_EQ(resources.Get(next), nullptr);
+        resources.Lifetime().AdvanceFrame();
+        resources.Lifetime().AdvanceFrame();
+        EXPECT_EQ(pool.Acquire(resources, 4, 16), edit);
+    }
+}
 
 /// @brief 持ち主が Release した描画ターゲットは、Reset 後の Ensure で作り直され、古いハンドルの返却は新しい実体を壊さない。
 TEST_F(SizedTargetAndPoolOwnerTest, TargetIsRebuiltAfterResetAndStaleReleaseKeepsTheNewOne)

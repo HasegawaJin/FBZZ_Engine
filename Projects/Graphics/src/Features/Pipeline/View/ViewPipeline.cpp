@@ -415,7 +415,7 @@ void PrepareCustomPostProcessing(ResourceManager& resources,
         }
         // 材質経由のシェーダーとテクスチャは、パスの実行時に解決する。
         if (!custom.shaderPath.empty()) {
-            customShaders[i] = resources.Shaders().Load(custom.shaderPath);
+            customShaders[i] = resources.Shaders().LoadForScene(custom.shaderPath);
         }
         if (!customShaders[i].IsValid() && custom.materialPath.empty()) {
             continue;

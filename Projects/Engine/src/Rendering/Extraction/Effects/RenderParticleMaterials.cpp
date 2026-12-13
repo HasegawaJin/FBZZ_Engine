@@ -239,7 +239,7 @@ void ApplyParticleMaterialShader(ParticleEmitter& emitter, renderer::ResourceMan
     emitter.runtime.loadedShaderPath = shaderPath;
     emitter.runtime.customShader = shaderPath.empty()
         ? renderer::ResourceHandle<renderer::ShaderTag>{}
-        : resources.Shaders().Load(shaderPath);
+        : resources.Shaders().LoadForScene(shaderPath);
     // 黙って組み込みへ落ちると、テクスチャを持たない .mat では «白い四角» が並ぶ。
     // 手続きシェーダーほどテクスチャを持たないので、一番起きやすい失敗が
     // 一番分かりにくい絵になる。

@@ -23,6 +23,9 @@ struct UITransform2D;
 
 namespace ui_render_detail {
 
+/// @brief 画像と短い文字列が同じ貸出列を再利用できる容量。通常の四角形なら 21 文字分。
+inline constexpr uint32_t SMALL_UI_VERTEX_CAPACITY = 128;
+
 struct CanvasDrawContext {
     renderer::IRenderContext& device;
     renderer::ResourceManager& resources;

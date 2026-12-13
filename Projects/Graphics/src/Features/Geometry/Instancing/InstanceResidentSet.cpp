@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include "InstanceResidentSet.hpp"
+#include <Graphics/Features/Geometry/Instancing/InstanceRenderPasses.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Frame/Constants/PostProcessConstantsCB.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
@@ -445,3 +446,32 @@ InstanceSource* InstanceResources::PrepareSource(ResourceManager& resources, Ren
     return &source;
 }
 } // namespace fbzz::renderer::instancing
+
+namespace fbzz::renderer {
+void ReleaseInstanceSceneResources(ResourceManager& resources, uint64_t sceneGeneration)
+{
+    auto* cache = resources.Lifetime().TryGetOwnedSystem<instancing::InstanceResources>();
+    if (!cache) {
+        return;
+    }
+
+    // 配置元は世代・実体番号の順に並ぶ。通常配置と最上位ビットを反転したプレビューの範囲だけを辿る。
+    constexpr uint64_t PREVIEW_BIT = 1ull << 63;
+    for (const uint64_t generation : {sceneGeneration, sceneGeneration ^ PREVIEW_BIT}) {
+        auto current = cache->sources.lower_bound({generation, 0});
+        if (current == cache->sources.end() || current->first[0] != generation) {
+            continue;
+        }
+
+        // 追い出し候補は表のイテレータ、準備済みの影は配置元のポインターを持つ。要素を抜く前に失効させる。
+        cache->evictionOrder.clear();
+        cache->evictionFrame = UINT64_MAX;
+        ++cache->generation;
+        while (current != cache->sources.end() && current->first[0] == generation) {
+            cache->ReleaseResidentGpu(resources, current->second);
+            resources.Release(current->second.vegetationGpu);
+            current = cache->sources.erase(current);
+        }
+    }
+}
+} // namespace fbzz::renderer

@@ -7,6 +7,8 @@
 #include <Graphics/Features/Geometry/Animation/SkinningComputeResources.hpp>
 #include <Graphics/Features/Geometry/Effects/ParticleResources.hpp>
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
+#include <Graphics/Features/Geometry/MaterialPipelineCache.hpp>
+#include <Graphics/Features/Geometry/MaterialPipelines.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 
@@ -17,6 +19,62 @@ protected:
     testkit::ResourceTrackingRenderer m_device; ///< GPU を持たない資源の数え役。
 };
 } // namespace
+
+/// @brief 同じ設定で 2 つの管理器を交互に使っても、それぞれの PSO を再利用し、解放先も混ざらない。
+TEST_F(FeatureOwnerResourcesTest, MaterialPipelinesBelongToTheirOwnManager)
+{
+    renderer::ResourceManager first(m_device);
+    renderer::ResourceManager second(m_device);
+    constexpr auto blend = renderer::BlendMode::OPAQUE_BLEND;
+    const auto firstPipeline = renderer::GetOrCreateMaterialPSO(first, blend, false);
+    const auto secondPipeline = renderer::GetOrCreateMaterialPSO(second, blend, false);
+    EXPECT_EQ(firstPipeline, renderer::GetOrCreateMaterialPSO(first, blend, false));
+    EXPECT_EQ(m_device.m_pipelinesAlive, 2u);
+
+    first.Lifetime().ReleaseAllResourceOwners();
+    EXPECT_FALSE(first.IsLive(firstPipeline));
+    EXPECT_TRUE(second.IsLive(secondPipeline));
+    EXPECT_EQ(m_device.m_pipelinesAlive, 1u);
+}
+
+/// @brief 一時利用の前からある設定は残し、期間中に追加した設定だけを返す。終了通知の重複にも耐える。
+TEST_F(FeatureOwnerResourcesTest, TransientMaterialPipelinesReleaseOnlyNewDescriptors)
+{
+    renderer::ResourceManager resources(m_device);
+    constexpr auto blend = renderer::BlendMode::OPAQUE_BLEND;
+    const auto original = renderer::GetOrCreateMaterialPSO(resources, blend, false);
+    renderer::BeginTransientMaterialPipelines(resources);
+    EXPECT_EQ(original, renderer::GetOrCreateMaterialPSO(resources, blend, false));
+    const auto temporary = renderer::GetOrCreateMaterialPSO(resources, blend, true);
+    EXPECT_EQ(temporary, renderer::GetOrCreateMaterialPSO(resources, blend, true));
+    ASSERT_EQ(m_device.m_pipelinesAlive, 2u);
+
+    renderer::EndTransientMaterialPipelines(resources);
+    EXPECT_FALSE(resources.IsLive(temporary));
+    EXPECT_TRUE(resources.IsLive(original));
+    EXPECT_EQ(m_device.m_pipelinesAlive, 1u);
+
+    const auto recreated = renderer::GetOrCreateMaterialPSO(resources, blend, true);
+    renderer::EndTransientMaterialPipelines(resources);
+    EXPECT_NE(recreated, temporary);
+    EXPECT_TRUE(resources.IsLive(recreated));
+    EXPECT_EQ(m_device.m_pipelinesAlive, 2u);
+}
+
+/// @brief 一時利用中のデバイス再作成後も、作り直した一時 PSO を終了時に返す。
+TEST_F(FeatureOwnerResourcesTest, TransientMaterialPipelinesSurviveDeviceReset)
+{
+    renderer::ResourceManager resources(m_device);
+    renderer::BeginTransientMaterialPipelines(resources);
+    constexpr auto blend = renderer::BlendMode::ALPHA_BLEND;
+    const auto oldPipeline = renderer::GetOrCreateMaterialPSO(resources, blend, false);
+    resources.Lifetime().Reset();
+    EXPECT_FALSE(resources.IsLive(oldPipeline));
+    const auto newPipeline = renderer::GetOrCreateMaterialPSO(resources, blend, false);
+    ASSERT_TRUE(resources.IsLive(newPipeline));
+    renderer::EndTransientMaterialPipelines(resources);
+    EXPECT_EQ(m_device.m_pipelinesAlive, 0u);
+}
 
 /// @brief ShadowResources は Acquire で定数バッファを作り、ReleaseResources で描画ターゲットも含めて全部返す。何度返しても安全。
 TEST_F(FeatureOwnerResourcesTest, ShadowResourcesCreatesOnAcquireAndReleasesEverything)

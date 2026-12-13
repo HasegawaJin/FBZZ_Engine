@@ -152,6 +152,31 @@ protected:
 };
 } // namespace
 
+/// @brief シーンが消えたら通常配置・プレビューの常駐バッファだけを直ちに返す。編集側は再転送しない。
+TEST_F(InstanceCullStatsTest, SceneReleaseDropsResidentAndPreviewWithoutEvictingEditScene)
+{
+    const auto edit = Scene(64, 0);
+    const auto play = Scene(64, 0);
+    const auto preview = Scene(64, 0);
+    constexpr uint64_t PLAY_GENERATION = 2;
+    play->sceneGeneration = PLAY_GENERATION;
+    preview->sceneGeneration = PLAY_GENERATION;
+    play->EditView().instances[0].identity[0] = PLAY_GENERATION;
+    preview->EditView().instances[0].identity[0] = PLAY_GENERATION ^ (1ull << 63);
+    ASSERT_GT(Draw(edit, {}).outputs.statsInstanceUploadBytes, 0u);
+    ASSERT_GT(Draw(play, {}).outputs.statsInstanceUploadBytes, 0u);
+    ASSERT_GT(Draw(preview, {}).outputs.statsInstanceUploadBytes, 0u);
+
+    const auto before = m_device.m_structuredAlive;
+    r::ReleaseInstanceSceneResources(m_resources, PLAY_GENERATION);
+    EXPECT_EQ(m_device.m_structuredAlive + 2u, before);
+    r::ReleaseInstanceSceneResources(m_resources, PLAY_GENERATION);
+    EXPECT_EQ(m_device.m_structuredAlive + 2u, before);
+    EXPECT_EQ(Draw(edit, {}).outputs.statsInstanceUploadBytes, 0u);
+    EXPECT_GT(Draw(play, {}).outputs.statsInstanceUploadBytes, 0u);
+    EXPECT_GT(Draw(preview, {}).outputs.statsInstanceUploadBytes, 0u);
+}
+
 /// @brief GPU で判定したセットは、Stats を要求すると、錐台の外の個体を CPU で同じ規則で数えて Frustum の欄に入れる。三角形数は見えた個数だけで数える。
 TEST_F(InstanceCullStatsTest, StatsRequestCountsGpuCulledPlacementsOutsideTheFrustum)
 {

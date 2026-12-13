@@ -74,8 +74,8 @@ void InitializeUIResources(UISystemContext& context, renderer::ResourceManager& 
     }
     context.initialized = true;
 
-    context.shader     = resources.Shaders().Load("Assets/shaders/UI/UISprite.hlsl");
-    context.textShader = resources.Shaders().Load("Assets/shaders/UI/UIText.hlsl");
+    context.shader     = resources.Shaders().LoadForScene("Assets/shaders/UI/UISprite.hlsl");
+    context.textShader = resources.Shaders().LoadForScene("Assets/shaders/UI/UIText.hlsl");
     context.constants  = resources.Buffers().CreateConstant(sizeof(UIConstantsCB));
     context.pso = resources.Pipelines().Create({
         renderer::RasterizerMode::SOLID_NOCULL,
@@ -176,7 +176,7 @@ UIMaterialBinding* ResolveUIMaterial(UISystemContext& context,
 
     renderer::Material& material = binding.material;
     material.shaderPath = materialAsset->shaderPath;
-    material.shader     = resources.Shaders().Load(materialAsset->shaderPath);
+    material.shader     = resources.Shaders().LoadForScene(materialAsset->shaderPath);
     if (!material.shader.IsValid()) {
         FBZZ_LOG_WARN("UI material '%s' shader '%s' failed to load -> falling back.",
                       materialPath.c_str(), materialAsset->shaderPath.c_str());
@@ -336,7 +336,7 @@ bool UICopySceneDepth(renderer::IRenderContext& renderer, renderer::ResourceMana
     }
     ui_render_detail::SyncResourceGenerations(context, resources);
     if (!context.depthCopyShader.IsValid()) {
-        context.depthCopyShader = resources.Shaders().Load("Assets/Shaders/UI/UIDepthCopy.hlsl");
+        context.depthCopyShader = resources.Shaders().LoadForScene("Assets/Shaders/UI/UIDepthCopy.hlsl");
     }
     if (!context.depthCopyConstants.IsValid()) {
         context.depthCopyConstants = resources.Buffers().CreateConstant(sizeof(math::Vector4));

@@ -128,7 +128,7 @@ std::shared_ptr<RenderMaterialResolver::MaterialDefaults> RenderMaterialResolver
     prepared.resourceOwner = key.resourceOwner;
     prepared.resourceEpoch = key.resourceEpoch;
     prepared.shaderVersion = key.shaderVersion;
-    prepared.shader = resources.Shaders().Load(values.shaderPath);
+    prepared.shader = resources.Shaders().LoadForScene(values.shaderPath);
     const auto* shader = resources.Get(prepared.shader);
     if (!shader) {
         return nullptr;

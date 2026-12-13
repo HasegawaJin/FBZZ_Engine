@@ -93,6 +93,35 @@ ShaderLibrary::~ShaderLibrary() = default;
 // シェーダーを読み込んでハンドルを返す。同じパスを読み込み済みなら、作り直さずに同じハンドルを返す。失敗時は null ハンドル。
 ResourceHandle<ShaderTag> ShaderLibrary::Load(std::string_view path)
 {
+    return LoadCached(path, false);
+}
+
+ResourceHandle<ShaderTag> ShaderLibrary::LoadForScene(std::string_view path)
+{
+    return LoadCached(path, true);
+}
+
+void ShaderLibrary::BeginTransientScene()
+{
+    m_transientScene = true;
+}
+
+void ShaderLibrary::EndTransientScene()
+{
+    m_transientScene = false;
+    if (m_transientShaders.empty()) {
+        return;
+    }
+    for (const auto handle : m_transientShaders) {
+        m_registry.Release(handle);
+    }
+    m_transientShaders.clear();
+    // 既定の材質を保存している抽出側にも、古いハンドルの再解決を促す。
+    ++m_shaderVersion;
+}
+
+ResourceHandle<ShaderTag> ShaderLibrary::LoadCached(std::string_view path, bool sceneOnly)
+{
     // TextureStore::Load と同様にパス区切りを統一し、大文字小文字の違いによる同一シェーダーの
     // 二重ロードを防ぐ。バックエンドの IShader 内部も同様に正規化する。
     // 区切り文字を "/" にそろえ、「同じファイルを別の書き方で指した」二重読み込みを防ぐキーにする。
@@ -100,6 +129,10 @@ ResourceHandle<ShaderTag> ShaderLibrary::Load(std::string_view path)
     std::replace(key.begin(), key.end(), '\\', '/');
     auto it = m_registry.m_shaderCache.find(key);
     if (it != m_registry.m_shaderCache.end()) {
+        if (!sceneOnly && !m_transientShaders.empty()) {
+            const auto shared = it->second;
+            std::erase_if(m_transientShaders, [shared](const auto handle) { return handle == shared; });
+        }
         return it->second;
     }
 
@@ -122,6 +155,9 @@ ResourceHandle<ShaderTag> ShaderLibrary::Load(std::string_view path)
     const auto capabilities = LoadedShaderCapabilities(*shader, key);
     ResourceHandle<ShaderTag> handle = m_registry.m_shaders.Insert(std::move(shader), 0, "Shader", __FILE__, __LINE__);
     m_registry.m_shaderCache[key] = handle;
+    if (sceneOnly && m_transientScene && handle.IsValid()) {
+        m_transientShaders.push_back(handle);
+    }
     m_registry.m_shaderCapabilities[(static_cast<uint64_t>(handle.gen) << 32) | handle.id] = capabilities;
     return handle;
 }

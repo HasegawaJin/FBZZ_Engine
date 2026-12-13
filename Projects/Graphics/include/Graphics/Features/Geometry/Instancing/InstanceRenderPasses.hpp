@@ -14,6 +14,12 @@
 #include <span>
 namespace fbzz::renderer {
 struct GpuHiZ;
+/// @brief 破棄したシーンの配置物とそのプレビューの常駐データを返す。ほかのシーンと共用の描画資源は残す。
+/// @param[in,out] resources 描画に使った資源管理器。配置物を描いていなければ何もしない。
+/// @param[in] sceneGeneration 配置入力の識別子に使ったシーンの世代。
+/// @pre このシーンの描画パスを記録していないこと。
+FBZZ_GRAPHICS_API void ReleaseInstanceSceneResources(ResourceManager& resources, uint64_t sceneGeneration);
+
 /// @brief 現在のカラービューに、地形の深度で GPU 可視判定できる InstanceSet があるか調べる。
 [[nodiscard]] FBZZ_GRAPHICS_API bool HasTerrainHiZInstanceCandidates(const ViewVisibility& visibility);
 FBZZ_GRAPHICS_API void ExecuteInstanceGBuffer(const GeometryDrawParts& parts, RenderPassOutputs& out);

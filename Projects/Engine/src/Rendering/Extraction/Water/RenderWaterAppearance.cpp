@@ -400,7 +400,7 @@ void BindWaterAppearance(const asset::MaterialAssetAuthoring* material, WaterRen
     FBZZ_PROFILE_SCOPE("WaterPrepare::Shader");
     renderer::Material& appearance = cache.AppearanceFor(key);
     appearance.shaderPath = material->shaderPath;
-    appearance.shader = resources.Shaders().Load(material->shaderPath);
+    appearance.shader = resources.Shaders().LoadForScene(material->shaderPath);
     input.shader = appearance.shader;
     if (const auto* shader = resources.Get(appearance.shader)) {
         // ホットリロードで所有者が変わり得るため、この公開分のシェーダーリフレクションを複製する。

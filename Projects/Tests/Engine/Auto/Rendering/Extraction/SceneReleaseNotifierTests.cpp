@@ -8,6 +8,7 @@
 #include <Engine/Scene/Rendering/SceneReleaseNotifier.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include "../../../../../Engine/src/Rendering/Extraction/SceneScopedGpuOwner.hpp"
+#include "../../../../../Engine/src/Rendering/Extraction/ScenePassResources.hpp"
 #include <vector>
 
 namespace fbzz::tests {
@@ -63,6 +64,41 @@ public:
 };
 
 } // namespace
+
+/// @brief Play の屈折で新設した退避先だけを返す。編集側の既存分・リサイズ後の別世代・ビュー本体を巻き込まない。
+TEST_F(SceneReleaseNotifierTest, SceneReleaseReturnsOnlyNewRefractionTargetsOfThatGeneration)
+{
+    testkit::ResourceTrackingRenderer device;
+    device.m_supportRenderTargetTextures = true;
+    renderer::ResourceManager resources(device);
+    auto& views = resources.Lifetime().AcquireOwnedSystem<renderer::RenderResources>();
+    auto& owner = resources.Lifetime().AcquireOwnedSystem<scene::ScenePassResourceOwner>();
+    constexpr uint64_t PLAY_GENERATION = 27;
+    auto& existing = views.View(1).particleSceneColorRT;
+    auto& created = views.View(2).particleSceneColorRT;
+    auto& replaced = views.View(3).particleSceneColorRT;
+    ASSERT_TRUE(existing.Ensure(resources, 8, 8));
+    owner.RecordView(PLAY_GENERATION, 1, existing.Handle(), existing.Handle());
+    ASSERT_TRUE(created.Ensure(resources, 8, 8));
+    owner.RecordView(PLAY_GENERATION, 2, {}, created.Handle());
+    owner.RecordView(PLAY_GENERATION, 2, created.Handle(), created.Handle());
+    const auto color = resources.RenderTargets().GetColorTexture(created.Handle(), 0);
+    const auto depth = resources.RenderTargets().GetDepthTexture(created.Handle());
+    ASSERT_TRUE(resources.IsLive(color));
+    ASSERT_TRUE(resources.IsLive(depth));
+    ASSERT_TRUE(replaced.Ensure(resources, 8, 8));
+    owner.RecordView(PLAY_GENERATION, 3, {}, replaced.Handle());
+    ASSERT_TRUE(replaced.Ensure(resources, 16, 16));
+
+    scene::SceneReleaseNotifier::NotifySceneReleased(PLAY_GENERATION);
+    ASSERT_NE(views.FindView(2), nullptr);
+    EXPECT_FALSE(views.FindView(2)->particleSceneColorRT.IsValid());
+    EXPECT_FALSE(resources.IsLive(color));
+    EXPECT_FALSE(resources.IsLive(depth));
+    EXPECT_TRUE(resources.IsLive(existing.Handle()));
+    EXPECT_TRUE(resources.IsLive(replaced.Handle()));
+    EXPECT_EQ(device.m_targetsAlive, 2u);
+}
 
 /// @brief Subscribed listeners receive scene and entity notices until they unsubscribe.
 TEST_F(SceneReleaseNotifierTest, SubscribedListenersReceiveNoticesUntilTheyUnsubscribe)

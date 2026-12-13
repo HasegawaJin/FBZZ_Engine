@@ -7,6 +7,7 @@
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/Geometry/Effects/RibbonGeometry.hpp>
 #include <Graphics/Features/Geometry/Lighting/ShadowConstants.hpp>
+#include <Graphics/Features/Geometry/MaterialPipelineCache.hpp>
 #include <Graphics/Features/Geometry/MaterialPipelines.hpp>
 #include <Graphics/Features/Geometry/ViewOcclusion.hpp>
 #include <Graphics/Frame/Passes/Blackboard/OcclusionBlackboardKeys.hpp>
@@ -22,12 +23,14 @@
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstring>
 #include <map>
+#include <tuple>
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
 namespace fbzz::renderer {
@@ -35,52 +38,94 @@ namespace fbzz::renderer {
 
 namespace {
 
-/// @brief 描画状態が一致する PSO を再利用し、無ければ登録する。
+/// @brief 材質と影の PSO を管理器ごとに所有し、同じ描画状態で共有する。
+class MaterialPipelineCache final : public IGpuResourceOwner {
+    /// @brief 列挙値をビット幅で切り詰めず、描画状態の全項目で比較する。
+    struct DescLess {
+        bool operator()(const PipelineStateDesc& a, const PipelineStateDesc& b) const noexcept
+        {
+            return std::tie(a.rasterizer, a.blend, a.depth, a.depthBias, a.depthBiasSlope, a.stencil)
+                 < std::tie(b.rasterizer, b.blend, b.depth, b.depthBias, b.depthBiasSlope, b.stencil);
+        }
+    };
+
+    struct Entry {
+        ResourceHandle<PipelineStateTag> handle; ///< 描画時に貸し出す PSO。
+        bool transient = false; ///< 今の一時利用期間に新しく作ったか。
+    };
+
+public:
+    /// @brief 描画状態は最初の利用時に決まるため、登録時には何も作らない。
+    void CreateResources(ResourceManager&) override {}
+
+    /// @brief デバイスを作り直す場合にも一時利用期間は継続し、古い PSO だけを全て返す。
+    void ReleaseResources(ResourceManager& resources) override
+    {
+        for (const auto& item : m_pipelines) {
+            resources.Release(item.second.handle);
+        }
+        m_pipelines.clear();
+    }
+
+    /// @brief 今後追加する設定だけを一時利用として扱う。
+    void BeginTransient() { m_transientActive = true; }
+
+    /// @brief 一時利用中に作った PSO を返し、開始前から共有していた設定を残す。
+    void EndTransient(ResourceManager& resources)
+    {
+        if (!m_transientActive) {
+            return;
+        }
+        m_transientActive = false;
+
+        std::erase_if(m_pipelines, [&resources](const auto& item) {
+            if (!item.second.transient) {
+                return false;
+            }
+            resources.Release(item.second.handle);
+            return true;
+        });
+    }
+
+    /// @brief 同じ設定の有効な PSO を再利用し、初回または失効後にだけ作成する。
+    ResourceHandle<PipelineStateTag> Acquire(ResourceManager& resources, const PipelineStateDesc& desc)
+    {
+        // 既存の PSO を一時利用中に借りても、元の寿命を変えない。
+        auto& entry = m_pipelines[desc];
+        if (resources.IsLive(entry.handle)) {
+            return entry.handle;
+        }
+
+        entry.handle = resources.Pipelines().Create(desc);
+        entry.transient = m_transientActive;
+        return entry.handle;
+    }
+
+private:
+    std::map<PipelineStateDesc, Entry, DescLess> m_pipelines; ///< 設定ごとの PSO とその寿命。
+    bool m_transientActive = false; ///< 新しい設定を一時利用として記録する期間か。
+};
+
+/// @brief 通常の材質と影の描画で同じ管理器のキャッシュを使う。
 ResourceHandle<PipelineStateTag> GetOrCreateCachedMaterialPSO(
     ResourceManager& resources, const PipelineStateDesc& desc)
 {
-    // 描画状態 (ラスタライザー・ブレンド・深度・バイアス) が同じ PSO を使い回し、無ければ新しく作る。PSO の作成は重いので、同じ設定では 1 回だけにする。
-    // ビットパッキングは enum 値追加時にサイレントなキー衝突が起きるため、構造体を直接比較する std::map を使う。
-    // PSO の記述同士を大小比較する関数オブジェクト。std::map のキーにするために必要。
-    struct DescLess {
-        bool operator()(const renderer::PipelineStateDesc& a,
-                        const renderer::PipelineStateDesc& b) const noexcept {
-            if (a.rasterizer != b.rasterizer) {
-                return a.rasterizer < b.rasterizer;
-            }
-            if (a.blend      != b.blend) {
-                return a.blend      < b.blend;
-            }
-            if (a.depth      != b.depth) {
-                return a.depth      < b.depth;
-            }
-            if (a.depthBias  != b.depthBias) {
-                return a.depthBias  < b.depthBias;
-            }
-            return a.depthBiasSlope < b.depthBiasSlope;
-        }
-    };
-    // 作った PSO を覚える表。プロセス全体で共有する。
-    static std::map<renderer::PipelineStateDesc,
-                    renderer::ResourceHandle<renderer::PipelineStateTag>,
-                    DescLess> s_cache;
-    auto it = s_cache.find(desc);
-    if (it != s_cache.end()) {
-        // Reset や別 ResourceManager で同じ番号が再利用されても、失効・別設定の PSO を返さない。
-        // 表にあるハンドルが今も有効で、記述が同じことを確かめてから返す。リセットなどで番号が再利用されていると、別の PSO を指している可能性があるため。
-        if (const auto* existing = resources.Get(it->second)) {
-            const auto& cached = existing->GetDesc();
-            if (!DescLess{}(cached, desc) && !DescLess{}(desc, cached)) {
-                return it->second;
-            }
-        }
-    }
-    auto handle = resources.Pipelines().Create(desc);
-    s_cache[desc] = handle;
-    return handle;
+    return resources.Lifetime().AcquireOwnedSystem<MaterialPipelineCache>().Acquire(resources, desc);
 }
 
 } // namespace
+
+void BeginTransientMaterialPipelines(ResourceManager& resources)
+{
+    resources.Lifetime().AcquireOwnedSystem<MaterialPipelineCache>().BeginTransient();
+}
+
+void EndTransientMaterialPipelines(ResourceManager& resources)
+{
+    if (auto* cache = resources.Lifetime().TryGetOwnedSystem<MaterialPipelineCache>()) {
+        cache->EndTransient(resources);
+    }
+}
 
 renderer::ResourceHandle<renderer::PipelineStateTag> GetOrCreateMaterialPSO(
     renderer::ResourceManager& resources,

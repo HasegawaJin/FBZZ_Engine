@@ -23,6 +23,7 @@ using namespace ui_runtime_detail;
 
 /// @note 借用した頂点バッファは拡張できないため、扇形や入れ子マスクによる頂点増加に備える。
 constexpr uint32_t IMAGE_VERTEX_CAPACITY = 64;
+static_assert(IMAGE_VERTEX_CAPACITY <= SMALL_UI_VERTEX_CAPACITY);
 constexpr float RADIAL_PI = 3.14159265358979323846f;
 
 struct ImageDrawStyle {
@@ -54,7 +55,7 @@ void SubmitSpriteTriangles(const CanvasDrawContext& draw, const UIVertex2D* vert
 
     // この DrawCall 専用の頂点バッファを借りる (UISystemContext::vertexPool 参照)。
     const auto vertexBuffer = draw.context.vertexPool.Acquire(
-        draw.resources, IMAGE_VERTEX_CAPACITY, static_cast<uint32_t>(sizeof(UIVertex2D)));
+        draw.resources, SMALL_UI_VERTEX_CAPACITY, static_cast<uint32_t>(sizeof(UIVertex2D)));
     if (!vertexBuffer.IsValid()) {
         return;
     }

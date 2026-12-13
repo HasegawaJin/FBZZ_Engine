@@ -159,6 +159,36 @@ public:
         ReleaseAll();
     }
 
+    /// @brief 一時シーンを描く前の本数を、容量・ストライド・フレームの貸出列ごとに控える。
+    void MarkCapacity()
+    {
+        for (auto& bucket : m_buckets) {
+            for (size_t i = 0; i < kFramesInFlight; ++i) {
+                bucket.retained[i] = bucket.lanes[i].size();
+            }
+        }
+    }
+
+    /// @brief 一時シーンの描画が終わった境界で、各貸出列に追加された末尾だけを返す。
+    /// @param[in,out] resources 作成元の管理器。印を付けた後に新設された列は全て返す。
+    void RestoreCapacity(ResourceManager& resources)
+    {
+        if (m_ownerId != resources.GetInstanceId()) {
+            return;
+        }
+        for (auto& bucket : m_buckets) {
+            for (size_t i = 0; i < kFramesInFlight; ++i) {
+                auto& lane = bucket.lanes[i];
+                while (lane.size() > bucket.retained[i]) {
+                    resources.Release(lane.back());
+                    lane.pop_back();
+                }
+            }
+            bucket.next = 0;
+        }
+        m_frame = UINT64_MAX;
+    }
+
     /// @brief 抱えている本数 (診断用)。
     [[nodiscard]] std::size_t GetBufferCount() const
     {
@@ -193,6 +223,7 @@ private:
         std::uint32_t stride   = 0;  ///< 要素 1 個のバイト数。
         std::size_t   next     = 0;  ///< 次に使うレーンの位置。
         std::array<std::vector<ResourceHandle<Tag>>, kFramesInFlight> lanes;  ///< フレームインフライトごとのバッファの列。
+        std::array<std::size_t, kFramesInFlight> retained{}; ///< 一時実行開始時に各列にあった本数。
     };
 
     [[nodiscard]] Bucket& BucketFor(std::size_t capacity, std::uint32_t stride)

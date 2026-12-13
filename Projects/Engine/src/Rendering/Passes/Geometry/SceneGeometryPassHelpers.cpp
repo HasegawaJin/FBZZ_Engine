@@ -542,7 +542,7 @@ private:
             && IsStandardVertexContract(preparedVertex)
             && prepared->bytes.size() == prepared->descriptor->cbufferSize;
         m_preparationMatches = preparationCandidate && preparationLayoutMatches && (preparedReady || preparedNative);
-        m_shaderHandle = m_preparationMatches ? prepared->shader : m_resources.Shaders().Load(assetData.shaderPath);
+        m_shaderHandle = m_preparationMatches ? prepared->shader : m_resources.Shaders().LoadForScene(assetData.shaderPath);
         const auto* shader = preparedReady ? nullptr : m_resources.Get(m_shaderHandle);
         if (!preparedReady && !shader) {
             return SyncStep::Error("shader load failed");

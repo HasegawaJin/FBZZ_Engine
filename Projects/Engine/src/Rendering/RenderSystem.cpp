@@ -25,6 +25,7 @@
 #include "Passes/RenderViewExtensions.hpp"
 #include "Extraction/Lighting/RenderDirectionalShadowBake.hpp"
 #include "Extraction/RenderSceneGeometryCache.hpp"
+#include "Extraction/ScenePassResources.hpp"
 #include <Engine/Rendering/Extraction/Effects/RenderCustomPostExtractor.hpp>
 #include <Engine/Rendering/Extraction/Effects/RenderDecalExtractor.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
@@ -533,7 +534,11 @@ void RenderSystem(Scene& scene,
     if (!PrepareViewStage(env, prepared)) {
         return;
     }
+    // 同じビューを Edit と Play が順に使う。既存の退避先を借りただけなら Play 停止時に返さない。
+    const auto previousRefraction = viewTargets.particleSceneColorRT.Handle();
     RenderViewPasses(env, prepared, scopes);
+    resources.Lifetime().AcquireOwnedSystem<ScenePassResourceOwner>().RecordView(
+        scene.GetRenderSceneGeneration(), viewKey, previousRefraction, viewTargets.particleSceneColorRT.Handle());
 }
 
 }

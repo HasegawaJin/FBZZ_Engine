@@ -84,6 +84,31 @@ std::shared_ptr<OwnedSkinningCache> AcquireOwnedSkinningCache(IRenderContext& fa
 }
 
 
+void UpdateTransientSkinningPools(ResourceManager& resources, bool restore)
+{
+    // 登録表をロックしたままバッファを返さない。処理中に必要な参照だけを持ち出す。
+    std::shared_ptr<OwnedSkinningCache> cache;
+    {
+        std::lock_guard lock(s_ownedCacheRegistryMutex);
+        for (const auto& entry : s_ownedCacheRegistry) {
+            if (entry && entry->owner == resources.GetInstanceId()) {
+                cache = entry;
+                break;
+            }
+        }
+    }
+    if (!cache || !cache->epoch.IsCurrent(resources)) {
+        return;
+    }
+    if (restore) {
+        cache->palettePool.RestoreCapacity(resources);
+        cache->rowPool.RestoreCapacity(resources);
+    } else {
+        cache->palettePool.MarkCapacity();
+        cache->rowPool.MarkCapacity();
+    }
+}
+
 void ReleaseOwnedSkinningCache(ResourceManager& resources)
 {
     // 登録表からキャッシュを外し、持っているバッファの返却を、先に積まれた作業が終わった後に実行されるよう予約する。

@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <memory>
 #include <string_view>
+#include <vector>
 
 namespace fbzz::renderer {
 
@@ -32,6 +33,13 @@ public:
     /// @brief パス (または guid: 参照) からシェーダーを読み込む。同じパスはキャッシュしたハンドルを返す。
     /// @return 失敗は無効ハンドル。
     FBZZ_GRAPHICS_API ResourceHandle<ShaderTag> Load(std::string_view path);
+    /// @brief シーンの材質・描画効果に貸し出す。通常の Load でも使うものは管理器の寿命まで維持する。
+    /// @param[in] path パスまたは GUID。失敗時は無効ハンドル。
+    FBZZ_GRAPHICS_API ResourceHandle<ShaderTag> LoadForScene(std::string_view path);
+    /// @brief 一時シーンのために新設したシェーダーの記録を始める。
+    FBZZ_GRAPHICS_API void BeginTransientScene();
+    /// @brief 描画とシーン破棄が済んだ後、一時シーンだけが使ったシェーダーを返す。
+    FBZZ_GRAPHICS_API void EndTransientScene();
     /// @return Manager が所有するマゼンタ材質。バックエンドが診断シェーダーを生成できなければ nullptr。
     /// @note 外部アセットを読まない。Reset 後も次回取得で再生成する。呼び手は内容を変更しない。
     FBZZ_GRAPHICS_API Material* GetErrorMaterial(bool skinned);
@@ -47,6 +55,10 @@ public:
     [[nodiscard]] uint64_t Version() const { return m_shaderVersion; }
 
 private:
+    /// @brief キャッシュを共有し、通常の取得を受けたハンドルは回収候補から外す。
+    ResourceHandle<ShaderTag> LoadCached(std::string_view path, bool sceneOnly);
+    std::vector<ResourceHandle<ShaderTag>> m_transientShaders; ///< 一時シーンで初めて作り、通常の取得を受けていないシェーダー。
+    bool m_transientScene = false; ///< シーン用シェーダーの回収候補を記録中か。
     ResourceRegistry& m_registry; ///< シェーダーのプール・パスキャッシュ・能力表と renderer を持つ登録簿。
     std::unique_ptr<Material> m_surfaceErrorMaterial; ///< 通常メッシュ用のエラー材質。必要になったとき作る。
     std::unique_ptr<Material> m_skinnedErrorMaterial; ///< スキニングメッシュ用のエラー材質。必要になったとき作る。

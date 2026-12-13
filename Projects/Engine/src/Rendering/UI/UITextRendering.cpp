@@ -326,7 +326,7 @@ void SubmitTextPages(const CanvasDrawContext& draw, const UIText& text, const re
             continue;
         }
 
-        // kTextVBVertices を超えるテキストはチャンク分割して複数ドローで描く。
+        // TEXT_VERTEX_CAPACITY を超えるテキストはチャンク分割して複数ドローで描く。
         // 3 の倍数へ丸めるのは、4096 が 3 で割り切れず、そのまま切ると境目に
         // 三角形 1 枚に足りない頂点が残って画面を横切る破片になるため。
         // クリップで 1 文字あたりの頂点数が一定でなくなった今は短い文章でも当たりうる。
@@ -337,8 +337,10 @@ void SubmitTextPages(const CanvasDrawContext& draw, const UIText& text, const re
             const uint32_t chunkVertexCount = (std::min)(totalVertices - vertexOffset, TEXT_CHUNK_VERTEX_COUNT);
             // チャンクごとに別実体を借りる。1 本を上書きすると、記録型バックエンドでは
             // 全チャンクが最後のグリフ群になる。
+            // HUD の短い文字列には画像と同じ容量を使い、長文は実際の頂点数を満たす列から借りる。
+            const auto capacity = (std::max)(SMALL_UI_VERTEX_CAPACITY, chunkVertexCount);
             const auto vertexBuffer = draw.context.vertexPool.Acquire(
-                draw.resources, TEXT_VERTEX_CAPACITY, static_cast<uint32_t>(sizeof(UIVertex2D)));
+                draw.resources, capacity, static_cast<uint32_t>(sizeof(UIVertex2D)));
             if (!vertexBuffer.IsValid()) {
                 break;
             }
