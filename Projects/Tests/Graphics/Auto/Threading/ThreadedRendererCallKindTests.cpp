@@ -37,7 +37,13 @@ public:
     explicit CountingRhi(CallHits& hits) : m_hits(hits) {}
     void Shutdown() override {}
     void BeginFrame() override {}
-    void EndFrame() override {}
+    void EndFrame() override { m_presentStatus = nextPresentStatus; }
+    renderer::PresentStatus GetPresentStatus() const override
+    {
+        m_hits.Hit(RendererCall::GetPresentStatus);
+        return m_presentStatus;
+    }
+    renderer::PresentStatus nextPresentStatus = renderer::PresentStatus::PRESENTED; ///< 次の EndFrame で確定する表示結果。
     void Clear(const math::Vector4&) override { m_hits.Hit(RendererCall::Clear); }
     void Submit(const renderer::DrawCall&, renderer::ResourceManager&) override { m_hits.Hit(RendererCall::Submit); }
     void Dispatch(const renderer::ComputeCall&, renderer::ResourceManager&) override { m_hits.Hit(RendererCall::Dispatch); }
@@ -124,6 +130,7 @@ private:
     std::unique_ptr<renderer::IStructuredBuffer> CreateNativeStructuredBuffer(const void*, uint32_t, uint32_t) override { return {}; }
     std::unique_ptr<renderer::IStructuredBuffer> CreateNativeRWStructuredBuffer(const void*, uint32_t, uint32_t) override { return {}; }
     CallHits& m_hits; ///< 到達回数の記録先。
+    renderer::PresentStatus m_presentStatus = renderer::PresentStatus::NOT_PRESENTED; ///< 実デバイス側で確定した表示結果。
 };
 
 class StubGui final : public renderer::IImGuiRenderer {
@@ -261,6 +268,30 @@ TEST_F(ThreadedRendererCallKindTest, ProbedCallsFollowTheirDeclaredKind)
         renderer.EndFrame();
         renderer.WaitForCpuFrame();
         EXPECT_EQ(m_hits.Get(probe.call), before + 1) << name << " は送信後に 1 回だけ実行される";
+    }
+}
+
+/// @brief 表示結果は描画スレッドの EndFrame 後に更新され、問い合わせでは実デバイスに同期しない。
+TEST_F(ThreadedRendererCallKindTest, PresentStatusReportsCompletedFramesWithoutExtraDeviceCalls)
+{
+    using renderer::PresentStatus;
+    auto& facade = *m_bundle.renderer;
+    EXPECT_EQ(renderer::KindOf(RendererCall::GetPresentStatus), RendererCallKind::LOCAL);
+    EXPECT_EQ(facade.GetPresentStatus(), PresentStatus::NOT_PRESENTED);
+    EXPECT_EQ(m_hits.Get(RendererCall::GetPresentStatus), 0);
+
+    int frames = 0;
+    for (const auto result : {PresentStatus::OCCLUDED, PresentStatus::PRESENTED,
+                              PresentStatus::NOT_PRESENTED, PresentStatus::FAILED}) {
+        m_rhi->nextPresentStatus = result;
+        facade.BeginCpuFrame(++frames);
+        facade.BeginFrame();
+        facade.EndFrame();
+        facade.WaitForCpuFrame();
+
+        EXPECT_EQ(facade.GetPresentStatus(), result);
+        EXPECT_EQ(facade.GetPresentStatus(), result);
+        EXPECT_EQ(m_hits.Get(RendererCall::GetPresentStatus), frames);
     }
 }
 

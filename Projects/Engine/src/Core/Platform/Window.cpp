@@ -422,8 +422,10 @@ bool Window::Initialize(const Config& config)
 
     // 自動 Play は通常のウィンドウを描画できるが、アクティブ化してはならない。
     /// @see https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-showwindow
-    ShowWindow(m_hwnd, Cursor::IsPhysicalInputAllowed() ? SW_SHOW : SW_SHOWNOACTIVATE);
-    UpdateWindow(m_hwnd);
+    if (!config.hidden && !config.startup) {
+        ShowWindow(m_hwnd, Cursor::IsPhysicalInputAllowed() ? SW_SHOW : SW_SHOWNOACTIVATE);
+        UpdateWindow(m_hwnd);
+    }
 
     RECT clientRect{};
     GetClientRect(m_hwnd, &clientRect);
@@ -438,6 +440,9 @@ bool Window::Initialize(const Config& config)
     if (config.fullscreen) {
         SetWindowMode(WindowMode::BorderlessFullscreen);
     }
+    if (!config.hidden && config.startup) {
+        m_startup.Begin(m_hwnd, *config.startup, Cursor::IsPhysicalInputAllowed());
+    }
 
     return m_hwnd != nullptr;
 }
@@ -448,6 +453,8 @@ void Window::SetWindowMode(WindowMode mode)
         return;
     }
 
+    // 起動中の解像度変更でも、非表示の主画面を先に見せない。
+    const LONG_PTR visibility = GetWindowLongPtrW(m_hwnd, GWL_STYLE) & WS_VISIBLE;
     if (mode == WindowMode::BorderlessFullscreen) {
         // 復帰用にウィンドウ配置を控える。WS_OVERLAPPEDWINDOW を戻すだけでは
         // 位置とサイズがフルスクリーンのまま残る。
@@ -455,7 +462,7 @@ void Window::SetWindowMode(WindowMode mode)
         m_hasWindowedPlacement = GetWindowPlacement(m_hwnd, &m_placement->m_value) != FALSE;
 
         const RECT monitor = GetMonitorRectFor(m_hwnd);
-        SetWindowLongPtrW(m_hwnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+        SetWindowLongPtrW(m_hwnd, GWL_STYLE, WS_POPUP | visibility);
         SetWindowPos(m_hwnd, HWND_TOP,
                      monitor.left, monitor.top,
                      monitor.right - monitor.left,
@@ -463,10 +470,14 @@ void Window::SetWindowMode(WindowMode mode)
                      SWP_FRAMECHANGED | SWP_NOOWNERZORDER
                      | (Cursor::IsPhysicalInputAllowed() ? 0u : SWP_NOACTIVATE | SWP_NOZORDER));
     } else {
-        SetWindowLongPtrW(m_hwnd, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
+        SetWindowLongPtrW(m_hwnd, GWL_STYLE, WS_OVERLAPPEDWINDOW | visibility);
         if (m_hasWindowedPlacement) {
             auto placement = m_placement->m_value;
-            if (!Cursor::IsPhysicalInputAllowed()) {
+            if (!visibility) {
+                placement.showCmd = SW_HIDE;
+            } else if (placement.showCmd == SW_HIDE) {
+                placement.showCmd = Cursor::IsPhysicalInputAllowed() ? SW_SHOW : SW_SHOWNOACTIVATE;
+            } else if (!Cursor::IsPhysicalInputAllowed()) {
                 placement.showCmd = SW_SHOWNOACTIVATE;
             }
             SetWindowPlacement(m_hwnd, &placement);
@@ -586,6 +597,8 @@ std::vector<std::pair<uint32_t, uint32_t>> Window::EnumerateResolutions() const
 
 void Window::Shutdown()
 {
+    StartupSplash::ClosePreview();
+    m_startup.Stop();
     Cursor::ResetForEditor();
     if (!m_hwnd) {
         return;
@@ -725,6 +738,9 @@ Window::LoadingScope::LoadingScope(Window& window, const std::wstring& status)
     s_nextLoadingPoll = {};
     s_showLoadingPanelAfter = std::chrono::steady_clock::now() + std::chrono::milliseconds(150);
     window.m_loadingStatus = status;
+    if (window.m_startup.Pending()) {
+        window.m_startup.Report(status, 0.68f);
+    }
     DisableOwnedWindows(window.m_hwnd, m_disabledOwnedWindows);
     if (const HWND capture = GetCapture(); capture && GetAncestor(capture, GA_ROOTOWNER) == window.m_hwnd) {
         ReleaseCapture();
@@ -844,12 +860,18 @@ bool Window::PollLoadingEvents()
         window->m_shouldClose = true;
         return true;
     }
-    ShowLoadingPanelIfDue(window->m_hwnd, window->m_loadingPanel, window->m_loadingStatus, now);
+    if (!window->m_startup.Pending()) {
+        ShowLoadingPanelIfDue(window->m_hwnd, window->m_loadingPanel, window->m_loadingStatus, now);
+    }
     return true;
 }
 
 void Window::PollEvents()
 {
+    if (m_startup.Cancelled()) {
+        m_shouldClose = true;
+    }
+    m_startup.Collect();
     MSG msg{};
     while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE))
     {
@@ -1066,6 +1088,14 @@ LRESULT CALLBACK Window::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
 
     auto* window = std::bit_cast<Window*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     const bool loading = window && window->IsLoading();
+
+    // 起動中に遮蔽の判定で窓を先に見せる場合だけ背景を黒くする。通常描画の更新時は消去しない。
+    if (msg == WM_ERASEBKGND && window && window->m_startup.Pending()) {
+        RECT area{};
+        GetClientRect(hwnd, &area);
+        FillRect(std::bit_cast<HDC>(wParam), &area, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+        return 1;
+    }
 
     if (msg == WM_INPUT) {
         return HandleRawInputMessage(hwnd, msg, wParam, lParam, loading);

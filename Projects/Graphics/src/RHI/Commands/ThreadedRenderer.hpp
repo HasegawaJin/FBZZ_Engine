@@ -9,6 +9,7 @@
 #include "ThreadedRendererResources.hpp"
 #include <Graphics/RHI/Geometry/PreparedSkinning.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -69,6 +70,7 @@ public:
     bool SupportsMeshShaders() const override { return m_supportsMeshShaders; }
     bool SupportsPreparedSkinning() const noexcept;
     void Resize(uint32_t width, uint32_t height) override;
+    [[nodiscard]] PresentStatus GetPresentStatus() const override { return m_presentStatus.load(std::memory_order_relaxed); }
     uint32_t GetWidth() const override { return m_width; }
     uint32_t GetHeight() const override { return m_height; }
     bool GetVSync() const override { return m_vsync; }
@@ -181,6 +183,7 @@ private:
     bool m_supportsIndirectDraw = false; ///< 作成時に取得した間接描画の対応。
     bool m_supportsMeshShaders = false; ///< 作成時に取得したメッシュシェーダーの対応。
     uint64_t m_workerFrameTimeline = 0; ///< 描画スレッド側のフレームのタイムライン記録。描画スレッドだけが触る。
+    std::atomic<PresentStatus> m_presentStatus{PresentStatus::NOT_PRESENTED}; ///< 描画スレッドが最後に終えたフレームの表示結果。
     /// @note Worker-only state spans synchronous packet splits; failed nested views suppress only their own markers.
     std::vector<bool> m_recordedGpuViews; ///< 記録済みの GPU ビューが実際に開いたか。描画スレッドだけが触る。
     uint32_t m_width = 0; ///< 生産側から見た幅。

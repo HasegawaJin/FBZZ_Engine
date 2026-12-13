@@ -6,6 +6,7 @@
 #include "../../UI/PanelToolbar.hpp"
 #include <Editor/Util/LocalClock.hpp>
 #include <Editor/EditorContext.hpp>
+#include <Editor/Op/EditorOperator.hpp>
 #include <Editor/Play/PlayModeController.hpp>
 #include <Editor/UI/Widgets/FileDialog.hpp>
 #include <Editor/Scene/Editing/Selection.hpp>
@@ -80,6 +81,8 @@ struct SectionInfo {
 constexpr SectionInfo kSections[] = {
     { "Application",   "Frame rate, startup scenes, screen size and cursor images.",
       "fps scene startup screen resolution window cursor 解像度 画面 シーン" },
+    { "Player",        "Customize the startup screen for standalone games.",
+      "standalone splash startup loading スタンドアロン 起動画面 読み込み" },
     { "Graphics",      "Rendering pipeline, shadows and debug overlays.",
       "render pipeline shadow cascade pcss debug outline navmesh 描画 影" },
     { "Physics",       "Simulation rate, gravity and which layers collide.",
@@ -95,6 +98,7 @@ constexpr SectionInfo kSections[] = {
     { "Preferences",   "Your personal editor settings, saved to editor_settings.toml.",
       "editor language hot reload sound 言語 日本語 ホットリロード" },
 };
+static_assert(std::size(kSections) == static_cast<std::size_t>(Section::Count));
 
 const SectionInfo& Info(Section section)
 {
@@ -171,6 +175,28 @@ bool EnumCombo(E& value, const char* const (&labels)[N])
         ImGui::EndCombo();
     }
     return changed;
+}
+
+/// @brief TOML と同じ sRGB の 16 進表記で背景色を編集する。変更時のみ再量子化する。
+bool EditSplashColor(core::SplashSettings& splash)
+{
+    const std::uint32_t rgb = splash.BackgroundRgb();
+    float color[] = {
+        static_cast<float>((rgb >> 16) & 0xffu) / 255.0f,
+        static_cast<float>((rgb >> 8) & 0xffu) / 255.0f,
+        static_cast<float>(rgb & 0xffu) / 255.0f,
+    };
+    if (!ImGui::ColorEdit3("##v", color, ImGuiColorEditFlags_DisplayHex)) {
+        return false;
+    }
+
+    const auto byteValue = [](float component) {
+        return static_cast<unsigned>(std::lround(std::clamp(component, 0.0f, 1.0f) * 255.0f));
+    };
+    char hex[8]{};
+    std::snprintf(hex, sizeof(hex), "#%02X%02X%02X", byteValue(color[0]), byteValue(color[1]), byteValue(color[2]));
+    splash.backgroundColor = hex;
+    return true;
 }
 
 void StatusDot(ThemeColor color)
@@ -603,6 +629,9 @@ void ProjectSettingsPanel::DrawSection(EditorContext& ctx, Section section)
     case Section::Application:
         DrawApplication(ctx, settings);
         break;
+    case Section::Player:
+        DrawPlayer(ctx, settings.splash);
+        break;
     case Section::Graphics:
         DrawGraphics(ctx, settings);
         break;
@@ -832,6 +861,71 @@ void ProjectSettingsPanel::DrawApplication(EditorContext& ctx, ProjectSettings& 
 
     if (BeginGroup("Cursor", false)) {
         DrawCursor(ctx, settings.cursor);
+    }
+    EndGroup();
+}
+
+void ProjectSettingsPanel::DrawPlayer(EditorContext& ctx, core::SplashSettings& splash)
+{
+    if (!BeginGroup("Splash Screen", true, "logo loading ロゴ ロード")) {
+        return;
+    }
+    const auto& defaults = ProjectDefaults().splash;
+    Field("Enabled", splash.enabled, &defaults.enabled, nullptr,
+          [&] { return ImGui::Checkbox("##v", &splash.enabled); });
+
+    // 起動処理はアセット索引より先に画像を読む。GUID や変換後のテクスチャを渡さない。
+    ImGui::BeginDisabled(!splash.enabled);
+    Field("Background Color", splash.backgroundColor, &defaults.backgroundColor, nullptr,
+          [&] { return EditSplashColor(splash); });
+    const auto imageField = [&](const char* label, std::string& path, const std::string& defaultPath) {
+        if (Field(label, path, &defaultPath, LOCT("Choose a PNG, JPEG or BMP under Assets/Textures/."), [&] {
+                std::string candidate = path;
+                if (!widgets::TextureSlotField("##v", candidate, ".png,.jpg,.jpeg,.bmp", ctx.projectRoot)) {
+                    return false;
+                }
+                if (!core::SplashSettings::IsValidImagePath(candidate)) {
+                    return false;
+                }
+                path = std::move(candidate);
+                return true;
+            })) {
+            // ピッカーの決定やドロップはアクティブな入力欄がないフレームにも届く。
+            MarkStructuralEdit();
+        }
+    };
+    imageField("Background Image", splash.backgroundImage, defaults.backgroundImage);
+    imageField("Logo", splash.logo, defaults.logo);
+    Field("Show Engine Logo", splash.showEngineLogo, &defaults.showEngineLogo, nullptr,
+          [&] { return ImGui::Checkbox("##v", &splash.showEngineLogo); });
+
+    // 所要時間を直接入力しても、保存時とプレビュー時の上限を一致させる。
+    const char* const indicators[] = { LOCT("None"), LOCT("Spinner"), LOCT("Bar") };
+    Field("Loading Indicator", splash.indicator, &defaults.indicator, nullptr,
+          [&] { return EnumCombo(splash.indicator, indicators); });
+    Field("Minimum Duration", splash.minimumDuration, &defaults.minimumDuration,
+          LOCT("Set to zero to start as soon as the game is ready. Ignored during Standalone Play."), [&] {
+              return ImGui::DragFloat("##v", &splash.minimumDuration, 0.05f, 0.0f,
+                  core::SplashSettings::MAX_MINIMUM_DURATION, "%.2f s", ImGuiSliderFlags_AlwaysClamp);
+          });
+    Field("Fade Duration", splash.fadeDuration, &defaults.fadeDuration, nullptr, [&] {
+        return ImGui::DragFloat("##v", &splash.fadeDuration, 0.01f, 0.0f,
+            core::SplashSettings::MAX_FADE_DURATION, "%.2f s", ImGuiSliderFlags_AlwaysClamp);
+    });
+    ImGui::EndDisabled();
+
+    // プレビューは保存やゲームの実行を伴わない。
+    if (Matches("Preview Splash Screen")) {
+        constexpr auto PREVIEW = "project.settings.preview_splash";
+        ImGui::Spacing();
+        ImGui::BeginDisabled(!CanInvokeOperator(ctx, PREVIEW));
+        if (ImGui::Button(LOC("Preview Splash Screen"))) {
+            m_splashPreviewFailed = !InvokeOperator(ctx, PREVIEW).ok;
+        }
+        ImGui::EndDisabled();
+        if (m_splashPreviewFailed) {
+            ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning), "%s", LOCT("Could not open the splash screen preview."));
+        }
     }
     EndGroup();
 }

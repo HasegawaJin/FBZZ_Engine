@@ -42,7 +42,7 @@ namespace dir_util = fbzz::util::dir_util;
     }
 
     // Application::Init は明示された --renderer= をプロジェクトの設定より優先する。
-    if (!app.Init(scene::MakeWindowConfig(settings), settings.app.rendererBackend)) {
+    if (!app.Init(scene::MakeWindowConfig(settings, project.root), settings.app.rendererBackend)) {
         return 1;
     }
 
@@ -54,8 +54,7 @@ namespace dir_util = fbzz::util::dir_util;
 
     scene::StandaloneProjectModule module(
         renderer, resources, project.root, project.sceneFile, settings);
-    app.Run(module);
-    return 0;
+    return app.Run(module) && module.StartedSuccessfully() ? 0 : 1;
 }
 
 } // namespace

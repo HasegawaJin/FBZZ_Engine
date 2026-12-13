@@ -21,6 +21,26 @@ Editor 内 Play は既存の実行用 Scene コピーを使い、編集 Scene �
 
 Editor 内の Play / Pause 中は Scene View でオブジェクトを選択し、Gizmo で移動・回転・拡縮できる。ドラッグは実行中の Scene にだけ反映し、剛体の位置・回転は次の物理ステップで取り込む。Stop で実行用 Scene を破棄し、操作前の編集 Scene に戻る。Play / Pause 中の Gizmo 操作は保存・Undo の対象外とする。
 
+## ゲーム起動時のスプラッシュ画面
+
+**Project Settings > Player > Splash Screen** で Standalone の起動画面を設定する。**Preview Splash Screen** は保存前の設定でも約 3 秒間表示し、画面をクリックすると閉じる。ゲームは起動しない。
+
+設定は `ProjectSettings/ProjectSettings.toml` の `[splash]` に自動保存される。既存のプロジェクトでこの節を省略した場合も次の既定値を使う。
+
+| 項目 | TOML キー | 既定値 | 動作 |
+|---|---|---|---|
+| Enabled | `enabled` | `true` | ゲーム起動時に表示する |
+| Background Color | `background_color` | `"#0B0E13"` | 背景色を sRGB の `#RRGGBB` で指定する |
+| Background Image / Logo | `background_image` / `logo` | ともに空文字 | 背景画像と中央のロゴを選ぶ。両方とも読み込めない場合はウィンドウのタイトルを表示する |
+| Show Engine Logo | `show_engine_logo` | `false` | FBZZ Engine のロゴを追加する |
+| Loading Indicator | `indicator` | `"spinner"` | 回転表示、進捗バー (`"bar"`)、表示なし (`"none"`) を選ぶ |
+| Minimum Duration | `minimum_duration` | `0.0` 秒 | 最低表示時間を 0～30 秒で指定する。エディターからの Standalone Play では常に 0 秒 |
+| Fade Duration | `fade_duration` | `0.25` 秒 | フェード時間を 0～5 秒で指定する。0 秒で即時に切り替える |
+
+画像はアセット索引の準備前に原本を読む。`Assets/Textures/Title/Logo.png` のように `Assets/` から始まるプロジェクト相対パスで PNG・JPEG・BMP を指定する。絶対パス、`..`、GUID 参照は使えない。配布時の除外設定が有効な場合は、`_` で始まるファイルやフォルダー、`Assets/EditorConfig`、`Assets/Scripts`、`Assets/Docs` を避ける。
+
+起動画面は描画の初期化からシーンの読み込みを経て、最初の通常フレームを表示できるまで続く。進捗バーは処理の段階ごとに進むため、残り時間の推定には使えない。エディター自体の起動時にはプロジェクト名と処理中の段階を専用画面に表示する。エディター内の Play ではゲームのスプラッシュ画面は表示しない。
+
 ## 実装の持ち主
 
 Editor 内 Play と Standalone Play の状態と進行は `PlayModeController` が持つ。`EditorApp` は起動時に `PlayModeHost` で協調相手 (EditorContext・保存・Standalone セッションなど) を結び、フレームごとに `TickPendingShadowBake` / `TickStandalone` / `TickScriptQuit` / `UpdateCursorControls` / `FinishPendingRestore` / `UpdateViewportLayout` を呼ぶだけにする。開始・停止・切り替えは `StartSession` / `StopSession` / `ToggleSession` を使い、メニュー・ホットキー・Operator も同じ入口を通る。実装は `Projects/Editor/src/Play/PlayModeController_Session.cpp` (開始・停止・影ベイク待ち・復元)、`_Cursor.cpp` (カーソル拘束)、`_Layout.cpp` (Game View 最大化レイアウト)、`_Standalone.cpp` (別プロセス Play) に分かれる。状態遷移は `PlayModeControllerTests` で検証する。

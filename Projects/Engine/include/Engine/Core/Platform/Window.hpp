@@ -7,6 +7,8 @@
 /// @note HWND は必要なバックエンドへ渡すために公開する。
 #pragma once
 #include <Engine/Api.hpp>
+#include <Engine/Core/Platform/StartupSplash.hpp>
+#include <optional>
 #include <string>
 #include <vector>
 #include <cstdint>
@@ -42,10 +44,14 @@ public:
             uint32_t     width      = 1920; ///< クライアント領域の幅 [px]。
             uint32_t     height     = 1080; ///< クライアント領域の高さ [px]。
             bool         fullscreen = false; ///< Standalone モードでフルスクリーン起動時に true。エディタは常に false (ウィンドウモード)。
+            bool         hidden = false; ///< 起動表示と主画面の両方を出さずに処理する。
+            std::optional<StartupSplash::Config> startup; ///< 指定時は最初の通常フレームまで主画面を隠す。
         };
 
         FBZZ_ENGINE_API bool Initialize(const Config& config);
         FBZZ_ENGINE_API void Shutdown();
+        /// @brief 起動の進捗を伝える。通常のシーン切り替えとは独立に扱う。
+        StartupSplash& Startup() { return m_startup; }
 
         /// @brief OS のタイトルバー文字列を実行時に差し替える。
         /// @note 起動後にシーン名や描画バックエンド (DirectX 11/12) を反映させたい上位が、生の Win32 (SetWindowTextW) を直接叩かずに済むよう Window 抽象へ集約する。
@@ -145,6 +151,7 @@ public:
         FBZZ_ENGINE_API void ApplyWindowedClientSize(uint32_t width, uint32_t height);
 
         HWND__*  m_hwnd        = nullptr; ///< Win32 のウィンドウハンドル。Initialize 前と Shutdown 後は null。
+        StartupSplash m_startup; ///< 初回の通常描画まで表示する画面とそのスレッド。
         uint32_t m_width       = 0; ///< クライアント領域の幅 [px]。
         uint32_t m_height      = 0; ///< クライアント領域の高さ [px]。
         bool     m_shouldClose = false; ///< 閉じる要求を受けたか。ShouldClose() が返す。

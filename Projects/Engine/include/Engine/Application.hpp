@@ -49,7 +49,8 @@ public:
     FBZZ_ENGINE_API void Run();
     /// @brief モジュールを動かしながらメインループを回す。
     /// @param[in] module フレームごとに更新と描画を行うモジュール。Run の間は生存していること。
-    FBZZ_ENGINE_API void Run(IModule& module);
+    /// @return 起動処理または初回描画に失敗した場合は false。
+    FBZZ_ENGINE_API bool Run(IModule& module);
     /// @brief メインループの終了を要求する。現在のフレームの後で抜ける。
     FBZZ_ENGINE_API void Quit();
 

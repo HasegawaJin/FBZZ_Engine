@@ -11,6 +11,7 @@
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Engine/Audio/Playback/AudioBus.hpp>
 #include <Engine/Core/Platform/Cursor.hpp>
+#include <Engine/Core/Platform/SplashSettings.hpp>
 #include <Engine/Rendering/DebugViewSettings.hpp>
 #include <Graphics/Frame/View/RenderSettings.hpp>
 #include <Graphics/RHI/Platform/RendererBackend.hpp>
@@ -125,6 +126,7 @@ struct ProjectSettings {
     ScreenSettings               screen; ///< 画面の設定。
     AppSettings                  app; ///< アプリケーションの設定。
     WindowSettings               window; ///< 配布ゲームのウィンドウの設定。
+    core::SplashSettings         splash; ///< Standalone の起動画面の設定。
     CursorAppearance             cursor; ///< カーソルの絵だけ。拘束と表示はスクリプトが持つ。
 
     FBZZ_ENGINE_API static ProjectSettings Default();

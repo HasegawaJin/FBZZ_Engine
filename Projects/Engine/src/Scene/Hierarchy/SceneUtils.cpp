@@ -55,13 +55,15 @@ void ApplyUISettings(const ProjectSettings& settings, UIInteractionContext* ctx)
     }
 }
 
-core::Window::Config MakeWindowConfig(const ProjectSettings& settings)
+core::Window::Config MakeWindowConfig(const ProjectSettings& settings,
+    const std::filesystem::path& projectRoot, bool editorPlay)
 {
     core::Window::Config cfg;
     cfg.title      = util::StringUtils::ToWide(settings.window.title);
     cfg.width      = static_cast<uint32_t>(settings.window.width);
     cfg.height     = static_cast<uint32_t>(settings.window.height);
     cfg.fullscreen = settings.window.fullscreen;
+    cfg.startup = core::StartupSplash::Game(settings.splash, projectRoot, cfg.title, editorPlay);
     return cfg;
 }
 

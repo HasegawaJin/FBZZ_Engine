@@ -55,6 +55,7 @@ void DX12SwapChain::Shutdown()
     m_dsvHeap.Reset();
     m_rtvHeap.Reset();
     m_swapChain.Reset();
+    m_presentStatus = PresentStatus::NOT_PRESENTED;
     m_device = nullptr;
 }
 
@@ -155,6 +156,9 @@ bool DX12SwapChain::CreateDepthBuffer()
 
 bool DX12SwapChain::CanBeginFrame()
 {
+    // 休止や画面外描画で Present を呼ばないフレームに前回の成功を持ち越さない。
+    m_presentStatus = PresentStatus::NOT_PRESENTED;
+
     // このフレームを描いてよいかを判定する。ウィンドウが最小化 (大きさ 0) されている間や、他のウィンドウに完全に隠されている間は描かない。
     if (!m_swapChain || m_suspended) {
         return false;
@@ -163,7 +167,9 @@ bool DX12SwapChain::CanBeginFrame()
     if (m_occluded && !m_renderWhenOccluded) {
         // `DXGI_PRESENT_TEST` は実 Present せず可視性だけ確認する。
         // 表示せずに「いま表示できるか」だけを問い合わせる。見えるようになっていたら描画を再開する。
-        if (m_swapChain->Present(SWAP_CHAIN_PRESENT_TEST_SYNC_INTERVAL, DXGI_PRESENT_TEST) != S_OK) {
+        const HRESULT testResult = m_swapChain->Present(SWAP_CHAIN_PRESENT_TEST_SYNC_INTERVAL, DXGI_PRESENT_TEST);
+        if (testResult != S_OK) {
+            m_presentStatus = FAILED(testResult) ? PresentStatus::FAILED : PresentStatus::OCCLUDED;
             return false;
         }
         m_occluded = false;
@@ -222,13 +228,16 @@ void DX12SwapChain::Present()
     if (presentResult == DXGI_STATUS_OCCLUDED) {
         // 遮蔽開始。次フレームは `BeginFrame` の Present-test 復帰待ちへ回す (エラーではない)。
         m_occluded = true;
+        m_presentStatus = PresentStatus::OCCLUDED;
     } else if (FAILED(presentResult)) {
+        m_presentStatus = PresentStatus::FAILED;
         const HRESULT removedReason = m_device ? m_device->GetDeviceRemovedReason() : presentResult;
         FBZZ_LOG_ERROR("DX12Context: Present failed (HRESULT=0x%08X, RemovedReason=0x%08X)",
                        static_cast<unsigned int>(presentResult),
                        static_cast<unsigned int>(removedReason));
     } else {
         m_occluded = false;
+        m_presentStatus = presentResult == S_OK ? PresentStatus::PRESENTED : PresentStatus::NOT_PRESENTED;
     }
 }
 

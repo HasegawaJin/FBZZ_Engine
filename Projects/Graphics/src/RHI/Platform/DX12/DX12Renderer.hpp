@@ -50,6 +50,10 @@ public:
     FBZZ_GRAPHICS_API void Shutdown() override;
     FBZZ_GRAPHICS_API void BeginFrame() override;
     FBZZ_GRAPHICS_API void EndFrame() override;
+    [[nodiscard]] PresentStatus GetPresentStatus() const override
+    {
+        return m_context.GetFrameSync().IsFailed() ? PresentStatus::FAILED : m_context.GetSwapChain().GetPresentStatus();
+    }
     /// @note 生産側スレッドから呼ばれる。資源を引いて鍵を作り、作成を PSO キャッシュのワーカーへ渡すだけで、記録状態には触れない。
     FBZZ_GRAPHICS_API void PrecompileDraw(const DrawCall& call, const DrawTargetBinding& target, ResourceManager& resources) override;
     [[nodiscard]] FBZZ_GRAPHICS_API uint64_t GetLatePipelineBuildCount() const override;

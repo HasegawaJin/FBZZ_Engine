@@ -332,7 +332,9 @@ int Run()
         }
         // Apply before window callbacks and script startup; the process policy also blocks later click reacquisition.
         core::Cursor::SetPhysicalInputAllowed(args.allowPhysicalInput);
-        if (!app.Init(scene::MakeWindowConfig(settings), settings.app.rendererBackend)) {
+        auto windowConfig = scene::MakeWindowConfig(settings, project.root, args.editorPlay);
+        windowConfig.hidden = args.hidden;
+        if (!app.Init(windowConfig, settings.app.rendererBackend)) {
             return 1;
         }
 
@@ -348,20 +350,19 @@ int Run()
         bool started = true;
         if (args.editorPlay) {
             scene::StandaloneProjectModule game(renderer, resources, project.root, project.sceneFile, settings, true);
-            app.Run(game);
-            started = game.StartedSuccessfully();
+            started = app.Run(game) && game.StartedSuccessfully();
             FBZZ_LOG_INFO("Standalone Play runtime finished (startup=%s).", started ? "ok" : "failed");
         } else {
             StandaloneApp standaloneApp(renderer, imguiRenderer, resources, project, settings);
-            app.Run(standaloneApp);
+            started = app.Run(standaloneApp);
         }
         // `ResourceManager` は app よりスコープが長いため `~ResourceManager()` が
         // `app::Shutdown()` より先に走る。事前に `Reset()` しないとデストラクタの
         // `LogLiveDebugResources` が GPU リソースを「外部保持」と誤判定して報告する。
         assets.reset();
         resources.Lifetime().Reset();
-        if (args.editorPlay && !started) {
-            FBZZ_LOG_ERROR("Standalone Play runtime initialization failed.");
+        if (!started) {
+            FBZZ_LOG_ERROR("Standalone runtime initialization failed.");
             app.Shutdown();
             return 1;
         }
@@ -382,7 +383,16 @@ int Run()
         if (batch) {
             core::Cursor::SetPhysicalInputAllowed(false);
         }
-        if (!app.Init(core::Window::Config{}, settings.app.rendererBackend)) {
+        core::Window::Config windowConfig;
+        windowConfig.hidden = args.hidden;
+        if (!batch && !args.hidden) {
+            auto& startup = windowConfig.startup.emplace();
+            startup.editor = true;
+            startup.title = settings.game.project.name.empty()
+                ? project.root.filename().wstring() : StringUtils::ToWide(settings.game.project.name);
+            startup.settings.fadeDuration = 0.16f;
+        }
+        if (!app.Init(windowConfig, settings.app.rendererBackend)) {
             return 1;
         }
 
@@ -399,19 +409,19 @@ int Run()
         std::optional<asset::AssetSession> assets;
         assets.emplace(resources, StringUtils::PathToUtf8(assetRoot) + "/");
 
-        // 隠すのは窓だけ。スワップチェーンと RT はそのまま作られるので、描画と撮影は通常起動と同じ経路を通る。
-        if (args.hidden) {
-            ShowWindow(app.GetWindow().GetHandle(), SW_HIDE);
-        }
-
+        auto& startup = app.GetWindow().Startup();
+        startup.Report(L"Initializing editor", 0.42f);
         editor::EditorApp editorApp;
         const int startupFailure = batch ? 2 : 1;
         if (!editorApp.Init(renderer, imguiRenderer, resources, app.GetWindow(), args.enableViewports)) {
+            startup.Fail(L"エディターの初期化に失敗しました。");
             return startupFailure;
         }
+        startup.Report(L"Opening project", 0.50f);
         if (!editorApp.GetProjectSession().Open(StringUtils::PathToUtf8(project.root),
                                    StringUtils::PathToUtf8(project.settingsFile),
                                    StringUtils::PathToUtf8(project.sceneFile))) {
+            startup.Fail(L"プロジェクトを開けませんでした。\n" + project.root.wstring());
             return startupFailure;
         }
         if (!args.batchScenario.empty()) {
@@ -425,8 +435,8 @@ int Run()
         if (!args.movieSettings.empty() && !editorApp.ConfigureMovieExport(args.movieSettings)) {
             return startupFailure;
         }
-        app.Run(editorApp);
-        const int exitCode = editorApp.BatchExitCode();
+        const bool started = app.Run(editorApp);
+        const int exitCode = started ? editorApp.BatchExitCode() : startupFailure;
         // standalone 側と同様、`~ResourceManager()` に先んじて GPU リソースを解放する。
         assets.reset();
         resources.Lifetime().Reset();

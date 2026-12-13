@@ -73,6 +73,28 @@ TEST_F(ProjectSettingsOperatorTest, PartialEditKeepsOtherSettingsAndSupportsUndo
     EXPECT_EQ(Context().projectSettings.physics.hz, 120);
 }
 
+/// @brief 起動画面のプレビュー可否は保存を待たず、編集と Undo / Redo の結果に従う。
+TEST_F(ProjectSettingsOperatorTest, SplashPreviewTracksEnabledAndUndo)
+{
+    editor::OpContext context{Context(), m_undo};
+    constexpr auto PREVIEW = "project.settings.preview_splash";
+    ASSERT_TRUE(m_registry.CanInvoke(PREVIEW, context));
+
+    auto patch = editor::OpData::MakeObject();
+    auto splash = editor::OpData::MakeObject();
+    splash.Set("enabled", editor::OpData(false));
+    splash.Set("logo", editor::OpData("Assets/Textures/Logo.png"));
+    patch.Set("splash", splash);
+    const auto result = Configure(patch);
+
+    ASSERT_TRUE(result.ok) << result.message;
+    EXPECT_FALSE(m_registry.CanInvoke(PREVIEW, context));
+    ASSERT_TRUE(m_undo.Undo());
+    EXPECT_TRUE(m_registry.CanInvoke(PREVIEW, context));
+    ASSERT_TRUE(m_undo.Redo());
+    EXPECT_FALSE(m_registry.CanInvoke(PREVIEW, context));
+}
+
 /// @brief Unknown nested key rejects the whole patch.
 TEST_F(ProjectSettingsOperatorTest, UnknownNestedKeyRejectsTheWholePatch)
 {

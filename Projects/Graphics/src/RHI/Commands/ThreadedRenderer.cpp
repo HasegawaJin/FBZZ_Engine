@@ -158,6 +158,8 @@ void ThreadedRenderer::EndFrame()
     m_transport.EndCpuFrame([this] {
         CloseRecordedGpuViews();
         m_native->EndFrame();
+        // 表示結果だけを公開する。フレーム全体の完了は既存の WaitForCpuFrame で同期する。
+        m_presentStatus.store(m_native->GetPresentStatus(), std::memory_order_relaxed);
         profiler::frame_timeline::End(m_workerFrameTimeline);
         m_workerFrameTimeline = 0;
         profiler::Profiler::EndFrame();

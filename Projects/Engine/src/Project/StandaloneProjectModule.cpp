@@ -131,6 +131,8 @@ StandaloneProjectModule::StandaloneProjectModule(renderer::IRenderer& renderer,
 bool StandaloneProjectModule::OnInit()
 {
     m_startedSuccessfully = false;
+    auto& startup = core::Application::Get().GetWindow().Startup();
+    startup.Report(L"Starting C# runtime", 0.42f);
 
     // 開発保留中の RayTracing は拡張として登録する。登録しなければ RT は一切走らない (実際の使用は開発者モードが別に許可する)。
     RegisterRayTracingRenderExtensions();
@@ -138,9 +140,12 @@ bool StandaloneProjectModule::OnInit()
     if (!InitializeManagedGame(m_projectRoot, util::dir_util::GetExecutableDirectory() / L"Managed",
         FBZZ_CMAKE_CONFIG, m_managedLoaded, diagnostic)) {
         FBZZ_LOG_ERROR("Standalone C# startup failed: %s", diagnostic.c_str());
+        startup.Fail(L"C# の初期化に失敗しました。\n" + util::StringUtils::ToWide(diagnostic));
         return false;
     }
     m_runtime.ApplySettings(m_settings);
+    startup.Report(L"Preparing shaders", 0.55f);
+    PrepareStandaloneShaders(m_resources, m_projectRoot / "Assets/Shaders/RuntimeWarmup.toml");
     m_runtime.RegisterScenes(m_projectRoot, m_resources);
     if (m_exactStartScene) {
         // 同じ拡張子なしファイル名のシーンが複数ある場合も、選択された正確なパスを優先するため最後に登録する。
@@ -168,8 +173,9 @@ bool StandaloneProjectModule::OnInit()
     core::Cursor::SetSuppressed(false);
     core::Cursor::ClearClipRegion();
     (void)core::Cursor::AcquireGameInput();
-    m_waitingForStartScene = m_exactStartScene;
-    m_startedSuccessfully = !m_exactStartScene;
+    // 実際のファイル読み込みは最初の Update で行う。配布版もそこで成否を確認する。
+    startup.Report(L"Loading " + m_startSceneFile.filename().wstring(), 0.72f);
+    m_waitingForStartScene = true;
     return true;
 }
 
@@ -192,9 +198,13 @@ void StandaloneProjectModule::OnUpdate(float dt)
         m_waitingForStartScene = false;
         m_startedSuccessfully = m_runtime.GetActiveScene() != nullptr;
         if (!m_startedSuccessfully) {
-            FBZZ_LOG_ERROR("Standalone Play could not load its selected scene.");
+            FBZZ_LOG_ERROR("Standalone could not load its selected scene.");
+            core::Application::Get().GetWindow().Startup().Fail(
+                L"開始シーンを読み込めませんでした。\n" + m_startSceneFile.wstring());
             core::Application::Get().Quit();
+            return;
         }
+        core::Application::Get().GetWindow().Startup().Report(L"Rendering first frame", 0.92f);
     }
 }
 

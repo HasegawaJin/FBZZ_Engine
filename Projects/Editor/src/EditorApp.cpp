@@ -84,6 +84,8 @@
 #include "Tools/TerrainTool.hpp"
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/AssetManager.hpp>
+#include <Engine/Asset/PlayAssetLoadScope.hpp>
+#include <Graphics/RHI/Resources/OwnedResource.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Engine/Audio/AudioManager.hpp>
 #include <Engine/Application.hpp>
@@ -157,6 +159,9 @@ EditorApp::EditorApp()
 EditorApp::~EditorApp()
 {
     m_runtime.SetScriptQuitHandler(nullptr, nullptr);
+    // プロジェクトを開けずに Run より前で戻った場合も、初期化で作った二つの描画先を返す。
+    renderer::ReleaseOwnedResource(m_sceneViewportRT);
+    renderer::ReleaseOwnedResource(m_gameViewportRT);
 }
 
 bool EditorApp::StartAiCommandBus()
@@ -697,6 +702,9 @@ void EditorApp::Shutdown()
 
     m_settings.Save(m_ctx.projectRoot + "/Assets/EditorConfig/editor_settings.toml", m_ctx.projectRoot);
     m_projectSettingsAutoSave->SaveNow(m_ctx);
+    // UI Viewport は Game View の描画先を借りているので、所有元の二つだけを返す。
+    renderer::ReleaseOwnedResource(m_sceneViewportRT);
+    renderer::ReleaseOwnedResource(m_gameViewportRT);
     m_sceneViewportRT = {};
     m_gameViewportRT  = {};
     m_imguiRenderer->ImGuiShutdown();
@@ -1571,8 +1579,10 @@ bool EditorApp::OnInit()
             static_cast<float>(rt->GetWidth()) / static_cast<float>(rt->GetHeight());
 
     if (m_viewportsEnabled) {
+        m_window->Startup().Report(L"Preparing scene rendering", 0.85f);
         const core::Window::LoadingScope loading(*m_window, L"Preparing scene rendering");
         WarmupRenderResources();
+        m_window->Startup().Report(L"Drawing editor", 0.95f);
     }
     return true;
 }
@@ -1796,6 +1806,7 @@ void EditorApp::OnUpdate(float dt)
     m_playMode.ActiveRuntime().SetUIPointerPosition(m_ctx.gameViewportRectValid
         ? math::Vector2{uiPointer.x - m_ctx.gameViewportOriginX, uiPointer.y - m_ctx.gameViewportOriginY}
         : math::Vector2{-1.0e30f, -1.0e30f});
+    const asset::PlayAssetLoadScope playAssets(!playMode->IsInEditor());
     m_playMode.ActiveRuntime().Update(m_simulationDt, m_ctx.projectSettings,
                      playMode->IsPlaying() || stepFrame, stepFrame,
                      !playMode->IsInEditor());
@@ -1804,6 +1815,7 @@ void EditorApp::OnUpdate(float dt)
 void EditorApp::OnLateUpdate(float dt)
 {
     (void)dt;
+    const asset::PlayAssetLoadScope playAssets(!m_playMode.IsInEditor());
     m_playMode.ActiveRuntime().LateUpdate(m_simulationDt);
 }
 
@@ -1879,9 +1891,11 @@ void EditorApp::OnRender()
     scene::RenderFrameGeometryCache frameGeometry;
     auto* sharedGeometry = needSceneView && needGameView ? &frameGeometry : nullptr;
     if (needSceneView) {
+        const asset::PlayAssetLoadScope playAssets(!m_playMode.IsInEditor());
         RenderSceneView(gameCamera, gameCullingMask, sharedGeometry);
     }
     if (needGameView) {
+        const asset::PlayAssetLoadScope playAssets(!m_playMode.IsInEditor());
         RenderGameView(gameCamera, gameCullingMask, gameCameraId, sharedGeometry);
     }
 
@@ -2181,7 +2195,8 @@ void EditorApp::RenderSceneView(const renderer::Camera& gameCamera, fbzz::LayerM
         uiOptions.viewportWidth  = w;
         uiOptions.viewportHeight = h;
         uiOptions.targetView    = scene::UIRenderTargetView::SceneViewport;
-        uiOptions.context       = &m_sceneUICtx;
+        auto* playUI = m_playMode.PlaySceneUI();
+        uiOptions.context       = playUI ? playUI : &m_sceneUICtx;
         sceneDebugView.showSkeleton    = m_ctx.showSkeleton;
         sceneDebugView.showGrid        = m_ctx.showGrid;
         sceneDebugView.showLightRange  = m_ctx.showLightRange;

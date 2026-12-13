@@ -130,7 +130,7 @@ void OpenGameLog(FileLogSink& sink, const char* applicationName)
     }
 
     // ProjectSettings の renderer 指定 (dx11/dx12) でレンダラーを生成する (--renderer= があれば Application::Init 内でそちらが優先)。
-    if (!app.Init(fbzz::scene::MakeWindowConfig(settings), settings.app.rendererBackend)) {
+    if (!app.Init(fbzz::scene::MakeWindowConfig(settings, project.root), settings.app.rendererBackend)) {
         return 1;
     }
 
@@ -141,8 +141,7 @@ void OpenGameLog(FileLogSink& sink, const char* applicationName)
 
     fbzz::scene::StandaloneProjectModule module(
         renderer, resources, project.root, project.sceneFile, settings);
-    app.Run(module);
-    return 0;
+    return app.Run(module) && module.StartedSuccessfully() ? 0 : 1;
 }
 
 } // namespace

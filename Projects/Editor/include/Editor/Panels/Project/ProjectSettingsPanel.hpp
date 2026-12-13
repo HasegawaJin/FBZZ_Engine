@@ -30,6 +30,7 @@ public:
     /// @brief サイドバーの項目。Editor だけ保存先が editor_settings.toml (個人設定)。
     enum class Section {
         Application,
+        Player,
         Graphics,
         Physics,
         Input,
@@ -84,6 +85,8 @@ private:
     /// @{
     void DrawApplication(EditorContext& ctx, ProjectSettings& settings);
     void DrawCursor(EditorContext& ctx, CursorAppearance& cursor);
+    /// @brief ゲーム起動時のスプラッシュ画面を編集し、保存前の設定でプレビューする。
+    void DrawPlayer(EditorContext& ctx, core::SplashSettings& splash);
     void DrawGraphics(EditorContext& ctx, ProjectSettings& settings);
     void DrawPipelineAsset(EditorContext& ctx);
     void DrawShadows(renderer::RenderSettings& render);
@@ -130,6 +133,7 @@ private:
     std::vector<ImportPresetEntry> m_importPresets; ///< Import Presets 節に出す、読み込み済みのプリセット一覧。
     bool          m_importPresetsLoaded = false; ///< m_importPresets をディスクから読み込み済みか。Refresh で false に戻す。
     std::string   m_pipelineAssetError; ///< レンダーパイプラインアセットの読み込みや作成に失敗した理由。
+    bool          m_splashPreviewFailed = false; ///< 直近のスプラッシュ画面のプレビューに失敗したか。
     std::uint64_t m_editGeneration = 0; ///< 設定の構造を変更したときに進めるリビジョン。構造変更を通常の入力操作と区別する。
     UndoTracker   m_undo; ///< 設定ウィジェットの連続編集を一回の Undo にまとめるための状態。
     input::InputBindingsDocument m_inputUndoBefore; ///< キー割り当てを変更する操作の Undo に保存する編集前の入力定義。

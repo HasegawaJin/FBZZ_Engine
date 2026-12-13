@@ -350,6 +350,7 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Asset/Registry/AssetKindTests.cpp
     Engine/Auto/Project/SharedSDKAssetTests.cpp
         Engine/Auto/Project/ProjectSettingsRoundTripTests.cpp
+        Engine/Auto/Project/StartupSplashTests.cpp
         Engine/Auto/Rendering/Resources/TransientGpuStateTests.cpp
         Engine/Auto/Rendering/Resources/RuntimeMeshOwnershipTests.cpp
         Engine/Auto/Rendering/Resources/HostResourceBindingTests.cpp

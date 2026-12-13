@@ -83,6 +83,7 @@ bool StandaloneApp::OnInit()
     }
 
     m_runtime.ApplySettings(m_settings);
+    core::Application::Get().GetWindow().Startup().Report(L"Registering scenes", 0.50f);
     m_runtime.RegisterScenes(m_project.root, m_resources);
     m_runtime.LoadScene(m_project.sceneFile);
     auto& app = core::Application::Get();
@@ -112,6 +113,7 @@ bool StandaloneApp::OnInit()
     // ini を書かない (スタンドアロンゲームのドキュメントを汚さない)
     io.IniFilename = nullptr;
     m_imguiRenderer.ImGuiInit(core::Application::Get().GetWindow().GetHandle());
+    app.GetWindow().Startup().Report(L"Loading " + m_project.sceneFile.filename().wstring(), 0.72f);
 
     return true;
 }
@@ -131,6 +133,16 @@ void StandaloneApp::OnUpdate(float dt)
     }
 
     m_runtime.Update(dt, m_settings, true);
+    auto& app = core::Application::Get();
+    auto& startup = app.GetWindow().Startup();
+    if (startup.Pending()) {
+        if (!m_runtime.GetActiveScene()) {
+            startup.Fail(L"開始シーンを読み込めませんでした。\n" + m_project.sceneFile.wstring());
+            app.Quit();
+            return;
+        }
+        startup.Report(L"Rendering first frame", 0.92f);
+    }
 }
 
 void StandaloneApp::OnLateUpdate(float dt)

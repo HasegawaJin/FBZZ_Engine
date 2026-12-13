@@ -4,6 +4,7 @@
 /// @date    2026-12-07
 #pragma once
 #include <Graphics/Api.hpp>
+#include <Graphics/RHI/IRenderFrameControl.hpp>
 
 #include <array>
 #include <cstdint>
@@ -59,6 +60,8 @@ public:
     FBZZ_GRAPHICS_API void RecordFrameEnd(ID3D12GraphicsCommandList* commands);
     /// @brief バックバッファを画面へ出す。遮蔽とデバイス削除を記録する。
     FBZZ_GRAPHICS_API void Present();
+    /// @brief 今回のフレームの表示結果を返す。可視性の問い合わせだけでは表示成功にしない。
+    [[nodiscard]] PresentStatus GetPresentStatus() const { return m_presentStatus; }
     /// @}
 
     /// @name リサイズ
@@ -109,6 +112,7 @@ private:
     bool m_vsync = false; ///< Present で垂直同期するか。
     bool m_suspended = false; ///< 最小化などで寸法が 0 の間 true。フレームを始めない。
     bool m_occluded = false; ///< 直前の Present が DXGI_STATUS_OCCLUDED (ウィンドウ遮蔽) を返した。
+    PresentStatus m_presentStatus = PresentStatus::NOT_PRESENTED; ///< フレーム開始時にリセットする表示結果。
     bool m_renderWhenOccluded = false; ///< バッチのオフスクリーン描画中は occlusion 待ちを止める。
     bool m_resizePending = false; ///< フレーム記録中に届いたリサイズを次の BeginFrame で適用するか。
     uint32_t m_pendingWidth = 0; ///< 保留中のリサイズの横幅 [px]。

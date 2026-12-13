@@ -9,6 +9,7 @@
 #include <Core/Util/PathUtil.hpp>
 #include <Engine/Input/InputActionMap.hpp>
 #include <Engine/Asset/References/GuidRefCodec.hpp>
+#include <Engine/Asset/Registry/AssetKind.hpp>
 #include <Engine/Serialization/ReflectorFields.hpp>
 #include <Engine/Serialization/SettingFieldReflect.hpp>
 #include <Engine/Serialization/TomlReflector.hpp>
@@ -16,7 +17,10 @@
 #include "../Util/Files/TomlFloatNormalization.hpp"
 #include <toml++/toml.hpp>
 #include <algorithm>
+#include <charconv>
+#include <cmath>
 #include <filesystem>
+#include <optional>
 #include <sstream>
 #include <string_view>
 #include <type_traits>
@@ -44,6 +48,46 @@ namespace {
 float UnitRange(float value)
 {
     return std::clamp(value, 0.0f, 1.0f);
+}
+
+/// @brief 先頭の # と 6 桁の 16 進数がそろう場合だけ、色を 0xRRGGBB に変換する。
+std::optional<std::uint32_t> ParseSplashRgb(std::string_view text)
+{
+    constexpr std::size_t RGB_LENGTH = 7;
+    if (text.size() != RGB_LENGTH || text.front() != '#') {
+        return std::nullopt;
+    }
+    std::uint32_t rgb = 0;
+    const char* end = text.data() + text.size();
+    const auto result = std::from_chars(text.data() + 1, end, rgb, 16);
+    if (result.ec != std::errc{} || result.ptr != end) {
+        return std::nullopt;
+    }
+    return rgb;
+}
+
+/// @brief プレビューと起動時の表示を揃え、壊れた設定で起動を長時間待たせない。
+void SanitizeSplash(core::SplashSettings& splash)
+{
+    const core::SplashSettings defaults;
+    if (!ParseSplashRgb(splash.backgroundColor)) {
+        splash.backgroundColor = defaults.backgroundColor;
+    }
+    for (std::string* path : { &splash.backgroundImage, &splash.logo }) {
+        if (!core::SplashSettings::IsValidImagePath(*path)) {
+            path->clear();
+        }
+    }
+
+    // NaN は大小比較で丸められないため、先に有限値に戻す。
+    if (!std::isfinite(splash.minimumDuration)) {
+        splash.minimumDuration = defaults.minimumDuration;
+    }
+    if (!std::isfinite(splash.fadeDuration)) {
+        splash.fadeDuration = defaults.fadeDuration;
+    }
+    splash.minimumDuration = std::clamp(splash.minimumDuration, 0.0f, core::SplashSettings::MAX_MINIMUM_DURATION);
+    splash.fadeDuration = std::clamp(splash.fadeDuration, 0.0f, core::SplashSettings::MAX_FADE_DURATION);
 }
 
 /// @brief 保存名のある列挙値・範囲外の値を読み込み後・書き出し前に整える。
@@ -88,6 +132,7 @@ void Sanitize(ProjectSettings& settings)
     settings.app.targetFps = (std::max)(settings.app.targetFps, 0);
     settings.window.width  = (std::max)(settings.window.width, 1);
     settings.window.height = (std::max)(settings.window.height, 1);
+    SanitizeSplash(settings.splash);
 }
 
 void ReflectGame(scene::IReflector& r, GameProjectConfig& game)
@@ -221,6 +266,40 @@ void ReflectApp(scene::IReflector& r, AppSettings& app)
     r.EndObject();
 }
 
+/// @brief アセットの初期化より前に読むため、画像は GUID に置き換えずパスのまま保存する。
+void ReflectSplash(scene::IReflector& r, core::SplashSettings& splash)
+{
+    using Indicator = core::SplashIndicator;
+    r.BeginObject("splash");
+    r.Field("enabled", splash.enabled);
+    r.Field("background_color", splash.backgroundColor);
+    r.Field("background_image", splash.backgroundImage);
+    r.Field("logo", splash.logo);
+    r.Field("show_engine_logo", splash.showEngineLogo);
+    util::NamedEnumField(r, "indicator", splash.indicator,
+        [](Indicator indicator) {
+            if (indicator == Indicator::NONE) {
+                return "none";
+            }
+            if (indicator == Indicator::BAR) {
+                return "bar";
+            }
+            return "spinner";
+        },
+        [](std::string_view text) {
+            if (text == "none") {
+                return Indicator::NONE;
+            }
+            if (text == "bar") {
+                return Indicator::BAR;
+            }
+            return Indicator::SPINNER;
+        });
+    r.Field("minimum_duration", splash.minimumDuration);
+    r.Field("fade_duration", splash.fadeDuration);
+    r.EndObject();
+}
+
 void ReflectWindowAndScreen(scene::IReflector& r, ProjectSettings& settings)
 {
     r.BeginObject("screen");
@@ -297,6 +376,36 @@ void WriteIgnoreCollisions(const LayerCollisionMatrix& matrix, toml::table& phys
 }
 
 } // namespace
+
+bool core::SplashSettings::IsValidImagePath(const std::string& path)
+{
+    if (path.empty()) {
+        return true;
+    }
+    if (asset::ClassifyAssetPath(path) != asset::AssetKind::Texture) {
+        return false;
+    }
+
+    // Windows では「\」も区切り。絶対パス、別ドライブ、親階層と末尾の空白・ドットを除く。
+    const std::string normalized = util::path_util::NormalizePathSeparators(path, false);
+    if (!normalized.starts_with("Assets/") || normalized.find(':') != std::string::npos) {
+        return false;
+    }
+    if (normalized.find('\0') != std::string::npos) {
+        return false;
+    }
+    for (const std::filesystem::path& part : util::path_util::FromUtf8(normalized)) {
+        if (part.native().ends_with('.') || part.native().ends_with(' ')) {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::uint32_t core::SplashSettings::BackgroundRgb() const
+{
+    return ParseSplashRgb(backgroundColor).value_or(0x0B0E13u);
+}
 
 void CursorAppearance::Apply(const std::string& projectRoot) const
 {
@@ -392,6 +501,7 @@ void ProjectSettings::Reflect(scene::IReflector& reflector)
     ReflectRender(reflector, *this);
     ReflectAudio(reflector, audio);
     ReflectWindowAndScreen(reflector, *this);
+    ReflectSplash(reflector, splash);
     ReflectCursor(reflector, cursor);
 
     reflector.BeginObject("ui");
@@ -429,6 +539,7 @@ bool ProjectSettings::LoadFromToml(std::string_view text)
     renderPipelineAssetPath.clear();
     render.modeRequest   = {};
     render.hybridQuality = hybridQuality;
+    splash = {};
     const toml::table* renderTable = tbl["render"].as_table();
     if (renderTable) {
         render.plan.pipeline         = renderer::RenderingPipeline::Forward;

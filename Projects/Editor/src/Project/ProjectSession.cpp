@@ -355,6 +355,9 @@ bool ProjectSession::Open(const std::string& projectRoot, const std::string& pro
     ctx.scriptsSourceDir = util::path_util::ToUtf8(
         asset::ProjectAssetsDirPath(util::path_util::FromUtf8(projectRoot)) / L"Scripts");
     m_hooks.shaderHotReload->OnProjectOpened(ctx);
+    if (auto& app = core::Application::Get(); app.GetWindowWidth() != 0) {
+        app.GetWindow().Startup().Report(L"Starting C# runtime", 0.57f);
+    }
     m_managedScripts = std::make_unique<ManagedScriptEditor>();
     m_managedScripts->Init(util::path_util::FromUtf8(projectRoot),
         util::path_util::FromUtf8(ctx.engineRoot));

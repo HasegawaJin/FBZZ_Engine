@@ -10,6 +10,7 @@
 #include <Windows.h>
 #include <timeapi.h>
 #include "Engine/Application.hpp"
+#include <Engine/Project/SplashHandoff.hpp>
 #include "Engine/Asset/Streaming/AssetStreaming.hpp"
 #include "Engine/Asset/Streaming/StreamedTextureResolver.hpp"
 #include "Engine/Core/Concurrency/TaskSystem.hpp"
@@ -162,6 +163,10 @@ bool Application::Init(const Window::Config& windowConfig,
                   m_window->GetWidth(), m_window->GetHeight());
 
     input::Input::Init();
+    if (m_window->Startup().Pending()) {
+        // 非表示のゲームが別アプリでの入力を拾ったりカーソルを拘束したりしないようにする。
+        Cursor::SetWindowActive(false);
+    }
 
     // Standalone はウィンドウ設定のため Init より先に ProjectSettings を読む。
     // 読み込み済みの Submit / Cancel やゲーム固有アクションを既定値で消さない。
@@ -170,12 +175,14 @@ bool Application::Init(const Window::Config& windowConfig,
     // バックエンド具象の選択と生成は RendererFactory に集約してある。
     // 合成ルートである Application は RendererBackend を指定するだけで具象を直接知らない。
     FBZZ_LOG_INFO("Application::Init: creating the renderer");
+    m_window->Startup().Report(L"Initializing DirectX 12", 0.13f);
     auto rendererBundle = renderer::CreateRenderer(
         backend,
         m_window->GetHandle(), m_window->GetWidth(), m_window->GetHeight());
     if (!rendererBundle.renderer || !rendererBundle.imguiRenderer) {
         FBZZ_LOG_ERROR("Application::Init: failed to create the renderer (backend=%s) - aborting startup",
                        renderer::ToString(backend));
+        m_window->Startup().Fail(L"DirectX 12 の初期化に失敗しました。");
         return false;
     }
     FBZZ_LOG_INFO("Application::Init: renderer created");
@@ -203,6 +210,7 @@ bool Application::Init(const Window::Config& windowConfig,
 
     // AudioSourceComponent の要求を実 Voice へ変換できるよう、Application を音響の合成ルートにする。
     // Editor と Standalone は同じ AudioManager を各 ProjectRuntime へ渡して利用する。
+    m_window->Startup().Report(L"Starting audio", 0.24f);
     m_audioDevice = std::make_unique<audio::XAudio2Device>();
     m_audioManager = std::make_unique<audio::AudioManager>(*m_audioDevice);
     if (!m_audioManager->Init()) {
@@ -218,6 +226,7 @@ bool Application::Init(const Window::Config& windowConfig,
     m_sceneManager->SetAudioManager(m_audioManager.get());
 
     FBZZ_LOG_INFO("Application started: %ux%u", m_window->GetWidth(), m_window->GetHeight());
+    m_window->Startup().Report(L"Loading asset database", 0.30f);
     return true;
 }
 
@@ -380,16 +389,20 @@ void Application::Run()
     Shutdown();
 }
 
-void Application::Run(IModule& module) {
+bool Application::Run(IModule& module) {
+    auto& startup = m_window->Startup();
     // Init() やシーンロードにかかった時間を最初のゲームフレームの DeltaTime に混ぜない。
     // 先に Time::Tick() を呼んで時刻基準を作り、OnInit() 後の最初の Tick で実フレーム時間だけを得る。
     Time::Tick();
 
     if (!module.OnInit()) {
+        startup.Fail(L"起動時の初期化に失敗しました。ログを確認してください。");
         module.OnShutdown();
-        return;
+        return false;
     }
 
+    splash_detail::TextureWait textureWait;
+    // エディターは OnInit 内でウォームアップ用に一度黒でクリアする。通常フレームだけを判定する。
     while (m_isRunning) {
         if (!BeginInputFrame(&module)) {
             break;
@@ -406,21 +419,25 @@ void Application::Run(IModule& module) {
             asset::StreamedTextureResolver::Engine().EndFrame();
         }
 
+        // 最初の更新でシーンとカメラを確定する。以降、転送中だけ同じ画面を再描画し、
+        // タイトル演出や BGM の開始、ゲーム入力を起動画面の裏で進めない。
         const float dt = Time::deltaTime;
-        {
-            const profiler::frame_timeline::Scope timeline(profiler::frame_timeline::Event::MODULE_UPDATE);
-            module.OnUpdate(dt);
-        }
-        {
-            const profiler::frame_timeline::Scope timeline(profiler::frame_timeline::Event::MODULE_LATE_UPDATE);
-            module.OnLateUpdate(dt);
+        if (!textureWait.Waiting()) {
+            {
+                const profiler::frame_timeline::Scope timeline(profiler::frame_timeline::Event::MODULE_UPDATE);
+                module.OnUpdate(dt);
+            }
+            {
+                const profiler::frame_timeline::Scope timeline(profiler::frame_timeline::Event::MODULE_LATE_UPDATE);
+                module.OnLateUpdate(dt);
+            }
         }
 
         // AudioSystem ではなくここで回すのは、AudioSystem が SimOnly で Edit モードでは
         // 走らないため。回収を任せると、Editor のプレビュー再生ぶんが Play 開始まで解放されない。
         if (m_audioManager) {
             const profiler::frame_timeline::Scope timeline(profiler::frame_timeline::Event::AUDIO_UPDATE);
-            m_audioManager->Update(dt);
+            m_audioManager->Update(textureWait.Waiting() ? 0.0f : dt);
         }
 
         {
@@ -429,10 +446,52 @@ void Application::Run(IModule& module) {
         }
 
         EndFrame();
+        if (startup.Pending() && m_isRunning) {
+            // 描画スレッドへ積んだだけでは引き渡さない。通常動作中にこの同期は行わない。
+            m_renderer->WaitForCpuFrame();
+            const auto status = m_renderer->GetPresentStatus();
+            if (!IsEditorHosted()) {
+                // Pump が実体を公開した後、実際にその画像で描画したフレームから引き渡す。
+                const auto pending = asset::StreamedTextureResolver::Engine().PendingTextureCountThisFrame();
+                const bool wasWaiting = textureWait.Waiting();
+                const bool waiting = textureWait.Update(pending, splash_detail::TextureWait::Clock::now());
+                if (waiting && !wasWaiting) {
+                    startup.Report(L"Preparing textures", 0.96f);
+                    FBZZ_LOG_INFO("Startup: waiting for %zu visible texture references.", pending);
+                }
+                if (wasWaiting && !waiting) {
+                    if (textureWait.Stalled()) {
+                        FBZZ_LOG_WARN("Startup: texture streaming stalled with %zu references pending.", pending);
+                    } else {
+                        FBZZ_LOG_INFO("Startup: all visible texture requests settled (pending=0).");
+                    }
+                }
+            }
+            switch (splash_detail::DecideHandoff(status, textureWait.Waiting())) {
+            case splash_detail::Handoff::FADE:
+                startup.Reveal(true);
+                Cursor::SetWindowActive(GetForegroundWindow() == m_window->GetHandle());
+                if (!IsEditorHosted() && !startup.Cancelled() && Cursor::GetState().windowActive) {
+                    (void)Cursor::AcquireGameInput();
+                }
+                break;
+            case splash_detail::Handoff::REVEAL_BEHIND:
+                startup.Reveal(false);
+                break;
+            case splash_detail::Handoff::FAIL:
+                startup.Fail(L"最初の画面を表示できませんでした。描画ログを確認してください。");
+                Quit();
+                break;
+            case splash_detail::Handoff::WAIT:
+                break;
+            }
+        }
     }
 
+    startup.Stop();
     m_renderer->WaitForCpuFrame();
     module.OnShutdown();
+    return !startup.Failed();
 }
 
 void Application::Quit() {

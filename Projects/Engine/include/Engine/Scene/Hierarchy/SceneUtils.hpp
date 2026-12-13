@@ -30,7 +30,8 @@ FBZZ_ENGINE_API void ApplyUISettings(const ProjectSettings& settings, UIInteract
 
 /// @brief ProjectSettings.window から Window::Config を生成する。
 /// @note Sandbox/EditorLauncher の両方が Application::Init() 前に同じ変換を行うため共通化した。
-[[nodiscard]] FBZZ_ENGINE_API core::Window::Config MakeWindowConfig(const ProjectSettings& settings);
+[[nodiscard]] FBZZ_ENGINE_API core::Window::Config MakeWindowConfig(const ProjectSettings& settings,
+    const std::filesystem::path& projectRoot, bool editorPlay = false);
 
 /// @brief シーン内のメイン CameraComponent を renderer::Camera として解決する。
 /// @note Standalone/Editor の双方が「isMain フラグを持つ最初の Camera GO」を使う規約を共通化した。

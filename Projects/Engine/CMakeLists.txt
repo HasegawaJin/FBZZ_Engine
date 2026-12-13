@@ -96,6 +96,8 @@ set(FBZZ_ENGINE_UNITY_EXCLUDE
     "${CMAKE_CURRENT_SOURCE_DIR}/src/Asset/Fluid/Import/FluidSourceMaskLoader.cpp"
     # @note DPI_AWARENESS_CONTEXT_* と WM_DPICHANGED を \#undef せずに定義する。
     "${CMAKE_CURRENT_SOURCE_DIR}/src/Core/Platform/Window.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/Core/Platform/StartupSplash.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/Core/Platform/SplashPainter.cpp"
     # @note WIN32_LEAN_AND_MEAN を定義し、同じバッチの後続 TU の Windows.h の中身を変えてしまう。
     "${CMAKE_CURRENT_SOURCE_DIR}/src/Input/Input.cpp"
 )
@@ -326,6 +328,8 @@ target_link_libraries(FBZZEngine
         d3dcompiler
     PRIVATE
         "${FBZZ_DOTNET_HOST_PACK}/nethost.lib"
+        # 起動画面は描画デバイスと独立して WIC と GDI で合成する。
+        windowscodecs msimg32 gdi32 ole32
         # @note Engine 実装専用だが install(EXPORT) がリンク依存先も要求するので、SDK では FBZZ::ImGui として出す。
         ImGui
         # @note CrashHandler の MiniDumpWriteDump。落ちてから LoadLibrary しないよう起動時に読ませる。

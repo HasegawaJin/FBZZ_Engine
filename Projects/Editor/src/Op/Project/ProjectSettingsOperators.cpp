@@ -7,11 +7,36 @@
 #include <Editor/Op/OperatorGroups.hpp>
 #include <Editor/Project/ProjectSettingsEditing.hpp>
 #include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
+#include <Core/Util/StringUtils.hpp>
+#include <Engine/Core/Platform/StartupSplash.hpp>
 
 namespace fbzz::editor {
 
 void RegisterProjectSettingsOperators(OperatorRegistry& registry)
 {
+    // 保存待ちの変更も含めて試せるよう、ディスクを読み直さず現在の設定を渡す。
+    EditorOperator preview;
+    preview.id = "project.settings.preview_splash";
+    preview.label = "Preview Splash Screen";
+    preview.category = "Project Settings";
+    preview.desc = "Preview the standalone splash screen with the current project settings.";
+    preview.kind = OpKind::Action;
+    preview.dialog = OpDialog::NONE;
+    preview.poll = [](const OpContext& context, const OpArgs&) {
+        return !context.ctx.projectRoot.empty() && context.ctx.projectSettings.splash.enabled;
+    };
+    preview.exec = [](OpContext& context, const OpArgs&) {
+        const ProjectSettings& settings = context.ctx.projectSettings;
+        const auto projectRoot = util::path_util::FromUtf8(context.ctx.projectRoot);
+        const auto title = util::StringUtils::ToWide(settings.window.title);
+        if (!core::StartupSplash::Preview(settings.splash, projectRoot, title)) {
+            return OpResult::Err("SPLASH_PREVIEW_FAILED", "Could not open the splash screen preview.");
+        }
+        return OpResult::Ok();
+    };
+    registry.Register(std::move(preview));
+
     for (const char* action : {"inspect", "configure", "reset", "reload", "save"}) {
         EditorOperator op;
         const std::string actionName = action;

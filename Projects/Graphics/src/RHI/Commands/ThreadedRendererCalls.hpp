@@ -123,6 +123,7 @@ enum class RendererInterface : uint8_t {
     X(SupportsMeshShaders, LOCAL, RENDERER_INFO) \
     X(SupportsPreparedSkinning, LOCAL, THREADED_ONLY) \
     X(Resize, LOCAL, FRAME_CONTROL) \
+    X(GetPresentStatus, LOCAL, FRAME_CONTROL) \
     X(GetWidth, LOCAL, RENDERER_INFO) \
     X(GetHeight, LOCAL, RENDERER_INFO) \
     X(GetVSync, LOCAL, RENDERER_INFO) \

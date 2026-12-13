@@ -11,6 +11,14 @@ namespace fbzz::renderer {
 
 class IRenderer;
 
+/// @brief 主ウィンドウのフレームを表示キューへ提出した結果。
+enum class PresentStatus : uint8_t {
+    NOT_PRESENTED, ///< 初回の提出前、または画面外描画などで提出を省いた。
+    PRESENTED, ///< フレームの表示要求が受理された。走査の完了は保証しない。
+    OCCLUDED, ///< 遮蔽中でフレームを表示できなかった。
+    FAILED, ///< 描画の提出または表示に失敗した。
+};
+
 class IRenderFrameControl {
 public:
     virtual ~IRenderFrameControl() = default;
@@ -57,6 +65,11 @@ public:
     /// @note 生産側スレッドから呼ぶ。同じパスなら何もしない。終了時には自動で書く。PSO を持たないバックエンドは no-op。
     /// @note 流れは Docs/design/graphics-library.md 6.1.2。
     virtual void SetPipelineCacheFile(const std::filesystem::path&) {}
+
+    /// @brief 直近の EndFrame の表示結果を待たずに返す。
+    /// @note 描画スレッドを使う場合、特定のフレームの結果は EndFrame の後に WaitForCpuFrame を呼んでから読む。
+    /// @return スワップチェーンを持たないテスト用の実装では表示成功とみなす。
+    [[nodiscard]] virtual PresentStatus GetPresentStatus() const { return PresentStatus::PRESENTED; }
 };
 
 } // namespace fbzz::renderer

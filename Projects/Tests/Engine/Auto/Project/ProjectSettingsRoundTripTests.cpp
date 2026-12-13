@@ -113,6 +113,73 @@ TEST_F(ProjectSettingsRoundTripTest, WriteReadWriteKeepsEveryValue)
     EXPECT_EQ(restored.ui.defaultFontPath, "Assets/Fonts/Other");
 }
 
+/// @brief 起動時にアセット索引なしで使う画像パスと表示設定が同じキーで往復する。
+TEST_F(ProjectSettingsRoundTripTest, SplashSettingsSurviveRoundTrip)
+{
+    ProjectSettings settings;
+    ASSERT_TRUE(settings.LoadFromToml(
+        "[splash]\nenabled = false\nbackground_color = '#1234af'\n"
+        "background_image = 'Assets/Art/Backdrop.jpg'\nlogo = 'Assets/Art/Logo.png'\n"
+        "show_engine_logo = true\nindicator = 'bar'\nminimum_duration = 1.5\nfade_duration = 0.125\n"));
+    ProjectSettings restored;
+    ASSERT_TRUE(restored.LoadFromToml(settings.ToToml()));
+    EXPECT_FALSE(restored.splash.enabled);
+    EXPECT_EQ(restored.splash.backgroundColor, "#1234af");
+    EXPECT_EQ(restored.splash.BackgroundRgb(), 0x1234afu);
+    EXPECT_EQ(restored.splash.backgroundImage, "Assets/Art/Backdrop.jpg");
+    EXPECT_EQ(restored.splash.logo, "Assets/Art/Logo.png");
+    EXPECT_TRUE(restored.splash.showEngineLogo);
+    EXPECT_EQ(restored.splash.indicator, core::SplashIndicator::BAR);
+    EXPECT_FLOAT_EQ(restored.splash.minimumDuration, 1.5f);
+    EXPECT_FLOAT_EQ(restored.splash.fadeDuration, 0.125f);
+    ASSERT_TRUE(restored.LoadFromToml("[splash]\nindicator = 'none'\n"));
+    EXPECT_EQ(restored.splash.indicator, core::SplashIndicator::NONE);
+    EXPECT_TRUE(restored.splash.logo.empty());
+    EXPECT_TRUE(restored.splash.enabled);
+}
+
+/// @brief 旧形式でも待ち時間を増やさず、不正な画像パスや数値を起動処理に渡さない。
+TEST_F(ProjectSettingsRoundTripTest, SplashSettingsRejectInvalidValues)
+{
+    ProjectSettings settings;
+    ASSERT_TRUE(settings.LoadFromToml("[window]\ntitle = 'Game'\n"));
+    EXPECT_TRUE(settings.splash.enabled);
+    EXPECT_FLOAT_EQ(settings.splash.minimumDuration, 0.0f);
+    EXPECT_EQ(settings.splash.indicator, core::SplashIndicator::SPINNER);
+    ASSERT_TRUE(settings.LoadFromToml(
+        "[splash]\nbackground_color = '#00000g'\nbackground_image = 'Assets/../outside.png'\n"
+        "logo = 'C:/outside.png'\nindicator = 'unknown'\nminimum_duration = -1.0\nfade_duration = nan\n"));
+    EXPECT_EQ(settings.splash.backgroundColor, "#0B0E13");
+    EXPECT_TRUE(settings.splash.backgroundImage.empty());
+    EXPECT_TRUE(settings.splash.logo.empty());
+    EXPECT_EQ(settings.splash.indicator, core::SplashIndicator::SPINNER);
+    EXPECT_FLOAT_EQ(settings.splash.minimumDuration, 0.0f);
+    EXPECT_FLOAT_EQ(settings.splash.fadeDuration, 0.25f);
+}
+
+/// @brief エディターで指定した値も保存時に検査し、Windows のパスを正しく判定する。
+TEST_F(ProjectSettingsRoundTripTest, SplashSettingsSanitizeBeforeWriting)
+{
+    ProjectSettings settings;
+    settings.splash.minimumDuration = 1000.0f;
+    settings.splash.fadeDuration = 1000.0f;
+    settings.splash.backgroundImage = R"(Assets\..\Hidden.png)";
+    settings.splash.logo = R"(Assets\Textures\ロゴ.PNG)";
+    settings.splash.backgroundColor = "#fff";
+    EXPECT_EQ(settings.splash.BackgroundRgb(), 0x0B0E13u);
+    EXPECT_FALSE(core::SplashSettings::IsValidImagePath("Assets/Textures/Logo.png.meta"));
+    EXPECT_FALSE(core::SplashSettings::IsValidImagePath("Temp/Logo.png"));
+
+    auto parsed = toml::parse(settings.ToToml());
+    ASSERT_TRUE(parsed);
+    const auto section = parsed.table()["splash"];
+    EXPECT_EQ(section["background_color"].value_or(std::string{}), "#0B0E13");
+    EXPECT_EQ(section["logo"].value_or(std::string{}), settings.splash.logo);
+    EXPECT_EQ(section["background_image"].value_or(std::string("missing")), "");
+    EXPECT_FLOAT_EQ(section["minimum_duration"].value_or(0.0f), core::SplashSettings::MAX_MINIMUM_DURATION);
+    EXPECT_FLOAT_EQ(section["fade_duration"].value_or(0.0f), core::SplashSettings::MAX_FADE_DURATION);
+}
+
 /// @brief 既定値の設定も往復で変わらない。
 TEST_F(ProjectSettingsRoundTripTest, DefaultSettingsAreStable)
 {

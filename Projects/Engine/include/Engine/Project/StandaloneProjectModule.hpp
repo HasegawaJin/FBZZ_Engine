@@ -55,7 +55,7 @@ private:
     ProjectRuntime             m_runtime; ///< プロジェクトの実行系。
     bool                       m_managedLoaded = false; ///< C# のマネージドゲームを読み込み済みか。OnShutdown で解放する。
     bool                       m_exactStartScene = false; ///< 開始シーンを指定されたパスのまま使うか。
-    bool                       m_startedSuccessfully = false; ///< 起動に成功したか。exactStartScene のときは最初のフレームで確定する。
+    bool                       m_startedSuccessfully = false; ///< 最初の更新で開始シーンを読み込めたか。
     bool                       m_waitingForStartScene = false; ///< 最初のフレームでの開始シーンの確認待ちか。
 };
 
