@@ -68,7 +68,7 @@ private:
     /// @note キューブマップ RT の TextureCube SRV を ITexture 化する (TextureTag として束縛可能にする)。
     virtual std::unique_ptr<ITexture> CreateNativeCubeTextureFromRenderTarget(IRenderTarget&) { return nullptr; }
     virtual std::unique_ptr<ITexture> CreateNativeComputeTexture(uint32_t width, uint32_t height) = 0;
-    /// @note ヒープの offset へ GPU が書くテクスチャを置く。作った直後は «未活性» で、最初に使う前に領域の切り替え (IRenderContext::SubmitGraphBarriers の ALIASING) が要る。既定は通常の確保に倒れる。
+    /// @note ヒープの offset へ GPU が書くテクスチャを置く。作った直後は «未活性» で、最初に使う前に領域の切り替え (IRenderGraphCommands::SubmitGraphBarriers の ALIASING) が要る。既定は通常の確保に倒れる。
     virtual std::unique_ptr<ITexture> CreateNativePlacedComputeTexture(uint32_t width, uint32_t height,
                                                                         IResourceHeap&, uint64_t)
     {

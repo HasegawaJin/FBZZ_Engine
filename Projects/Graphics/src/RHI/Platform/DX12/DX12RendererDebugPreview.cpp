@@ -1,5 +1,5 @@
 /// @file    DX12RendererDebugPreview.cpp
-/// @brief   DirectX 12 の描画器の、別の描画先へ描くデバッグ用のプレビュー (IRenderContext::RenderDebugPreview)。
+/// @brief   DirectX 12 の描画器の、別の描画先へ描くデバッグ用のプレビュー (IRenderGraphCommands::RenderDebugPreview)。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include "DX12Renderer.hpp"

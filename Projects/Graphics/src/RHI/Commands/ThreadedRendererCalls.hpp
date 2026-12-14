@@ -25,9 +25,11 @@ enum class RendererCallKind : uint8_t {
     FRAME,
 };
 
-/// @brief 呼び出しがどのインターフェースの宣言か。IRenderer を分けた 10 個 (IRenderContext・IRenderResourceOperations・5 つの資源の種類ごとの生成・IGpuProfiler・IRenderFrameControl・IRendererInfo) と、IRenderer の外にある入口 (IRayTracingDevice・ThreadedRenderer・RenderCommandTransport)。
+/// @brief 呼び出しがどのインターフェースの宣言か。IRenderer を分けた 12 個 (IRenderContext・IRenderGraphCommands・IPipelinePrecompiler・IRenderResourceOperations・5 つの資源の種類ごとの生成・IGpuProfiler・IRenderFrameControl・IRendererInfo) と、IRenderer の外にある入口 (IRayTracingDevice・ThreadedRenderer・RenderCommandTransport)。
 enum class RendererInterface : uint8_t {
-    RENDER_CONTEXT, ///< IRenderContext。描画・コンピュートの記録、描画先の束縛、PSO の先回りの作成。
+    RENDER_CONTEXT, ///< IRenderContext。描画パスが使う、描画・コンピュートの記録と描画先の束縛。
+    RENDER_GRAPH_COMMANDS, ///< IRenderGraphCommands。描画グラフの仕組みがパスの境界で記録する、計画したバリアと撮影のプレビュー。
+    PIPELINE_PRECOMPILER, ///< IPipelinePrecompiler。PSO の先回りの作成と、間に合わなかった数の診断。
     RESOURCE_OPERATIONS, ///< IRenderResourceOperations。資源の読み戻し・空の畳み込み・資源更新の直列化。
     BUFFER_FACTORY, ///< IBufferFactory。頂点・インデックス・定数・構造化バッファの生成。
     TEXTURE_FACTORY, ///< ITextureFactory。テクスチャの生成と非同期転送の完了判定。
@@ -60,7 +62,7 @@ enum class RendererInterface : uint8_t {
     X(SetVSync, RECORD, FRAME_CONTROL) \
     X(ClearDepth, RECORD, RENDER_CONTEXT) \
     X(ClearDepthRegion, RECORD, RENDER_CONTEXT) \
-    X(SubmitGraphBarriers, RECORD, RENDER_CONTEXT) \
+    X(SubmitGraphBarriers, RECORD, RENDER_GRAPH_COMMANDS) \
     X(SetViewport, RECORD, RENDER_CONTEXT) \
     X(SetRenderTargetFace, RECORD, RENDER_CONTEXT) \
     X(GpuProfBeginFrame, RECORD, GPU_PROFILER) \
@@ -75,11 +77,11 @@ enum class RendererInterface : uint8_t {
     X(Clear, RECORD_BUFFER_PRESERVING, RENDER_CONTEXT) \
     X(SetRenderTarget, RECORD_BUFFER_PRESERVING, RENDER_CONTEXT) \
     X(ComputeComposite, RECORD_AND_PUBLISH, THREADED_ONLY) \
-    X(RenderDebugPreview, SYNC, RENDER_CONTEXT) \
+    X(RenderDebugPreview, SYNC, RENDER_GRAPH_COMMANDS) \
     X(TryDispatch, SYNC, RENDER_CONTEXT) \
     X(TryDispatchSequence, SYNC, THREADED_ONLY) \
     X(SetRenderTargetColors, SYNC, RENDER_CONTEXT) \
-    X(GetLatePipelineBuildCount, SYNC, RENDER_CONTEXT) \
+    X(GetLatePipelineBuildCount, SYNC, PIPELINE_PRECOMPILER) \
     X(BuildAccelerationStructure, SYNC, RAY_TRACING_DEVICE) \
     X(GpuProfBeginView, SYNC, GPU_PROFILER) \
     X(ExecuteResourceOperation, SYNC, RESOURCE_OPERATIONS) \
@@ -132,7 +134,7 @@ enum class RendererInterface : uint8_t {
     X(GpuProfGetSnapshot, LOCAL, GPU_PROFILER) \
     X(IsRenderThread, LOCAL, RENDERER_INFO) \
     X(SetRenderWaitPump, LOCAL, FRAME_CONTROL) \
-    X(PrecompileDraw, LOCAL, RENDER_CONTEXT) \
+    X(PrecompileDraw, LOCAL, PIPELINE_PRECOMPILER) \
     X(SetPipelineCacheFile, LOCAL, FRAME_CONTROL) \
     X(TryObserveIdleReadBoundary, LOCAL, TRANSPORT_ONLY) \
     X(TryWithStableBufferStates, LOCAL, TRANSPORT_ONLY) \

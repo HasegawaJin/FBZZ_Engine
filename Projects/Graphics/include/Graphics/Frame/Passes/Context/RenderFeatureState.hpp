@@ -45,7 +45,7 @@ struct RenderScreenSpaceState {
     /// @note IRenderExtension::PlanView が書く。拡張を登録しなければ常に false。
     bool externalReflectionResolvePlanned = false; ///< 当該ビューで、反射の解決を画面空間以外の経路が担う計画かどうか。
     /// @note SSR の計算と HDR への合成を、描画キューとは別の「キュー内の記録」へまとめて入れてよいか。SSRPass の Setup (申告の形)・SSRResolvePass の IsEnabled・SSRPass の Run が読む。
-    /// @note 判定 (bindless の有無・外部反射・TAA・パスの上書き・起動時の切り替え) は ResolveSsrQueueComposite に 1 つだけ置き、ビューを組む側 (BuildViewPipeline) が ssrPassPlanned と同じ時に書く。
+    /// @note 判定 (bindless の有無・外部反射・TAA・パスの上書き・起動時の切り替え) は ResolveSsrQueueComposite (ViewBuildPlanning.cpp) に 1 つだけ置き、ビューを組む側 (BuildViewPipeline → PlanWaterAndScreenSpace) が ssrPassPlanned と同じ時に書く。
     bool ssrQueueComposite = false; ///< SSR の計算と合成を 1 つの記録にまとめる構成かどうか。false なら SSRResolvePass が別に合成する。
     /// @note RAY_TRACED はレイ反射を記録できる、実行可能なフレームだけ。材質・形状の被覆不足では RASTER。
     /// @note IRenderExtension::PlanView (と、反射・パストレースの準備が取り下げるとき) だけが書く。拡張を登録しなければ常に RASTER。

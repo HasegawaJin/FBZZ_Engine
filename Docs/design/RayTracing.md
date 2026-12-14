@@ -82,7 +82,7 @@ RayTracing / PathTracing は開発保留中の実験機能である。削除は�
 | `Frame/View/OpaqueRenderPlan.hpp` | 必須資源が欠けた Deferred を Forward へ解決する純粋関数がある | 上位の `ResolvedRenderPlan` にこの結果を含める |
 | `Renderer/RenderScene.hpp` | Scene ポインターを含まない描画候補と解決済みハンドルを持つ | 同じ候補から Raster キューと Ray Scene を構築 |
 | `Features/Pipeline/Geometry/GeometryPipeline.cpp` | Forward / Deferred の登録関数が分かれ、同じグラフへパスを積む | Raster の構成を残し、RT の生産者と消費者を組み込む |
-| `Features/Pipeline/View/ViewPipeline.cpp` | ビューの資源宣言・ジオメトリ・水・ポスト処理・UI を構成する | 最終 Plan を受け取り、モード別の HDR 生産者を選ぶ |
+| `Features/Pipeline/View/ViewPipeline.cpp` (段取り) と `ViewPipelineInternal.hpp` が並べる各段のファイル | ビューの資源宣言・ジオメトリ・水・ポスト処理・UI を構成する | 最終 Plan を受け取り、モード別の HDR 生産者を選ぶ |
 | `Assets/Shaders/Pipeline/Deferred/GBuffer.hlsl` | 3 枚に albedo / roughness、shading normal / metallic、線形 HDR emission を保存。材質 ID・幾何法線は出力しない | emission の欠落は修正。GAME Path の SurfaceInputs には依然として追加出力または検証済みの再構築が必要 |
 | `Frame/Resources/PassResources.hpp` | RenderTarget / Texture / Buffer / StructuredBuffer / AccelerationStructure の型付き登録・取得を持つ | Ray Scene の共有準備と追跡パスから同じ名前で宣言・取得する |
 | `RHI/Platform/DX12/DX12DeviceFeatures.hpp` | DXR Tier、Inline RayQuery、Ray Pipeline の能力を検出済み | 能力をバックエンド非依存の値として `IRenderer` から公開 |

@@ -81,11 +81,11 @@ public:
     /// @param[in,out] heap 手放すヒープ。空にする。
     FBZZ_GRAPHICS_API void ReleaseHeap(std::unique_ptr<IResourceHeap>& heap);
     /// @brief ヒープの offset へ描画先を置く。登録簿への載せ方・色と深度の SRV は Create と同じ。メモリはヒープ側で数えるので、診断の使用量には足さない。
-    /// @note 作った直後は未活性。最初に使うパスの前に、描画グラフが領域の切り替え (IRenderContext::SubmitGraphBarriers の ALIASING) を出す。
+    /// @note 作った直後は未活性。最初に使うパスの前に、描画グラフが領域の切り替え (IRenderGraphCommands::SubmitGraphBarriers の ALIASING) を出す。
     FBZZ_GRAPHICS_API ResourceHandle<RenderTargetTag> CreatePlaced(uint32_t width, uint32_t height,
                                                                    const RenderTargetDesc& desc, IResourceHeap& heap,
                                                                    uint64_t offset, Where where = Where::current());
-    /// @brief ヒープの offset へ GPU が書く 2D テクスチャを置く。作った直後は未活性 (IRenderContext::SubmitGraphBarriers の ALIASING で使える状態になる)。
+    /// @brief ヒープの offset へ GPU が書く 2D テクスチャを置く。作った直後は未活性 (IRenderGraphCommands::SubmitGraphBarriers の ALIASING で使える状態になる)。
     FBZZ_GRAPHICS_API ResourceHandle<TextureTag> CreatePlacedComputeTexture(uint32_t width, uint32_t height,
                                                                             IResourceHeap& heap, uint64_t offset,
                                                                             Where where = Where::current());

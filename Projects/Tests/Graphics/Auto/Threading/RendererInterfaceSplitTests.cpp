@@ -18,6 +18,8 @@ namespace fbzz::renderer {
 /// @note 宣言のないメソッドを所属に書く、またはメソッドを別のインターフェースへ移して表を直さないと、コンパイルが通らない。
 struct RendererInterfaceProbe {
 #define FBZZ_PROBE_RENDER_CONTEXT(name) static_assert(sizeof(&IRenderContext::name) != 0, #name " は IRenderContext の宣言ではない");
+#define FBZZ_PROBE_RENDER_GRAPH_COMMANDS(name) static_assert(sizeof(&IRenderGraphCommands::name) != 0, #name " は IRenderGraphCommands の宣言ではない");
+#define FBZZ_PROBE_PIPELINE_PRECOMPILER(name) static_assert(sizeof(&IPipelinePrecompiler::name) != 0, #name " は IPipelinePrecompiler の宣言ではない");
 #define FBZZ_PROBE_RESOURCE_OPERATIONS(name) static_assert(sizeof(&IRenderResourceOperations::name) != 0, #name " は IRenderResourceOperations の宣言ではない");
 #define FBZZ_PROBE_BUFFER_FACTORY(name) static_assert(sizeof(&IBufferFactory::name) != 0, #name " は IBufferFactory の宣言ではない");
 #define FBZZ_PROBE_TEXTURE_FACTORY(name) static_assert(sizeof(&ITextureFactory::name) != 0, #name " は ITextureFactory の宣言ではない");
@@ -49,6 +51,8 @@ struct RendererInterfaceProbe {
 #undef FBZZ_PROBE_TEXTURE_FACTORY
 #undef FBZZ_PROBE_BUFFER_FACTORY
 #undef FBZZ_PROBE_RESOURCE_OPERATIONS
+#undef FBZZ_PROBE_PIPELINE_PRECOMPILER
+#undef FBZZ_PROBE_RENDER_GRAPH_COMMANDS
 #undef FBZZ_PROBE_RENDER_CONTEXT
 };
 
@@ -61,6 +65,11 @@ using renderer::RendererCall;
 using renderer::RendererInterface;
 
 static_assert(std::is_base_of_v<renderer::IRenderContext, renderer::IRenderer>);
+static_assert(std::is_base_of_v<renderer::IRenderGraphCommands, renderer::IRenderer>);
+static_assert(std::is_base_of_v<renderer::IPipelinePrecompiler, renderer::IRenderer>);
+/// @note 描画パスが使う窓口 (IRenderContext) は、グラフの仕組みだけが呼ぶ入口と、PSO の先回りの入口を持たない。
+static_assert(!std::is_base_of_v<renderer::IRenderGraphCommands, renderer::IRenderContext>);
+static_assert(!std::is_base_of_v<renderer::IPipelinePrecompiler, renderer::IRenderContext>);
 static_assert(std::is_base_of_v<renderer::IRenderResourceOperations, renderer::IRenderer>);
 static_assert(std::is_base_of_v<renderer::IBufferFactory, renderer::IRenderer>);
 static_assert(std::is_base_of_v<renderer::ITextureFactory, renderer::IRenderer>);
@@ -102,6 +111,10 @@ TEST_F(RendererInterfaceSplitTest, EveryInterfaceOwnsAtLeastOneRow)
 TEST_F(RendererInterfaceSplitTest, RepresentativeCallsBelongToTheirPurpose)
 {
     EXPECT_EQ(static_cast<int>(renderer::InterfaceOf(RendererCall::Submit)), static_cast<int>(RendererInterface::RENDER_CONTEXT));
+    EXPECT_EQ(static_cast<int>(renderer::InterfaceOf(RendererCall::SubmitGraphBarriers)), static_cast<int>(RendererInterface::RENDER_GRAPH_COMMANDS));
+    EXPECT_EQ(static_cast<int>(renderer::InterfaceOf(RendererCall::RenderDebugPreview)), static_cast<int>(RendererInterface::RENDER_GRAPH_COMMANDS));
+    EXPECT_EQ(static_cast<int>(renderer::InterfaceOf(RendererCall::PrecompileDraw)), static_cast<int>(RendererInterface::PIPELINE_PRECOMPILER));
+    EXPECT_EQ(static_cast<int>(renderer::InterfaceOf(RendererCall::GetLatePipelineBuildCount)), static_cast<int>(RendererInterface::PIPELINE_PRECOMPILER));
     EXPECT_EQ(static_cast<int>(renderer::InterfaceOf(RendererCall::CreateNativeTexture)), static_cast<int>(RendererInterface::TEXTURE_FACTORY));
     EXPECT_EQ(static_cast<int>(renderer::InterfaceOf(RendererCall::GpuProfBeginView)), static_cast<int>(RendererInterface::GPU_PROFILER));
     EXPECT_EQ(static_cast<int>(renderer::InterfaceOf(RendererCall::EndFrame)), static_cast<int>(RendererInterface::FRAME_CONTROL));

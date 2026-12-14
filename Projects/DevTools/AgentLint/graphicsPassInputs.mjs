@@ -47,8 +47,9 @@ const FEATURES_PATTERN = /^Projects\/Graphics\/(?:src|include\/Graphics)\/Featur
 const FEATURES_VIEW_INPUTS_ALLOWED = [
     { prefix: 'Projects/Graphics/src/Features/Pipeline/View/', reason: 'ビューを組む側。入力 (計画値・判定ビュー・ビューの資源) を書き、パスを登録する。IRenderExtension のフックも組み立ての一部として入力全体を受ける。' },
     { prefix: 'Projects/Graphics/include/Graphics/Features/Pipeline/View/', reason: '組み立て側の宣言 (BuildViewPipeline・ViewPreparation・IRenderExtension のフック)。' },
-    { prefix: 'Projects/Graphics/src/Features/Pipeline/RenderPipeline.cpp', reason: 'パスの登録と実行。IRenderPass の契約 (Setup・IsEnabled・Execute) を入力全体で呼び、計画の省略を判断し、資源の登録簿を埋める。' },
-    { prefix: 'Projects/Graphics/include/Graphics/Features/Pipeline/RenderPipeline.hpp', reason: 'RenderPipeline と、IRenderPass の契約で入力を受ける LambdaPass の宣言。' },
+    { prefix: 'Projects/Graphics/src/Features/Pipeline/RenderPipeline.cpp', reason: 'パスの登録と実行の段取り。部品 (PassSetupCollector・GraphResourceTable・GraphBarrierSubmitter) へ入力全体を渡し、資源の登録簿を埋める。' },
+    { prefix: 'Projects/Graphics/src/Features/Pipeline/RenderPipelineOcclusion.cpp', reason: 'RenderPipeline の、実行計画から遮蔽の準備を導く部分。GPU 遮蔽の可否と遮蔽深度の出どころを入力 (計画値) へ書く組み立て側。' },
+    { prefix: 'Projects/Graphics/include/Graphics/Features/Pipeline/RenderPipeline.hpp', reason: 'RenderPipeline の宣言。Execute と計画後のフックが入力全体を受ける。' },
     { prefix: 'Projects/Graphics/src/Features/RayTracing/RayTracingRenderExtension.cpp', reason: 'RayTracing の IRenderExtension のフック (組み立て側)。入力全体から効果の計画の部品 (RayViewParts) とシーン単位の持ち主 (RayTracingScene) を取り出し、計画値を書き、専用ビューの中間資源を申告する。部品を受ける関数はこのファイルの外に置く。' },
 ];
 
@@ -58,7 +59,7 @@ const FEATURES_VIEW_INPUTS_ALLOWED = [
  * @note テスト (Projects/Tests/) は観測用のパスを手早く足すために使ってよいので、規則の対象外。
  */
 const RAW_PASS_ALLOWED = [
-    { prefix: 'Projects/Graphics/include/Graphics/Features/Pipeline/RenderPipeline.hpp', reason: 'LambdaPass と AddRawPass の定義そのもの (テストの観測用のパスだけが使う)。' },
+    { prefix: 'Projects/Graphics/include/Graphics/Features/Pipeline/RenderPipeline.hpp', reason: 'AddRawPass の定義そのもの (LambdaPass を作る。テストの観測用のパスだけが使う)。LambdaPass の型は Frame/Passes/LambdaPass.hpp。' },
 ];
 
 const INCLUDE_PATTERN = /^[ \t]*#[ \t]*include[ \t]+[<"]([^>"]*RenderViewInputs\.hpp)[>"]/;

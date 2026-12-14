@@ -319,10 +319,10 @@ PSO (`ID3D12PipelineState`) のコンパイルは数十 ms かかり得る。決
 
 流れ:
 
-1. **先回り** — パスが `IRenderContext::Submit` (または `CullDraw`) で描画を積むと、`ThreadedRenderer` が生産側スレッドでハンドルの組 (シェーダー, PSO 記述, トポロジー, メッシュシェーダー経路, 束縛中の描画先 `DrawTargetBinding`) を見る。初めて見る組なら `IRenderContext::PrecompileDraw` を実デバイスへ直接渡す (表の分類は LOCAL)。束縛中の描画先は `SetRenderTarget` / `SetRenderTargetFace` / `SetRenderTargetColors` / `BeginFrame` で生産側でも追う。
+1. **先回り** — パスが `IRenderContext::Submit` (または `CullDraw`) で描画を積むと、`ThreadedRenderer` が生産側スレッドでハンドルの組 (シェーダー, PSO 記述, トポロジー, メッシュシェーダー経路, 束縛中の描画先 `DrawTargetBinding`) を見る。初めて見る組なら `IPipelinePrecompiler::PrecompileDraw` を実デバイスへ直接渡す (表の分類は LOCAL)。`IPipelinePrecompiler` は描画パスの窓口 (`IRenderContext`) とは別のインターフェースで、パスからは見えない (6.2.8)。束縛中の描画先は `SetRenderTarget` / `SetRenderTargetFace` / `SetRenderTargetColors` / `BeginFrame` で生産側でも追う。
 2. **鍵と作成** — `DX12Renderer::PrecompileDraw` は資源を引き、描画時と同じ `DX12PipelineResolver::MakeDrawInputs` で鍵を作って `DX12PsoCache::Precompile` へ渡す。キャッシュは鍵を表 (`PipelineTable`) に «作成中» として予約し、シェーダーのバイトコードと入力レイアウトの複製 (`DX12ShaderSnapshot`) を持たせたジョブを `PipelineCompileWorkers` (既定 1〜4 本) で実行する。`ID3D12Device` の作成関数は複数スレッドから同時に呼べる。
 3. **引く** — 描画スレッドが記録するとき、`DX12PipelineResolver::ResolveDraw` → `DX12PsoCache::GetOrCreate` が表を引く。完成していれば返し、作成中なら終わるまで待ち、誰も作っていなければその場で作る。PSO は値 (`ComPtr` のコピー) で受け取り、表の要素のアドレスは外へ出さない。
-4. **検出** — その場で作った件数を `GetLateBuildCount` / パス名別の `GetLateBuildsByPass` で数え、パスと鍵の組ごとに 1 回だけ警告 `pass X compiled a PSO on the render thread in N ms (shader=... 鍵の中身)` を出す。先回りの経路を通らない描画 (描画スレッド上で同期実行される `RenderDebugPreview` など) が対象になる。`IRenderer::GetLatePipelineBuildCount` は診断・テスト専用。
+4. **検出** — その場で作った件数を `GetLateBuildCount` / パス名別の `GetLateBuildsByPass` で数え、パスと鍵の組ごとに 1 回だけ警告 `pass X compiled a PSO on the render thread in N ms (shader=... 鍵の中身)` を出す。先回りの経路を通らない描画 (描画スレッド上で同期実行される `RenderDebugPreview` など) が対象になる。`IPipelinePrecompiler::GetLatePipelineBuildCount` は診断・テスト専用。
 5. **失敗** — 作成に失敗した鍵は 1 回だけログへ出し、再試行しない (`GetOrCreate` は nullptr を返し、描画は `DX12Renderer::RejectDraw` が段とシェーダーを 1 回だけ警告して捨てる)。シェーダー再読み込み (`ClearPipelines`) は作成中が無くなるまで待ってから記録を捨てる。`ThreadedRenderer` のふるいはシェーダーの版 (`ShaderLibrary::Version`) が変わると空にする。
 
 - 表 `src/RHI/State/PipelineTable.hpp` とワーカー `src/RHI/State/PipelineCompileWorkers.hpp` は GPU 無しで単体テストする (`PipelineTableTests`)。先回りの振り分けは `ThreadedRendererCallKindTests`、鍵の規則は `DX12PipelineResolverTests`。
@@ -403,7 +403,7 @@ GPU 定数レイアウト、機能別資源、View 状態、入力データを�
 - 拡張がビュー単位・共有で持つ状態 (GPU ハンドル・履歴・準備結果) は、`RenderViewResources::extensionState` / `CommonRenderResources::extensionState` (`RenderExtensionState`、拡張 ID をキーにした型消去の箱) に預ける。状態を作るのは組み立ての 1 か所 (`IRenderExtension::RegisterStates`、`PrepareView` の直前に呼ばれる。`RenderExtensionState::Register`) だけで、取り出す関数 (RT なら `RayTracingView`・`RayTracingShared`) は作らずに読むだけ (2026-12-12、RT-1)。通常経路は `BeginFrame` (ビューの準備の開始)・`ReleaseAll` (リサイズ・解放・実験機能の許可を外したとき) の通知だけを送り、中身を読まない。
 - RASTER 以外の描画方式の解決は `IRenderExtension::ResolveRenderMode` が引き受ける (`IRenderModeResolver` 越し)。拡張が無ければ `ResolveRenderPlan` は RASTER へ戻し、理由 `RENDER_MODE_EXTENSION_UNAVAILABLE` を返す。
 - 拡張が通常経路へ求める値 (スキニング出力の保持・プローブ捕捉の予算) は `ContributeDemands` が `RenderExtensionDemands` へ書き、通常パスは `RenderViewInputs::extensionDemands` だけを読む。
-- パス文脈 (`RenderViewInputs`) は `IRenderer` 全体ではなく、`IRenderContext`・`IRendererInfo`・`IRenderResourceOperations`・`IRayTracingDevice` への参照を `commands`・`info`・`resourceOps`・`rayTracing` として持つ。フレーム制御と GPU 計測のビュー設定は組み立て側が `IRenderer` / `IGpuProfiler` として明示的に受け取る。Engine の `scene::RenderViewInputs` も `IRenderer&` のメンバーを持たない (`EngineRenderViewInputsNarrowingTests` で固定)。スキニング準備と `RenderSystem` は `IRenderer&` を引数で受け取る。
+- パス文脈 (`RenderViewInputs`) は `IRenderer` 全体ではなく、`IRenderContext`・`IRenderGraphCommands`・`IRendererInfo`・`IRenderResourceOperations`・`IRayTracingDevice` への参照を `commands`・`graphCommands`・`info`・`resourceOps`・`rayTracing` として持つ。パスが読む窓口 (`ViewCore::Commands`) は `commands` だけを見せ、`graphCommands` (計画したバリアと撮影のプレビュー) は描画グラフの仕組みだけが使う (6.2.8)。フレーム制御と GPU 計測のビュー設定は組み立て側が `IRenderer` / `IGpuProfiler` として明示的に受け取る。Engine の `scene::RenderViewInputs` も `IRenderer&` のメンバーを持たない (`EngineRenderViewInputsNarrowingTests` で固定)。スキニング準備と `RenderSystem` は `IRenderer&` を引数で受け取る。
 - 加速構造の生成・構築は `IRayTracingDevice` に切り出した。`IRenderer` の束ねには含めるので、呼び出し側は変わらない。
 
 ### 6.2.3 RenderGraph の構成 (宣言・計画・実行・ブラックボード)
@@ -499,6 +499,32 @@ Plan に置いてよいもの・いけないもの:
 - グラフの内部 (宣言 `RenderGraphDeclaration`・計画・寿命・構成テキスト・指紋) は名前で照合するまま。型付きは口の層だけなので、計画の結果は変わらない。
 - 名前で扱う外部 (Render Pass Viewer の撮影・構成テキスト・保存されたパスの上書きの `extraReads`) は `Name()` で名前を取り出す。Render Pass Viewer が選んだ名前から登録簿を引くときだけ、その場で ID を作って使い切る (`RenderPassCapture::CollectImages`)。
 - AgentLint の `graph-resource-literal`: 呼び出しの場で文字列リテラルから ID を作る書き方を ERROR にする。定数は `constexpr` の宣言にだけ書く (テストは対象外)。
+
+### 6.2.8 組み立て側の部品 (RenderPipeline・ViewPipeline の分割と IRenderContext の窓口、決定 2026-12-14)
+
+`RenderPipeline` は «パスの並び» を持ち、部品を順に呼んで計画と実行をつなぐだけの型にした。部品は描画グラフの仕組みなので Frame 層 (`Frame/RenderGraph/`) に置く。
+
+| 部品 | 持つもの | 置き場所 |
+|---|---|---|
+| `GraphResourceTable` | このフレームに申告した資源 (申告と実体の組) と最終出力。同じ表から、登録簿 (`BindTo`)・計画の鍵 (`MixInto`)・グラフの宣言 (`DeclareInto`) を導く | `Frame/RenderGraph/GraphResourceTable.hpp` |
+| `PassSetupCollector` | 有効判定と申告 (Setup) の収集、計画の省略の記録 (位置ごとの Plan のバイト列)、パス単位の上書き (`SetOverrides`・`FindOverride`・`ApplyOverride`) | `Frame/RenderGraph/PassSetupCollector.hpp` |
+| `GraphFingerprint` | 構成の鍵の FNV-1a 累積器 (旧 `RenderPipeline::GraphFingerprint`) | `Frame/RenderGraph/GraphFingerprint.hpp` |
+| `GraphBarrierSubmitter` | 計画のバリアを今フレームの実体へ引き、`IRenderGraphCommands::SubmitGraphBarriers` へ渡す | `Frame/RenderGraph/GraphBarrierSubmitter.hpp` |
+| `LambdaPass` | ラムダのパスを IRenderPass の契約へ載せるアダプター (テストの観測用だけ) | `Frame/Passes/LambdaPass.hpp` |
+
+- `RenderPipeline` に残るのは、パスの並び・グラフと一時資源・計画のキャッシュ (有効パスの添字と鍵)・GPU 計測の世代と、遮蔽の準備 (`RenderPipelineOcclusion.cpp`: GPU 遮蔽の可否 `ResolveGpuOcclusion` と、実行順からの深度の出どころ `PrepareOcclusionForPlan`)。`Declare*`・`SetOutputs`・`SetPassOverrides` はビューを組む側の入口として残し、中身は部品へ渡す。
+- `BuildViewPipeline` (`ViewPipeline.cpp`) は段取りだけを持つ。各段の中身は `ViewPipelineInternal.hpp` が並べるファイルにある: 組み立てのたびに戻す値と計画値 (水・SSR) は `ViewBuildPlanning.cpp`、グラフの外が実体を持つ資源の申告は `ViewResourceDeclarations.cpp`、中間資源の申告は `ViewTransients.cpp`、不透明・半透明・シーン HDR・提示の段は `ViewPassStages.cpp`、ポストプロセスの段は `ViewPostProcessPasses.cpp`。
+- 組み立ての前に呼ぶ準備は別のヘッダーにした: カスタム効果の読み込みと段への振り分け (`PrepareCustomPostProcessing`、`ViewPipelineOptions`) は `CustomPostProcessPreparation.hpp`、ビューの GPU 計測 (`PrepareViewGpuProfiling`・`FinishViewPassCapture`) は `ViewGpuProfiling.hpp`。
+- 「設定でこのパスが無効にされているか」は `RenderSettings::IsPassEnabled` (`RenderPassOverride::MatchesPass` で照合) の 1 つだけにした。ビューの組み立てにあった別の判定 (`HasDisabledPassOverride`) は消した。
+- `IRenderContext` は描画パスが使う記録と束縛だけにした。パスが呼ばない入口は 2 つのインターフェースへ分け、`IRenderer` が束ねる (`ThreadedRendererCalls.hpp` の所属の列も同じ分け方):
+
+| インターフェース | 入口 | 呼ぶ側 |
+|---|---|---|
+| `IRenderContext` | `Clear`・`Submit`・`Dispatch`・`TryDispatch`・`Begin/EndComputeBatch`・`SetRenderTarget`・`SetRenderTargetColors`・`SetRenderTargetFace`・`SetViewport`・`ClearDepth`・`ClearDepthRegion` | 描画パス (`ViewCore::Commands`) |
+| `IRenderGraphCommands` | `SubmitGraphBarriers`・`RenderDebugPreview` | `RenderPipeline` (バリア)・`RenderPassCapture` (撮影のプレビュー)。文脈の `graphCommands` |
+| `IPipelinePrecompiler` | `PrecompileDraw`・`GetLatePipelineBuildCount` (と `DrawTargetBinding`) | `ThreadedRenderer` (先回り)・診断とテスト |
+
+- 固定: `RendererInterfaceSplitTests` が表の所属と宣言の一致、`IRenderContext` が 2 つのインターフェースを継承しないことをコンパイル時に確かめる。部品の契約は `RenderGraphPartsTests` (資源の表・バリアの記録)、`RenderPipelineTests` (鍵・上書き)、`RenderPipelinePlanSkipTests` (計画の省略)。
 
 ### 6.3 Script・UI・Editor
 
@@ -782,7 +808,7 @@ Engine をリンクしない `FBZZTestsGraphicsStandalone` を追加した。Eng
 バリアを計画の段階で決め、実行のときはその並びを出すだけにした。詳細は [render-graph.md「バリアの事前計算」](render-graph.md)。
 
 - 計画: `RenderGraphPlanner::PlanBarriers` がパスごとの並び (`passBarriers`) と最後の受け渡し (`exitBarriers`) を作る。描画先とテクスチャの使い方の切り替え、一時資源の領域の引き継ぎ (`ALIASING` → `UNDEFINED` からの遷移 → `DISCARD`)、加速構造の同期 (`AS_SYNC`、読むパスごとに 1 本) を 1 つの並びに入れる。API に依らない形 (`GraphBarrier.hpp` の使い方・同期・アクセス・レイアウト) で持ち、DX12 の層 (`DX12BarrierTranslation`) が変換する。
-- 実行: `RenderPipeline::SubmitPlannedBarriers` → `IRenderContext::SubmitGraphBarriers` (旧 `ActivatePlacedRenderTarget`・`ActivatePlacedTexture` を置き換え) → `DX12Renderer` が `DX12StateTracker` へ面ごとに溜めて 1 回で出す。Enhanced Barriers が使える機械は `Barrier`、使えない機械 (と `FBZZ_DX12_LEGACY_BARRIERS=1`) は `ResourceBarrier`。
+- 実行: `RenderPipeline::SubmitPlannedBarriers` → `IRenderContext::SubmitGraphBarriers` (旧 `ActivatePlacedRenderTarget`・`ActivatePlacedTexture` を置き換え。8.16 で `GraphBarrierSubmitter::Submit` → `IRenderGraphCommands::SubmitGraphBarriers` へ移した) → `DX12Renderer` が `DX12StateTracker` へ面ごとに溜めて 1 回で出す。Enhanced Barriers が使える機械は `Barrier`、使えない機械 (と `FBZZ_DX12_LEGACY_BARRIERS=1`) は `ResourceBarrier`。
 - 二重管理の解消: グラフが状態を決めた資源は `DX12StateTracker` が «保持中» として束縛のときの自動の遷移を出さない。計画と違う束縛は申告漏れとして数えて警告する (検証役)。`TransientResources` の活性化の一覧 (`ActivateBeforePass`・`OnFrameRecorded`)、`DX12RenderTarget::ActivatePlaced`、`DX12StateTracker::ActivateAliased`、加速構造の構築ごとの UAV バリアを消した。Dispatch 後の UAV バリアは `DX12StateTracker::RecordUavBarriers` に移し、数える。
 - 計測: `GpuProfilerSnapshot::barriers` (`GpuBarrierStats`) を Analysis パネルと `profiler.snapshot` に出す。前後の数は `Scratch/ReadabilityAudit/Measure-TransientBarriers.md`。
 - 振る舞いの変化: 専用ヒープの一時資源も毎フレーム領域を引き継ぐ (以前は作った直後の 1 フレームだけ)。グラフのシェーダー読み取りは、ピクセルとそれ以外の両方の読み取り状態にする。
@@ -800,6 +826,17 @@ Engine をリンクしない `FBZZTestsGraphicsStandalone` を追加した。Eng
 - 計測: `Scratch/ReadabilityAudit/Measure-TransientBarriers.md` §7。重なりの GPU 時間の効果は PIX でしか測れない。
 
 **RT-1b への拡張点 (BLAS/TLAS の構築をコンピュートキューへ)**: `RayBlasBuildPass`・`RayTlasBuildPass` の Setup に `builder.UseQueue(GraphQueue::ASYNC_COMPUTE)` を足せば、計画は構築の組を 1 つの区間にし、TLAS を `TRACE_READ` で読む最初の描画キューのパスの直前で待ち、依存の無い影・GBuffer などを重ねて並べる (TLAS の書きと読みは同じ ID の申告で «取り合う» と判定される)。そのほかに要る変更は 3 つ。(1) `DX12ComputeRecorder::BuildAccelerationStructure` が非同期の区間の中の構築を拒んでいるのを外す (構築の命令はコンピュートのリストへ記録できる)。(2) 構築の入力の頂点・インデックスのバッファは計画が状態を持たない (束縛のたびに状態の追跡が決める) ので、コンピュートキューで `VERTEX_AND_CONSTANT_BUFFER`・`INDEX_BUFFER` から切り替えないよう、`BUILD_INPUT` の申告のバッファを計画が受け渡しの前に描画キューで読み取り (ピクセル以外のシェーダー読み取り) へ切り替える (バッファの状態の計画を `BUILD_INPUT` に限って入れる)。(3) 構築の作業用のバッファ (scratch) を区間ごとに分け、重なって走る描画キューの構築と共有しない。加速構造の同期 (`AS_SYNC`) はどちらのキューでも出せる (Enhanced の `SYNC_BUILD_RAYTRACING_ACCELERATION_STRUCTURE` はコンピュートキューで使える同期)。
+
+### 8.16 組み立て側の分割と IRenderContext の窓口の縮小 (2026-12-14)
+
+描画結果・パス名・登録順・申告の中身・計画の省略の条件・プロファイラーのマーカー名 (`RenderPipeline::CollectEnabledSetups` など、過去の計測と比べるため) は変えない。設計は 6.2.8。
+
+- `RenderPipeline` (旧 788 行) を部品 (`GraphResourceTable`・`PassSetupCollector`・`GraphFingerprint`・`GraphBarrierSubmitter`、Frame 層) と段取りに分けた。`RenderPipeline::GraphFingerprint` は `GraphFingerprint`、`RenderPipeline::ApplyOverride` は `PassSetupCollector::ApplyOverride` へ移した (別名は置かない)。遮蔽の準備は `RenderPipelineOcclusion.cpp` へ、場所違いだった `RenderPassInputs::Environment()` の定義は `src/Frame/Passes/RenderPassInputs.cpp` へ移した。`LambdaPass` の注記から、もう居ない «移行待ちの RayTracing» を消した。
+- `ViewPipeline.cpp` (旧 596 行) を段取りと 5 つのファイルに分け、公開ヘッダーから準備の関数を `CustomPostProcessPreparation.hpp`・`ViewGpuProfiling.hpp` へ出した。Engine の `RenderSystem.cpp` は `ViewGpuProfiling.hpp` を include する。
+- 判定の一本化: `HasDisabledPassOverride` (同じ名前の上書きが 1 つでも無効なら無効) を `IsPassEnabled` (最初に一致した上書きで決める・別名も照合) に置き換えた。同じ名前の上書きを 2 行持つ設定でだけ結果が変わりうる。
+- `IRenderContext` から `SubmitGraphBarriers`・`RenderDebugPreview` を `IRenderGraphCommands` へ、`PrecompileDraw`・`GetLatePipelineBuildCount`・`DrawTargetBinding` を `IPipelinePrecompiler` へ移した。`RenderPassBinding` に `graphCommands` を足した (構築の引数は変えていない)。`IRenderer` を継承する実装 (DX12・ThreadedRenderer・テストの偽物) は変更なし。
+- AgentLint: `graphicsPassInputs.mjs` の `FEATURES_VIEW_INPUTS_ALLOWED` に `RenderPipelineOcclusion.cpp` を足し、`RenderPipeline.hpp` の理由を直した。
+- 検証: 変更・追加したファイルの AgentLint はエラー 0 (警告 1 は `RenderPassBinding` の長い宣言コメントで、変更前より短い)。全ファイル検査 `graphicsLayers.mjs`・`graphicsPassInputs.mjs`・`cullingViewAssembly.mjs` と `AgentLintGraphicsPassInputsTests` (16 件) は合格。コンパイルは Linux の g++ (`-fsyntax-only`) で Graphics の全 .cpp (DX12 を除く)・Engine の `Rendering`・変更したテストを確かめた (Windows 専用ヘッダーで止まるファイルは未確認)。MSVC の Release で `FBZZTestsGraphicsAuto`・`FBZZTestsEngineAuto`・`FBZZEditorLauncher` をビルドし、変更したファイルの警告は 0。関連する CTest 195 件 (`build/agent/test-20261214-180528-27876.log`、新しい `RenderGraphPartsTests` 6 件・`RendererInterfaceSplitTests`・`RenderPipelinePlanSkipTests`・`GraphicsLayerDependencies`・`GraphicsPassInputs` を含む) が合格。Playtest・GPU の画像比較は未実施。
 
 ## 9. 検証と受け入れ基準
 

@@ -127,7 +127,7 @@ FNV-1a 指紋が前フレームと一致すれば、依存解決・カリング�
 
 **実行**
 
-- `RenderPipeline::SubmitPlannedBarriers` が、パスの直前とグラフの最後に、資源の名前から今フレームの実体を引いて `IRenderContext::SubmitGraphBarriers` へ渡す。実体の無い資源は飛ばす。`ThreadedRenderer` は並びを写して描画スレッドへ積む。
+- `RenderPipeline` が持つ `GraphBarrierSubmitter` が、パスの直前とグラフの最後に、資源の名前から今フレームの実体を引いて `IRenderGraphCommands::SubmitGraphBarriers` へ渡す (パスが使う窓口 `IRenderContext` には無い)。実体の無い資源は飛ばす。`ThreadedRenderer` は並びを写して描画スレッドへ積む。
 - DX12 (`DX12RendererBarriers.cpp`) は、バリアが指す面の D3D12 の資源 (色の面なら色の各面の資源、深度の面なら深度の資源) ごとに `DX12StateTracker` へ溜め、束縛で溜まっていた分を先に出してから、グラフの分を 1 回で出す。この描画器は描画先の色と深度を別々の D3D12 の資源として作るので、面の切り替えはその資源の全サブリソース (従来の `ALL_SUBRESOURCES`、Enhanced の全範囲) への切り替えになる。深度の資源のステンシルも深度の面に含む。
 - Enhanced Barriers (`ID3D12GraphicsCommandList7::Barrier`) は `DX12DeviceFeatures::UsesEnhancedBarriers` が真の機械だけ。対応していても環境変数 `FBZZ_DX12_LEGACY_BARRIERS=1` で従来の `ResourceBarrier` に固定できる (起動ログ `DX12Context: Resource Heap Tier N / Enhanced Barriers=...` に出る)。
 - 従来のバリアと Enhanced Barriers を同じ資源に混ぜない ([仕様の Interop with legacy ResourceBarrier](https://microsoft.github.io/DirectX-Specs/d3d/D3D12EnhancedBarriers.html#interop-with-legacy-resourcebarrier))。Enhanced Barriers で切り替えるのは、`UNDEFINED`・`COMMON`・Enhanced のレイアウトにある資源 (主に一時資源) だけ。従来の状態にある取り込み資源は従来のバリアで切り替える。Enhanced のレイアウトにある資源へグラフの外の束縛・«全部 COMMON» が来たら、先に Enhanced Barrier で `COMMON` へ戻す。

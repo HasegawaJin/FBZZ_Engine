@@ -6,6 +6,7 @@
 #include <Graphics/Frame/View/Lighting/RenderLightingInput.hpp>
 #include <Graphics/RHI/Geometry/SurfacePatchLod.hpp>
 #include <Graphics/RHI/IRenderContext.hpp>
+#include <Graphics/RHI/IRenderGraphCommands.hpp>
 #include <Graphics/RHI/IRenderResourceOperations.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/IRendererInfo.hpp>
@@ -23,13 +24,11 @@
 
 namespace fbzz::renderer {
 
-/// @brief パスが使うデバイスの狭い入口 (記録・問い合わせ・資源操作・加速構造)、資源管理器、RenderView (カメラ・設定・出力) への参照。
-/// @note RenderViewInputs が束ねる基底型の 1 つ。パスには IRenderer 全体を渡さず、IRenderer を分けたもののうちパスが使う 4 つだけを持つ。
-/// @note 4 つの参照は、構築に渡した 1 つのデバイス (描画スレッドが有効なら ThreadedRenderer) の別々の窓口で、同じ実体を指す。
-/// @note   commands: 描画・コンピュートの記録、描画先の束縛、PSO の要求 (IRenderContext)。
-/// @note   info: 名前・寸法・能力の読み取り (IRendererInfo)。
-/// @note   resourceOps: 記録と直列化が要る資源操作 (IRenderResourceOperations の公開部分: 読み戻し・空の畳み込み・資源操作の直列化)。
-/// @note   rayTracing: 加速構造の構築 (IRayTracingDevice)。レイトレーシングの拡張だけが使う。
+/// @brief パスの文脈が使うデバイスの狭い入口 (記録・グラフの命令・問い合わせ・資源操作・加速構造)、資源管理器、RenderView (カメラ・設定・出力) への参照。
+/// @note RenderViewInputs が束ねる基底型の 1 つ。パスには IRenderer 全体を渡さず、IRenderer を分けたもののうち文脈が使う 5 つだけを持つ。
+/// @note 5 つの参照は、構築に渡した 1 つのデバイス (描画スレッドが有効なら ThreadedRenderer) の別々の窓口で、同じ実体を指す。
+/// @note   commands は描画パスの記録 (IRenderContext。ViewCore::Commands が見せるのはこれだけ)、graphCommands は描画グラフの仕組みだけが使う
+/// @note   計画したバリアと撮影のプレビュー (IRenderGraphCommands)。info・resourceOps・rayTracing はメンバーの説明を参照。
 /// @note フレームの開始・終了と GPU 計測のビュー設定はここに無い。組み立て側 (RenderSystem・ViewPipeline・抽出) が IRenderer を別に受け取る。
 /// @note パスの GPU 計測の区間だけは gpuScopes (開始・終了のフック) で渡す。入れ子のパイプラインを持つ処理がそのまま引き継ぐ。
 /// @note PSO はパスが描画を積むたびに描画器 (ThreadedRenderer) が先回りで作る。パスは PSO の作成を意識しない。
@@ -48,7 +47,7 @@ struct RenderPassBinding {
     RenderPassBinding(renderer::IRenderer& device, renderer::ResourceManager& resourceManager,
                       const renderer::Camera& viewCamera, const renderer::RenderSettings& viewSettings,
                       renderer::ResourceHandle<renderer::RenderTargetTag> output, uint32_t layerMask)
-        : commands(device), info(device), resourceOps(device), rayTracing(device), resources(resourceManager),
+        : commands(device), graphCommands(device), info(device), resourceOps(device), rayTracing(device), resources(resourceManager),
           camera(viewCamera), settings(viewSettings), outputRT(output), cullingMask(layerMask) {}
 
     /// @brief 元の文脈と同じデバイス・資源管理器を引き継ぎ、ビューの設定だけ差し替える。別ビューの撮影が元の文脈と同じデバイスを使い続けるための入口。
@@ -60,11 +59,13 @@ struct RenderPassBinding {
     RenderPassBinding(const RenderPassBinding& source, const renderer::Camera& viewCamera,
                       const renderer::RenderSettings& viewSettings,
                       renderer::ResourceHandle<renderer::RenderTargetTag> output, uint32_t layerMask)
-        : commands(source.commands), info(source.info), resourceOps(source.resourceOps), rayTracing(source.rayTracing),
+        : commands(source.commands), graphCommands(source.graphCommands), info(source.info), resourceOps(source.resourceOps),
+          rayTracing(source.rayTracing),
           resources(source.resources), camera(viewCamera), settings(viewSettings), outputRT(output),
           cullingMask(layerMask), gpuScopes(source.gpuScopes) {}
 
-    renderer::IRenderContext& commands; ///< 描画・コンピュートの記録、描画先の束縛、PSO の要求の窓口。呼び出し元所有のデバイスを指す。
+    renderer::IRenderContext& commands; ///< 描画・コンピュートの記録、描画先の束縛の窓口。呼び出し元所有のデバイスを指す。
+    renderer::IRenderGraphCommands& graphCommands; ///< 計画したバリアと撮影のプレビューの窓口。描画グラフの仕組みだけが使う。commands と同じデバイスを指す。
     const renderer::IRendererInfo& info; ///< 寸法と能力を読む窓口。commands と同じデバイスを指す。
     renderer::IRenderResourceOperations& resourceOps; ///< 記録と直列化が要る資源操作の窓口。commands と同じデバイスを指す。
     renderer::IRayTracingDevice& rayTracing; ///< 加速構造を構築する窓口。commands と同じデバイスを指す。

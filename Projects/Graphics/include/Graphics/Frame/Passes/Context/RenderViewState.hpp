@@ -112,7 +112,7 @@ struct OcclusionPreparationStamp {
 };
 
 /// @brief GPU 遮蔽を使う見込みの計画。パスの計画 (IsEnabled・Setup) が読めるよう、値だけの小さな型に分けた。
-/// @note RenderOcclusionState の基底。RenderPipeline (CollectEnabledSetups) だけが書く。
+/// @note RenderOcclusionState の基底。RenderPipeline (ResolveGpuOcclusion) だけが書く。
 struct RenderGpuOcclusionPlan {
     bool gpuOcclusionEnabled = false; ///< GPU 遮蔽に必要な資源とパス構成がそろっているかどうか。
 };

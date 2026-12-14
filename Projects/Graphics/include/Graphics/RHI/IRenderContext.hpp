@@ -1,12 +1,13 @@
 /// @file    IRenderContext.hpp
-/// @brief   描画・コンピュートの記録、描画先の束縛、PSO の要求を表すインターフェース。
+/// @brief   描画パスが使う、描画・コンピュートの記録と描画先の束縛のインターフェース。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
-/// @note IRenderer を 5 つに分けた 1 つ。描画パスが使う入口はここ (能力の問い合わせは IRendererInfo)。
+/// @note IRenderer の束ねの 1 つ。描画パスが使う入口はここ (能力の問い合わせは IRendererInfo)。
+/// @note パスが呼ばない入口は別のインターフェースへ分けた: PSO の先回りの作成は IPipelinePrecompiler、
+/// @note 計画したバリアと撮影のプレビューは IRenderGraphCommands (描画グラフの仕組みだけが呼ぶ)。
 #pragma once
 #include "Graphics/RHI/Commands/ComputeCall.hpp"
 #include "Graphics/RHI/Commands/DrawCall.hpp"
-#include "Graphics/RHI/Commands/GraphBarrier.hpp"
 #include "Graphics/RHI/Resources/ResourceHandle.hpp"
 #include "Graphics/RHI/Resources/Textures/IRenderTarget.hpp"
 #include <Graphics/RHI/Resources/Format.hpp>
@@ -25,16 +26,6 @@ struct RenderTargetColorAttachment {
     uint32_t colorIndex = 0; ///< target 内のカラー面の添字。MRT 上の位置は呼び出し元の配列順で決まる。
 };
 
-/// @brief 描画のときに束縛されている描画先。PrecompileDraw が PSO の鍵のうち描画先の部分を決めるのに使う。
-struct DrawTargetBinding {
-    /// @note SetRenderTarget / SetRenderTargetFace の描画先、または SetRenderTargetColors の先頭の面の持ち主。無効ならバックバッファ。
-    ResourceHandle<RenderTargetTag> target;
-    uint32_t explicitColorCount = 0; ///< SetRenderTargetColors で束縛した色面の数。0 なら通常の描画先かバックバッファ。
-
-    /// @brief 全項目が等しいかを比較する。
-    bool operator==(const DrawTargetBinding&) const = default;
-};
-
 class IRenderContext {
 public:
     virtual ~IRenderContext() = default;
@@ -47,12 +38,6 @@ public:
     /// @param[in] call 描画内容。
     /// @param[in] resources call のハンドルを解決する管理器。
     virtual void Submit(const DrawCall& call, ResourceManager& resources) = 0;
-    /// @note 診断画像を描き、呼び出し前の描画先・ビューポート・シザーへ戻す。
-    /// @note パス境界でのみ呼ぶ。後続の Submit は自身の描画状態を束縛すること。
-    /// @note 未対応のバックエンドでは false を返す。
-    virtual bool RenderDebugPreview(const DrawCall&,
-                                    ResourceHandle<RenderTargetTag>,
-                                    ResourceManager&) { return false; }
     /// @brief コンピュート Dispatch を記録する。
     /// @param[in] call Dispatch の内容。
     /// @param[in] resources call のハンドルを解決する管理器。
@@ -66,17 +51,6 @@ public:
     virtual void BeginComputeBatch() {}
     /// @brief BeginComputeBatch で始めたバッチを閉じ、まとめた UAV バリアを発行する。
     virtual void EndComputeBatch() {}
-
-    /// @brief 描画が引く PSO の作成を先回りして始める。待たない。生産側スレッドから呼べる。
-    /// @param[in] call これから記録する描画。シェーダー・PSO 記述・トポロジー・メッシュシェーダー経路を使う。
-    /// @param[in] target 描画のときに束縛されている描画先。
-    /// @param[in] resources call と target のハンドルを解決する管理器。
-    /// @note ThreadedRenderer が Submit のたびに、初めて見る組み合わせで呼ぶ。パスが呼ぶ必要は無い。
-    /// @note 呼ばなくても描画は正しく動く (描画スレッドがその場で作る)。未対応のバックエンドは既定の no-op でよい。
-    virtual void PrecompileDraw(const DrawCall&, const DrawTargetBinding&, ResourceManager&) {}
-    /// @return 先回りの作成が間に合わず、描画の記録中に描画スレッドで作った PSO の累計数。
-    /// @note 描画スレッドと同期するため診断・テスト専用。フレームの記録中には呼ばない。
-    [[nodiscard]] virtual uint64_t GetLatePipelineBuildCount() const { return 0; }
 
     /// @brief 描画先を束縛する。
     /// @param[in] rt 束縛するレンダーターゲット。
@@ -92,16 +66,6 @@ public:
     virtual void ClearDepth() = 0;
     /// @pre GraphicsCapabilities::depthRegionClear が有効で、矩形が現在の深度ターゲット内に収まること。
     virtual void ClearDepthRegion(uint32_t, uint32_t, uint32_t, uint32_t) {}
-
-    /// @brief 描画グラフが計画で決めたバリアの並びを記録する。パスの直前と、グラフの最後に呼ばれる。
-    /// @param[in] barriers 順に出すバリア。資源は今フレームの実体のハンドル。
-    /// @param[in] resources ハンドルを解決する管理器。
-    /// @note ここで状態を決めた資源には、束縛のときの自動の遷移を出さない (グラフの外の資源だけを束縛のときに遷移させる)。
-    /// @note ヒープへ置いた資源の領域の切り替え (ALIASING) のあと、中身は未定義。前の中身を読んではならない。
-    /// @note QUEUE_BEGIN から QUEUE_END までの記録は非同期コンピュートキューへ載る。使えないバックエンドは描画キューのまま記録してよい (絵は変わらない)。
-    /// @note 状態を持たないバックエンドは既定の no-op でよい。
-    /// @see https://microsoft.github.io/DirectX-Specs/d3d/D3D12EnhancedBarriers.html D3D12 Enhanced Barriers
-    virtual void SubmitGraphBarriers(std::span<const GraphBarrierCommand>, ResourceManager&) {}
 
     /// @note SetViewport — 現在の描画先の一部矩形だけへ描くようビューポートを絞る。
     /// @note カスケードシャドウはシャドウマップを 2x2 タイルに分け、カスケードごとに描き込む

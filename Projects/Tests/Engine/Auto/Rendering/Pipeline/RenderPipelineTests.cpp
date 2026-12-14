@@ -8,6 +8,8 @@
 
 #include <Graphics/Frame/View/RenderSettings.hpp>
 #include <Graphics/Features/Pipeline/RenderPipeline.hpp>
+#include <Graphics/Frame/RenderGraph/GraphFingerprint.hpp>
+#include <Graphics/Frame/RenderGraph/PassSetupCollector.hpp>
 #include <Graphics/Frame/Resources/PassResources.hpp>
 
 #include <string>
@@ -16,7 +18,8 @@
 namespace fbzz::tests {
 namespace {
 
-using Pipeline = renderer::RenderPipeline;
+using Fingerprint = renderer::GraphFingerprint;
+using SetupCollector = renderer::PassSetupCollector;
 using RG       = renderer::RenderGraph;
 
 /// @brief 項目ごとの差分比較に使う記述を返す。
@@ -29,7 +32,7 @@ renderer::RenderGraphResourceDesc BaseDesc()
 /// @brief 単一リソースの指紋を返す。
 uint64_t ResourceKey(const renderer::RenderGraphResourceDesc& desc)
 {
-    Pipeline::GraphFingerprint fingerprint;
+    Fingerprint fingerprint;
     fingerprint.MixResource("HDR", desc);
     return fingerprint.Value();
 }
@@ -49,8 +52,8 @@ class RenderPipelineFingerprintTest : public testkit::Fixture {};
 /// @brief Checks identical declarations produce the same key.
 TEST_F(RenderPipelineFingerprintTest, IdenticalDeclarationsProduceTheSameKey)
 {
-    Pipeline::GraphFingerprint first;
-    Pipeline::GraphFingerprint second;
+    Fingerprint first;
+    Fingerprint second;
     for (auto* fingerprint : { &first, &second }) {
         fingerprint->MixResource("HDR", BaseDesc());
         fingerprint->MixOutput("Output");
@@ -113,9 +116,9 @@ TEST_F(RenderPipelineFingerprintTest, EveryResourceDescFieldChangesTheKey)
 /// @brief Resource name changes the key.
 TEST_F(RenderPipelineFingerprintTest, ResourceNameChangesTheKey)
 {
-    Pipeline::GraphFingerprint hdr;
+    Fingerprint hdr;
     hdr.MixResource("HDR", BaseDesc());
-    Pipeline::GraphFingerprint ldr;
+    Fingerprint ldr;
     ldr.MixResource("LDR", BaseDesc());
     EXPECT_NE(hdr.Value(), ldr.Value());
 }
@@ -123,19 +126,19 @@ TEST_F(RenderPipelineFingerprintTest, ResourceNameChangesTheKey)
 /// @brief Checks pass accesses and culling change the key.
 TEST_F(RenderPipelineFingerprintTest, PassAccessesAndCullingChangeTheKey)
 {
-    Pipeline::GraphFingerprint base;
+    Fingerprint base;
     base.MixPass("SSR", true, Accesses({ "GBuffer" }));
 
     // 設定トグルで reads が増減するフレームを、パス集合が同じでも別物として見分ける。
-    Pipeline::GraphFingerprint extraRead;
+    Fingerprint extraRead;
     extraRead.MixPass("SSR", true, Accesses({ "GBuffer", "GTAOResult" }));
     EXPECT_NE(extraRead.Value(), base.Value());
 
-    Pipeline::GraphFingerprint culling;
+    Fingerprint culling;
     culling.MixPass("SSR", false, Accesses({ "GBuffer" }));
     EXPECT_NE(culling.Value(), base.Value());
 
-    Pipeline::GraphFingerprint usage;
+    Fingerprint usage;
     usage.MixPass("SSR", true, { { std::string("GBuffer"), renderer::RenderResourceUsage::Write } });
     EXPECT_NE(usage.Value(), base.Value());
 }
@@ -144,11 +147,11 @@ TEST_F(RenderPipelineFingerprintTest, PassAccessesAndCullingChangeTheKey)
 TEST_F(RenderPipelineFingerprintTest, ConcatenationCannotCollide)
 {
     // 区切りが無いと "ab"+"c" と "a"+"bc" が同じ鍵になる。
-    Pipeline::GraphFingerprint split;
+    Fingerprint split;
     split.MixOutput("ab");
     split.MixOutput("c");
 
-    Pipeline::GraphFingerprint joined;
+    Fingerprint joined;
     joined.MixOutput("a");
     joined.MixOutput("bc");
 
@@ -158,11 +161,11 @@ TEST_F(RenderPipelineFingerprintTest, ConcatenationCannotCollide)
 /// @brief Pass order changes the key.
 TEST_F(RenderPipelineFingerprintTest, PassOrderChangesTheKey)
 {
-    Pipeline::GraphFingerprint forward;
+    Fingerprint forward;
     forward.MixPass("Sky", true, {});
     forward.MixPass("Fog", true, {});
 
-    Pipeline::GraphFingerprint reversed;
+    Fingerprint reversed;
     reversed.MixPass("Fog", true, {});
     reversed.MixPass("Sky", true, {});
 
@@ -172,10 +175,10 @@ TEST_F(RenderPipelineFingerprintTest, PassOrderChangesTheKey)
 /// @brief Checks access purpose changes the key without changing dependencies.
 TEST_F(RenderPipelineFingerprintTest, AccessPurposeChangesTheKeyWithoutChangingDependencies)
 {
-    Pipeline::GraphFingerprint build;
+    Fingerprint build;
     build.MixPass("ReadVertices", true,
                   { { "Vertices", renderer::RenderResourceUsage::Read, renderer::RenderResourceAccessPurpose::BUILD_INPUT } });
-    Pipeline::GraphFingerprint shader;
+    Fingerprint shader;
     shader.MixPass("ReadVertices", true,
                    { { "Vertices", renderer::RenderResourceUsage::Read, renderer::RenderResourceAccessPurpose::SHADER_READ } });
     EXPECT_NE(build.Value(), shader.Value());
@@ -296,7 +299,7 @@ TEST_F(RenderPipelineOverrideTest, ExtraReadsAreAppendedAsReads)
 
     auto accesses = Accesses({ "HDR" });
     bool allowCulling = true;
-    Pipeline::ApplyOverride(over, accesses, allowCulling);
+    SetupCollector::ApplyOverride(over, accesses, allowCulling);
 
     ASSERT_EQ(accesses.size(), 2u);
     EXPECT_EQ(accesses[1].name, "ShadowMap");
@@ -312,7 +315,7 @@ TEST_F(RenderPipelineOverrideTest, AlreadyDeclaredNamesAreNotDuplicated)
 
     auto accesses = Accesses({ "HDR" });
     bool allowCulling = true;
-    Pipeline::ApplyOverride(over, accesses, allowCulling);
+    SetupCollector::ApplyOverride(over, accesses, allowCulling);
 
     ASSERT_EQ(accesses.size(), 2u);
     EXPECT_EQ(accesses[0].name, "HDR");
@@ -328,7 +331,7 @@ TEST_F(RenderPipelineOverrideTest, WriteDeclarationBlocksTheSameExtraRead)
 
     std::vector<renderer::RenderResourceAccess> accesses{ { std::string("HDR"), renderer::RenderResourceUsage::Write } };
     bool allowCulling = true;
-    Pipeline::ApplyOverride(over, accesses, allowCulling);
+    SetupCollector::ApplyOverride(over, accesses, allowCulling);
 
     EXPECT_EQ(accesses.size(), 1u);
     EXPECT_EQ(accesses[0].usage, renderer::RenderResourceUsage::Write);
@@ -343,14 +346,14 @@ TEST_F(RenderPipelineOverrideTest, CullingOnlyEverBecomesStricter)
     renderer::RenderPassOverride keep;
     keep.allowCulling = false;
     bool cullable = true;
-    Pipeline::ApplyOverride(keep, accesses, cullable);
+    SetupCollector::ApplyOverride(keep, accesses, cullable);
     EXPECT_FALSE(cullable);
 
     // パス自身のカリング禁止は UI の既定値から解除できない。
     renderer::RenderPassOverride release;
     release.allowCulling = true;
     bool mustRun = false;
-    Pipeline::ApplyOverride(release, accesses, mustRun);
+    SetupCollector::ApplyOverride(release, accesses, mustRun);
     EXPECT_FALSE(mustRun);
 }
 
@@ -374,7 +377,7 @@ TEST_F(RenderPipelineOverrideTest, DefaultOverrideIsRecognisedAndChangesNothing)
     renderer::RenderPassOverride neutral;
     auto accesses = Accesses({ "HDR" });
     bool allowCulling = true;
-    Pipeline::ApplyOverride(neutral, accesses, allowCulling);
+    SetupCollector::ApplyOverride(neutral, accesses, allowCulling);
     EXPECT_EQ(accesses.size(), 1u);
     EXPECT_TRUE(allowCulling);
 }

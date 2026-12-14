@@ -28,7 +28,7 @@ inline const std::vector<renderer::RenderResourceAccess> kOutsideGraphAccesses{}
 struct RenderPassResourceAccess {
     /// @note 名前 → 実ハンドルの対応表。パイプラインを組む側が毎フレーム埋め、
     /// @note パスは PassResources 越しに «申告した名前» でだけ引く。
-    /// @note 組み立て側 (BindDeclaredResources) が毎フレーム埋め直す。パスは Execute 中に書かない (パス間の値はブラックボードで渡す)。
+    /// @note 組み立て側 (RenderPipeline::Execute が GraphResourceTable::BindTo で) 毎フレーム埋め直す。パスは Execute 中に書かない (パス間の値はブラックボードで渡す)。
     RenderResourceRegistry resourceRegistry; ///< パスが申告した論理名と現在の GPU 資源ハンドルの対応表。
     /// @note 実行中のパスの引き出し口。RenderPipeline が Execute の直前に差し、直後に外す。
     /// @note 自由関数の引数にしないのは、パス本体が 35 本以上の自由関数とヘルパーに

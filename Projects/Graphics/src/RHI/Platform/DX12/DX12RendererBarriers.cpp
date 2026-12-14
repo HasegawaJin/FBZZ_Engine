@@ -1,5 +1,5 @@
 /// @file    DX12RendererBarriers.cpp
-/// @brief   DirectX 12 の描画器が、描画グラフの計画で決めたバリアの並びを資源の面ごとに出す (IRenderContext::SubmitGraphBarriers)。
+/// @brief   DirectX 12 の描画器が、描画グラフの計画で決めたバリアの並びを資源の面ごとに出す (IRenderGraphCommands::SubmitGraphBarriers)。
 /// @author  Hasegawa Jin
 /// @date    2026-12-12
 #include "DX12Renderer.hpp"
