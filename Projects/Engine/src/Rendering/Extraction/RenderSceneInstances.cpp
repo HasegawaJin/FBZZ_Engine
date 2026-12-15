@@ -9,8 +9,11 @@
 #include "../Passes/Debug/SelectionPasses.hpp"
 
 #include <Core/Profiler/ProfileScope.hpp>
+#include <Engine/Asset/AssetDatabase.hpp>
+#include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Instances/InstanceSetAsset.hpp>
 #include <Engine/Asset/Instances/MeshInstancesAsset.hpp>
+#include <Engine/Asset/References/GuidRefCodec.hpp>
 #include <Engine/Scene/Components/Geometry/InstancedMeshComponent.hpp>
 #include <Engine/Scene/Geometry/MeshResolver.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -66,14 +69,23 @@ void PublishInstancePhases(const InstancePhaseTimes& phases)
 
 using InstanceMaterialMap = std::unordered_map<std::string, MaterialComponent>;
 
-/// @brief インスタンス材質のキャッシュ。資源の世代が変わったら捨てる。
+/// @brief 描画資源・アセット・参照先の索引が有効な間だけ、配置パーツの材質を共有する。
 InstanceMaterialMap& InstanceMaterialCache(const RenderViewInputs& context)
 {
     static renderer::ResourceEpoch instanceResourceEpoch;
+    static int assetGeneration = -1;
+    static uint64_t databaseRevision = UINT64_MAX;
     static InstanceMaterialMap instanceMaterials;
-    if (!instanceResourceEpoch.IsCurrent(context.resources)) {
+
+    // Play 停止時には描画デバイスが残っていても、Play 中だけに読み込んだ材質が解放される。
+    const auto currentGeneration = asset::AssetManager::GetAssetGeneration();
+    const auto currentRevision = asset::AssetDatabase::Revision();
+    if (!instanceResourceEpoch.IsCurrent(context.resources)
+        || assetGeneration != currentGeneration || databaseRevision != currentRevision) {
         instanceMaterials.clear();
         instanceResourceEpoch = context.resources.Lifetime().CurrentEpoch();
+        assetGeneration = currentGeneration;
+        databaseRevision = currentRevision;
     }
     return instanceMaterials;
 }
@@ -209,10 +221,13 @@ bool AppendInstancePart(const InstanceBuildContext& build, const InstanceSourceV
     part.lod=sourcePart.lod;
     meshTimer.Finish();
     detail::RenderPhaseTimer<> materialTimer(phases.materialNs, phases.collect);
-    auto& partMaterialComponent=build.materials[sourcePart.materialPath];
-    // instanceMaterials は抽出が持つパス別の私的キャッシュで Scene の Component ではない。SyncRenderSceneState からは届かないため、
-    // 作ったその場で 1 回同期する (SetMaterialPath は同じパスなら版を進めないので、既存の解決は再読込しない)。
-    partMaterialComponent.SetMaterialPath(sourcePart.materialPath);
+    // 配置データには元の参照を残し、索引が変わるまで同じ GUID の解決とパスヒントの検査は一度に留める。
+    auto [entry, inserted] = build.materials.try_emplace(sourcePart.materialPath);
+    auto& partMaterialComponent = entry->second;
+    if (inserted) {
+        partMaterialComponent.SetMaterialPath(asset::DecodeGuidRef(sourcePart.materialPath));
+    }
+    // Scene の同期対象外なので、まだ読み込めていない材質はここで再試行する。
     partMaterialComponent.SyncMaterialAsset();
     auto& material=part.mesh.material;
     ResolveInstancePartMaterial(build, partMaterialComponent, material);

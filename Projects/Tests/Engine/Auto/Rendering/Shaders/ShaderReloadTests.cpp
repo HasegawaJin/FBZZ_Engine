@@ -44,6 +44,7 @@
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
 #include <Engine/Asset/AssetManager.hpp>
+#include <Engine/Asset/PlayAssetLoadScope.hpp>
 #include <Engine/Asset/Material/ShaderCapabilities.hpp>
 #include <Core/Util/DirectoryUtil.hpp>
 #include <Core/Util/FileIO.hpp>
@@ -1567,6 +1568,40 @@ protected:
         float value = 0;
         std::memcpy(&value, material.gbufferParams.data() + 20, sizeof(value));
         return value;
+    }
+
+    /// @brief 配置パーツが 1 つだけ描かれ、今回の材質の粗さが描画入力に届いたことを確認する。
+    void CheckInstanceRoughness(float expected)
+    {
+        const auto output = Extract();
+        ASSERT_EQ(output->View().instances.size(), 1u);
+        const auto& batch = output->View().instances.front();
+        ASSERT_EQ(batch.parts.size(), 1u);
+        EXPECT_FLOAT_EQ(Roughness(batch.parts.front().mesh.material), expected);
+    }
+
+    /// @brief Play 専用の材質を読み込み、停止時に描画デバイスを残してアセットだけを解放する。
+    void CheckInstancePlayCycle(const std::string& file, const std::string& path, float roughness)
+    {
+        asset::MaterialAssetAuthoring leaves;
+        leaves.shaderPath = ShaderPath("Shared.hlsl");
+        leaves.params["roughness"] = {roughness};
+        ASSERT_TRUE(asset::SaveMaterialAssetToFile(path, leaves));
+
+        asset::AssetHandle<asset::MaterialAsset> loaded;
+        {
+            asset::PlayAssetLoadScope scope;
+            auto& owner = m_scene.CreateGameObject("Play trees");
+            owner.AddComponent<scene::InstancedMeshComponent>().m_instanceSetRef.path = file;
+            CheckInstanceRoughness(roughness);
+            loaded = asset::AssetManager::Load<asset::MaterialAsset>(path);
+            EXPECT_NE(asset::AssetManager::Get(loaded), nullptr);
+        }
+
+        m_scene.Clear();
+        asset::PlayAssetLoadScope::ReleasePlayAssets();
+        asset::AssetManager::BumpAssetGeneration();
+        EXPECT_EQ(asset::AssetManager::Get(loaded), nullptr);
     }
 
     std::shared_ptr<const r::RenderInputs> ExtractDemand(const r::RenderSettings& settings,
@@ -3332,6 +3367,26 @@ TEST_F(MaterialExtractionSharingTest, InstancePartsShareMaterialBindingsAndPrese
     EXPECT_EQ(m_backend.constantBufferUpdates, 2u);
     EXPECT_FLOAT_EQ(Roughness(changed->View().instances[3].parts[1].mesh.material), 0.8f);
     EXPECT_FLOAT_EQ(Roughness(output->View().instances[0].parts[0].mesh.material), 0.65f);
+}
+
+/// @brief 同じ描画デバイスで Play を再開すると、配置パーツは停止時に解放した材質を同じパスから読み直す。
+TEST_F(MaterialExtractionSharingTest, InstancePartsReloadReleasedMaterialOnNextPlay)
+{
+    const auto file = m_temp.File("PlayInstances.fzdata").generic_string();
+    const auto path = m_temp.File("PlayLeaves.mat").generic_string();
+    ASSERT_TRUE(asset::DataAssetRegistry::Create(file, asset::InstanceSetAsset::TYPE_NAME));
+    auto* definition = static_cast<asset::InstanceSetAsset*>(asset::DataAssetRegistry::Resolve(file));
+    ASSERT_NE(definition, nullptr);
+    const std::array<asset::InstanceMeshPart, 1> parts{{{"primitive:cube", path, 0}}};
+    const std::array<float, 1> heights{0.0f};
+    const std::array<r::InstancePlacement, 1> placements{{{7, {1, 2, 3}, {}, {1, 1, 1}, true}}};
+    ASSERT_TRUE(definition->Replace(parts, heights, placements));
+
+    // 同じパスで粗さを変え、前回の描画結果が残っているだけの場合も検出する。
+    constexpr float FIRST_ROUGHNESS = 0.42f;
+    constexpr float NEXT_ROUGHNESS = 0.78f;
+    CheckInstancePlayCycle(file, path, FIRST_ROUGHNESS);
+    CheckInstancePlayCycle(file, path, NEXT_ROUGHNESS);
 }
 
 /// @brief Paint preview is view local and leaves scene and shared geometry unchanged.
