@@ -103,7 +103,7 @@ foreach(REMOVED EngineAssets/Removed.mat EngineAssets/Removed.mat.meta EngineLic
     endif()
 endforeach()
 
-# @note Existing junction fixture creation covers Windows directory redirection without requiring symlink privileges.
+# @note Reuse the same real directory redirect as the SDK preview guard checks.
 set(OUTSIDE_ASSETS "${ASSET_FIXTURE}/OutsideAssets")
 file(MAKE_DIRECTORY "${OUTSIDE_ASSETS}")
 file(WRITE "${OUTSIDE_ASSETS}/Keep.txt" "outside assets\n")
@@ -112,6 +112,8 @@ execute_process(COMMAND "${CMAKE_COMMAND}" "-DSDK_ROOT=${ASSET_SDK}" "-DRUNTIME_
     -P "${SOURCE_ROOT}/CMake/SDK/StageFBZZEngineAssets.cmake"
     RESULT_VARIABLE REDIRECT_RESULT OUTPUT_VARIABLE REDIRECT_OUTPUT ERROR_VARIABLE REDIRECT_ERROR)
 file(READ "${OUTSIDE_ASSETS}/Keep.txt" OUTSIDE_CONTENT)
-if(REDIRECT_RESULT EQUAL 0 OR NOT OUTSIDE_CONTENT STREQUAL "outside assets\n")
+string(REGEX REPLACE "[ \t\r\n]+" " " REDIRECT_DIAGNOSTIC "${REDIRECT_ERROR}")
+if(REDIRECT_RESULT EQUAL 0 OR NOT REDIRECT_DIAGNOSTIC MATCHES "refusing redirected entry"
+    OR NOT OUTSIDE_CONTENT STREQUAL "outside assets\n")
     message(FATAL_ERROR "Runtime asset staging must reject redirected output and preserve external files")
 endif()

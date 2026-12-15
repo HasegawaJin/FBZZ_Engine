@@ -124,33 +124,48 @@ if(NOT PRUNE_RESULT EQUAL 0 OR NOT EXISTS "${PRUNE_SDK}/share/fbzz/Assets/Curren
 endif()
 
 # @note SDK preview guards run before install/stage and must reject redirected output paths without touching the external target.
-function(AssertSdkPreviewGuard binaryRoot sdkRoot shouldSucceed)
+function(AssertSdkPreviewGuard binaryRoot sdkRoot expectedError)
     execute_process(COMMAND "${CMAKE_COMMAND}"
         "-DBINARY_ROOT=${binaryRoot}" "-DSDK_ROOT=${sdkRoot}" "-DSDK_ID=0.9.1"
         -P "${SOURCE_ROOT}/CMake/SDK/GuardFBZZSDKPreview.cmake"
         RESULT_VARIABLE guardResult OUTPUT_VARIABLE guardOutput ERROR_VARIABLE guardError)
-    if(shouldSucceed AND NOT guardResult EQUAL 0)
+    # @note An unrelated process failure must not count as rejection of the directory redirect.
+    string(REGEX REPLACE "[ \t\r\n]+" " " guardDiagnostic "${guardError}")
+    if(expectedError STREQUAL "" AND NOT guardResult EQUAL 0)
         message(FATAL_ERROR "SDK preview guard rejected its fixed output: ${guardOutput}${guardError}")
-    elseif(NOT shouldSucceed AND guardResult EQUAL 0)
-        message(FATAL_ERROR "SDK preview guard accepted an unsafe output: ${sdkRoot}")
+    elseif(NOT expectedError STREQUAL "" AND (guardResult EQUAL 0 OR NOT guardDiagnostic MATCHES "${expectedError}"))
+        message(FATAL_ERROR "Expected SDK preview rejection '${expectedError}' for ${sdkRoot}: ${guardOutput}${guardError}")
     endif()
 endfunction()
 
 function(CreateSdkPreviewFixtureLink linkPath targetPath)
+    set(useSymbolicLink TRUE)
     if(WIN32)
         execute_process(COMMAND powershell.exe -NoProfile -ExecutionPolicy Bypass -File
             "${SOURCE_ROOT}/CMake/SDK/CreateSDKPreviewTestJunction.ps1"
             -LinkPath "${linkPath}" -TargetPath "${targetPath}"
-            RESULT_VARIABLE linkResult OUTPUT_VARIABLE linkOutput ERROR_VARIABLE linkError)
-        if(NOT linkResult EQUAL 0)
-            message(FATAL_ERROR "SDK preview junction fixture failed: ${linkOutput}${linkError}")
+            RESULT_VARIABLE linkResult OUTPUT_VARIABLE linkOutput ERROR_VARIABLE linkError
+            OUTPUT_STRIP_TRAILING_WHITESPACE)
+        if(linkResult STREQUAL "0")
+            set(useSymbolicLink FALSE)
+        elseif(NOT linkResult STREQUAL "5")
+            message(FATAL_ERROR "SDK directory redirect fixture failed: ${linkOutput}${linkError}")
         endif()
-    else()
+    endif()
+    if(useSymbolicLink)
+        set(linkOutput "SymbolicLink")
         file(CREATE_LINK "${targetPath}" "${linkPath}" SYMBOLIC RESULT linkResult)
         if(NOT linkResult STREQUAL "0")
             message(FATAL_ERROR "SDK preview symlink fixture failed: ${linkResult}")
         endif()
     endif()
+    # @note Validate the actual redirect before crediting a guard failure to the fixture.
+    file(REAL_PATH "${linkPath}" resolvedLink)
+    file(REAL_PATH "${targetPath}" resolvedTarget)
+    if(NOT IS_DIRECTORY "${linkPath}" OR NOT resolvedLink STREQUAL resolvedTarget)
+        message(FATAL_ERROR "SDK fixture did not redirect ${linkPath} to ${targetPath}")
+    endif()
+    message(STATUS "SDK redirect fixture: ${linkOutput} at ${linkPath}")
 endfunction()
 
 set(previewBinary "${FIXTURE_ROOT}/PreviewBuild")
@@ -159,22 +174,24 @@ set(previewExternal "${FIXTURE_ROOT}/OutsidePreview")
 file(MAKE_DIRECTORY "${previewBinary}" "${previewExternal}")
 file(WRITE "${previewExternal}/untouched.txt" "SDK preview guard fixture\n")
 file(SHA256 "${previewExternal}/untouched.txt" previewExternalHash)
-AssertSdkPreviewGuard("${previewBinary}" "${previewOutput}" TRUE)
-AssertSdkPreviewGuard("${previewBinary}" "${previewExternal}" FALSE)
+AssertSdkPreviewGuard("${previewBinary}" "${previewOutput}" "")
+AssertSdkPreviewGuard("${previewBinary}" "${previewExternal}" "output must be BINARY_ROOT/SDKPreview/SDK_ID")
 file(MAKE_DIRECTORY "${previewOutput}/include")
-AssertSdkPreviewGuard("${previewBinary}" "${previewOutput}" TRUE)
+AssertSdkPreviewGuard("${previewBinary}" "${previewOutput}" "")
 
 set(previewAncestorBinary "${FIXTURE_ROOT}/PreviewAncestorBuild")
 file(MAKE_DIRECTORY "${previewAncestorBinary}")
 CreateSdkPreviewFixtureLink("${previewAncestorBinary}/SDKPreview" "${previewExternal}")
-AssertSdkPreviewGuard("${previewAncestorBinary}" "${previewAncestorBinary}/SDKPreview/0.9.1" FALSE)
+AssertSdkPreviewGuard("${previewAncestorBinary}" "${previewAncestorBinary}/SDKPreview/0.9.1"
+    "existing links redirect the fixed preview output")
 CreateSdkPreviewFixtureLink("${previewOutput}/linked" "${previewExternal}")
-AssertSdkPreviewGuard("${previewBinary}" "${previewOutput}" FALSE)
+AssertSdkPreviewGuard("${previewBinary}" "${previewOutput}"
+    "linked preview entries are forbidden|preview entry escapes its root")
 set(previewIncludeBinary "${FIXTURE_ROOT}/PreviewIncludeBuild")
 set(previewIncludeOutput "${previewIncludeBinary}/SDKPreview/0.9.1")
 file(MAKE_DIRECTORY "${previewIncludeOutput}")
 CreateSdkPreviewFixtureLink("${previewIncludeOutput}/include" "${previewExternal}")
-AssertSdkPreviewGuard("${previewIncludeBinary}" "${previewIncludeOutput}" FALSE)
+AssertSdkPreviewGuard("${previewIncludeBinary}" "${previewIncludeOutput}" "include removal target is redirected")
 file(SHA256 "${previewExternal}/untouched.txt" previewExternalHashAfter)
 if(NOT previewExternalHash STREQUAL previewExternalHashAfter)
     message(FATAL_ERROR "SDK preview guard changed its external fixture")
