@@ -812,8 +812,14 @@ test('C# ビルド要求と要求別照会を共通バスへ転送する', async
 /// @brief 配布開始・要求別状態・取消を既存ツールと共通Opへ転送する。
 test('配布開始・要求別状態・取消を既存ツールと共通Opへ転送する', async () => {
     const writer = await CreateHarness('write');
-    const options = { outputDirectory: 'Builds/Game', productName: 'Game', developmentBuild: false, runAfterBuild: false };
+    const settings = { outputDirectory: 'Builds/Game', productName: 'Game', developmentBuild: false,
+        packageLayout: 'structured', generateBuildReport: false };
+    const options = { ...settings, runAfterBuild: false };
     try {
+        const invalid = await writer.client.callTool({ name: 'build_run', arguments: {
+                target: 'package', package: { ...options, packageLayout: 'Structured' },
+            } });
+        assert.equal(invalid.isError, true);
         await writer.client.callTool({ name: 'build_run', arguments: { target: 'package', package: options } });
         await writer.client.callTool({ name: 'editor_op_invoke', arguments: { id: 'build.package_cancel', args: { packageRequestId: 'package:42' } } });
         assert.deepEqual(writer.bus.commands, [
@@ -827,10 +833,10 @@ test('配布開始・要求別状態・取消を既存ツールと共通Opへ転
     const reader = await CreateHarness('read');
     try {
         await reader.client.callTool({ name: 'build_get_status', arguments: { packageRequestId: 'package:42' } });
-        await reader.client.callTool({ name: 'editor_op_query', arguments: { id: 'build.package_check', args: { outputDirectory: 'Builds/Game' } } });
+        await reader.client.callTool({ name: 'editor_op_query', arguments: { id: 'build.package_check', args: settings } });
         assert.deepEqual(reader.bus.queries, [
             { t: 'build.status', packageRequestId: 'package:42', limit: 5 },
-            { t: 'editor.op.query', id: 'build.package_check', args: { outputDirectory: 'Builds/Game' } },
+            { t: 'editor.op.query', id: 'build.package_check', args: settings },
         ]);
     }
     finally {

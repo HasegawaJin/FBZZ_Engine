@@ -137,8 +137,9 @@ bool StandaloneProjectModule::OnInit()
     // 開発保留中の RayTracing は拡張として登録する。登録しなければ RT は一切走らない (実際の使用は開発者モードが別に許可する)。
     RegisterRayTracingRenderExtensions();
     std::string diagnostic;
-    if (!InitializeManagedGame(m_projectRoot, util::dir_util::GetExecutableDirectory() / L"Managed",
-        FBZZ_CMAKE_CONFIG, m_managedLoaded, diagnostic)) {
+    // C# ホストは常に実行ファイル基準。ゲーム DLL は配布時の manifest または開発用世代から決める。
+    const auto hostDirectory = util::dir_util::GetExecutableDirectory() / L"Managed";
+    if (!InitializeManagedGame(m_projectRoot, hostDirectory, FBZZ_CMAKE_CONFIG, m_managedLoaded, diagnostic)) {
         FBZZ_LOG_ERROR("Standalone C# startup failed: %s", diagnostic.c_str());
         startup.Fail(L"C# initialization failed.\n" + util::StringUtils::ToWide(diagnostic));
         return false;

@@ -7,6 +7,7 @@
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/DirectoryUtil.hpp>
 #include <Core/Util/FileIO.hpp>
+#include <Core/Util/PackageUserData.hpp>
 #include <Core/Util/PathUtil.hpp>
 #include <Engine/Serialization/TomlReflector.hpp>
 #include "PortableStoreValidation.hpp"
@@ -38,7 +39,7 @@ uint64_t AllocateStoreRevision()
 /// @note 保存も oss << table で完結する。
 struct SaveStore::Impl {
     toml::table table; ///< メモリ上の正本。
-    std::string path; ///< 保存先の絶対パス。
+    std::string path; ///< 保存先の相対パスまたは指定された絶対パス。
     bool        dirty = false; ///< 未保存の変更があるか。
     uint64_t    revision = AllocateStoreRevision(); ///< このストアの版番号。生成時に一意な値を割り当てる。
 
@@ -47,6 +48,19 @@ struct SaveStore::Impl {
         const std::filesystem::path slot = path_util::FromUtf8(path);
         if (slot.is_absolute()) {
             return path_util::ToUtf8(slot);
+        }
+        // 配布物の更新時にも進行を残す。相対指定でドライブや親階層へ抜けるパスは拒否する。
+        const auto& profile = package_user_data::Root();
+        if (!profile.empty()) {
+            if (slot.has_root_path() || slot.empty()) {
+                return {};
+            }
+            for (const auto& part : slot) {
+                if (part == L"..") {
+                    return {};
+                }
+            }
+            return path_util::ToUtf8(profile / slot);
         }
         // カレントディレクトリはエディタ/GameHub/スタンドアロンで異なるため、実行ファイルの
         // ディレクトリを基準にし、保存先が起動元依存で別ファイルになるのを避ける。
@@ -280,6 +294,9 @@ std::vector<std::string> SaveStore::Keys() const
 bool SaveStore::Save()
 {
     const std::string absPath = m_impl->ResolveAbsolutePath();
+    if (absPath.empty()) {
+        return false;
+    }
     if (!dir_util::EnsureParentDirectory(path_util::FromUtf8(absPath))) {
         FBZZ_LOG_ERROR("SaveStore: could not create directory -> %s", absPath.c_str());
         return false;
@@ -300,6 +317,9 @@ bool SaveStore::Save()
 bool SaveStore::Load()
 {
     const std::string absPath = m_impl->ResolveAbsolutePath();
+    if (absPath.empty()) {
+        return false;
+    }
     std::error_code error;
     const bool exists = std::filesystem::exists(path_util::FromUtf8(absPath), error);
     if (error) {

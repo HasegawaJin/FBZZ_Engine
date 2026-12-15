@@ -4,10 +4,12 @@
 /// @date    2026-09-02
 #include <Engine/Util/Files/EngineAssetPath.hpp>
 #include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/PackageLayout.hpp>
 #include <algorithm>
 #include <cctype>
 #include <string>
 #include <system_error>
+#define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
 
 namespace fbzz::util {
@@ -48,8 +50,22 @@ std::filesystem::path StripAssetsPrefix(const std::filesystem::path& path)
     return rest;
 }
 
+/// @brief 実行中は配布物の場所が変わらないため、シェーダーごとに定義ファイルを探索しない。
+const std::filesystem::path& StructuredPackageRoot()
+{
+    static const auto root = package_layout::StructuredRootFromBinary(dir_util::GetExecutableDirectory());
+    return root;
+}
+
 std::filesystem::path Discover()
 {
+    // 開発 PC の共有 SDK を参照すると同梱漏れを見落とす。Structured では同梱版だけを使用する。
+    const auto& package = StructuredPackageRoot();
+    if (!package.empty()) {
+        const auto staged = package_layout::Content(package) / L"EngineAssets";
+        return IsDirectory(staged) ? staged : std::filesystem::path{};
+    }
+
     const DWORD required = GetEnvironmentVariableW(L"FBZZ_ENGINE_ASSET_ROOT", nullptr, 0);
     if (required > 1) {
         std::wstring value(required, L'\0');
@@ -101,19 +117,16 @@ std::filesystem::path ResolveEngineAssetPath(const std::filesystem::path& reques
         return requested;
     }
 
-    std::error_code error;
-    std::filesystem::path current = std::filesystem::current_path(error);
-    if (!error) {
-        for (;;) {
+    // Structured は Content が作業ディレクトリなので、配布先より上の開発プロジェクトを探さない。
+    if (StructuredPackageRoot().empty()) {
+        std::error_code error;
+        std::filesystem::path current = std::filesystem::current_path(error);
+        while (!error && current.has_relative_path()) {
+            current = current.parent_path();
             const std::filesystem::path candidate = current / requested;
             if (IsRegularFile(candidate)) {
                 return candidate;
             }
-            const std::filesystem::path parent = current.parent_path();
-            if (parent.empty() || parent == current) {
-                break;
-            }
-            current = parent;
         }
     }
 

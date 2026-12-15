@@ -45,7 +45,8 @@ void RegisterDiagnosticOperators(OperatorRegistry& registry)
             } else {
                 const auto& pipeline = service->Pipeline();
                 const auto& exe = pipeline.GetOutputExePath();
-                if (pipeline.GetState() != BuildPipeline::State::Done || !util::file_io::Exists(exe)) {
+                const auto status = service->Status();
+                if (!status.Find("outputReady")->AsBool()) {
                     return OpResult::Err("NO_PACKAGE", "There is no runnable package.");
                 }
                 if (!StandaloneLauncher::LaunchExe(exe, "")) {

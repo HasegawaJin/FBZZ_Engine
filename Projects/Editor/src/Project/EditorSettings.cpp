@@ -117,6 +117,8 @@ void ReflectBuild(scene::IReflector& r, BuildSettings& build)
     r.Field("icon", build.iconPath);
     r.Field("development", build.developmentBuild);
     r.Field("strip_editor_assets", build.stripEditorAssets);
+    r.Field("package_layout", build.packageLayout);
+    r.Field("generate_build_report", build.generateBuildReport);
     util::ObjectListField(r, "scenes", build.scenes,
         [](scene::IReflector& element, SceneEntry& entry) {
             element.Field("path", entry.path);
@@ -350,6 +352,11 @@ bool EditorSettings::LoadFromToml(const std::string& text, const std::string& pr
     sceneFile.recent.clear();
     fluidEditor.recent.clear();
     const std::vector<SceneEntry> previousScenes = build.scenes;
+
+    // 旧プロジェクトには出力形式のキーが無いので、前のプロジェクトの値を引き継がない。
+    const BuildSettings buildDefaults;
+    build.packageLayout = buildDefaults.packageLayout;
+    build.generateBuildReport = buildDefaults.generateBuildReport;
 
     util::TomlReadReflector reader(tbl);
     ReflectShared(reader, *this);

@@ -5,6 +5,7 @@
 #include <Engine/Project/ProjectResolver.hpp>
 
 #include <Core/Util/FileIO.hpp>
+#include <Core/Util/PackageLayout.hpp>
 #include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 
@@ -55,6 +56,32 @@ std::filesystem::path ResolvePathUnderRoot(const std::filesystem::path& filePath
 }
 
 } // namespace
+
+std::filesystem::path ProjectResolver::FindStandaloneRoot(const std::filesystem::path& binaryDirectory)
+{
+    const auto binaryDir = util::package_layout::NormalizeDirectory(binaryDirectory);
+    const auto packageRoot = util::package_layout::StructuredRootFromBinary(binaryDir);
+    if (!packageRoot.empty()) {
+        return util::package_layout::Content(packageRoot);
+    }
+
+    // 壊れた配布物をプロジェクトの Builds 以下で起動しても、開発中のゲームへ切り替えない。
+    const auto candidate = binaryDir.parent_path().parent_path().parent_path();
+    if (binaryDir == util::package_layout::Binary(candidate) && util::file_io::Exists(binaryDir / L"GameRuntime.exe")) {
+        return {};
+    }
+
+    // Flat は実行ファイルと同じ階層、開発版は最大 6 階層の範囲で見つける。
+    constexpr int MAX_SEARCH_DEPTH = 6;
+    std::filesystem::path dir = binaryDir;
+    for (int i = 0; i < MAX_SEARCH_DEPTH && !dir.empty(); ++i) {
+        if (util::file_io::Exists(dir / L".fbzz_proj")) {
+            return dir;
+        }
+        dir = dir.parent_path();
+    }
+    return {};
+}
 
 bool ProjectResolver::Resolve(const std::filesystem::path& projectPath)
 {

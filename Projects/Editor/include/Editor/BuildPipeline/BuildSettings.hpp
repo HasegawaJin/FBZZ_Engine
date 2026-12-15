@@ -34,6 +34,8 @@ struct BuildSettings {
     /// @brief ソースとエディター専用ファイルを配布物から外す。
     /// @note Assets にはスクリプト原本 (.hpp) や EditorConfig が同居し配布物に入れる理由がないため既定で有効。ランタイムが読む .hlsl / .meta は除外しない。
     bool        stripEditorAssets = true; ///< エディター専用ファイルとソースを配布物へのコピー対象から除くか。
+    std::string packageLayout = "flat"; ///< flat は従来の配置、structured は実行ファイル以外を Data 配下にまとめる。
+    bool        generateBuildReport = true; ///< 配布先に build-report.json を出力するか。
 
     /// @return 有効なシーンを設定順に返す。
     std::vector<std::string> EnabledScenes() const;
@@ -46,7 +48,7 @@ struct BuildSettings {
 
     /// @brief 配布出力の置換先を読み取りだけで検査する。
     /// @note 実体を正規化し Windows ordinal ignore-case で project/保護フォルダーの重複を拒否する。
-    /// @note 未作成・空フォルダー・前回の配布物だけを許す。検査エラーは拒否し、削除直前にも再検査する。
+    /// @note 未作成・空フォルダー・前回の配布物だけを許す。検査エラーは拒否し、置換直前にも再検査する。
     /// @param[out] outReason false のときに UI とビルドログへ出す理由
     /// @return 安全なら true
     bool ValidateOutputPath(const std::string& projectRoot, std::string& outReason) const;

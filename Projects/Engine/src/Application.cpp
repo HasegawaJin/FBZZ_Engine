@@ -17,6 +17,7 @@
 #include "Engine/Core/Platform/Cursor.hpp"
 #include "Engine/Core/Platform/IModule.hpp"
 #include <Core/Logger/Logger.hpp>
+#include <Core/Util/PackageUserData.hpp>
 #include "Engine/Core/Timing/Time.hpp"
 #include "Engine/Audio/AudioManager.hpp"
 #include "Engine/Audio/Device/XAudio2Device.hpp"
@@ -295,8 +296,9 @@ void Application::SyncPipelineCacheFile()
     // バックエンドごとに別のファイルにする。名前の空白はファイル名から落とす ("DirectX 12" → "DirectX12")。
     std::string backend = m_renderer->GetBackendName();
     std::erase(backend, ' ');
-    m_renderer->SetPipelineCacheFile(
-        util::path_util::FromUtf8(root + "Library/PipelineCache/" + backend + ".psocache"));
+    const auto& profile = util::package_user_data::Root();
+    const auto cache = profile.empty() ? util::path_util::FromUtf8(root + "Library") : profile / L"Cache";
+    m_renderer->SetPipelineCacheFile(cache / L"PipelineCache" / (backend + ".psocache"));
 }
 
 bool Application::BeginInputFrame(IModule* module)

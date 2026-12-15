@@ -75,6 +75,7 @@ set(REQUIRED_PATHS
     # @note 作業世代の最新性判定が公開時刻に依存するので、stamp も契約に含める。
     "bin/${CONFIG}/published.stamp"
     "tools/${CONFIG}/Editor/FBZZEditor.exe"
+    "tools/${CONFIG}/Editor/FBZZPackageLauncher.exe"
     "bin/${CONFIG}/nethost.dll"
     "bin/${CONFIG}/Managed/Fbzz.ScriptApi.dll"
     "bin/${CONFIG}/Managed/Fbzz.ScriptApi.xml"

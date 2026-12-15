@@ -8,14 +8,140 @@
 /// @note 片方だけリロードされる・片方だけ保存される、という形で出る。
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
+#include <TestKit/Support/TempDir.hpp>
 
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PackageUserData.hpp>
 #include <Core/Util/PathUtil.hpp>
+#include <Engine/Project/ProjectResolver.hpp>
+#include <initializer_list>
+#include <utility>
 
 namespace fbzz::tests {
 
 namespace path_util = util::path_util;
 
 class FileSystemPathTest : public testkit::EngineFixture {};
+
+namespace {
+
+/// @brief 一時領域に配布物の前提を作り、用意できなかったファイルを診断に残す。
+/// @param[in] temp テストが所有する一時領域。
+/// @param[in] files 一時領域からの相対パスと内容。
+/// @return 最初の作成失敗を含む判定結果。
+::testing::AssertionResult WritePackageFiles(const testkit::TempDir& temp,
+    std::initializer_list<std::pair<const char*, const char*>> files)
+{
+    if (!temp.IsValid()) {
+        return ::testing::AssertionFailure() << "Temporary directory unavailable";
+    }
+    for (const auto& [relative, contents] : files) {
+        const auto path = temp.File(relative);
+        if (!util::dir_util::EnsureParentDirectory(path) || !util::file_io::WriteText(path, contents)) {
+            return ::testing::AssertionFailure() << "Failed to create " << path;
+        }
+    }
+    return ::testing::AssertionSuccess();
+}
+
+/// @brief 読み込み失敗と、コピーされた値の不一致を区別する。
+void ExpectFileContents(const std::filesystem::path& path, const char* expected)
+{
+    std::string contents;
+    ASSERT_TRUE(util::file_io::ReadText(path, contents)) << path;
+    EXPECT_EQ(contents, expected) << path;
+}
+
+/// @brief 配布先から独立したプロジェクト別の保存領域と書き込み用フォルダーを検証する。
+void ExpectUserProfile(const std::filesystem::path& package, const std::filesystem::path& local, const char* id)
+{
+    const auto profile = util::package_user_data::Prepare(package, local, id);
+    ASSERT_EQ(profile, local / "FBZZ" / id) << package;
+    EXPECT_TRUE(util::dir_util::IsDirectory(path_util::ToUtf8(profile / "Logs"))) << profile;
+    EXPECT_TRUE(util::dir_util::IsDirectory(path_util::ToUtf8(profile / "Cache"))) << profile;
+}
+
+/// @brief 保存先の拒否時に入力値と誤って受理したディレクトリを表示する。
+void ExpectRejectedProfile(const std::filesystem::path& package, const std::filesystem::path& local, const char* id)
+{
+    const auto profile = util::package_user_data::Prepare(package, local, id);
+    EXPECT_TRUE(profile.empty()) << "id='" << id << "', local=" << local << ", result=" << profile;
+}
+
+} // namespace
+
+/// @brief 開発版と Flat は従来の探索を保ち、壊れた Structured は出力先の上位にある開発プロジェクトを起動しない。
+TEST_F(FileSystemPathTest, StopsStandaloneDiscoveryAtIncompleteStructuredPackage)
+{
+    testkit::TempDir temp("runtime-project");
+    ASSERT_TRUE(WritePackageFiles(temp, {
+        {".fbzz_proj", "source"},
+        {"Builds/Flat/.fbzz_proj", "flat"},
+        {"Binaries/Release/FormulaStandalone.exe", "fixture"},
+        {"Builds/Test/Data/Binaries/Win64/GameRuntime.exe", "fixture"},
+    }));
+
+    // 同じ開発プロジェクト内に三つの実行形式を置き、上位探索を止める場所を比較する。
+    const std::pair<const char*, std::filesystem::path> cases[] = {
+        {"Builds/Flat", temp.File("Builds/Flat")},
+        {"Binaries/Release", temp.Path()},
+        {"Builds/Test/Data/Binaries/Win64", {}},
+    };
+    for (const auto& [directory, expected] : cases) {
+        EXPECT_EQ(ProjectResolver::FindStandaloneRoot(temp.File(directory)), expected) << directory;
+    }
+}
+
+/// @brief 旧配布の進行と設定を個別に移し、ゲーム更新後もユーザーの新しい値を残す。
+TEST_F(FileSystemPathTest, PackageUserDataMigratesOnceWithoutReplacingProgress)
+{
+    testkit::TempDir temp("package-users");
+    ASSERT_TRUE(WritePackageFiles(temp, {
+        {"Game/Saves/save0.toml", "car = 27"},
+        {"Game/Config/settings.toml", "volume = 5"},
+    }));
+    const auto package = temp.File("Game");
+    const auto local = temp.File("Local");
+    const auto profile = util::package_user_data::Prepare(package, local, "formula");
+    ASSERT_EQ(profile, local / "FBZZ/formula");
+    ExpectFileContents(profile / "Saves/save0.toml", "car = 27");
+    ExpectFileContents(profile / "Config/settings.toml", "volume = 5");
+
+    // 再起動時、更新した進行も移行元も書き換えない。
+    ASSERT_TRUE(util::file_io::WriteText(profile / "Saves/save0.toml", "car = 8"));
+    ExpectUserProfile(package, local, "formula");
+    ExpectFileContents(profile / "Saves/save0.toml", "car = 8");
+    ExpectFileContents(package / "Saves/save0.toml", "car = 27");
+}
+
+/// @brief 配布先が変わっても同一 ID の進行だけを引き継ぎ、別ゲームのユーザー領域は分離する。
+TEST_F(FileSystemPathTest, PackageUserDataFollowsProjectIdAcrossInstalls)
+{
+    testkit::TempDir temp("package-update");
+    ASSERT_TRUE(WritePackageFiles(temp, {{"Game/Saves/save0.toml", "car = 8"}}));
+    const auto local = temp.File("Local");
+    ExpectUserProfile(temp.File("Game"), local, "formula");
+    const auto updated = temp.File("Updated");
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(updated));
+    ExpectUserProfile(updated, local, "formula");
+    ExpectFileContents(local / "FBZZ/formula/Saves/save0.toml", "car = 8");
+    ExpectUserProfile(updated, local, "formula-two");
+    EXPECT_FALSE(util::file_io::Exists(local / "FBZZ/formula-two/Saves/save0.toml"));
+}
+
+/// @brief 不正な ID や相対の保存先からゲーム配布先へ書き戻さない。
+TEST_F(FileSystemPathTest, PackageUserDataRejectsInvalidLocationBeforeWriting)
+{
+    testkit::TempDir temp("package-invalid");
+    ASSERT_TRUE(temp.IsValid());
+    const auto local = temp.File("Local");
+    for (const auto* id : {"", ".", "..", "../escape", "COM2.txt", "name.", "a:b", "id/other"}) {
+        ExpectRejectedProfile(temp.Path(), local, id);
+    }
+    ExpectRejectedProfile(temp.Path(), "relative", "formula");
+    EXPECT_FALSE(util::file_io::Exists(local));
+}
 
 /// @name 分解
 

@@ -73,6 +73,12 @@ foreach(REQUIRED ASSIMP_DLL EDITOR_DIR)
     endif()
 endforeach()
 
+# @note SDK への上書き公開では古いファイルが残るので、今回のビルド元でも存在を確認する。
+set(PACKAGE_LAUNCHER "${EDITOR_DIR}/FBZZPackageLauncher.exe")
+if(NOT EXISTS "${PACKAGE_LAUNCHER}" OR IS_DIRECTORY "${PACKAGE_LAUNCHER}")
+    message(FATAL_ERROR "StageFBZZSDK: FBZZPackageLauncher.exe is missing in ${EDITOR_DIR}")
+endif()
+
 file(MAKE_DIRECTORY "${SDK_ROOT}/bin/${CONFIG}" "${SDK_ROOT}/tools/${CONFIG}/Editor")
 
 # @note Assimp は CMake target ではなく install export に含まれないため、runtime を明示配置する。

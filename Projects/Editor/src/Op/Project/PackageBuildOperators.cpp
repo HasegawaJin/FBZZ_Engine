@@ -33,6 +33,12 @@ bool CandidateSettings(const PackageBuildService& service, const OpArgs& args, B
     if (args.Has("stripEditorAssets")) {
         settings.stripEditorAssets = args.GetBool("stripEditorAssets");
     }
+    if (args.Has("packageLayout")) {
+        settings.packageLayout = args.GetString("packageLayout");
+    }
+    if (args.Has("generateBuildReport")) {
+        settings.generateBuildReport = args.GetBool("generateBuildReport");
+    }
     if (const OpData* scenes = args.GetData("scenes")) {
         if (!scenes->IsArray()) {
             reason = "scenes must be an array of path/enabled objects.";
@@ -68,6 +74,8 @@ std::vector<OpParam> SettingsParams()
         { "iconPath", OpParamType::String, "Project-relative icon source; empty preserves the default icon.", false, {} },
         { "developmentBuild", OpParamType::Bool, "Development runtime rather than Release.", false, {} },
         { "stripEditorAssets", OpParamType::Bool, "Exclude editor-only source and configuration from the package.", false, {} },
+        { "packageLayout", OpParamType::String, "Use flat for the original layout or structured to group runtime files under Data/.", false, {}, { "flat", "structured" } },
+        { "generateBuildReport", OpParamType::Bool, "Write build-report.json at the package root (flat) or under Data/Manifest/ (structured).", false, {} },
         { "scenes", OpParamType::Data, "Scene entries [{path,enabled}] replacing the package scene selection.", false, {} }
     };
 }
@@ -81,6 +89,8 @@ OpData DescribeSettings(const BuildSettings& settings)
     data.Set("iconPath", settings.iconPath);
     data.Set("developmentBuild", settings.developmentBuild);
     data.Set("stripEditorAssets", settings.stripEditorAssets);
+    data.Set("packageLayout", settings.packageLayout);
+    data.Set("generateBuildReport", settings.generateBuildReport);
     auto scenes = OpData::MakeArray();
     for (const auto& scene : settings.scenes) {
         auto entry = OpData::MakeObject();
@@ -165,6 +175,8 @@ void RegisterPackageBuildOperators(OperatorRegistry& registry)
         }
         service->RefreshChecks(context.ctx, settings);
         OpData data = service->CheckStatus();
+        data.Set("packageLayout", settings.packageLayout);
+        data.Set("generateBuildReport", settings.generateBuildReport);
         std::string code;
         data.Set("canStart", service->CanStart(context.ctx, code, reason) && data.Find("valid")->AsBool());
         data.Set("blockedCode", code);

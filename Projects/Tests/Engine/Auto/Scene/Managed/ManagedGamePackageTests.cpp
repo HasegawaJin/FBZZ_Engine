@@ -8,6 +8,7 @@
 #include <Engine/Scene/Managed/Runtime/ManagedGamePackage.hpp>
 #include <Core/Util/DirectoryUtil.hpp>
 #include <Core/Util/FileIO.hpp>
+#include <utility>
 
 namespace fbzz::tests {
 class ManagedGamePackageTest : public testkit::EngineFixture {
@@ -58,6 +59,32 @@ TEST_F(ManagedGamePackageTest, DistributionManifestRequiresDependenciesAndTypeSi
     }
     Write(manifest, "schema_version=2\nassembly='Game.Scripts.dll'\n");
     EXPECT_FALSE(scene::ResolveManagedGameAssembly(m_temp.Path(), "Release", output, diagnostic));
+}
+
+/// @brief Structured は Content 内の同名ファイルを採用せず、実行ファイルに同梱した C# 成果物だけを読む。
+TEST_F(ManagedGamePackageTest, ResolvesStructuredAssemblyBesideTheRuntimeAndRejectsBrokenPackages)
+{
+    const auto content = m_temp.File("Data/Content");
+    const auto binary = m_temp.File("Data/Binaries/Win64");
+    const auto managed = binary / "Managed";
+    Write(content / ".fbzz_proj", "[project]\nname='Game'\n");
+    Write(m_temp.File("Data/Manifest/game.manifest.toml"), "layout='structured'\n");
+    Write(binary / "GameRuntime.exe");
+    Write(content / "Managed/game.managed.toml", "schema_version=1\nassembly='Other.dll'\n");
+    Assembly(content / "Managed/Other.dll");
+    Write(managed / "game.managed.toml", "schema_version=1\nassembly='Game.Scripts.dll'\n");
+    Assembly(managed / "Game.Scripts.dll");
+
+    std::filesystem::path assembly;
+    std::string diagnostic;
+    ASSERT_TRUE(scene::ResolveManagedGameAssembly(content, "Release", assembly, diagnostic)) << diagnostic;
+    EXPECT_EQ(assembly, managed / "Game.Scripts.dll");
+
+    // 越境先にも有効な DLL を用意し、ファイルの有無に関係なく拒否して直前の結果を保つことを確かめる。
+    Assembly(binary / "Other.dll");
+    Write(managed / "game.managed.toml", "schema_version=1\nassembly='../Other.dll'\n");
+    const bool accepted = scene::ResolveManagedGameAssembly(content, "Release", assembly, diagnostic);
+    EXPECT_EQ(std::make_pair(accepted, assembly), std::make_pair(false, managed / "Game.Scripts.dll")) << diagnostic;
 }
 
 /// @brief Development uses only the applied generation and never guesses newest candidate.

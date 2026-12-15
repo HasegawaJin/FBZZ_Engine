@@ -282,6 +282,7 @@ foreach(FIXTURE_DLL assimp-vc145-mtd.dll assimp-vc145-mt.dll WinPixEventRuntime.
     file(WRITE "${FIXTURE_INPUT}/${FIXTURE_DLL}" "installed ${FIXTURE_DLL}\n")
 endforeach()
 file(WRITE "${FIXTURE_EDITOR}/FBZZEditor.exe" "")
+file(WRITE "${FIXTURE_EDITOR}/FBZZPackageLauncher.exe" "package launcher fixture\n")
 set(FIXTURE_LICENSE_SOURCE "${SOURCE_ROOT}/ThirdParty/WinPixEventRuntime")
 file(MAKE_DIRECTORY "${FIXTURE_SDK}/share/fbzz/licenses/WinPixEventRuntime")
 foreach(FIXTURE_NOTICE LICENSE VERSION ThirdPartyNotices.txt)
@@ -394,6 +395,17 @@ if(NOT "${STAGE_RESULT}" STREQUAL "0")
     message(FATAL_ERROR "PIX fixture staging failed: ${STAGE_LOG}")
 endif()
 
+# @note 公開先に前回のランチャーが残っていても、今回の Editor 出力から欠落していたら拒否する。
+set(FIXTURE_LAUNCHER "${FIXTURE_EDITOR}/FBZZPackageLauncher.exe")
+file(RENAME "${FIXTURE_LAUNCHER}" "${FIXTURE_LAUNCHER}.fixture-hidden")
+RunFixtureStage("${FIXTURE_SDK}" "${FIXTURE_INPUT}/WinPixEventRuntime.dll" STAGE_RESULT STAGE_LOG)
+file(RENAME "${FIXTURE_LAUNCHER}.fixture-hidden" "${FIXTURE_LAUNCHER}")
+string(REGEX REPLACE "[ \t\r\n]+" " " STAGE_NORMALIZED "${STAGE_LOG}")
+string(FIND "${STAGE_NORMALIZED}" "FBZZPackageLauncher.exe is missing" MISSING_POS)
+if("${STAGE_RESULT}" STREQUAL "0" OR MISSING_POS EQUAL -1)
+    message(FATAL_ERROR "Missing package launcher input was not rejected: ${STAGE_LOG}")
+endif()
+
 if(WIN32)
     # @note 開発出力と公開先に同じ DLL があっても、時刻差で書き込み禁止の Core を上書きしない。
     set(FIXTURE_BIN_AGILITY "${FIXTURE_SDK}/bin/${FIXTURE_CONFIG}/D3D12")
@@ -448,6 +460,7 @@ endforeach()
 foreach(MISSING_PATH
         "Tools/AgentBuild.ps1"
         "Projects/Managed/global.json"
+        "tools/${FIXTURE_CONFIG}/Editor/FBZZPackageLauncher.exe"
         "bin/${FIXTURE_CONFIG}/WinPixEventRuntime.dll"
         "tools/${FIXTURE_CONFIG}/Editor/WinPixEventRuntime.dll"
         "share/fbzz/licenses/WinPixEventRuntime/LICENSE"
@@ -582,6 +595,7 @@ endif()
 
 # @note An old successful record missing any mandatory hash must not be restored even when its files still exist.
 foreach(MISSING_HASH_PATH
+        "tools/Release/Editor/FBZZPackageLauncher.exe"
         "tools/Release/Editor/FBZZEngine.dll"
         "cmake/FBZZ/FBZZAgilitySDK.cmake"
         "bin/Release/Managed/Fbzz.ScriptBuild.props"
@@ -706,9 +720,16 @@ file(READ "${SOURCE_ROOT}/Projects/Editor/src/BuildPipeline/BuildPipeline.cpp" P
 foreach(REQUIRED_TEXT
         "required.push_back(L\"WinPixEventRuntime.dll\");"
         "exeDir / L\"EngineLicenses\" / L\"WinPixEventRuntime\" / name"
-        "enqueueTree(engineLicensesDir, m_tmpDir / L\"EngineLicenses\", false);")
+        "enqueueTree(engineLicensesDir, paths.licenses, false);")
     string(FIND "${PIPELINE_TEXT}" "${REQUIRED_TEXT}" REQUIRED_POS)
     if(REQUIRED_POS EQUAL -1)
         message(FATAL_ERROR "Game runtime distribution contract is missing: ${REQUIRED_TEXT}")
+    endif()
+endforeach()
+file(READ "${SOURCE_ROOT}/Projects/Editor/include/Editor/BuildPipeline/PackagePaths.hpp" PACKAGE_PATHS_TEXT)
+foreach(REQUIRED_TEXT "util::package_layout::Licenses(root)" "root / L\"EngineLicenses\"")
+    string(FIND "${PACKAGE_PATHS_TEXT}" "${REQUIRED_TEXT}" REQUIRED_POS)
+    if(REQUIRED_POS EQUAL -1)
+        message(FATAL_ERROR "Game runtime license directory contract is missing: ${REQUIRED_TEXT}")
     endif()
 endforeach()

@@ -26,7 +26,7 @@ Play 中の再読み込みは候補の型・設定・保持状態・直接参照
 
 ## 配布と設定経路
 
-出力ゲームは `Managed/game.managed.toml` から game assembly と sidecar を読み、exe の `Managed` に同梱した Host を起動して Scene より先に登録する。依存 assembly・deps・runtimeconfig・型 sidecar を同じ出力へ含める。managed package の欠損は起動・出力失敗として名指しする。
+出力ゲームはゲーム本体の隣の `Managed/game.managed.toml` から game assembly と sidecar を読み、同じ `Managed` に同梱した Host を起動して Scene より先に登録する。依存 assembly・deps・runtimeconfig・型 sidecar を同じ出力へ含める。配置と保存先は [Windows ゲームの配布形式](structured-package.md) を参照。
 
 配布は EditorApp 所有の `PackageBuildService` と既存 `BuildPipeline` を共有する。`build.package_check` は候補設定の事前確認、`build.package` は非同期開始、`build.package_status` は要求 ID と終端状態、`build.package_cancel` は取消を共通操作登録簿へ載せる。Build Settings パネル・AI・hidden batch は同じ設定と状態を参照し、進行はパネルの描画ではなく Editor update が駆動する。Play / Pause / Stop 復元待ち、C# / shader の開始待ち・ビルド中は配布開始を拒否し、配布中の別ビルドも開始させない。
 

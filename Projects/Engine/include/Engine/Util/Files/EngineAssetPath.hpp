@@ -8,12 +8,12 @@
 
 namespace fbzz::util {
 
-/// @note SDK が提供する Engine アセットのルート (例: `<SDK>/share/fbzz/Assets`)。
+/// @note Structured は配布先の Data/Content/EngineAssets、開発時は SDK 等が提供する Engine アセットのルート。
 /// @note 見つからない場合は空パスを返す。プロセス内で一度だけ解決する。
 FBZZ_ENGINE_API const std::filesystem::path& EngineAssetRoot();
 
 /// @note "Assets/..." 相対パスを実ファイルへ解決する。
-/// @note カレントディレクトリとその祖先、最後に EngineAssetRoot() を順に探索し、
+/// @note カレントディレクトリ、Structured 以外ではその祖先、最後に EngineAssetRoot() を順に探索し、
 /// @note どこにも実体が無ければ requested をそのまま返す。
 [[nodiscard]] FBZZ_ENGINE_API std::filesystem::path ResolveEngineAssetPath(const std::filesystem::path& requested);
 

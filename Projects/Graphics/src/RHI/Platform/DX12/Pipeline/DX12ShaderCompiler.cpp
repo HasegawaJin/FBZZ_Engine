@@ -13,6 +13,9 @@
 #include <Graphics/RHI/Shaders/ShaderCompileDiagnostics.hpp>
 #include <Graphics/RHI/Shaders/ShaderDependencyTracker.hpp>
 #include <Graphics/RHI/Shaders/ShaderPathResolver.hpp>
+#include <Core/Util/Fnv1a.hpp>
+#include <Core/Util/PackageUserData.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <algorithm>
 #include <bit>
@@ -33,6 +36,21 @@ namespace fbzz::renderer::shader_detail {
 std::wstring ResolveShaderPath(const std::string& path)
 {
     return ResolveShaderFilePath(util::StringUtils::ToWide(path)).wstring();
+}
+
+std::string UserShaderCachePath(const std::string& csoPath)
+{
+    // 配布版では同梱の CSO を読み取り専用で扱う。
+    // 論理パス全体を数値にして、同名の別シェーダーや絶対パスの混入を防ぐ。
+    const auto& profile = util::package_user_data::Root();
+    if (profile.empty() || !csoPath.ends_with(".cso")) {
+        return {};
+    }
+    auto hash = util::FNV1A_64_OFFSET_BASIS;
+    for (const unsigned char byte : csoPath) {
+        hash = util::Fnv1aMixByte(hash, byte);
+    }
+    return util::path_util::ToUtf8(profile / L"Cache/Shaders" / (std::to_string(hash) + ".cso"));
 }
 
 namespace {
@@ -195,6 +213,10 @@ HRESULT ReportDxcMessages(IDxcResult* result, const std::string& path, const cha
 // csoSavePath は呼び出し側が渡した保存先、resolved は解決済みの HLSL のパス。
 std::filesystem::path ResolveCsoOutputPath(const std::string& csoSavePath, const std::wstring& resolved)
 {
+    // 構造化配布はインストール先を変更しない。変換できないパスは保存処理側で拒否する。
+    if (!util::package_user_data::Root().empty()) {
+        return util::path_util::FromUtf8(UserShaderCachePath(csoSavePath));
+    }
     std::filesystem::path output = shader_dependency::ResolveExistingPath(
         util::StringUtils::ToWide(csoSavePath));
     std::error_code error;

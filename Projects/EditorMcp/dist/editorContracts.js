@@ -17,6 +17,8 @@ export const PackageBuildOptionsSchema = z.object({
     iconPath: z.string().optional(),
     developmentBuild: z.boolean().optional(),
     stripEditorAssets: z.boolean().optional(),
+    packageLayout: z.enum(['flat', 'structured']).optional().describe('Use structured to keep runtime files under Data/ and the executable at the package root.'),
+    generateBuildReport: z.boolean().optional().describe('Write build-report.json at the package root (flat) or under Data/Manifest/ (structured).'),
     scenes: z.array(z.object({ path: z.string().min(1), enabled: z.boolean().optional() }).strict()).optional(),
     runAfterBuild: z.boolean().optional(),
 }).strict();

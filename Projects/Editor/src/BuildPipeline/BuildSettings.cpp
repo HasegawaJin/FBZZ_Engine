@@ -5,6 +5,8 @@
 #include <Editor/BuildPipeline/BuildSettings.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/PathUtil.hpp>
+#include <Core/Util/PackageLayout.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <toml++/toml.hpp>
 #ifndef WIN32_LEAN_AND_MEAN
@@ -52,6 +54,39 @@ bool CanonicalPath(const std::filesystem::path& input, std::filesystem::path& re
     return true;
 }
 
+/// @brief 生成した構造化配布だけを再ビルド対象とし、Data の名前だけで置換を許可しない。
+bool IsStructuredPackage(const std::filesystem::path& root)
+{
+    namespace layout = util::package_layout;
+    if (!layout::HasMetadata(root)) {
+        return false;
+    }
+    // フォルダー内のリンク先に偶然存在するマニフェストを根拠にしない。
+    for (const auto& path : {root / L"Data", layout::Manifest(root), layout::Content(root),
+                             root / L"Data/Binaries", layout::Binary(root)}) {
+        const DWORD attributes = GetFileAttributesW(path.c_str());
+        if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+            return false;
+        }
+    }
+    std::string text;
+    if (!util::file_io::ReadText(layout::Manifest(root) / L"game.manifest.toml", text)) {
+        return false;
+    }
+    const auto result = toml::parse(text);
+    if (!result || result.table()["layout"].value_or(std::string{}) != "structured") {
+        return false;
+    }
+    const auto product = result.table()["product_name"].value_or(std::string{});
+    const auto entry = util::path_util::FromUtf8(product + ".exe");
+    if (product.empty() || entry.has_parent_path() || product.find_first_of("\\/:") != std::string::npos) {
+        return false;
+    }
+    std::error_code error;
+    return std::filesystem::is_regular_file(root / entry, error)
+        && std::filesystem::is_regular_file(layout::Binary(root) / L"GameRuntime.exe", error);
+}
+
 /// @note 出力先と重なってはいけないプロジェクトのデータディレクトリ。
 constexpr const char* kProtectedDirs[] = {
     "Assets", "Library", "ProjectSettings", "Src", "Include", "Binaries", "Build",
@@ -94,6 +129,10 @@ bool BuildSettings::ValidateOutputPath(const std::string& projectRoot, std::stri
 {
     outReason.clear();
 
+    if (packageLayout != "flat" && packageLayout != "structured") {
+        outReason = "Package layout must be flat or structured.";
+        return false;
+    }
     if (util::StringUtils::Trim(outputDirectory).empty()) {
         outReason = "Output Directory is empty — it would resolve to the project root.";
         return false;
@@ -190,12 +229,24 @@ bool BuildSettings::ValidateOutputPath(const std::string& projectRoot, std::stri
             outReason = "Previous package manifest could not be inspected: " + error.message();
             return false;
         }
-        if (!previousBuild) {
+        // ランチャーが欠けた配布物でも、内部のマニフェストを従来形式の出力先と取り違えない。
+        if (previousBuild && ContainsOrEquals(util::package_layout::Manifest(out.parent_path().parent_path()), out)) {
+            outReason = "Select the package root, not its Data/Manifest directory.";
+            return false;
+        }
+        if (!previousBuild && !IsStructuredPackage(out)) {
             outReason = "Output Directory is not empty and is not a previous build "
                         "(no game.manifest.toml): "
                       + util::path_util::ToUtf8(out)
                       + " — the build deletes it entirely. Pick an empty or dedicated folder.";
             return false;
+        }
+        // 従来版を遊んだフォルダーを開発側で丸ごと置換すると、初回の設定移行より前にデータが失われる。
+        for (const auto* file : {L"Saves/save0.toml", L"Config/settings.toml"}) {
+            if (std::filesystem::exists(out / file, error) || error) {
+                outReason = "The existing package has local saves or settings. Choose a separate output directory.";
+                return false;
+            }
         }
     }
 

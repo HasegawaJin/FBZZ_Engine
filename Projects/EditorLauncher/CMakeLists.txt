@@ -6,7 +6,20 @@ file(GLOB_RECURSE EDITOR_LAUNCHER_SOURCES CONFIGURE_DEPENDS
     src/*.cpp
     src/*.hpp
 )
+# @note 配布用の入口は独立した Win32 EXE にだけ組み込み、Editor の wWinMain と分離する。
+set(PACKAGE_LAUNCHER_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/PackageLauncher.cpp")
+list(REMOVE_ITEM EDITOR_LAUNCHER_SOURCES "${PACKAGE_LAUNCHER_SOURCE}")
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${EDITOR_LAUNCHER_SOURCES})
+
+# @note 配布先のルートには DLL を置かないため、ランチャーは静的 CRT と Windows API だけで起動する。
+add_executable(FBZZPackageLauncher WIN32 "${PACKAGE_LAUNCHER_SOURCE}")
+target_compile_definitions(FBZZPackageLauncher PRIVATE UNICODE _UNICODE)
+target_link_libraries(FBZZPackageLauncher PRIVATE user32)
+fbzz_apply_app_manifest(FBZZPackageLauncher)
+set_target_properties(FBZZPackageLauncher PROPERTIES
+    MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+    FOLDER "Editor"
+)
 
 set(EDITOR_LAUNCHER_RESOURCE "${CMAKE_CURRENT_BINARY_DIR}/editor_launcher.rc")
 configure_file(
@@ -29,6 +42,11 @@ set_target_properties(FBZZEditorLauncher PROPERTIES
     # @note EXE の import lib が入力の FBZZEditor.lib と衝突すると、MSBuild が
     # @note 入力ライブラリを出力として扱い、Editor 更新時の再リンクを省略する。
     ARCHIVE_OUTPUT_NAME "FBZZEditorLauncher"
+)
+
+# @note SDK のステージングは Editor ディレクトリを複製する。公開前に同じ構成のランチャーを揃える。
+add_dependencies(FBZZEditorLauncher FBZZPackageLauncher)
+set_target_properties(FBZZEditorLauncher FBZZPackageLauncher PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY_DEBUG       "${CMAKE_BINARY_DIR}/Binaries/Debug/Editor"
     RUNTIME_OUTPUT_DIRECTORY_RELEASE     "${CMAKE_BINARY_DIR}/Binaries/Release/Editor"
     RUNTIME_OUTPUT_DIRECTORY_DEVELOPMENT "${CMAKE_BINARY_DIR}/Binaries/Development/Editor"

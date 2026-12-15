@@ -56,6 +56,7 @@
 #include <Engine/Util/Files/EngineAssetPath.hpp>
 #include <Core/Util/FileIO.hpp>
 #include <Core/Util/PathUtil.hpp>
+#include <Core/Util/PackageUserData.hpp>
 #include <Core/Logger/Logger.hpp>
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -1071,6 +1072,11 @@ std::string AssetManager::StreamCacheDir()
 {
     if (!EndsWithCI(Mgr().basePath, "assets/")) {
         return {};
+    }
+    // 同梱済みの .fztc は従来通り元画像の隣から読み、足りない分だけ個人領域へ生成する。
+    const auto& profile = util::package_user_data::Root();
+    if (!profile.empty()) {
+        return util::path_util::ToUtf8(profile / L"Cache/StreamCache");
     }
     // "assets/" を除去
     return Mgr().basePath.substr(0, Mgr().basePath.size() - 7) + "Library/StreamCache";

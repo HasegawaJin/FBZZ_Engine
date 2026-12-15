@@ -24,6 +24,11 @@ struct LaunchProject {
 /// @note .fbzz_proj / ProjectSettings / 開始シーンのパス解決とエラーメッセージ保持を担当する。
 class ProjectResolver {
 public:
+    /// @brief Standalone が --project の指定なしで起動するプロジェクトを選ぶ。
+    /// @param[in] binaryDirectory 実行ファイルを格納するディレクトリ。
+    /// @return .fbzz_proj の親ディレクトリ。配布情報が欠けている場合や未検出時は空パス。
+    [[nodiscard]] FBZZ_ENGINE_API static std::filesystem::path FindStandaloneRoot(const std::filesystem::path& binaryDirectory);
+
     /// @note 指定パスから .fbzz_proj / ProjectSettings / start_scene を解決する。
     [[nodiscard]] FBZZ_ENGINE_API bool Resolve(const std::filesystem::path& projectPath);
 

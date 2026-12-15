@@ -73,6 +73,42 @@ protected:
         return response.value_or(editor::ai::JsonValue{});
     }
 
+    /// @brief 事前確認と設定照会が同じ配布形式とレポート設定を返すか検査する。
+    static ::testing::AssertionResult HasStructuredLayoutWithoutReport(const editor::OpResult& result)
+    {
+        if (!result.ok) {
+            return ::testing::AssertionFailure() << result.errorCode << " " << result.message;
+        }
+        const auto* layout = result.data.Find("packageLayout");
+        if (!layout || layout->AsString() != "structured") {
+            return ::testing::AssertionFailure() << "Expected packageLayout = structured";
+        }
+        const auto* report = result.data.Find("generateBuildReport");
+        if (!report || report->AsBool(true)) {
+            return ::testing::AssertionFailure() << "Expected generateBuildReport = false";
+        }
+        return ::testing::AssertionSuccess();
+    }
+
+    /// @brief 事前確認や入力エラーが保存済みの設定を変更せず、ビルド要求も発行しない。
+    void ExpectUnchangedPackageSettings()
+    {
+        EXPECT_EQ(m_package.Settings().packageLayout, "flat");
+        EXPECT_TRUE(m_package.Settings().generateBuildReport);
+        EXPECT_TRUE(m_package.RequestId().empty());
+    }
+
+    /// @brief 設定の保存時にパネルからも同じ配布形式を取得できる。
+    void ExpectStructuredPanelSettings()
+    {
+        editor::BuildSettingsPanel panel(m_package);
+        editor::EditorSettings settings;
+        panel.OnSaveSettings(settings);
+        EXPECT_EQ(settings.build.packageLayout, "structured");
+        EXPECT_FALSE(settings.build.generateBuildReport);
+        EXPECT_TRUE(m_package.RequestId().empty());
+    }
+
     editor::PackageBuildService m_package;
     editor::BuildConsole m_console;
     editor::UndoStack m_undo;
@@ -102,6 +138,46 @@ TEST_F(PackageBuildTest, UnsafeOutputAndFilenameAreRejectedWithoutChangingSettin
         EXPECT_FALSE(Invoke("build.package", args).ok);
     }
     EXPECT_TRUE(m_undo.GetUndoDescription().empty());
+}
+
+/// @brief 事前確認は要求された設定を評価するが、保存中の設定は変更しない。
+TEST_F(PackageBuildTest, PreflightReportsRequestedLayoutWithoutChangingSettings)
+{
+    editor::OpArgs args;
+    args.Set("packageLayout", std::string("structured"));
+    args.Set("generateBuildReport", false);
+    const auto check = Invoke("build.package_check", args);
+    ASSERT_TRUE(HasStructuredLayoutWithoutReport(check));
+    const auto* canStart = check.data.Find("canStart");
+    ASSERT_NE(canStart, nullptr);
+    EXPECT_TRUE(canStart->AsBool());
+    ExpectUnchangedPackageSettings();
+}
+
+/// @brief 設定操作はパネルと照会の両方へ反映する。
+TEST_F(PackageBuildTest, LayoutAndReportSettingsAreSharedOnlyAfterConfigure)
+{
+    editor::OpArgs args;
+    args.Set("packageLayout", std::string("structured"));
+    args.Set("generateBuildReport", false);
+    const auto configured = Invoke("build.settings.configure", args);
+    ASSERT_TRUE(configured.ok) << configured.message;
+    EXPECT_TRUE(HasStructuredLayoutWithoutReport(Invoke("build.settings.inspect")));
+    ExpectStructuredPanelSettings();
+}
+
+/// @brief 未定義のレイアウトは設定・事前確認・開始の全てで拒否し、前の設定を保つ。
+TEST_F(PackageBuildTest, UnknownPackageLayoutCannotChangeSettingsOrStart)
+{
+    editor::OpArgs args;
+    args.Set("packageLayout", std::string("Structured"));
+    args.Set("generateBuildReport", false);
+    for (const char* id : { "build.settings.configure", "build.package_check", "build.package" }) {
+        const auto rejected = Invoke(id, args);
+        EXPECT_FALSE(rejected.ok) << id;
+        EXPECT_EQ(rejected.errorCode, "BAD_ARG") << id;
+    }
+    ExpectUnchangedPackageSettings();
 }
 
 /// @brief Shared panel settings start cancel and exact request IDs use one pipeline.
@@ -292,12 +368,16 @@ TEST_F(PackageBuildTest, ExistingBusProjectionReturnsTheSamePackageRequestAndRej
     editor::ai::JsonValue options = editor::ai::JsonValue::MakeObject();
     options.Set("outputDirectory", editor::ai::JsonValue("Builds/BusPackage"));
     options.Set("productName", editor::ai::JsonValue("BusGame"));
+    options.Set("packageLayout", editor::ai::JsonValue("structured"));
+    options.Set("generateBuildReport", editor::ai::JsonValue(false));
     payload.Set("package", options);
     const auto dry = Send("command", payload, true);
     ASSERT_NE(dry.Find("result"), nullptr);
     EXPECT_TRUE(m_package.RequestId().empty());
     const auto started = Send("command", payload);
     ASSERT_NE(started.Find("result"), nullptr) << editor::ai::SerializeJson(started);
+    EXPECT_EQ(m_package.Settings().packageLayout, "structured");
+    EXPECT_FALSE(m_package.Settings().generateBuildReport);
     const std::string request = started.Find("result")->Find("packageRequestId")->AsString();
     editor::ai::JsonValue query = editor::ai::JsonValue::MakeObject();
     query.Set("t", editor::ai::JsonValue("build.status"));

@@ -51,6 +51,13 @@ protected:
         return ok;
     }
 
+    /// @brief ランチャーの有無は配布ルートの置換可否だけを変え、内部の Manifest は常に保護する。
+    void ExpectStructuredTargets(bool canReplaceRoot) const
+    {
+        EXPECT_EQ(Accepts("Structured"), canReplaceRoot);
+        EXPECT_FALSE(Accepts("Structured/Data/Manifest"));
+    }
+
     testkit::TempDir m_temp{ "buildoutput" };
 };
 
@@ -118,6 +125,32 @@ TEST_F(BuildOutputPathTest, AcceptsAnExistingPreviousBuild)
     Touch(m_temp.Path() / "Dist" / "notes.txt");
     Touch(m_temp.Path() / "Dist" / "game.manifest.toml");
     EXPECT_TRUE(Accepts("Dist"));
+}
+
+/// @brief 構造化配布はマニフェストだけの別フォルダーを置換せず、必要な配置が揃った場合に受け付ける。
+TEST_F(BuildOutputPathTest, AcceptsOnlyCompleteStructuredPackagesForReplacement)
+{
+    const auto root = m_temp.Path() / "Structured";
+    Touch(root / "Data/Manifest/game.manifest.toml");
+    EXPECT_FALSE(Accepts("Structured"));
+    Touch(root / "Data/Content/.fbzz_proj");
+    Touch(root / "Data/Binaries/Win64/GameRuntime.exe");
+    EXPECT_FALSE(Accepts("Structured"));
+    std::ofstream(root / "Data/Manifest/game.manifest.toml") << "layout = 'structured'\nproduct_name = 'Demo'\n";
+    ExpectStructuredTargets(false);
+    Touch(root / "Demo.exe");
+    ExpectStructuredTargets(true);
+}
+
+/// @brief 旧配布の初回移行に使うセーブや設定を、再ビルドの際に削除しない。
+TEST_F(BuildOutputPathTest, ProtectsLocalProgressAndSettingsInPreviousBuilds)
+{
+    Touch(m_temp.Path() / "SaveTest/game.manifest.toml");
+    Touch(m_temp.Path() / "SaveTest/Saves/save0.toml");
+    EXPECT_FALSE(Accepts("SaveTest"));
+    Touch(m_temp.Path() / "ConfigTest/game.manifest.toml");
+    Touch(m_temp.Path() / "ConfigTest/Config/settings.toml");
+    EXPECT_FALSE(Accepts("ConfigTest"));
 }
 
 /// @brief Accepts an existing empty folder.

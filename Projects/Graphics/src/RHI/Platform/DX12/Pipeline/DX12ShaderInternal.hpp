@@ -18,6 +18,11 @@ namespace fbzz::renderer::shader_detail {
 /// @return 解決済みのパス。
 std::wstring ResolveShaderPath(const std::string& path);
 
+/// @brief 配布物を更新せずに再コンパイルしたシェーダーを参照する。
+/// @param[in] csoPath 同梱されている CSO の論理パス。
+/// @return ユーザー専用キャッシュの絶対パス。従来版や Editor では空文字列。
+[[nodiscard]] std::string UserShaderCachePath(const std::string& csoPath);
+
 /// @brief DXC のユーティリティーと、必要ならコンパイラー本体を作る。
 /// @param[out] utils DXC のユーティリティー (ファイル読み込み・リフレクション)。
 /// @param[out] compiler コンパイラー本体を受け取る場所。不要なら nullptr。

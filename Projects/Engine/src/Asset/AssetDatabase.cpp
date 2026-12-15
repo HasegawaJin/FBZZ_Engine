@@ -12,6 +12,7 @@
 #include <Engine/Core/Concurrency/TaskSystem.hpp>
 #include <Core/Util/DirectoryUtil.hpp>
 #include <Core/Util/FileIO.hpp>
+#include <Core/Util/PackageUserData.hpp>
 #include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <toml++/toml.hpp>
@@ -175,6 +176,10 @@ std::string EnsureGuidInMeta(const std::string& metaPath)
     std::string guid = ReadGuidFromMeta(metaPath);
     if (!guid.empty()) {
         return guid;
+    }
+    // 配布物での遅延参照は既存の GUID だけを使い、インストール先には書き込まない。
+    if (!util::package_user_data::Root().empty()) {
+        return {};
     }
 
     // ここから先は「.meta に GUID が無い」場合だけ。「読んで無ければ書く」は 2 つの手順に分かれていて、間に別スレッドが割り込めると、
@@ -853,6 +858,10 @@ void IndexMetaTargetLocked(const std::string& absPath, std::string guid, IndexSc
 {
     const std::string metaPath = MetaSidecarPath(absPath);
     if (guid.empty()) {
+        // 配布時に生成した .fztc などには元から .meta が無い。起動時の走査で永続 ID を新規発行しない。
+        if (!util::package_user_data::Root().empty()) {
+            return;
+        }
         // モデル原本は Import 実行時に GUID を確定する。AssetBrowser を開いただけで
         // 原本の隣に .meta を生成すると、未 Import と Import 済みの境界が崩れる。
         if (asset::IsModelSourcePath(absPath)) {

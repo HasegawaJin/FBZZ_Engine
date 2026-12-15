@@ -12,6 +12,7 @@
 
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/Fnv1a.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Graphics/RHI/Shaders/ShaderDependencyTracker.hpp>
 #include <algorithm>
 #include <atomic>
@@ -127,8 +128,23 @@ std::vector<uint8_t> DX12Shader::LoadBinary(const std::string& path)
 std::vector<uint8_t> DX12Shader::LoadOrCompile(const std::string& path, const std::string& csoPath,
     const char* entry, const char* profile, bool warnWhenCompiling, bool& compiled)
 {
-    const bool stale = shader_dependency::IsBinaryStale(path, csoPath) || !shader_detail::HasCompilerSignature(csoPath, entry, profile);
-    std::vector<uint8_t> blob = stale ? std::vector<uint8_t>{} : LoadBinary(csoPath);
+    // 同梱のバイナリを優先し、再生成が必要なときだけユーザー側のキャッシュも照合する。
+    // どちらもソースと include の更新時刻、コンパイラー署名が一致するものだけを使う。
+    const auto source = util::path_util::FromUtf8(path);
+    const auto readCurrent = [&](const std::string& candidate) {
+        if (shader_dependency::IsBinaryStale(source, util::path_util::FromUtf8(candidate))
+            || !shader_detail::HasCompilerSignature(candidate, entry, profile)) {
+            return std::vector<uint8_t>{};
+        }
+        return LoadBinary(candidate);
+    };
+    std::vector<uint8_t> blob = readCurrent(csoPath);
+    if (blob.empty()) {
+        const auto cache = shader_detail::UserShaderCachePath(csoPath);
+        if (!cache.empty()) {
+            blob = readCurrent(cache);
+        }
+    }
     compiled = blob.empty();
     if (compiled) {
         if (warnWhenCompiling) {

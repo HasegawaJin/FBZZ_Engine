@@ -5,6 +5,7 @@
 #include <Engine/Scene/Managed/Runtime/ManagedGamePackage.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp>
 #include <Core/Util/FileIO.hpp>
+#include <Core/Util/PackageLayout.hpp>
 #include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <toml++/toml.hpp>
@@ -82,7 +83,10 @@ bool ResolveManagedGameAssembly(const std::filesystem::path& root, std::string_v
     std::filesystem::path& assembly, std::string& diagnostic)
 {
     std::filesystem::path resolved;
-    const std::filesystem::path manifest = root / L"Managed" / L"game.managed.toml";
+    // Structured ではホストとゲーム DLL が同じ Managed にあり、Content の外に配置される。
+    const auto packageRoot = util::package_layout::StructuredRootFromContent(root);
+    const auto binaryDir = packageRoot.empty() ? root : util::package_layout::Binary(packageRoot);
+    const auto manifest = binaryDir / L"Managed" / L"game.managed.toml";
     std::error_code error;
     const bool exists = std::filesystem::exists(manifest, error);
     if (error) {

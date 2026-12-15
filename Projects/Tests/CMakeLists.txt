@@ -617,6 +617,12 @@ fbzz_add_test_suite(EditorAuto
     FBZZTestKitEditor
 )
 
+# @note 構造化配布の事前検査用に本番と同じランチャーをテスト実行ファイルの隣に配置する。
+add_dependencies(FBZZTestsEditorAuto FBZZPackageLauncher)
+add_custom_command(TARGET FBZZTestsEditorAuto POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:FBZZPackageLauncher>" "$<TARGET_FILE_DIR:FBZZTestsEditorAuto>"
+    VERBATIM)
+
 # @note Editor の一部の道具はヘッダごと src/ に置かれている (公開 API ではないため)。
 # @note テストからだけ覗くか: TerrainBrush の減衰カーブや座標変換は «なんとなく変» という
 # @note 形でしか壊れず、目視では追えない。公開範囲を広げる代わりに、テスト側だけが

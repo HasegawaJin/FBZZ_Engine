@@ -44,6 +44,8 @@ EditorSettings MakeDistinctSettings()
     s.debugOverlay.showColliders = true;
     s.debugOverlay.navMeshDrawDistance = 33.0f;
     s.build.productName = "RoundTripGame";
+    s.build.packageLayout = "structured";
+    s.build.generateBuildReport = false;
     s.build.scenes = { { "Assets/Scenes/A.scene", true }, { "Assets/Scenes/B.scene", false } };
 
     s.camera.speed = 8.0f;
@@ -126,6 +128,15 @@ constexpr auto kReflect = [](auto& section, scene::IReflector& reflector) { sect
 
 } // namespace
 
+/// @brief 新しいビルド設定がない旧プロジェクトには直前の出力形式やレポートの無効化を持ち越さない。
+TEST_F(EditorSettingsRoundTripTest, LegacyBuildSettingsUseFlatLayoutWithReport)
+{
+    EditorSettings loaded = MakeDistinctSettings();
+    ASSERT_TRUE(loaded.LoadFromToml("[build]\nproduct_name = 'Legacy'\n"));
+    EXPECT_EQ(loaded.build.packageLayout, "flat");
+    EXPECT_TRUE(loaded.build.generateBuildReport);
+}
+
 /// @brief 書き、読み、再び書くと同じ本文になり、主要な値も同じになる。
 TEST_F(EditorSettingsRoundTripTest, WriteReadWriteKeepsEveryValue)
 {
@@ -146,6 +157,8 @@ TEST_F(EditorSettingsRoundTripTest, WriteReadWriteKeepsEveryValue)
     EXPECT_EQ(loaded.hotkeys.overrides[1].name, "scene.open");
     EXPECT_TRUE(loaded.hotkeys.overrides[0].alt);
     EXPECT_EQ(loaded.build.productName, "RoundTripGame");
+    EXPECT_EQ(loaded.build.packageLayout, "structured");
+    EXPECT_FALSE(loaded.build.generateBuildReport);
     ASSERT_EQ(loaded.build.scenes.size(), 2u);
     EXPECT_FALSE(loaded.build.scenes[1].enabled);
     EXPECT_FLOAT_EQ(loaded.camera.lastPx, 125.5f);

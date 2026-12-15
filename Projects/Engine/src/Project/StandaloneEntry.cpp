@@ -17,7 +17,10 @@
 #include <Engine/Project/StandaloneProjectModule.hpp>
 #include <Core/Util/DirectoryUtil.hpp>
 #include <Core/Util/FileIO.hpp>
+#include <Core/Util/PackageLayout.hpp>
+#include <Core/Util/PackageUserData.hpp>
 #include <Core/Util/PathUtil.hpp>
+#include <toml++/toml.hpp>
 
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
@@ -36,22 +39,8 @@ namespace dir_util = fbzz::util::dir_util;
 namespace file_io = fbzz::util::file_io;
 namespace path_util = fbzz::util::path_util;
 
-/// @note 開発ビルドでは exe から最大 6 段親を遡って .fbzz_proj を探す。
-std::filesystem::path FindDefaultProjectPath()
-{
-    std::filesystem::path dir = dir_util::GetExecutableDirectory();
-    for (int i = 0; i < 6 && !dir.empty(); ++i) {
-        if (file_io::Exists(dir / L".fbzz_proj")) {
-            return dir;
-        }
-        dir = dir.parent_path();
-    }
-    return {};
-}
-
 /// @brief 起動対象のプロジェクトパスを決める。
-/// @note 配布物は exe 隣の `.fbzz_proj` を、開発ビルドは親階層のプロジェクトを自動で拾う。Editor の Tools > Standalone は
-/// @note --project を明示で渡す。
+/// @note Editor の Tools > Standalone が渡す --project は自動検出より優先する。
 std::filesystem::path ParseProjectPath()
 {
     std::filesystem::path projectPath;
@@ -68,14 +57,40 @@ std::filesystem::path ParseProjectPath()
         LocalFree(argv);
     }
 
-    if (projectPath.empty()) {
-        const std::filesystem::path exeDir = dir_util::GetExecutableDirectory();
-        projectPath = file_io::Exists(exeDir / L".fbzz_proj") ? exeDir : FindDefaultProjectPath();
+    if (!projectPath.empty()) {
+        return projectPath;
     }
-    return projectPath;
+    return ProjectResolver::FindStandaloneRoot(dir_util::GetExecutableDirectory());
 }
 
-/// @brief ゲームログを exe 隣の game.log に書き出すシンク。
+/// @brief 構造化配布だけでプロジェクト固有のユーザー領域を初期化する。
+/// @param[in] project 解決済みの起動対象。
+/// @return 従来配置では何も変更せず true。構造化配布の ID や保存先が不正なら false。
+bool PreparePackageUserData(const LaunchProject& project)
+{
+    const auto package = util::package_layout::StructuredRootFromBinary(dir_util::GetExecutableDirectory());
+    if (package.empty()) {
+        return true;
+    }
+
+    // 別プロジェクトを明示した実行では配布ゲームの進行を共有しない。
+    std::error_code error;
+    if (!std::filesystem::equivalent(project.root, util::package_layout::Content(package), error)) {
+        return !error;
+    }
+    std::string text;
+    if (!file_io::ReadText(project.projectFile, text)) {
+        return false;
+    }
+    const auto parsed = toml::parse(text);
+    if (!parsed) {
+        return false;
+    }
+    const auto id = parsed.table()["project"]["project_id"].value_or(std::string{});
+    return util::package_user_data::Initialize(package, id);
+}
+
+/// @brief ゲームログを起動時に決めた game.log に書き出すシンク。
 /// @note WIN32 サブシステムはコンソールがなく printf が見えない。OutputDebugString もデバッガなしでは確認できないため、ファイルに残す。
 struct FileLogSink final : fbzz::core::ILogSink {
     std::ofstream file; ///< ログの書き出し先。
@@ -107,7 +122,9 @@ struct FileLogSink final : fbzz::core::ILogSink {
 
 void OpenGameLog(FileLogSink& sink, const char* applicationName)
 {
-    sink.file = file_io::OpenBinaryWriter(dir_util::GetExecutableDirectory() / L"game.log");
+    const auto& profile = util::package_user_data::Root();
+    const auto directory = profile.empty() ? dir_util::GetExecutableDirectory() : profile / L"Logs";
+    sink.file = file_io::OpenBinaryWriter(directory / L"game.log");
     if (!sink.file.is_open()) {
         return;
     }
@@ -166,21 +183,27 @@ int RunStandaloneApplication(const char* applicationName)
     }
     const fbzz::LaunchProject& project = resolver.Get();
 
-    // 配布物は exe 隣に Assets があるため exeDir を CWD にする。Editor の Tools > Standalone から
-    // Binaries/Development の exe を起動する場合は Assets が project.root にあるため、相対 shader path が
-    // 解決できるよう CWD を切り替える。
-    const std::filesystem::path executableDirectory = dir_util::GetExecutableDirectory();
-    const std::filesystem::path workingDirectory = file_io::Exists(executableDirectory / L".fbzz_proj")
-        ? executableDirectory
-        : project.root;
-    SetCurrentDirectoryW(workingDirectory.wstring().c_str());
+    // Assets と Library/Baked は常に .fbzz_proj 基準。Structured では Data/Content がここに当たる。
+    const std::filesystem::path& workingDirectory = project.root;
+    if (!SetCurrentDirectoryW(workingDirectory.c_str())) {
+        MessageBoxW(nullptr, L"Could not enter the project directory.", L"FBZZ Runtime", MB_OK | MB_ICONERROR);
+        return 1;
+    }
 
+    // ワーカーがキャッシュを参照し始める前に書き込み先を一度だけ確定する。
+    if (!PreparePackageUserData(project)) {
+        MessageBoxW(nullptr, L"Could not prepare local game data. Check project_id and LOCALAPPDATA.",
+                    L"FBZZ Runtime", MB_OK | MB_ICONERROR);
+        return 1;
+    }
     FileLogSink logSink;
     OpenGameLog(logSink, applicationName);
 
-    // 終了処理で落ちても残すため Uninstall しない。配布物では exe の隣の Saved/Crashes に残る。
-    fbzz::core::CrashHandler::Install(workingDirectory, applicationName);
-    fbzz::core::CrashHandler::NotifyUnreported(workingDirectory, applicationName, true);
+    // 終了処理でのクラッシュも、次回の通知と同じ Saved/Crashes で扱う。
+    const auto& profile = util::package_user_data::Root();
+    const auto& crashRoot = profile.empty() ? workingDirectory : profile;
+    fbzz::core::CrashHandler::Install(crashRoot, applicationName);
+    fbzz::core::CrashHandler::NotifyUnreported(crashRoot, applicationName, true);
     fbzz::core::DeveloperMode::InitFromCommandLine();
 
 

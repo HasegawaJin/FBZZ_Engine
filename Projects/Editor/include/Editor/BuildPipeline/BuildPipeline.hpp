@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-05-31
 /// @note /// @note シングルスレッド方針のため std::thread は使わず、Tick() 毎フレーム 1 ステップで進める。
-/// @note 出力先は直接クリアせず _tmp へ書き出し、完了後に rename する (アトミックコミット)。
+/// @note 一時フォルダーに書き出し、旧版を退避してから公開する。失敗時は旧版を復元する。
 #pragma once
 #include <Editor/BuildPipeline/BuildSettings.hpp>
 #include <Editor/BuildPipeline/Compiler.hpp>
@@ -50,12 +50,15 @@ public:
     std::string GetOutputExePath() const;
     /// @brief 出力先ディレクトリ (Explorer で開く導線が使う)
     std::string GetOutputDir() const;
+    /// @brief ビルド開始時に確定した設定。パネルで次の設定を編集中でも結果の参照先は変更しない。
+    [[nodiscard]] const BuildSettings& RequestedSettings() const { return m_settings; }
 
     /// @return 必須配置、SDK の公開構成または配布ハッシュが不一致なら false とファイル名付き理由。
     /// @note 最終配布では構成に関わらず SDK Layers を拒否する。
     [[nodiscard]] static bool ValidateRuntimePackage(const std::filesystem::path& exePath,
         const std::filesystem::path& sdkRoot, const std::string& configuration,
-        bool finalDistribution, std::string& reason, bool* dx12Enabled = nullptr);
+        bool finalDistribution, std::string& reason, bool* dx12Enabled = nullptr,
+        const std::filesystem::path& structuredRoot = {});
     /// @return 未存在の要求専用フォルダを排他的に作成した時だけtrue。既存フォルダは変更しない。
     /// @pre outputはValidateOutputPathで検証済みの配布先であること。
     /// @note 成功時のoutは呼出元が所有し、失敗・取消後はそのフォルダだけを後始末する。
@@ -84,7 +87,7 @@ private:
         CopyProjectFiles,
         /// @note game.manifest.toml を生成する
         WriteManifest,
-        /// @note _tmp → 出力先に atomic rename
+        /// @note 旧版の退避と新しい出力への切り替え
         CommitOutput,
         Done,
     };
@@ -134,6 +137,7 @@ private:
     std::filesystem::path m_managedOutput; ///< dotnet のビルド成果物を取得するディレクトリ。
 
     std::string   m_settingsRelPath = "ProjectSettings/ProjectSettings.toml"; ///< ResolveProjectLayout() が確定するプロジェクト構成 (すべてプロジェクトルート相対)
+    std::string   m_projectId; ///< 製品名や配布先を変えても引き継ぐユーザー保存先の識別子。
     std::string   m_defaultSceneRel = "Assets/Scenes/Main.scene"; ///< .fbzz_proj が指定する既定シーンのプロジェクトルート相対パス。
     std::string   m_startSceneRel; ///< ProjectSettings で選ばれた開始シーンのプロジェクトルート相対パス。
     std::string   m_rendererBackend; ///< ProjectSettings の renderer ("dx12")。

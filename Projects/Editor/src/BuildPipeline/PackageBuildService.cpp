@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-04
 #include <Editor/BuildPipeline/PackageBuildService.hpp>
+#include <Editor/BuildPipeline/PackagePaths.hpp>
 #include <Editor/EditorContext.hpp>
 #include <Editor/Script/Managed/ManagedScriptEditor.hpp>
 #include <Editor/Play/PlayModeController.hpp>
@@ -127,6 +128,17 @@ void PackageBuildService::RefreshChecks(const EditorContext& ctx, const BuildSet
                 util::path_util::ToUtf8(settings.ResolveOutputPath(ctx.projectRoot)) });
         } else {
             m_checks.push_back({ Check::Level::FAILED, "Output", reason });
+        }
+    }
+
+    // 実行中の Editor と同じ版の起動プログラムが無い構成では、コンパイル前に止める。
+    if (settings.packageLayout == "structured") {
+        const auto launcher = PackagePaths::LauncherTemplate();
+        std::error_code error;
+        if (!std::filesystem::is_regular_file(launcher, error)) {
+            m_checks.push_back({ Check::Level::FAILED, "Launcher", "Missing FBZZPackageLauncher.exe beside the Editor." });
+        } else {
+            m_checks.push_back({ Check::Level::OK, "Launcher", util::path_util::ToUtf8(launcher) });
         }
     }
 
@@ -389,12 +401,19 @@ OpData PackageBuildService::Status() const
         name = "done";
     } else if (state == BuildPipeline::State::Failed) name = m_cancelled ? "cancelled" : "failed";
     const std::string exe = m_requestId.empty() ? std::string{} : m_pipeline.GetOutputExePath();
-    const std::filesystem::path managedManifest = m_requestId.empty() ? std::filesystem::path{}
-        : util::path_util::FromUtf8(m_pipeline.GetOutputDir()) / L"Managed" / L"game.managed.toml";
-    std::error_code error;
-    const bool exeExists = !exe.empty() && std::filesystem::is_regular_file(util::path_util::FromUtf8(exe), error) && !error;
-    error.clear();
-    const bool manifestExists = !managedManifest.empty() && std::filesystem::is_regular_file(managedManifest, error) && !error;
+    const auto& settings = m_pipeline.RequestedSettings();
+    const auto paths = PackagePaths::For(util::path_util::FromUtf8(m_pipeline.GetOutputDir()), settings);
+    const auto managedManifest = paths.runtime.parent_path() / L"Managed/game.managed.toml";
+    const auto report = paths.manifest / L"build-report.json";
+    const auto exists = [this](const std::filesystem::path& path) {
+        std::error_code error;
+        return !m_requestId.empty() && std::filesystem::is_regular_file(path, error) && !error;
+    };
+    const bool exeExists = exists(paths.entry);
+    const bool runtimeExists = exists(paths.runtime);
+    const bool manifestExists = exists(managedManifest);
+    const bool reportExists = settings.generateBuildReport && exists(report);
+    const bool metadataReady = exists(paths.manifest / L"game.manifest.toml") && exists(paths.content / L".fbzz_proj");
     OpData data = OpData::MakeObject();
     data.Set("available", true);
     data.Set("packageRequestId", m_requestId);
@@ -409,11 +428,17 @@ OpData PackageBuildService::Status() const
     data.Set("outputDirectory", m_requestId.empty() ? std::string{} : m_pipeline.GetOutputDir());
     data.Set("outputExe", exe);
     data.Set("outputExeExists", exeExists);
+    data.Set("packageLayout", settings.packageLayout);
+    data.Set("runtimeExe", m_requestId.empty() ? std::string{} : util::path_util::ToUtf8(paths.runtime));
+    data.Set("runtimeExeExists", runtimeExists);
+    data.Set("buildReport", !m_requestId.empty() && settings.generateBuildReport ? util::path_util::ToUtf8(report) : std::string{});
+    data.Set("buildReportExists", reportExists);
     data.Set("managedRequired", m_managedRequired);
-    data.Set("managedManifest", util::path_util::ToUtf8(managedManifest));
+    data.Set("managedManifest", m_requestId.empty() ? std::string{} : util::path_util::ToUtf8(managedManifest));
     data.Set("managedManifestExists", manifestExists);
     // 失敗時に残った前回の成果物を今回の完了と誤認させない。
-    data.Set("outputReady", state == BuildPipeline::State::Done && exeExists && (!m_managedRequired || manifestExists));
+    data.Set("outputReady", state == BuildPipeline::State::Done && exeExists && runtimeExists && metadataReady
+        && (!m_managedRequired || manifestExists));
     data.Set("launchAttempted", m_launchAttempted);
     data.Set("launched", m_launched);
     data.Set("launchError", m_launchAttempted && !m_launched ? "Completed package executable could not be launched." : "");

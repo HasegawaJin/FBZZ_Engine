@@ -9,6 +9,11 @@ export declare const PackageBuildOptionsSchema: z.ZodObject<{
     iconPath: z.ZodOptional<z.ZodString>;
     developmentBuild: z.ZodOptional<z.ZodBoolean>;
     stripEditorAssets: z.ZodOptional<z.ZodBoolean>;
+    packageLayout: z.ZodOptional<z.ZodEnum<{
+        flat: "flat";
+        structured: "structured";
+    }>>;
+    generateBuildReport: z.ZodOptional<z.ZodBoolean>;
     scenes: z.ZodOptional<z.ZodArray<z.ZodObject<{
         path: z.ZodString;
         enabled: z.ZodOptional<z.ZodBoolean>;

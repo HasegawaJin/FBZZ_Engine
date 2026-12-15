@@ -67,6 +67,8 @@ bool BuildSettingsEqual(const BuildSettings& lhs, const BuildSettings& rhs)
         && lhs.iconPath == rhs.iconPath
         && lhs.developmentBuild == rhs.developmentBuild
         && lhs.stripEditorAssets == rhs.stripEditorAssets
+        && lhs.packageLayout == rhs.packageLayout
+        && lhs.generateBuildReport == rhs.generateBuildReport
         && ScenesEqual(lhs.scenes, rhs.scenes);
 }
 
@@ -189,6 +191,13 @@ void BuildSettingsPanel::OnRenderContent(EditorContext& ctx)
     DrawScenesInBuild(ctx);
     ImGui::Spacing();
     DrawOutputSettings(ctx);
+    // Undo 記録の有無にかかわらず、構成・出力形式・シーンの切り替えを検査に反映する。
+    if (m_settings.developmentBuild != beforeDraw.developmentBuild ||
+        m_settings.packageLayout != beforeDraw.packageLayout ||
+        m_settings.generateBuildReport != beforeDraw.generateBuildReport ||
+        !ScenesEqual(m_settings.scenes, beforeDraw.scenes)) {
+        RefreshChecks(ctx);
+    }
     ImGui::Spacing();
     DrawPackageChecks(ctx);
     ImGui::Spacing();
@@ -232,12 +241,6 @@ void BuildSettingsPanel::OnRenderContent(EditorContext& ctx)
         pushCommand(beforeDraw, m_settings);
     }
 
-    // チェックはディスクを読むため全変更では作り直さない: 結果が変わるのは構成とシーン一覧だけで、
-    // 製品名を 1 文字打つたびに build.config を読み直す理由はない。
-    if (m_settings.developmentBuild != beforeDraw.developmentBuild ||
-        !ScenesEqual(m_settings.scenes, beforeDraw.scenes)) {
-        m_checksValid = false;
-    }
 }
 
 /// @note Build に含めるシーン (Scenes in Build)
@@ -420,6 +423,29 @@ void BuildSettingsPanel::DrawOutputSettings(EditorContext& ctx)
 
     ImGui::SetNextItemWidth(120.0f);
     widgets::InputString("Version", m_settings.version);
+
+    // 配布物の置き場所を選択時に示し、既存の配布先を置き換える前に確認できるようにする。
+    constexpr float PACKAGE_LAYOUT_WIDTH = 160.0f;
+    ImGui::SetNextItemWidth(PACKAGE_LAYOUT_WIDTH);
+    int layoutIndex = -1;
+    if (m_settings.packageLayout == "flat") {
+        layoutIndex = 0;
+    } else if (m_settings.packageLayout == "structured") {
+        layoutIndex = 1;
+    }
+    if (ImGui::Combo("Package Layout", &layoutIndex, "Flat\0Structured\0")) {
+        m_settings.packageLayout = layoutIndex == 1 ? "structured" : "flat";
+    }
+    const bool structured = m_settings.packageLayout == "structured";
+    if (layoutIndex < 0) {
+        ImGui::TextColored(kErrorColor, "Select a package layout.");
+    } else {
+        ImGui::TextDisabled("%s", structured ? "Runtime files in Data/" : "Runtime files next to the executable");
+    }
+    ImGui::Checkbox("Generate Build Report", &m_settings.generateBuildReport);
+    if (layoutIndex >= 0 && m_settings.generateBuildReport) {
+        ImGui::TextDisabled("%s", structured ? "Data/Manifest/build-report.json" : "build-report.json");
+    }
 
     DrawIconSetting(ctx);
 

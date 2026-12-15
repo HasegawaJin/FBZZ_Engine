@@ -11,7 +11,10 @@
 
 #include <Engine/Input/InputActionMap.hpp>
 #include <Engine/Input/InputBinding.hpp>
+#include <Engine/Project/ProjectResolver.hpp>
 #include <Engine/Project/ProjectSettings.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <Core/Util/PathUtil.hpp>
 
 #include <algorithm>
@@ -19,6 +22,7 @@
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace fbzz::tests {
 namespace {
@@ -66,6 +70,41 @@ protected:
     {
         std::ofstream out(m_temp.File(name), std::ios::binary);
         out << text;
+    }
+
+    /// @brief 配布先に最小限のゲームを用意し、実行ファイルから開始シーンまでを本番の手順で解決する。
+    static ::testing::AssertionResult PrepareStructuredProject(const std::filesystem::path& data, ProjectResolver& resolver)
+    {
+        const auto binary = data / "Binaries/Win64";
+        const std::pair<std::filesystem::path, std::string> files[] = {
+            { binary / "GameRuntime.exe", "fixture" },
+            { data / "Manifest/game.manifest.toml", "layout='structured'\n" },
+            { data / "Content/.fbzz_proj", "[project]\nsettings_path='../Config/ProjectSettings.toml'\n" },
+            { data / "Content/Assets/Scenes/Title.scene", "fixture" },
+            { data / "Config/ProjectSettings.toml", "[runtime]\nstart_scene='Assets/Scenes/Title.scene'\n" },
+            { data / "Config/Input.inputactions", "[[action]]\nname='StartRace'\n" },
+        };
+        for (const auto& [path, text] : files) {
+            if (!util::dir_util::EnsureParentDirectory(path)) {
+                return ::testing::AssertionFailure() << "Cannot create directory for " << path;
+            }
+            if (!util::file_io::WriteText(path, text)) {
+                return ::testing::AssertionFailure() << "Cannot write " << path;
+            }
+        }
+
+        if (!resolver.Resolve(ProjectResolver::FindStandaloneRoot(binary))) {
+            return ::testing::AssertionFailure() << resolver.ErrorMessage();
+        }
+        return ::testing::AssertionSuccess();
+    }
+
+    /// @brief 設定とシーンがそれぞれの基準ディレクトリから解決されたことを確かめる。
+    static void ExpectStructuredPaths(const std::filesystem::path& data, const LaunchProject& project)
+    {
+        EXPECT_EQ(project.root, data / "Content");
+        EXPECT_EQ(project.settingsFile, data / "Config/ProjectSettings.toml");
+        EXPECT_EQ(project.sceneFile, data / "Content/Assets/Scenes/Title.scene");
     }
 
 private:
@@ -166,6 +205,19 @@ TEST_F(InputActionMapTest, ProjectLoadsAttackBindingsFromJapaneseExportDirectory
     ASSERT_EQ(attack->bindings.size(), 1u);
     EXPECT_EQ(attack->bindings.front().source, input::BindingSource::MOUSE_BUTTON);
     EXPECT_EQ(attack->bindings.front().code, 0u);
+}
+
+/// @brief Structured は設定と入力を Config から読み、起動シーンは Content を基準に解決する。
+TEST_F(InputActionMapTest, LoadsBindingsFromSiblingConfigForStructuredDistribution)
+{
+    const auto data = util::path_util::FromUtf8(File("Structured")) / u8"ゲーム 配布版" / "Data";
+    ProjectResolver resolver;
+    ASSERT_TRUE(PrepareStructuredProject(data, resolver));
+    ExpectStructuredPaths(data, resolver.Get());
+
+    ProjectSettings settings;
+    ASSERT_TRUE(settings.Load(util::path_util::ToUtf8(resolver.Get().settingsFile))) << resolver.Get().settingsFile;
+    EXPECT_TRUE(HasAction("StartRace"));
 }
 
 /// @brief Keeps action names through a round trip.
