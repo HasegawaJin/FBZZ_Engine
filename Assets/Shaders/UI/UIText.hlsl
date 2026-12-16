@@ -30,7 +30,7 @@ float4 PSMain(UIPixelInput input) : SV_TARGET
     /// @note ほぼ二値化 → 縁が階段状 (ジャギー) になっていた。
 
     /// @note 代わりに傾斜を「画面 1 ピクセル幅」へ正規化し直す。
-    /// @note fwidth(field) は隣接ピクセル間の変化量なので、(field - 0.5) / fwidth(field) は
+    /// @note width は画面 1 ピクセルぶんの変化量なので、(field - 0.5) / width は
     /// @note 縁からの符号付き距離をピクセル単位で表す。
     /// @note これに 0.5 を足して saturate すると、拡大時は縁が締まり (ボケない)、
     /// @note 縮小時は自動的に広くなって滑らかに減衰する ─ 常に 1px 幅の AA が得られる。
@@ -38,13 +38,13 @@ float4 PSMain(UIPixelInput input) : SV_TARGET
     /// @note この式が距離場にもそのまま効くことが、動的 SDF アトラスを分岐無しで
     /// @note 同居させられている理由でもある。
 
-    /// @note max() の下限はグリフ内部/外部の平坦部 (fwidth == 0) でのゼロ除算を防ぐためのもの。
-    /// @note 平坦部では商が ±巨大値になり、saturate で正しく 1.0 / 0.0 に落ちる。
-    float width = max(fwidth(field), 1e-4f);
+    /// @note fwidth(field) をそのまま使わない。1 ピクセルより細い線が 2 行の境目に乗ると 0 になり、線が消える。
+    /// @note グリフ内部/外部の平坦部では下限の幅になる。商が ±巨大値になり、saturate で正しく 1.0 / 0.0 に落ちる。
+    float width = UITextFieldWidth(input.uv, field);
     float alpha = saturate((field - 0.5f) / width + 0.5f);
 
     /// @note 完全透明なピクセルは破棄してブレンド/オーバードローを減らす。
-    /// @note fwidth は clip より前に評価済みなので、破棄が微分に影響することはない。
+    /// @note 微分は clip より前に評価済みなので、破棄が微分に影響することはない。
     clip(alpha - 0.002f);
     float4 tint = UITint(input);
     return float4(tint.rgb, tint.a * alpha);

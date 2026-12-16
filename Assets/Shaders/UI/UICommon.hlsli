@@ -129,4 +129,17 @@ UIPixelInput UIAtlasVertexMain(UIVertexInput input)
     return output;
 }
 
+#include "UI/UIShading.hlsli"
+
+/// @brief 文字アトラスの場が画面 1 ピクセルで変わる量。field は uv で読んだ値。
+float UITextFieldWidth(float2 uv, float field)
+{
+    const float2 right = 0.5f * ddx(uv);
+    const float2 down  = 0.5f * ddy(uv);
+    return UI_FieldWidth(field, float4(g_Texture.Sample(g_Sampler, uv - right).r,
+                                       g_Texture.Sample(g_Sampler, uv + right).r,
+                                       g_Texture.Sample(g_Sampler, uv - down).r,
+                                       g_Texture.Sample(g_Sampler, uv + down).r));
+}
+
 #endif ///< @note UI_COMMON_HLSLI

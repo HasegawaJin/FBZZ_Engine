@@ -38,7 +38,7 @@ float4 PSMain(UIPixelInput input) : SV_TARGET
 
     /// @note 組み込みと同じく、傾斜を画面 1 ピクセル幅へ正規化してから閾値を取る。
     /// @note ここを smoothstep の固定幅にすると、拡大時に縁が階段状になる。
-    float width = max(fwidth(coverage), 1e-4f);
+    float width = UITextFieldWidth(input.uv, coverage);
     float alpha = saturate((coverage - 0.5f) / width + 0.5f);
 
     /// @note 縁取り: 本体より外側の、カバレッジがまだ立っている帯。

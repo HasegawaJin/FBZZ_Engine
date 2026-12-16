@@ -56,6 +56,19 @@ float UI_Coverage(float distance)
     return saturate(0.5f - distance / width);
 }
 
+// 文字の場 (カバレッジまたは SDF。0.5 が輪郭) が、画面 1 ピクセルで変わる量。
+// halfPixelAway は、画面上で左・右・上・下へ半ピクセルずらして読んだ同じ場。
+// NOTE: fwidth だけで測ると細い線が消える。線の中央は場の山なので、線を挟む 2 行の値が等しくなり、
+//       fwidth が 0 になる。幅が下限まで潰れて二値化し、1 ピクセルより細い線 (「ー」や「コ」の横画) は丸ごと抜ける。
+//       片側ずつの差なら、山の上でも傾きが残る。
+// NOTE: 縮小したカバレッジでは半ピクセルの差が 1 まで飽和する。1 を超える幅にすると、文字の内側まで薄くなる。
+float UI_FieldWidth(float field, float4 halfPixelAway)
+{
+    float4 rise = abs(halfPixelAway - field);
+    float slope = 2.0f * max(max(rise.x, rise.y), max(rise.z, rise.w));
+    return max(max(fwidth(field), min(slope, 1.0f)), 1e-4f);
+}
+
 // 指定幅のソフトエッジ。width をピクセルで与えると、そのぶんだけぼける。
 // 影のように「意図的に広くぼかしたい」ときはこちら。
 float UI_CoverageSoft(float distance, float width)
