@@ -22,7 +22,7 @@
 #include <Graphics/Frame/View/Camera.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
-#include <Graphics/Frame/View/Lighting/LightSystem.hpp>
+#include <Graphics/Frame/Constants/LightConstantsCB.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/RHI/Shaders/ShaderDescriptor.hpp>

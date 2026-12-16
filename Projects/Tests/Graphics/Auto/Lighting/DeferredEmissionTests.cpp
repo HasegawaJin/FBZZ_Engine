@@ -19,7 +19,7 @@
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Graphics/Frame/View/Camera.hpp>
-#include <Graphics/Frame/View/Lighting/LightSystem.hpp>
+#include <Graphics/Frame/Constants/LightConstantsCB.hpp>
 #include <Graphics/Frame/View/RenderSettings.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <Math/LinearAlgebra/Vector2.hpp>

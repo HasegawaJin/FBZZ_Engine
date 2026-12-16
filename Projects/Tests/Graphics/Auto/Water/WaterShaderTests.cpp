@@ -33,7 +33,7 @@
 #include <Engine/Asset/Material/ShaderCapabilities.hpp>
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
-#include <Graphics/Frame/View/Lighting/LightSystem.hpp>
+#include <Graphics/Frame/Constants/LightConstantsCB.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Graphics/RHI/Materials/Material.hpp>
 #include <cstring>

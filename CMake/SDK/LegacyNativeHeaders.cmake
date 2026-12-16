@@ -149,7 +149,7 @@ fbzz_install_legacy_headers(Graphics/Renderer Graphics/RHI/Resources/Textures
     IRenderTarget.hpp ITexture.hpp SamplerMode.hpp TextureFileDecoder.hpp)
 
 fbzz_install_legacy_headers(Graphics/Renderer Graphics/Frame/View/Lighting
-    ColorTemperature.hpp LightSystem.hpp ProbeCaptureBudget.hpp RenderEnvironment.hpp RenderLightingInput.hpp)
+    ColorTemperature.hpp ProbeCaptureBudget.hpp RenderEnvironment.hpp RenderLightingInput.hpp)
 
 fbzz_install_legacy_headers(Graphics/Renderer Graphics/RHI/Resources
     IIblBaker.hpp)

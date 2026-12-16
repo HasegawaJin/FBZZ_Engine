@@ -7,7 +7,7 @@
 #include <Graphics/Frame/Constants/ClusterLightConstantsCB.hpp>
 #include <Graphics/Frame/Constants/PunctualShadowConstantsCB.hpp>
 #include <Graphics/Frame/View/Camera.hpp>
-#include <Graphics/Frame/View/Lighting/LightSystem.hpp>
+#include <Graphics/Frame/Constants/LightConstantsCB.hpp>
 #include <Graphics/Frame/View/RenderSettings.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Engine/Rendering/Extension/RenderExtensionRegistry.hpp>

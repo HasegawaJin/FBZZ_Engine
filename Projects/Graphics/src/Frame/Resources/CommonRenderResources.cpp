@@ -10,7 +10,7 @@
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Graphics/Frame/Constants/ObjectConstantsCB.hpp>
-#include <Graphics/Frame/View/Lighting/LightSystem.hpp>
+#include <Graphics/Frame/Constants/LightConstantsCB.hpp>
 #include <Graphics/RHI/State/RenderState.hpp>
 
 namespace fbzz::renderer {

@@ -21,7 +21,7 @@
 #include <Graphics/Frame/View/Camera.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
-#include <Graphics/Frame/View/Lighting/LightSystem.hpp>
+#include <Graphics/Frame/Constants/LightConstantsCB.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Graphics/Frame/View/Lighting/RenderEnvironment.hpp>
 #include <Graphics/RHI/RendererFactory.hpp>

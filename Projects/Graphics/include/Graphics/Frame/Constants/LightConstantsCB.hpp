@@ -1,23 +1,13 @@
-/// @file    LightSystem.hpp
-/// @brief   ライト情報の管理と定数バッファ転送。
+/// @file    LightConstantsCB.hpp
+/// @brief   ライトの定数バッファの C++ 側レイアウト。
 /// @author  Hasegawa Jin
 /// @date    2026-05-21
 /// @note Directional / Point / Spot を HLSL の LightConstants と一致する形に詰める。
 /// @note 配列上限はシェーダー側レイアウトと同期して変更する。
 #pragma once
-#include <Graphics/Api.hpp>
-#include "Graphics/RHI/Resources/Buffers/IConstantBuffer.hpp"
 #include <Math/LinearAlgebra/Vector3.hpp>
-#include <vector>
 
 namespace fbzz::renderer {
-
-struct DirectionalLight {
-    math::Vector3 direction = {  0.0f, -1.0f,  0.5f };  ///< 光の進む向き (ワールド空間)。
-    float         _pad0     = 0.0f; ///< HLSL float3 は 16 バイト境界に整列するため必須
-    math::Vector3 color     = {  1.0f,  1.0f,  1.0f };  ///< 光の色 (リニア RGB)。
-    float         intensity = 1.0f;  ///< 光の強さ。
-};
 
 struct PointLight {
     math::Vector3 position  = {};  ///< 光源の位置 (ワールド空間 [m])。
@@ -56,42 +46,6 @@ struct LightConstantsCB {
     float         _lightPad2      = 0.0f;  ///< HLSL の cbuffer 配置に合わせる詰め物。
     math::Vector3 ambientColor    = { 0.08f, 0.08f, 0.08f };  ///< 環境光の色 (リニア RGB)。
     float         _ambientPad     = 0.0f;  ///< HLSL の cbuffer 配置に合わせる詰め物。
-};
-
-class LightSystem {
-public:
-    /// @brief ディレクショナルライトを設定する。
-    /// @param[in] light 設定するライト。
-    FBZZ_GRAPHICS_API void SetDirectional(const DirectionalLight& light);
-    /// @brief 設定中のディレクショナルライトを返す。
-    FBZZ_GRAPHICS_API const DirectionalLight& GetDirectional() const;
-
-    /// @brief ポイントライトを追加する。
-    /// @param[in] light 追加するライト。
-    FBZZ_GRAPHICS_API void AddPoint(const PointLight& light);
-    /// @brief スポットライトを追加する。
-    /// @param[in] light 追加するライト。
-    FBZZ_GRAPHICS_API void AddSpot(const SpotLight& light);
-    /// @brief 追加済みのポイント・スポットライトをすべて消す。
-    FBZZ_GRAPHICS_API void Clear();
-
-    /// @brief 追加済みのポイントライトを返す (変更可)。
-    std::vector<PointLight>&       GetPointLights()       { return m_pointLights; }
-    /// @brief 追加済みのポイントライトを返す。
-    const std::vector<PointLight>& GetPointLights() const { return m_pointLights; }
-    /// @brief 追加済みのスポットライトを返す (変更可)。
-    std::vector<SpotLight>&        GetSpotLights()        { return m_spotLights;  }
-    /// @brief 追加済みのスポットライトを返す。
-    const std::vector<SpotLight>&  GetSpotLights()  const { return m_spotLights;  }
-
-    /// @brief 現在のライトを定数バッファへ書き込む。
-    /// @param[in,out] cb 書き込み先のライト定数バッファ。
-    FBZZ_GRAPHICS_API void Upload(IConstantBuffer& cb) const;
-
-private:
-    DirectionalLight    m_directional;  ///< ディレクショナルライト。
-    std::vector<PointLight> m_pointLights;  ///< 追加済みのポイントライト。
-    std::vector<SpotLight>  m_spotLights;  ///< 追加済みのスポットライト。
 };
 
 } // namespace fbzz::renderer

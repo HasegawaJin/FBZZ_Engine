@@ -22,7 +22,7 @@
 #include <Graphics/Frame/Constants/TerrainConstantsCB.hpp>
 #include <Graphics/Frame/Constants/TrailConstantsCB.hpp>
 #include <Graphics/Frame/Constants/WaterConstantsCB.hpp>
-#include <Graphics/Frame/View/Lighting/LightSystem.hpp>
+#include <Graphics/Frame/Constants/LightConstantsCB.hpp>
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
