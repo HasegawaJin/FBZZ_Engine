@@ -9,7 +9,6 @@
 #include <string>
 #include <vector>
 
-namespace fbzz::renderer { struct RenderBvhDebugSnapshot; }
 namespace fbzz::scene {
 class Scene;
 struct ScriptDebugDrawCommand;
@@ -18,37 +17,31 @@ struct PhysicsSpatialDebugSnapshot;
 namespace fbzz::editor {
 struct EditorContext;
 
+/// @brief スナップショットが今のシーンと要求に対するものかを照合する値。
 struct SpatialDebugOverlayContext {
-    uint64_t sceneGeneration = 0;
-    uint64_t currentResourceFrameStamp = 0;
-    uint64_t expectedPhysicsRevision = 0;
-    uint32_t outputId = 0;
-    uint32_t outputGeneration = 0;
-    bool shadowQueriesEnabled = true;
+    uint64_t sceneGeneration = 0; ///< 表示中のシーンの世代。0 は照合できない。
+    uint64_t expectedRevision = 0; ///< 最後に出した収集要求の版。0 は照合できない。
 };
 
+/// @brief 描画コマンドへの変換結果。
 struct SpatialDebugOverlayResult {
-    bool snapshotAccepted = false;
-    bool traversalStatusAvailable = false;
-    std::size_t drawCommands = 0;
-    std::string status;
+    bool snapshotAccepted = false; ///< スナップショットを採用したか。
+    std::size_t drawCommands = 0; ///< 追加した描画コマンド数。
+    std::string status; ///< 収集状態の表示文字列。
 };
 
 /// @brief 検証済みのスナップショットの値を追記する。生成元やシーンの所有物は保持しない。
-/// @note 対象ごとのコマンド数は設定で、出力全体は 8192 件で上限を掛ける。
-SpatialDebugOverlayResult BuildRenderBvhDebugCommands(const renderer::RenderBvhDebugSnapshot& snapshot,
-    const SpatialDebugTargetSettings& settings, const SpatialDebugOverlayContext& context,
-    std::vector<scene::ScriptDebugDrawCommand>& commands);
+/// @note コマンド数は設定で、出力全体は 8192 件で上限を掛ける。
 SpatialDebugOverlayResult BuildPhysicsSpatialDebugCommands(const scene::PhysicsSpatialDebugSnapshot& snapshot,
-    const SpatialDebugTargetSettings& settings, const SpatialDebugOverlayContext& context,
+    const SpatialDebugSettings& settings, const SpatialDebugOverlayContext& context,
     std::vector<scene::ScriptDebugDrawCommand>& commands);
 
-void UpdateSpatialDebugRequests(EditorContext& ctx, scene::Scene* activeScene, bool runtimeActive,
-    uint32_t outputId, uint32_t outputGeneration);
+/// @brief 現在の設定と選択から、物理側へ収集要求を出す。シーンか実行状態が変われば前の公開物を捨てる。
+void UpdateSpatialDebugRequests(EditorContext& ctx, scene::Scene* activeScene, bool runtimeActive);
+/// @brief 最後に公開されたスナップショットから、Scene View へ描くコマンド列を作り直す。
 void BuildSpatialDebugOverlay(EditorContext& ctx, const scene::Scene& activeScene,
-    uint32_t outputId, uint32_t outputGeneration, uint64_t currentResourceFrameStamp,
-    std::vector<scene::ScriptDebugDrawCommand>& commands, bool shadowQueriesEnabled = true);
-/// @brief Stop と Shutdown で、2 つの公開物をただちに失効させる。
+    std::vector<scene::ScriptDebugDrawCommand>& commands);
+/// @brief Stop と Shutdown で、公開物をただちに失効させる。
 void ResetSpatialDebugCapture();
 
 } // namespace fbzz::editor

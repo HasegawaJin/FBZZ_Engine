@@ -1800,8 +1800,7 @@ void EditorApp::OnUpdate(float dt)
     const profiler::frame_timeline::Scope timelineSimulation(profiler::frame_timeline::Event::SIMULATION);
     scene::Scene* const spatialScene = (!m_playMode.IsInEditor() && m_playMode.ActiveRuntime().GetActiveScene())
         ? m_playMode.ActiveRuntime().GetActiveScene() : m_scene.get();
-    UpdateSpatialDebugRequests(m_ctx, spatialScene, !m_playMode.IsInEditor(),
-        m_sceneViewportRT.id, m_sceneViewportRT.gen);
+    UpdateSpatialDebugRequests(m_ctx, spatialScene, !m_playMode.IsInEditor());
     const ImVec2 uiPointer = ImGui::GetIO().MousePos;
     m_playMode.ActiveRuntime().SetUIPointerPosition(m_ctx.gameViewportRectValid
         ? math::Vector2{uiPointer.x - m_ctx.gameViewportOriginX, uiPointer.y - m_ctx.gameViewportOriginY}
@@ -2230,8 +2229,7 @@ void EditorApp::RenderSceneView(const renderer::Camera& gameCamera, fbzz::LayerM
             uiOptions.instancePreviews = m_ctx.terrainTool->InstancePaint().PreviewInputs(*sceneViewScene);
         }
         std::vector<scene::ScriptDebugDrawCommand> spatialDebugCommands;
-        BuildSpatialDebugOverlay(m_ctx, *sceneViewScene, sceneRT.id, sceneRT.gen,
-            m_resources->Lifetime().FrameStamp(), spatialDebugCommands, sceneRenderSettings.shadow.enabled);
+        BuildSpatialDebugOverlay(m_ctx, *sceneViewScene, spatialDebugCommands);
         uiOptions.spatialDebugCommands = spatialDebugCommands;
         auto captureFrame = BeginCaptureFrame(m_ctx, *sceneViewScene, sceneRT, sceneViewCamera, false, {},
             m_playMode.IsInEditor() ? std::string{} : m_playMode.ActiveRuntime().ActiveSceneName());

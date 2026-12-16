@@ -1,5 +1,5 @@
 /// @file    SpatialDebugVisualization.hpp
-/// @brief   UI・Operator・収集要求で共有する、Scene View の空間診断の制御。
+/// @brief   UI・Operator・収集要求で共有する、Scene View の物理ブロードフェーズ診断の制御。
 /// @author  Hasegawa Jin
 /// @date    2026-10-24
 #pragma once
@@ -11,11 +11,9 @@
 
 namespace fbzz::editor {
 
-enum class SpatialDebugTarget { RENDER, PHYSICS };
-
 /// @brief Composable display settings; disabled controls request no snapshots.
 /// @note 描画コマンドの上限は、ペアをつなぐ線を含む値コマンドの数で数える。
-struct SpatialDebugTargetSettings {
+struct SpatialDebugSettings {
     bool enabled = false; ///< 可視化するなら true。
     bool hierarchy = true; ///< 階層 (ノードの境界) を描くなら true。
     bool proxyBounds = false; ///< プロキシの境界を描くなら true。
@@ -44,26 +42,15 @@ struct SpatialDebugTargetSettings {
     }
 };
 
-/// @brief Editor-only state; the target selector does not disable the other target.
-/// @note 状態文字列と走査結果の有無は、スナップショットの検証後に所有側の橋渡しが置き換える。
+/// @brief Editor だけが持つ診断の状態。プロジェクトの描画設定には保存しない。
+/// @note 状態文字列は、スナップショットの検証後に所有側の橋渡しが置き換える。
 struct SpatialDebugVisualization {
-    SpatialDebugTarget target = SpatialDebugTarget::PHYSICS; ///< UI で選択中の対象。
-    SpatialDebugTargetSettings render; ///< Render 側の設定。
-    SpatialDebugTargetSettings physics; ///< Physics 側の設定。
-    std::string renderStatus = "OFF"; ///< Render 側の収集状態の表示文字列。
-    std::string physicsStatus = "OFF"; ///< Physics 側の収集状態の表示文字列。
-    bool renderTraversalStatusAvailable = false; ///< renderStatus が走査結果を反映しているなら true。
-    bool physicsTraversalStatusAvailable = false; ///< physicsStatus が走査結果を反映しているなら true。
+    SpatialDebugSettings settings; ///< 表示内容の設定。
+    std::string status = "OFF"; ///< 収集状態の表示文字列。
     uint64_t captureSceneGeneration = 0; ///< 収集したときのシーン世代。
-    uint64_t physicsRequestRevision = 0; ///< Physics 側へ出した要求の版。
+    uint64_t requestRevision = 0; ///< 物理側へ出した要求の版。
     bool captureRuntimeActive = false; ///< 収集がランタイム側で有効なら true。
-    std::size_t renderDrawCommands = 0; ///< Render 側で収集した描画コマンド数。
-    std::size_t physicsDrawCommands = 0; ///< Physics 側で収集した描画コマンド数。
-
-    [[nodiscard]] SpatialDebugTargetSettings& Selected()
-    {
-        return target == SpatialDebugTarget::RENDER ? render : physics;
-    }
+    std::size_t drawCommands = 0; ///< 最後に出した描画コマンド数。
 };
 
 } // namespace fbzz::editor

@@ -107,13 +107,11 @@ renderer::RenderSettings* ResolveRenderSettings(OpContext& context)
                               : &context.ctx.projectSettings.render;
 }
 
-/// @brief 空間デバッグの状態表示と描画数を target 側だけ初期化する。
-void ResetSpatialStatus(SpatialDebugVisualization& state, SpatialDebugTarget target, bool capture)
+/// @brief 空間デバッグの状態表示と描画数を初期化する。
+void ResetSpatialStatus(SpatialDebugVisualization& state)
 {
-    const bool render = target == SpatialDebugTarget::RENDER;
-    (render ? state.renderStatus : state.physicsStatus) = capture ? "Waiting for current snapshot" : "OFF";
-    (render ? state.renderTraversalStatusAvailable : state.physicsTraversalStatusAvailable) = false;
-    (render ? state.renderDrawCommands : state.physicsDrawCommands) = 0;
+    state.status = state.settings.AnyCapture() ? "Waiting for current snapshot" : "OFF";
+    state.drawCommands = 0;
 }
 
 OpResult ApplyToggle(bool& value, const OpArgs& args)
@@ -419,27 +417,19 @@ void RegisterRenderOperators(OperatorRegistry& registry)
         op.desc = "Read current spatial controls, validated snapshot status and last emitted Scene View command counts.";
         op.exec = [](OpContext& context, const OpArgs&) -> OpResult {
             const auto& state = context.ctx.spatialDebugVisualization;
-            const auto targetData = [](const SpatialDebugTargetSettings& settings, const std::string& status,
-                bool traversal, std::size_t commands) {
-                auto result = OpData::MakeObject();
-                result.Set("enabled", settings.enabled);
-                result.Set("hierarchy", settings.hierarchy);
-                result.Set("proxy_bounds", settings.proxyBounds);
-                result.Set("candidate_pairs", settings.candidatePairs);
-                result.Set("min_depth", settings.minDepth);
-                result.Set("max_depth", settings.maxDepth);
-                result.Set("max_draw_commands", settings.maxDrawCommands);
-                result.Set("selected_only", settings.selectedOnly);
-                result.Set("depth_test", settings.depthTest);
-                result.Set("status", status);
-                result.Set("traversal_status_available", traversal);
-                result.Set("draw_commands", static_cast<int64_t>(commands));
-                return result;
-            };
+            const auto& settings = state.settings;
             auto result = OpData::MakeObject();
-            result.Set("target", state.target == SpatialDebugTarget::RENDER ? "render" : "physics");
-            result.Set("render", targetData(state.render, state.renderStatus, state.renderTraversalStatusAvailable, state.renderDrawCommands));
-            result.Set("physics", targetData(state.physics, state.physicsStatus, state.physicsTraversalStatusAvailable, state.physicsDrawCommands));
+            result.Set("enabled", settings.enabled);
+            result.Set("hierarchy", settings.hierarchy);
+            result.Set("proxy_bounds", settings.proxyBounds);
+            result.Set("candidate_pairs", settings.candidatePairs);
+            result.Set("min_depth", settings.minDepth);
+            result.Set("max_depth", settings.maxDepth);
+            result.Set("max_draw_commands", settings.maxDrawCommands);
+            result.Set("selected_only", settings.selectedOnly);
+            result.Set("depth_test", settings.depthTest);
+            result.Set("status", state.status);
+            result.Set("draw_commands", static_cast<int64_t>(state.drawCommands));
             result.Set("scene_generation", std::to_string(state.captureSceneGeneration));
             result.Set("runtime_active", state.captureRuntimeActive);
             return OpResult::Data(std::move(result));
@@ -451,13 +441,8 @@ void RegisterRenderOperators(OperatorRegistry& registry)
         op.id = "render.set_spatial_debug";
         op.label = "Spatial Debug Visualization";
         op.category = "Render";
-        op.desc = "Configure independent Render shadow-query BVH or Physics broadphase overlays in Scene View.";
+        op.desc = "Configure the Physics broadphase overlay in Scene View.";
         op.kind = OpKind::Action;
-        OpParam target;
-        target.name = "target";
-        target.type = OpParamType::String;
-        target.enumValues = {"render", "physics"};
-        op.params.push_back(target);
         for (const char* name : {"enabled", "hierarchy", "proxy_bounds", "candidate_pairs", "selected_only", "depth_test"}) {
             OpParam parameter;
             parameter.name = name;
@@ -477,13 +462,8 @@ void RegisterRenderOperators(OperatorRegistry& registry)
             op.params.push_back(std::move(parameter));
         }
         op.exec = [](OpContext& context, const OpArgs& args) -> OpResult {
-            const auto target = args.GetString("target");
-            if (target != "render" && target != "physics") {
-                return OpResult::Err("BAD_SPATIAL_TARGET", "target must be render or physics");
-            }
             auto& state = context.ctx.spatialDebugVisualization;
-            auto& destination = target == "render" ? state.render : state.physics;
-            auto settings = destination;
+            auto settings = state.settings;
             const std::pair<const char*, bool*> flags[] = {
                 {"enabled", &settings.enabled}, {"hierarchy", &settings.hierarchy},
                 {"proxy_bounds", &settings.proxyBounds}, {"candidate_pairs", &settings.candidatePairs},
@@ -505,40 +485,29 @@ void RegisterRenderOperators(OperatorRegistry& registry)
                 || settings.maxDrawCommands < 1 || settings.maxDrawCommands > 4096) {
                 return OpResult::Err("BAD_SPATIAL_RANGE", "Use ordered depth 0..64 and draw budget 1..4096");
             }
-            if (target == "render" && (settings.proxyBounds || settings.candidatePairs)) {
-                return OpResult::Err("UNSUPPORTED_SPATIAL_CONTENT", "Broadphase proxy bounds and pairs belong to Physics");
-            }
-            destination = settings;
-            state.target = target == "render" ? SpatialDebugTarget::RENDER : SpatialDebugTarget::PHYSICS;
-            ResetSpatialStatus(state, state.target, settings.AnyCapture());
+            state.settings = settings;
+            ResetSpatialStatus(state);
             OpResult result;
-            result.message = target + " spatial visualization " + (settings.AnyCapture() ? "ON" : "OFF");
+            result.message = std::string("Spatial visualization ") + (settings.AnyCapture() ? "ON" : "OFF");
             return result;
         };
         registry.Register(std::move(op));
     }
-    for (const auto target : {SpatialDebugTarget::RENDER, SpatialDebugTarget::PHYSICS}) {
-        const bool render = target == SpatialDebugTarget::RENDER;
-        auto op = MakeToggleBase(render ? "render.show_render_bvh" : "render.show_physics_broadphase",
-            render ? "Render Shadow-query BVH" : "Physics Broadphase Visualization",
+    {
+        auto op = MakeToggleBase("render.show_physics_broadphase", "Physics Broadphase Visualization",
             "Toggle Scene View spatial diagnostics. Configure contents and filters in Scene View > Overlays > Spatial Visualization.");
-        op.exec = [target](OpContext& context, const OpArgs& args) -> OpResult {
+        op.exec = [](OpContext& context, const OpArgs& args) -> OpResult {
             auto& state = context.ctx.spatialDebugVisualization;
-            auto& settings = target == SpatialDebugTarget::RENDER ? state.render : state.physics;
-            state.target = target;
-            if (target == SpatialDebugTarget::PHYSICS && !settings.hierarchy && !settings.proxyBounds && !settings.candidatePairs) {
-                settings.hierarchy = true;
-            }
-            if (target == SpatialDebugTarget::RENDER) {
+            auto& settings = state.settings;
+            if (!settings.hierarchy && !settings.proxyBounds && !settings.candidatePairs) {
                 settings.hierarchy = true;
             }
             auto result = ApplyToggle(settings.enabled, args);
-            ResetSpatialStatus(state, target, settings.AnyCapture());
+            ResetSpatialStatus(state);
             return result;
         };
-        op.checked = [target](const OpContext& context, const OpArgs&) {
-            const auto& state = context.ctx.spatialDebugVisualization;
-            return (target == SpatialDebugTarget::RENDER ? state.render : state.physics).enabled;
+        op.checked = [](const OpContext& context, const OpArgs&) {
+            return context.ctx.spatialDebugVisualization.settings.enabled;
         };
         registry.Register(std::move(op));
     }

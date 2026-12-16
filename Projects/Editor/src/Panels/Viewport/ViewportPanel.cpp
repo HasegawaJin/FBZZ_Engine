@@ -576,26 +576,18 @@ ImVec2 FitSizeToAspect(ImVec2 size, float aspect)
     return size;
 }
 
-/// @brief 一方の対象を編集しても、もう一方の対象のオーバーレイは無効にしない。
+/// @brief 物理ブロードフェーズの診断表示の設定欄。変更は Operator を通して反映する。
 void DrawSpatialDebugControls(EditorContext& ctx)
 {
     auto& state = ctx.spatialDebugVisualization;
-    int target = state.target == SpatialDebugTarget::RENDER ? 0 : 1;
-    ImGui::SetNextItemWidth(180.0f);
-    if (ImGui::Combo("Target##spatial_debug", &target, "Render\0Physics\0"))
-        state.target = target == 0 ? SpatialDebugTarget::RENDER : SpatialDebugTarget::PHYSICS;
-    const bool renderTarget = state.target == SpatialDebugTarget::RENDER;
-    ImGui::TextDisabled("Scene View only | Render: %s | Physics: %s",
-        state.render.AnyCapture() ? "ON" : "OFF", state.physics.AnyCapture() ? "ON" : "OFF");
-    auto settings = state.Selected();
+    ImGui::TextDisabled("Scene View only | Physics broadphase: %s", state.settings.AnyCapture() ? "ON" : "OFF");
+    auto settings = state.settings;
     bool changed = ImGui::Checkbox("ON##spatial_debug", &settings.enabled);
     ImGui::BeginDisabled(!settings.enabled);
     changed |= ImGui::Checkbox("BVH hierarchy##spatial_debug", &settings.hierarchy);
-    if (!renderTarget) {
-        changed |= ImGui::Checkbox("Broadphase proxy bounds##spatial_debug", &settings.proxyBounds);
-        changed |= ImGui::Checkbox("Observed candidate pairs##spatial_debug", &settings.candidatePairs);
-        ImGui::SetItemTooltip("Actual broadphase output before narrowphase filtering; candidate pairs are not contacts.");
-    }
+    changed |= ImGui::Checkbox("Broadphase proxy bounds##spatial_debug", &settings.proxyBounds);
+    changed |= ImGui::Checkbox("Observed candidate pairs##spatial_debug", &settings.candidatePairs);
+    ImGui::SetItemTooltip("Actual broadphase output before narrowphase filtering; candidate pairs are not contacts.");
     ImGui::BeginDisabled(!settings.hierarchy);
     ImGui::SetNextItemWidth(150.0f);
     changed |= ImGui::DragInt("Min depth##spatial_debug", &settings.minDepth, 1.0f, 0, 64);
@@ -606,13 +598,12 @@ void DrawSpatialDebugControls(EditorContext& ctx)
     ImGui::SetItemTooltip("Uses the current selected object's live identity. No selection draws no objects.");
     ImGui::SetNextItemWidth(150.0f);
     changed |= ImGui::DragInt("Max draw commands##spatial_debug", &settings.maxDrawCommands, 16.0f, 1, 4096);
-    ImGui::SetItemTooltip("Hard per-target frame budget. A box or pair line consumes one command.");
+    ImGui::SetItemTooltip("Hard frame budget. A box or pair line consumes one command.");
     changed |= ImGui::Checkbox("Depth test##spatial_debug", &settings.depthTest);
     ImGui::EndDisabled();
     if (changed) {
         settings.Clamp();
         OpArgs args;
-        args.Set("target", std::string(renderTarget ? "render" : "physics"));
         args.Set("enabled", settings.enabled);
         args.Set("hierarchy", settings.hierarchy);
         args.Set("proxy_bounds", settings.proxyBounds);
@@ -624,41 +615,17 @@ void DrawSpatialDebugControls(EditorContext& ctx)
         args.Set("depth_test", settings.depthTest);
         (void)InvokeOperator(ctx, "render.set_spatial_debug", args);
     }
-    if (renderTarget) {
-        ImGui::TextWrapped("Render mesh BVH: shadow query / light-volume union.");
-        ImGui::TextWrapped("Linear mode has no current BVH. Set FBZZ_MESH_SPATIAL_MODE=bvh or validate before launch to inspect it.");
-    } else {
-        ImGui::TextWrapped("Physics broadphase BVH and proxies; independent of collider shapes and mesh triangle BVHs.");
-    }
-    const auto& current = state.Selected();
-    const auto& status = renderTarget ? state.renderStatus : state.physicsStatus;
+    ImGui::TextWrapped("Physics broadphase BVH and proxies; independent of collider shapes and mesh triangle BVHs.");
+    const auto& current = state.settings;
     ImGui::TextWrapped("Status: %s", !current.enabled ? "OFF" : !current.AnyCapture()
-        ? "No display contents selected" : status.c_str());
-    if (renderTarget) {
-        ImGui::TextColored({0.25f, 0.65f, 1.0f, 1.0f}, "Static partition");
-        ImGui::SameLine();
-        ImGui::TextColored({1.0f, 0.65f, 0.2f, 1.0f}, "Dynamic partition");
-    } else {
-        ImGui::TextColored({0.25f, 0.65f, 1.0f, 1.0f}, "Static proxy");
-        ImGui::SameLine();
-        ImGui::TextColored({1.0f, 0.65f, 0.2f, 1.0f}, "Dynamic proxy");
-    }
-    const bool traversal = renderTarget ? state.renderTraversalStatusAvailable : state.physicsTraversalStatusAvailable;
-    if (current.AnyCapture() && traversal) {
-        ImGui::TextColored({0.25f, 1.0f, 0.4f, 1.0f}, "Visited");
-        ImGui::SameLine();
-        ImGui::TextColored({1.0f, 0.3f, 0.3f, 1.0f}, "Rejected");
-        ImGui::SameLine();
-        ImGui::TextColored({1.0f, 0.9f, 0.2f, 1.0f}, "Candidate");
-        ImGui::TextDisabled("Unobserved: partition color, no recorded query visit");
-        ImGui::TextDisabled("Query status overrides partition color; union across shadow lights.");
-    } else {
-        ImGui::TextDisabled("Traversal status unavailable; no inferred visited/rejected colors.");
-    }
-    if (!renderTarget && current.CapturesHierarchy()) {
+        ? "No display contents selected" : state.status.c_str());
+    ImGui::TextColored({0.25f, 0.65f, 1.0f, 1.0f}, "Static proxy");
+    ImGui::SameLine();
+    ImGui::TextColored({1.0f, 0.65f, 0.2f, 1.0f}, "Dynamic proxy");
+    if (current.CapturesHierarchy()) {
         ImGui::TextColored({0.55f, 0.55f, 0.65f, 1.0f}, "Gray: hierarchy bounds (no query traversal recorded)");
     }
-    if (!renderTarget && current.CapturesCandidatePairs()) {
+    if (current.CapturesCandidatePairs()) {
         ImGui::TextColored({1.0f, 0.9f, 0.2f, 1.0f}, "Yellow lines: observed candidate pairs");
     }
 }

@@ -124,7 +124,6 @@ inline constexpr EditorMenuAction NAVIGATION_SCENE_OVERLAYS[] = {
     {"render.show_navmesh", "NavMesh"}, {"render.show_nav_sensors", "AI Sensors"},
 };
 inline constexpr EditorMenuAction RENDERING_SCENE_OVERLAYS[] = {
-    {"render.show_render_bvh", "Shadow-query BVH"},
     {"render.show_light_range", "Light Range"}, {"render.show_decal_bounds", "Decal Bounds"},
     {"render.show_terrain_bounds", "Terrain Bounds"}, {"render.show_lod_bounds", "LOD Bounds"},
 };

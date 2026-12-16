@@ -167,7 +167,7 @@ Sequence の履歴はドキュメント固有なので `sequence.undo/redo` を�
 `colliders: false` で非表示にする。`terrainCollision` や `navMesh` なども同時に指定でき、
 省略した項目は現在値を保つ。対応する項目は `editor_op_list` の `search: "viewport.overlays"` で確認できる。
 描画結果は `viewport_capture` の `view: "scene"` で確認できる。
-NavMesh の描画モードは `render.set_navmesh_draw_mode`、BVH や Broadphase は
+NavMesh の描画モードは `render.set_navmesh_draw_mode`、物理の Broadphase は
 `render.get_spatial_debug` と `render.set_spatial_debug` で扱う。
 
 ### Prefab とアセットの一括移動・改名

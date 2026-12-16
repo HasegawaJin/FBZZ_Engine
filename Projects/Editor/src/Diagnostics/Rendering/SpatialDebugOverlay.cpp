@@ -7,7 +7,6 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Physics/SpatialDebugSnapshot.hpp>
 #include <Engine/Scene/Systems/Physics/PhysicsSystem.hpp>
-#include <Graphics/RHI/Diagnostics/RenderBvhDebug.hpp>
 #include <Physics/Collision/BroadPhase/BroadPhaseDebugSnapshot.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <algorithm>
@@ -35,11 +34,11 @@ bool Bounds(const math::Vector3& low, const math::Vector3& high,
     return math::IsFinite(center) && math::IsFinite(halfExtents);
 }
 
-/// @note この上限つきの出力先は、1 つの対象の有効なコンテンツすべてで共有する。
+/// @note この上限つきの出力先は、有効な表示内容すべてで共有する。
 struct CommandSink {
     std::vector<scene::ScriptDebugDrawCommand>& commands; ///< 描画コマンドの追加先。所有しない。
-    const SpatialDebugTargetSettings& settings; ///< 対象の表示設定。所有しない。
-    std::size_t start = commands.size(); ///< この対象が追加を始めた時点の commands の件数。対象ごとの上限と出力数の計算に使う。
+    const SpatialDebugSettings& settings; ///< 表示設定。所有しない。
+    std::size_t start = commands.size(); ///< 追加を始めた時点の commands の件数。上限と出力数の計算に使う。
     std::size_t invalidBounds = 0; ///< 範囲が不正で描かなかった数。
     bool budgetLimited = false; ///< 上限に達してコマンドを省いたか。
 
@@ -94,108 +93,10 @@ struct CommandSink {
     }
 };
 
-const char* Availability(renderer::RenderBvhDebugAvailability value)
-{
-    using A = renderer::RenderBvhDebugAvailability;
-    switch (value) {
-    case A::LINEAR_MODE:
-        return "BVH unavailable: linear production mode. Set FBZZ_MESH_SPATIAL_MODE=bvh/auto/validate before launch";
-    case A::NO_CURRENT_TREE:
-        return "No current production BVH";
-    case A::NO_SHADOW_VOLUMES:
-        return "No shadow query / light volumes in this view";
-    case A::NUMERIC_FALLBACK:
-        return "Numeric fallback: production BVH observation unavailable";
-    case A::VALIDATION_FAILED:
-        return "Production BVH validation failed";
-    case A::WAITING:
-        return "Waiting for enabled shadow light / completed shadow query";
-    case A::READY:
-        return "Ready";
-    }
-    return "Unknown snapshot availability";
-}
 } // namespace
 
-SpatialDebugOverlayResult BuildRenderBvhDebugCommands(const renderer::RenderBvhDebugSnapshot& snapshot,
-    const SpatialDebugTargetSettings& settings, const SpatialDebugOverlayContext& context,
-    std::vector<scene::ScriptDebugDrawCommand>& commands)
-{
-    SpatialDebugOverlayResult result;
-    if (!settings.CapturesHierarchy()) {
-        result.status = "OFF";
-        return result;
-    }
-    if (!context.shadowQueriesEnabled) {
-        result.status = "No production shadow query: shadows disabled in Scene View";
-        return result;
-    }
-    if (!context.sceneGeneration || snapshot.sceneGeneration != context.sceneGeneration
-        || !context.outputId || snapshot.viewOutputId != context.outputId
-        || snapshot.viewOutputGeneration != context.outputGeneration) {
-        result.status = "Waiting: scene/view snapshot identity mismatch";
-        return result;
-    }
-    if (snapshot.availability != renderer::RenderBvhDebugAvailability::READY) {
-        result.status = Availability(snapshot.availability);
-        return result;
-    }
-    if (!snapshot.snapshotSerial || snapshot.contextFrameStamp > context.currentResourceFrameStamp
-        || context.currentResourceFrameStamp - snapshot.contextFrameStamp > 2) {
-        result.status = "Waiting: stale shadow-query snapshot";
-        return result;
-    }
-    if (settings.selectedOnly && !snapshot.selectedFound) {
-        result.status = snapshot.selectedLookupTruncated ? "Selected lookup budget reached"
-                                                         : "Selected object has no current Render BVH leaf";
-        return result;
-    }
-    result.snapshotAccepted = true;
-    result.traversalStatusAvailable = true;
-    result.status = "Shadow query / light-volume union | volumes " + std::to_string(snapshot.shadowVolumeCount)
-        + " | visited " + std::to_string(snapshot.visitedNodes) + " | candidates " + std::to_string(snapshot.candidates);
-    CommandSink sink{commands, settings};
-    std::size_t staticNodes = 0, dynamicNodes = 0;
-    for (const auto& node : snapshot.nodes) {
-        if (sink.budgetLimited) {
-            break;
-        }
-        if (node.depth < static_cast<uint32_t>(std::max(0, settings.minDepth))
-            || node.depth > static_cast<uint32_t>(std::max(0, settings.maxDepth))
-            || (settings.selectedOnly && !node.selectedPath)) {
-            continue;
-        }
-        const bool isStatic = node.partition == renderer::RenderBvhDebugPartition::STATIC;
-        isStatic ? ++staticNodes : ++dynamicNodes;
-        math::Vector4 color = isStatic ? STATIC_COLOR : DYNAMIC_COLOR;
-        switch (node.state) {
-        case renderer::RenderBvhDebugState::VISITED:
-            color = {0.25f, 1.0f, 0.4f, 1.0f};
-            break;
-        case renderer::RenderBvhDebugState::REJECTED:
-            color = {1.0f, 0.3f, 0.3f, 1.0f};
-            break;
-        case renderer::RenderBvhDebugState::CANDIDATE:
-            color = CANDIDATE_COLOR;
-            break;
-        case renderer::RenderBvhDebugState::UNOBSERVED:
-            break;
-        }
-        sink.Box(node.low, node.high, color);
-    }
-    result.status += " | examined partitions static " + std::to_string(staticNodes) + " dynamic " + std::to_string(dynamicNodes);
-    if (snapshot.selectedLookupTruncated) {
-        result.status += " | Selected lookup budget reached";
-    }
-    if (snapshot.truncated) {
-        result.status += " | SNAPSHOT TRUNCATED";
-    }
-    sink.Finish(result);
-    return result;
-}
-
 SpatialDebugOverlayResult BuildPhysicsSpatialDebugCommands(const scene::PhysicsSpatialDebugSnapshot& snapshot,
-    const SpatialDebugTargetSettings& settings, const SpatialDebugOverlayContext& context,
+    const SpatialDebugSettings& settings, const SpatialDebugOverlayContext& context,
     std::vector<scene::ScriptDebugDrawCommand>& commands)
 {
     SpatialDebugOverlayResult result;
@@ -204,7 +105,7 @@ SpatialDebugOverlayResult BuildPhysicsSpatialDebugCommands(const scene::PhysicsS
         return result;
     }
     if (!context.sceneGeneration || snapshot.sceneGeneration != context.sceneGeneration
-        || !context.expectedPhysicsRevision || snapshot.revision != context.expectedPhysicsRevision || !snapshot.physics) {
+        || !context.expectedRevision || snapshot.revision != context.expectedRevision || !snapshot.physics) {
         result.status = "Waiting: scene/request Physics snapshot identity mismatch";
         return result;
     }
@@ -271,12 +172,10 @@ SpatialDebugOverlayResult BuildPhysicsSpatialDebugCommands(const scene::PhysicsS
 
 void ResetSpatialDebugCapture()
 {
-    renderer::RenderBvhDebug::Invalidate();
     scene::PhysicsSystem::InvalidateSpatialDebugSnapshot();
 }
 
-void UpdateSpatialDebugRequests(EditorContext& ctx, scene::Scene* activeScene, bool runtimeActive,
-    uint32_t outputId, uint32_t outputGeneration)
+void UpdateSpatialDebugRequests(EditorContext& ctx, scene::Scene* activeScene, bool runtimeActive)
 {
     auto& state = ctx.spatialDebugVisualization;
     const uint64_t generation = activeScene ? activeScene->GetRenderSceneGeneration() : 0;
@@ -284,103 +183,60 @@ void UpdateSpatialDebugRequests(EditorContext& ctx, scene::Scene* activeScene, b
         ResetSpatialDebugCapture();
         state.captureSceneGeneration = generation;
         state.captureRuntimeActive = runtimeActive;
-        state.renderTraversalStatusAvailable = false;
-        state.physicsTraversalStatusAvailable = false;
-        state.renderDrawCommands = 0;
-        state.physicsDrawCommands = 0;
+        state.drawCommands = 0;
     }
-    state.render.Clamp();
-    state.physics.Clamp();
-    scene::EntityID selected;
+    auto& settings = state.settings;
+    settings.Clamp();
+    scene::PhysicsSpatialDebugRequest request;
+    request.sceneGeneration = generation;
     if (activeScene && !ctx.selectedEntities.empty() && activeScene->GetGameObject(ctx.selectedEntities.front())) {
-        selected = ctx.selectedEntities.front();
+        request.selectedEntity = ctx.selectedEntities.front();
     }
-    renderer::RenderBvhDebugRequest render;
-    render.enabled = generation && outputId && state.render.CapturesHierarchy();
-    render.sceneGeneration = generation;
-    render.viewOutputId = outputId;
-    render.viewOutputGeneration = outputGeneration;
-    render.minDepth = static_cast<uint32_t>(state.render.minDepth);
-    render.maxDepth = static_cast<uint32_t>(state.render.maxDepth);
-    render.maxNodes = static_cast<uint32_t>(state.render.maxDrawCommands);
-    render.selectedOnly = state.render.selectedOnly;
-    render.sourceIndex = selected.index;
-    render.sourceGeneration = selected.generation;
-    renderer::RenderBvhDebug::SetRequest(render);
-    scene::PhysicsSpatialDebugRequest physics;
-    physics.sceneGeneration = generation;
-    physics.selectedEntity = selected;
-    physics.physics.enabled = generation && runtimeActive && state.physics.AnyCapture();
-    physics.physics.hierarchy = state.physics.hierarchy;
-    physics.physics.bounds = state.physics.proxyBounds;
-    physics.physics.candidatePairs = state.physics.candidatePairs;
-    physics.physics.selectedOnly = state.physics.selectedOnly;
-    physics.physics.minDepth = static_cast<uint32_t>(state.physics.minDepth);
-    physics.physics.maxDepth = static_cast<uint32_t>(state.physics.maxDepth);
-    const auto budget = static_cast<std::size_t>(state.physics.maxDrawCommands);
-    physics.physics.maxNodes = budget;
-    physics.physics.maxProxies = budget;
-    physics.physics.maxPairs = budget;
-    state.physicsRequestRevision = scene::PhysicsSystem::SetSpatialDebugRequest(physics);
-    if (!render.enabled) {
-        state.renderStatus = state.render.enabled ? "No display contents selected or Scene View unavailable" : "OFF";
-        state.renderDrawCommands = 0;
-        state.renderTraversalStatusAvailable = false;
-    }
-    if (!physics.physics.enabled) {
-        state.physicsStatus = !state.physics.enabled ? "OFF" : !runtimeActive ? "Play to update Physics broadphase" : "No display contents selected";
-        state.physicsDrawCommands = 0;
-        state.physicsTraversalStatusAvailable = false;
+    auto& physics = request.physics;
+    physics.enabled = generation && runtimeActive && settings.AnyCapture();
+    physics.hierarchy = settings.hierarchy;
+    physics.bounds = settings.proxyBounds;
+    physics.candidatePairs = settings.candidatePairs;
+    physics.selectedOnly = settings.selectedOnly;
+    physics.minDepth = static_cast<uint32_t>(settings.minDepth);
+    physics.maxDepth = static_cast<uint32_t>(settings.maxDepth);
+    const auto budget = static_cast<std::size_t>(settings.maxDrawCommands);
+    physics.maxNodes = budget;
+    physics.maxProxies = budget;
+    physics.maxPairs = budget;
+    state.requestRevision = scene::PhysicsSystem::SetSpatialDebugRequest(request);
+    if (!physics.enabled) {
+        if (!settings.enabled) {
+            state.status = "OFF";
+        } else {
+            state.status = runtimeActive ? "No display contents selected" : "Play to update Physics broadphase";
+        }
+        state.drawCommands = 0;
     }
 }
 
 void BuildSpatialDebugOverlay(EditorContext& ctx, const scene::Scene& activeScene,
-    uint32_t outputId, uint32_t outputGeneration, uint64_t currentResourceFrameStamp,
-    std::vector<scene::ScriptDebugDrawCommand>& commands, bool shadowQueriesEnabled)
+    std::vector<scene::ScriptDebugDrawCommand>& commands)
 {
     commands.clear();
     auto& state = ctx.spatialDebugVisualization;
-    state.renderTraversalStatusAvailable = false;
-    state.physicsTraversalStatusAvailable = false;
-    state.renderDrawCommands = 0;
-    state.physicsDrawCommands = 0;
-    SpatialDebugOverlayContext context;
-    context.sceneGeneration = activeScene.GetRenderSceneGeneration();
-    context.currentResourceFrameStamp = currentResourceFrameStamp;
-    context.expectedPhysicsRevision = state.physicsRequestRevision;
-    context.outputId = outputId;
-    context.outputGeneration = outputGeneration;
-    context.shadowQueriesEnabled = shadowQueriesEnabled;
+    state.drawCommands = 0;
+    const SpatialDebugOverlayContext context{activeScene.GetRenderSceneGeneration(), state.requestRevision};
     if (state.captureSceneGeneration != context.sceneGeneration) {
-        state.renderStatus = "Waiting: scene changed";
-        state.physicsStatus = "Waiting: scene changed";
+        state.status = "Waiting: scene changed";
         return;
     }
-    if (state.render.CapturesHierarchy()) {
-        if (!shadowQueriesEnabled) {
-            state.renderStatus = "No production shadow query: shadows disabled in Scene View";
-        } else {
-            const auto snapshot = renderer::RenderBvhDebug::GetSnapshot();
-            if (snapshot) {
-                const auto result = BuildRenderBvhDebugCommands(*snapshot, state.render, context, commands);
-                state.renderStatus = result.status;
-                state.renderTraversalStatusAvailable = result.traversalStatusAvailable;
-                state.renderDrawCommands = result.drawCommands;
-            } else {
-                state.renderStatus = "Waiting for enabled shadow light / completed shadow query";
-            }
-        }
+    if (!state.settings.AnyCapture() || !state.captureRuntimeActive) {
+        return;
     }
-    if (state.physics.AnyCapture() && state.captureRuntimeActive) {
-        const auto snapshot = scene::PhysicsSystem::GetSpatialDebugSnapshot(context.sceneGeneration);
-        if (snapshot) {
-            const auto result = BuildPhysicsSpatialDebugCommands(*snapshot, state.physics, context, commands);
-            state.physicsStatus = result.status;
-            state.physicsDrawCommands = result.drawCommands;
-        } else {
-            state.physicsStatus = "Waiting for a completed Physics step";
-        }
+    const auto snapshot = scene::PhysicsSystem::GetSpatialDebugSnapshot(context.sceneGeneration);
+    if (!snapshot) {
+        state.status = "Waiting for a completed Physics step";
+        return;
     }
+    const auto result = BuildPhysicsSpatialDebugCommands(*snapshot, state.settings, context, commands);
+    state.status = result.status;
+    state.drawCommands = result.drawCommands;
 }
 
 } // namespace fbzz::editor
