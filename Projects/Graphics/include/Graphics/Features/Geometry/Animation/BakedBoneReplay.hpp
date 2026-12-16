@@ -47,8 +47,8 @@ struct BoneReplayGpuAsset {
     FBZZ_GRAPHICS_API ~BoneReplayGpuAsset();
     ResourceHandle<StructuredBufferTag> samples, nodes, bindings;  ///< サンプル・ノード・対応付けの構造化バッファ。
     uint32_t sampleCount = 0, nodeCount = 0, boneCount = 0;  ///< サンプル数・ノード数・骨数。
-    uint64_t owner = 0, residentBytes = 0;  ///< 所有者の識別子と、GPU 上の常駐バイト数。
-    ResourceEpoch epoch; ///< アップロード時の ResourceManager の世代。
+    uint64_t residentBytes = 0;  ///< GPU 上の常駐バイト数。
+    ResourceEpoch epoch; ///< アップロード先の ResourceManager と、アップロード時の世代。
     math::Matrix4 rootInverse = math::Matrix4::Identity();  ///< ルートの逆行列。
 };
 

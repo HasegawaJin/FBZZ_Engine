@@ -580,18 +580,8 @@ void WriteSkinCpuCsvHeader(std::ostream& out)
       ",signatureScratchStorageAllocationCalls,signatureScratchStorageAllocationBytes"
       ",signatureScratchPoolPointerAllocationCalls,signatureScratchPoolPointerAllocationBytes"
       ",signatureScratchRetainedPayloadBytes,signatureScratchRetainedStorageBytes,signatureScratchRetainedPointerPayloadBytes,signatureScratchSlotsAtPassEnd"
-      ",demandScopeActive,sceneObjectCount,sceneAnimatorComponentCount,sceneSkinnedRendererComponentCount"
-      ",activeManagedScriptEntries,activeReflectionProbes,activeReflectionSceneProbes,activeLightProbeVolumes,activeLightProbeBakeConsumers,activeInstancedComponents"
-      ",demandObservedRenderers,provisionalColorExcludedRenderers,conservativeNonColorRequiredRenderers,provisionalNoKnownConsumerRenderers"
-      ",legacyEnteredRenderers,renderersWithOutputRequests,nativePublishedRenderers";
-    for(const char* name:skinning_demand_detail::REASON_NAMES) {
-    out<<",demandReason_"<<name;
-    }
-    out<<",demandClassifierVersion";
-    for(const char* name:skinning_demand_detail::INPUT_NAMES) {
-    out<<",inputRenderers_"<<name;
-    }
-    out<<",sourceObservedSlots,sourceBasePathSlots,sourceMorphPathSlots,sourceDiffersFromBaseSlots"
+      ",renderersWithOutputRequests,nativePublishedRenderers"
+      ",sourceObservedSlots,sourceBasePathSlots,sourceMorphPathSlots,sourceDiffersFromBaseSlots"
       ",sourceLookupNonNullBasePathSlots,sourceLookupNonNullMorphPathSlots,sourceLookupNullSlots,sourceNativeVersionZeroSlots,boneBakeQueuedReplayRows\n";
 }
 
@@ -616,18 +606,8 @@ void WriteSkinCpuCsvRow(std::ostream& out, const AnimationSkinningCpuRow& entry)
         <<','<<entry.signatureScratchStorageAllocationCalls<<','<<entry.signatureScratchStorageAllocationBytes
         <<','<<entry.signatureScratchPoolPointerAllocationCalls<<','<<entry.signatureScratchPoolPointerAllocationBytes
         <<','<<entry.signatureScratchRetainedPayloadBytes<<','<<entry.signatureScratchRetainedStorageBytes<<','<<entry.signatureScratchRetainedPointerPayloadBytes<<','<<entry.signatureScratchSlotsAtPassEnd
-        <<','<<entry.demandScopeActive<<','<<entry.sceneObjectCount<<','<<entry.sceneAnimatorComponentCount<<','<<entry.sceneSkinnedRendererComponentCount
-        <<','<<entry.activeManagedScriptEntries<<','<<entry.activeReflectionProbes<<','<<entry.activeReflectionSceneProbes<<','<<entry.activeLightProbeVolumes<<','<<entry.activeLightProbeBakeConsumers<<','<<entry.activeInstancedComponents
-        <<','<<entry.demandObservedRenderers<<','<<entry.provisionalColorExcludedRenderers<<','<<entry.conservativeNonColorRequiredRenderers<<','<<entry.provisionalNoKnownConsumerRenderers
-        <<','<<entry.legacyEnteredRenderers<<','<<entry.renderersWithOutputRequests<<','<<entry.nativePublishedRenderers;
-    for(uint64_t count:entry.outputDemandReasonRenderers) {
-        out<<','<<count;
-    }
-    out<<','<<entry.demandClassifierVersion;
-    for(uint64_t count:entry.inputObservedRenderers) {
-        out<<','<<count;
-    }
-    out<<','<<entry.sourceObservedSlots<<','<<entry.sourceBasePathSlots<<','<<entry.sourceMorphPathSlots<<','<<entry.sourceDiffersFromBaseSlots
+        <<','<<entry.renderersWithOutputRequests<<','<<entry.nativePublishedRenderers
+        <<','<<entry.sourceObservedSlots<<','<<entry.sourceBasePathSlots<<','<<entry.sourceMorphPathSlots<<','<<entry.sourceDiffersFromBaseSlots
         <<','<<entry.sourceLookupNonNullBasePathSlots<<','<<entry.sourceLookupNonNullMorphPathSlots<<','<<entry.sourceLookupNullSlots
         <<','<<entry.sourceNativeVersionZeroSlots<<','<<entry.boneBakeQueuedReplayRows<<'\n';
 }

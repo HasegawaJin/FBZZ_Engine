@@ -5,7 +5,6 @@
 #pragma once
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/Geometry/Surfaces/FiberRenderPass.hpp>
-#include <Graphics/Features/Geometry/Animation/ComputedSkinningOutput.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 #include "../RenderScenePassHelpers.hpp"

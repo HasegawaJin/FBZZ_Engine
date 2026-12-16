@@ -16,7 +16,6 @@
 #include <Graphics/Frame/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Culling/GpuHiZ.hpp>
-#include <Graphics/Features/Geometry/Animation/ComputedSkinningOutput.hpp>
 #include <Graphics/Features/Geometry/Surfaces/FiberRenderPass.hpp>
 #include <Graphics/Features/Pipeline/Geometry/MeshletDrawHelpers.hpp>
 #include <Graphics/Frame/Visibility/InstanceBatch.hpp>
@@ -28,8 +27,8 @@
 #include <Graphics/Features/Geometry/CullStatsRollback.hpp>
 #include <Graphics/Features/Geometry/DeferredDepthCopyPass.hpp>
 #include <Graphics/Features/Geometry/DeferredForwardOpaquePass.hpp>
-#include <Graphics/Features/Geometry/DeferredOpaqueDepthPass.hpp>
 #include <Graphics/Features/Geometry/DeferredLightingPass.hpp>
+#include <Graphics/Features/Geometry/DeferredOpaqueDepthPass.hpp>
 #include <Graphics/Features/Geometry/ForwardTransparentPass.hpp>
 #include <Graphics/Features/Geometry/GBufferPass.hpp>
 #include <Graphics/Features/Geometry/Lighting/ShadowConstants.hpp>
@@ -76,11 +75,11 @@ void DeclareTransparentReads(PassBuilder& builder, const ForwardTransparentPlan&
 void DeclareLightingReads(PassBuilder& builder, const DeferredLightingPlan& plan)
 {
     // GBuffer・影・ライトクッキーを読み、HDR を読み書きすることを宣言する。
+    builder.Read(resname::GBUFFER).ReadWrite(resname::HDR);
     if (plan.screenSpace.forwardOpaqueFirst) {
         // 先に描いた Forward の不透明物の画素を飛ばすため、その深度を読む。
         builder.Read(resname::OPAQUE_DEPTH);
     }
-    builder.Read(resname::GBUFFER).ReadWrite(resname::HDR);
     DeclareLightAtlasReads(builder);
     if (plan.water.waterMediumPlanned) {
         DeclareWaterMediumRead(builder);
@@ -151,6 +150,7 @@ void DeferredDepthCopyPass::Run(PassResources&, const Inputs& in, RenderPassOutp
     // 深度の複写を実行する。
     ExecuteDeferredDepthCopyPass(in.core, in.common);
 }
+
 void DeferredOpaqueDepthPass::Setup(PassBuilder& builder) const
 {
     // HDR の深度の面だけを読み、読み取り用の深度へ書くことを宣言する。
@@ -176,7 +176,6 @@ void DeferredOpaqueDepthPass::Run(PassResources& resources, const Inputs& in, Re
     copy.textures[srv::DEPTH] = gpu.RenderTargets().GetDepthTexture(resources.Target(resname::HDR));
     commands.Submit(copy, gpu);
 }
-
 
 void DeferredForwardOpaquePass::Setup(PassBuilder& builder, const Plan& plan) const
 {
@@ -273,8 +272,8 @@ void ReflectionSourceLightingPass::Run(PassResources&, const Inputs& in, RenderP
 
 FBZZ_DEFINE_PASS_WITH(GBufferPass, FBZZ_GRAPHICS_API);
 FBZZ_DEFINE_PASS_WITH(DepthNormalPrepassPass, FBZZ_GRAPHICS_API);
-FBZZ_DEFINE_PASS_WITH(DeferredOpaqueDepthPass, FBZZ_GRAPHICS_API);
 FBZZ_DEFINE_PASS_WITH(DeferredDepthCopyPass, FBZZ_GRAPHICS_API);
+FBZZ_DEFINE_PASS_WITH(DeferredOpaqueDepthPass, FBZZ_GRAPHICS_API);
 FBZZ_DEFINE_PASS_WITH(DeferredForwardOpaquePass, FBZZ_GRAPHICS_API);
 FBZZ_DEFINE_PASS_WITH(ForwardTransparentPass, FBZZ_GRAPHICS_API);
 FBZZ_DEFINE_PASS_WITH(DeferredForwardTransparentPass, FBZZ_GRAPHICS_API);

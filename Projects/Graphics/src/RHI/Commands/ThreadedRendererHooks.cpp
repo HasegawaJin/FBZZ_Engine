@@ -5,7 +5,6 @@
 #include "ThreadedRendererHooks.hpp"
 #include "../Materials/MaterialTransferPayload.hpp"
 #include "../Resources/Buffers/BufferStateReadScope.hpp"
-#include "../Geometry/PreparedSkinningBackend.hpp"
 #include "GpuCullDrawQueue.hpp"
 #include "NativeCommandExecution.hpp"
 #include "QueuedComputeComposite.hpp"
@@ -13,7 +12,7 @@
 #include "RenderFacadeRegistry.hpp"
 #include "ThreadedRenderer.hpp"
 #include <Graphics/RHI/Diagnostics/RenderCpuTrace.hpp>
-#include <Graphics/RHI/Geometry/SkinningPolicy.hpp>
+#include <Graphics/RHI/Geometry/SkinningReadAhead.hpp>
 #include <Graphics/RHI/RendererFactory.hpp>
 #include <algorithm>
 #include <array>
@@ -175,23 +174,6 @@ buffer_state_detail::BufferStatePreservingTransferScope::~BufferStatePreservingT
     s_bufferStatePreservingTransfer = m_previous;
 }
 
-// スキニングの準備を、窓口 (facade) 経由で行う。描画スレッド構成なら担当の ThreadedRenderer に任せ、そうでなければ描画器へ直接頼む。
-std::unique_ptr<prepared_skinning_detail::NativeWork> prepared_skinning_detail::PrepareViaFacade(
-    IRenderer& facade, ResourceManager& resources, ResourceHandle<ShaderTag> shader,
-    std::span<const CapturedSkinningRequest> requests, std::span<const math::Matrix4> matrices)
-{
-    auto* owner = RenderFacadeRegistry::Find(facade);
-    return owner ? owner->PrepareSkinning(resources, shader, requests, matrices)
-                 : PrepareExactNative(facade, resources, shader, requests, matrices);
-}
-
-// スキニングの事前準備が使えるかを、窓口の構成に合わせて確かめる。
-bool prepared_skinning_detail::SupportsViaFacade(const IRenderer& facade) noexcept
-{
-    auto* owner = RenderFacadeRegistry::Find(facade);
-    return owner ? owner->SupportsPreparedSkinning() : HasRegisteredBackend(facade);
-}
-
 // 範囲の間だけ「CPU 影コピーを伴う転送」という目印を立てる。
 CpuShadowTransferScope::CpuShadowTransferScope(IRenderer& renderer) noexcept
     : m_previous(std::exchange(s_cpuShadowTransfer, &renderer)) {}
@@ -227,7 +209,7 @@ bool TrySubmitPendingResourceUpdates(IRenderer& renderer)
 }
 
 // スキニング結果の先読み (後で CPU が読む結果を先に GPU から取り出す) の提出を、待たずに試みる。提出できたら true。
-bool TryStartOwnedSkinningReadAhead(IRenderer& renderer)
+bool TryStartSkinningReadAhead(IRenderer& renderer)
 {
     if (s_resourceSubmitActive) {
         return false;

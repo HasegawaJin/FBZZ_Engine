@@ -33,7 +33,7 @@ FBZZ Engine のドキュメントの入口を以下にまとめる。
 | Forward / Deferred | Graphics 内のパイプライン構成として分離。材質ごとの経路と共通処理は [graphics-library.md](design/graphics-library.md)、導入背景は [pipeline-boundary.md](design/pipeline-boundary.md) |
 | SDK | `SDK/0.10.0/` に Core / Graphics と managed starter のヘッダー・ライブラリ・DLL を配布。`lib/Development/FBZZGraphics.lib` はインポートライブラリで、実行時には `bin/Development/FBZZGraphics.dll` も必要。SDK 0.9.1 は GreenWare 用の旧版 |
 | 物理 | BroadPhase の BVH を保持し、変更した葉と祖先を refit。総当たりの候補集合と比較し、静止・移動・再構築の費用を別々に計測した。 [差分更新](design/broadphase-incremental.md) · [計測](benchmarks/2026-10-22-broadphase-incremental/report.md) |
-| 描画の選択経路 | 多数灯の重要度サンプリング、GPU 間接描画／Mesh Shader、影候補の BVH を条件付きで選択・比較できる。DXR／Path Tracing は DeveloperMode の実験。 [多数灯](design/many-light-sampling.md) · [GPU 駆動](design/gpu-driven-geometry.md) · [空間索引](design/spatial-water-optimization.md) · [RT 実験](design/rt-experiment.md) |
+| 描画の選択経路 | 多数灯の重要度サンプリング、GPU 間接描画／Mesh Shader を条件付きで選択・比較できる。DXR／Path Tracing は DeveloperMode の実験。 [多数灯](design/many-light-sampling.md) · [GPU 駆動](design/gpu-driven-geometry.md) · [RT 実験](design/rt-experiment.md) |
 | C# とシーン | Play 用 Scene・managed 世代を分離し、型付き SDK と共通 schema を使用。コンポーネントの一括処理・寿命管理は既存の階層と組み合わせる。 [Play と設定](design/csharp-settings-transactions.md) · [一括処理](design/ecs-bulk-processing.md) |
 | 描画検証の記録 | 2026-09-21 の Graphics 分割で関連 369 テストと DX12 単独描画を検証。FiberLifecycle は当時の基準画像更新後、93 手順合格・10 枚の画素差が 0。 [分割の検証](design/graphics-library.md) · [Fiber](design/fiber-rendering.md) |
 
@@ -107,7 +107,7 @@ FBZZ Engine のドキュメントの入口を以下にまとめる。
 | [render-thread.md](design/render-thread.md) | フレーム入力の確定、描画スレッドの所有、同期と読み戻し |
 | [gpu-driven-geometry.md](design/gpu-driven-geometry.md) | CPU、間接描画、Mesh Shader の適用範囲と比較 |
 | [many-light-sampling.md](design/many-light-sampling.md) | Froxel の候補と画素側のサンプリング、画質・性能の比較 |
-| [spatial-water-optimization.md](design/spatial-water-optimization.md) | 影候補 BVH、差分更新の比較、波紋と Upload Arena |
+| [dx12-upload-arena.md](design/dx12-upload-arena.md) | DX12 の Upload Arena の容量・ページ追加・診断 |
 | [gpu-instancing.md](design/gpu-instancing.md) | 同じメッシュの自動インスタンシング |
 | [view-culling.md](design/view-culling.md) | ビューごとのカリング結果の共有 |
 | [shader-reload-lifetime.md](design/shader-reload-lifetime.md) | シェーダー再読み込みと描画キャッシュの寿命 |

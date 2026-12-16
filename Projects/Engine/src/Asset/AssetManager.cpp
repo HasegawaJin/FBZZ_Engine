@@ -9,7 +9,6 @@
 #include <Engine/Asset/PlayAssetLoadScope.hpp>
 #include <Engine/Asset/Streaming/CellAssetStreaming.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Core/Util/ExternalCallbackBoundary.hpp>
 #include "Model/BundledModel.hpp"
 #include "Streaming/ModelStreamChannel.hpp"
 #include <Engine/Asset/Animation/Clips/AnimationClip.hpp>
@@ -1020,7 +1019,6 @@ AssetHandle<T> AssetManager::LoadFromStore(const std::string& relativePath)
         // 非同期ロードが予約中のスロット。同期 API の契約 (戻った時点で読めている) を守るため、
         // ここで読んで埋め、実行中の非同期結果は棄却させる。計測と警告は AssetStreamer 側。
         if (store.IsPending(it->second) && store.importer) {
-            (void)core::NotifyBeforeExternalCallback();
             if (std::unique_ptr<T> filled = store.importer->Import(importPathOf(), S_res())) {
                 store.Replace(it->second, std::move(filled));
                 NotifyStreamerSyncFilled(AssetStreamTypeName<T>(), key);
@@ -1036,7 +1034,6 @@ AssetHandle<T> AssetManager::LoadFromStore(const std::string& relativePath)
     std::unique_ptr<T> asset;
     bool createdTexture = false;
     if (store.importer) {
-        (void)core::NotifyBeforeExternalCallback();
         const auto path = importPathOf();
         if constexpr (std::is_same_v<T, TextureAsset>) {
             // 元画像と緑反転版は別の GPU リソース。今回使った実体だけが既存かどうかを調べる。
@@ -1213,7 +1210,6 @@ int AssetManager::ReloadFromStore(const std::string& absPath)
             continue;
         }
 
-        (void)core::NotifyBeforeExternalCallback();
         std::unique_ptr<T> fresh = store.importer->Import(resolved, Mgr().resources);
         if (!fresh) {
             // 書き込み途中のファイルを掴んだ可能性がある。動いている中身を捨てない。

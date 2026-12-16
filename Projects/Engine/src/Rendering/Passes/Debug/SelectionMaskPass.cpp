@@ -14,7 +14,6 @@
 #include "../RenderViewExtensions.hpp"
 #include <Graphics/Features/Geometry/Surfaces/FiberRenderPass.hpp>
 #include <Graphics/Features/Geometry/Instancing/InstanceRenderPasses.hpp>
-#include "../Geometry/SceneGeometryPasses.hpp"
 #include <Graphics/Features/Geometry/RenderSceneDraw.hpp>
 #include <Graphics/Features/Geometry/Surfaces/TerrainRenderPass.hpp>
 #include <Graphics/Features/Geometry/Surfaces/WaterRenderPass.hpp>

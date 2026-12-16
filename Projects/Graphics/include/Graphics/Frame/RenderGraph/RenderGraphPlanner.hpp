@@ -47,9 +47,6 @@ public:
     /// @note 組み立てで 1 回だけ能力と設定から決めて渡す。false なら、ASYNC_COMPUTE を望んだパスもすべて描画キューで走り、計画は望まなかったときと同じになる。
     void SetAsyncComputeQueue(bool available) { m_asyncComputeQueue = available; }
 
-    /// @brief 描画キュー以外のキューを使える設定か。
-    [[nodiscard]] bool GetAsyncComputeQueue() const { return m_asyncComputeQueue; }
-
     /// @brief Plan 失敗時にどのリソース依存が壊れているかを報告するフックを設定する。
     /// @param[in] fn 診断文字列を受け取る関数。空なら報告しない。
     void SetDebugLogHook(DebugLogFn fn) { m_debugLog = std::move(fn); }

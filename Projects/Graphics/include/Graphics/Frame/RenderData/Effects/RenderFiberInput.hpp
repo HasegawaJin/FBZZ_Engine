@@ -15,7 +15,6 @@
 #include <Graphics/RHI/Shaders/ShaderDescriptor.hpp>
 #include <vector>
 namespace fbzz::renderer {
-class PreparedSkinningTicket;
 enum class FiberRenderMode { SHELL, FIN, HYBRID, BLADE };
 /// @brief 繊維の b5。風・時刻・層数・LOD と局所 FlowField の範囲。
 /// @note LAYOUT: Assets/Shaders/Fiber/FiberCommon.hlsli の FiberFrameConstants と一致させる。
@@ -55,27 +54,6 @@ struct FiberContactCB {
     /// @note 現在・前フレームで32件の描画予算から省いた履歴数。GPUでは予約領域。
     uint32_t m_padding[2]{}; ///< 描画予算から省いた現在・前フレームの接触履歴数。GPU 側は予約領域として扱う。
 };
-
-/// @brief シェーダーが走査する接触の枠数を詰め直す。
-/// @param[in] time 今フレームの評価時刻 [s]。FiberFrameCB::m_time と同じ値を渡す。
-/// @note 今フレームは «発生済み (age >= 0) かつ回復しきっていない (age < recovery)» 最後の枠 + 1。途中の無効枠はシェーダー側で飛ばす。
-/// @note 前フレームは速度履歴ごとに評価時刻が 1〜2 フレーム前へずれるため、時刻では絞らず半径を持つ最後の枠 + 1。
-inline void UpdateFiberContactCounts(FiberContactCB& data, float time)
-{
-    data.m_count = 0;
-    data.m_previousCount = 0;
-    for (uint32_t i = 0; i < 32; ++i) {
-        const float age = time - data.m_times[i].x;
-        const float recovery = data.m_times[i].z < 0.05f ? 0.05f : data.m_times[i].z;
-        if (data.m_centers[i].w > 0.0f && age >= 0.0f && age < recovery) {
-            data.m_count = i + 1;
-        }
-        if (data.m_centers[i + 32].w > 0.0f) {
-            data.m_previousCount = i + 1;
-        }
-    }
-}
-
 
 inline constexpr float TERRAIN_SPARSE_BLADE_DENSITY_SCALE = 0.125f;
 
@@ -197,8 +175,6 @@ struct RenderFiberInput {
     ResourceHandle<BufferTag> vertices; ///< 元の表面頂点を読む非所有ハンドル。
     ResourceHandle<BufferTag> indices; ///< 元の表面インデックスを読む非所有ハンドル。
     ResourceHandle<BufferTag> skinnedVertices; ///< スキニングに使う頂点ストリームの非所有ハンドル。
-    std::shared_ptr<PreparedSkinningTicket> preparedSkinning; ///< 公開済みの変形入力と GPU 出力の寿命を保つ共有チケット。
-    uint32_t preparedSkinningWrite = UINT32_MAX; ///< チケット内の変形出力の添字。UINT32_MAX は未割り当て。
     uint32_t indexCount = 0; ///< indices から読むインデックス数。
     ResourceHandle<ConstantBufferTag> skin; ///< 現在のボーン行列を読む定数バッファ。
     ResourceHandle<ConstantBufferTag> previousSkin; ///< 前フレームのボーン行列を読む定数バッファ。

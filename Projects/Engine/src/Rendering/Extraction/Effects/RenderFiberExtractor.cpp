@@ -13,6 +13,7 @@
 #include <Engine/Rendering/Extraction/Terrain/RenderTerrainExtractor.hpp>
 #include <Graphics/Frame/RenderData/EffectRenderInputs.hpp>
 #include "../../Passes/Debug/SelectionPasses.hpp"
+#include "../RenderObjectBounds.hpp"
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -102,8 +103,6 @@ void FillFiberSurfaceTransform(const FiberOwnerState& ownerState, const FiberSur
     input.layer = static_cast<uint32_t>(owner.layer);
     input.selected = ownerState.selected;
     input.skinned = mesh->isSkinned;
-    input.preparedSkinning = surface.preparedSkinning;
-    input.preparedSkinningWrite = surface.preparedSkinningWrite;
     input.cast = fiber.m_castShadows && surface.cast;
     input.validPreviousSkin = surface.validPreviousSkin;
     input.object.world = owner.transform.GetWorldMatrix();

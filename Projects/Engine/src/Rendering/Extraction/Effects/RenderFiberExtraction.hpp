@@ -13,13 +13,13 @@
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/Material/FiberMaterialSettings.hpp>
 #include <Graphics/RHI/Resources/Buffers/DynamicBufferPool.hpp>
+#include <Graphics/Frame/Visibility/RenderVisibility.hpp>
 #include <Engine/Asset/VFX/Fields/FlowField.hpp>
 #include <Engine/Scene/Fields/FlowFieldFrame.hpp>
 #include "FiberSurfaceSources.hpp"
 #include "FiberContacts.hpp"
 #include "FiberPlacementResources.hpp"
 #include "FiberAppearanceResources.hpp"
-#include "../../Passes/Geometry/SceneGeometryPasses.hpp"
 #include <array>
 #include <limits>
 #include <map>
@@ -27,6 +27,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include <Physics/Collision/Filtering/Layer.hpp>
 
 namespace fbzz::scene {
 class Scene;
@@ -95,8 +96,6 @@ struct FiberSurface {
     float dither=0;
     bool densityFromAlpha=false; ///< 地形の層指定時だけ true。葉の密度を頂点色 A で間引く
     renderer::ResourceHandle<renderer::BufferTag> skinnedVertices; ///< コンピュートスキニング済みの頂点 (静的メッシュと同じ並び)。有効なら Shell は VS でスキニングし直さない。
-    std::shared_ptr<renderer::PreparedSkinningTicket> preparedSkinning;
-    uint32_t preparedSkinningWrite = UINT32_MAX;
     bool hasSkinBounds=false; ///< スキンの今の姿勢のワールド球 (毛丈込み)。得られないときは false で、カリングせずに描く。
     renderer::WorldBounds skinBounds{};
     bool terrain = false;

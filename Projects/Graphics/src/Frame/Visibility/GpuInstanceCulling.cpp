@@ -370,7 +370,7 @@ bool GpuInstanceCulling::SubmitDeformed(IRenderContext& commands, const IRendere
     // 変形メッシュは境界球を別バッファで渡し、頂点番号が有効かも確認する。
     if (!info.SupportsIndirectDraw() || instances.empty() || instances.size() > MAX_QUEUED_INSTANCES
         || instances.size() != bounds.size() || !IsIndexedCullDraw(call)
-        || call.preparedSkinning || !call.indexBuffer.IsValid()) {
+        || !call.indexBuffer.IsValid()) {
         return false;
     }
     // 各インスタンスの行列・境界球・頂点番号が正常か確認する。
@@ -405,7 +405,7 @@ bool GpuInstanceCulling::SubmitStatic(IRenderContext& commands, const IRendererI
         spheres.push_back(instance.bounds);
     }
 
-    if (!info.SupportsIndirectDraw() || !IsIndexedCullDraw(call) || call.preparedSkinning || !call.indexBuffer.IsValid()) {
+    if (!info.SupportsIndirectDraw() || !IsIndexedCullDraw(call) || !call.indexBuffer.IsValid()) {
         return false;
     }
     for (size_t index = 0; index < transforms.size(); ++index) {

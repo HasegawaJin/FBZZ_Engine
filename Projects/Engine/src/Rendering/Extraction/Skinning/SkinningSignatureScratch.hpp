@@ -3,17 +3,10 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-13
 #pragma once
+#include <Engine/Api.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
-
-#if defined(_WIN32) && defined(FBZZEngine_EXPORTS)
-#define FBZZ_SKINNING_SIGNATURE_SCRATCH_API __declspec(dllexport)
-#elif defined(_WIN32)
-#define FBZZ_SKINNING_SIGNATURE_SCRATCH_API __declspec(dllimport)
-#else
-#define FBZZ_SKINNING_SIGNATURE_SCRATCH_API
-#endif
 
 namespace fbzz::scene {
 struct AnimationSkinningCpuRow;
@@ -28,8 +21,8 @@ struct ScratchMetrics {
 /// @note 借用元スレッドで取得の逆順に返却すること。取得の定義を共通化し本体とテストで同じスレッドローカル状態を使う。
 class SignatureScratchLease {
 public:
-    FBZZ_SKINNING_SIGNATURE_SCRATCH_API explicit SignatureScratchLease(AnimationSkinningCpuRow* trace=nullptr);
-    FBZZ_SKINNING_SIGNATURE_SCRATCH_API ~SignatureScratchLease();
+    FBZZ_ENGINE_API explicit SignatureScratchLease(AnimationSkinningCpuRow* trace=nullptr);
+    FBZZ_ENGINE_API ~SignatureScratchLease();
     std::vector<uint32_t>& Words() noexcept {return *m_words;}
     SignatureScratchLease(const SignatureScratchLease&)=delete;
     SignatureScratchLease& operator=(const SignatureScratchLease&)=delete;
@@ -40,8 +33,7 @@ private:
 };
 
 /// @brief 現在のスレッドで保持する容量を返す。アロケーターの管理情報とコンポーネント所有の配列を除く。
-FBZZ_SKINNING_SIGNATURE_SCRATCH_API ScratchMetrics CurrentSignatureScratchMetrics();
+FBZZ_ENGINE_API ScratchMetrics CurrentSignatureScratchMetrics();
 
 } // namespace skinning_signature_detail
 } // namespace fbzz::scene
-#undef FBZZ_SKINNING_SIGNATURE_SCRATCH_API

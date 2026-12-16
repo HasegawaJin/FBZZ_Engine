@@ -329,7 +329,7 @@ bool IsDirectionalShadowBakeMesh(const RenderObject& object, const RenderMeshIte
         && !object.skinned && !object.lodSelectionCameraIndependent && object.lodDither == 0.0f
         && object.leafWindBoundsPadding == 0.0f && item.visible && item.Geometry().indexCount > 0
         && item.Geometry().vertexBuffer.IsValid() && item.Geometry().indexBuffer.IsValid() && !item.Geometry().deformedVertexBuffer.IsValid()
-        && item.Geometry().vertexPositionOffset == 0 && !item.Geometry().preparedSkinning && item.material.valid
+        && item.Geometry().vertexPositionOffset == 0 && item.material.valid
         && item.material.shaderCapabilities.vertex == ShaderVertexContract::STANDARD_SURFACE
         && IsOpaqueBlend(item.material.capabilities.blend) && item.material.alphaCutoff == 0.0f;
 }

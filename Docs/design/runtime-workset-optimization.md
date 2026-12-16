@@ -79,7 +79,7 @@ native Script entry、object mask/selection要求、scope外または再入の�
 
 signatureが隣接して読むsource/outputのnative値は、actorごとに一回のCPU-frame drain後にまとめて解決する。戻り値はnative内容版・size・stride・UAV添字の値だけとし、GPU pointerやScene参照を保持しない。pump後はScene世代・Component lifetime・ResourceManager owner/reset/frame・現在のhandleを照合し、poseも現在の祖先から引き直す。handle変化時は従来照会へ戻り、資源更新/生成後まで読取結果をcacheしない。GetBufferMetadataのaccepted CPU版はnative成功版に代用しない。入力CopyData、出力確保、dispatch/最終書込receiptとfallbackは維持する。
 
-owned skinning の再利用候補があるビューでは、シャドウ範囲の計算前に既存の描画命令を CPU フレームにつき一度だけ先行提出できる。描画ワーカーが空いている場合だけ提出し、CPU 上のシャドウ準備と並行する。native ディスクリプタに触れる処理へ進む前に、先行提出した命令の完了だけを待つ。source/output の内容版と UAV の照会は従来の順序で行う。`FBZZ_SKINNING_WAIT_OPTIMIZATION=0` で先行提出を無効化して計測できる。
+スキニング結果の再利用候補があるビューでは、シャドウ範囲の計算前に既存の描画命令を CPU フレームにつき一度だけ先行提出できる。描画ワーカーが空いている場合だけ提出し、CPU 上のシャドウ準備と並行する。native ディスクリプタに触れる処理へ進む前に、先行提出した命令の完了だけを待つ。source/output の内容版と UAV の照会は従来の順序で行う。
 
 描画用のprivateなBufferStateReadScopeは、登録済みの同じThreadedRendererとproducerに限り、待機完了後の空queue・worker idle・submission/read境界版・owner/reset/frameを非待機で確認する。この証明が現在も成立する間だけ空のdrainを省き、native poolの世代と各getterの現在値は毎回読み直す。Source準備と出力検証は従来のGet位置・内容版読取順を保ち、actor冒頭の値を別のnative getterを跨いで再利用しない。既に借りたIBuffer pointerからの直接更新も後続の読取で観測する。追加queue、Sync、通常Get、再入、世代変更、未知facade、workerからの呼出しは従来経路へ戻す。最初に必要な待機やGPUの処理自体を省略するものではない。
 
@@ -90,8 +90,6 @@ SkinningのCPU候補は以前からSkinnedMeshRendererに限定されている�
 追加の成功record・native reader登録・native再読取・paletteコピーは保持しない。GPU書込receipt、source/outputのfresh native versionとpump後の再解決は元の経路を維持する。公開boneMatricesや保持済みIBufferの直接変更も、元と同じ入力値に対する比較と既存のdirty準備で扱う。既存の出力再利用条件を厳しくも緩くもせず、dirty GPU dispatchの追加削減やsnapshotの変更は行わない。RenderingのSkinningPreparedReuse/SkinningFullPreparationは各passに最大一つの直接比較による再利用・通常構築の有無markerであり、CPU時間やactor件数ではない。traceのsourceObservedSlotsは構築経路のslot観測だけを数え、直接比較で構築を省いたslotは含まない。
 
 ## Animator のローカル姿勢作業領域
-
-画面外の GPU dispatch を実際に省く経路は既定無効で、`FBZZ_GPU_SKINNING_DEMAND=1` の明示指定時だけ有効にする。需要・元入力所有・外部 callback 前の完了・不変 snapshot の契約は [GPU Skinning の需要と所有 publication](gpu-skinning-demand.md) に従う。
 
 通常 FK と Bone 適用が共有する作業領域は、骨名・track 名のコピーと対応添字、二つの traversal visited 配列を actor 間で再利用する。骨格と clip の名前列は借用ごとに値で照合し、完全一致優先、同名なら元の先頭、完全一致なしなら正規化名の先頭という既存の探索順を保つ。アセットや前 actor の pointer は保持しないため、同名 clip のキー更新は現在の入力から読み取る。
 
@@ -117,11 +115,11 @@ WorldQueryIndexTests は候補外の詳細形状判定が省かれること、�
 - [Script Transform の同期契約](script-transform-contract.md)
 
 
-## Skinning の同期を一回の owned 作業へまとめる
+## Skinning の同期を一回の作業へまとめる
 
-通常の Skinning は既存の owned 経路を選択し、ビュー内の要求・行列を所有値として捕捉してから、既存の `ExecuteResourceOperation` 一回で全 mesh group を処理する。`FBZZ_OWNED_SKINNING_BATCH=0` は従来の group ごとの同期と fallback、`=1` は owned 経路を明示的に選ぶ。未指定時は owned が既定だが、`FBZZ_GPU_SKINNING_DEMAND=1` を明示した場合は需要処理の control 経路を保ち、owned を明示した時だけ従来どおり owned を優先する。公開 API・クラス配置・export は変更しない。
+Skinning は、ビュー内の要求・行列を所有値として写してから、`ExecuteResourceOperation` 一回で全 mesh group を処理する。経路はこの一つだけで、比較用の切り替えは持たない。
 
-shader/asset の解決は producer に残し、worker には所有済み要求・行列と型付き handle だけを渡す。group の native dispatch 失敗時は同じ operation 内で単体 dispatch へ戻り、成功した native 出力版の receipt が得られた時だけ Engine が現在の Scene 世代・Component lifetime・pose・source・owner/reset/frame を再照合して公開する。pump/callback に備える入力コピーと再照合は省かない。worker 内の rows と出力 handle 配列は一つの owned 作業内で容量だけを再利用し、次の group では内容を消す。group 数を G とした時、producer/worker 間の完了同期は従来の O(G) から一回の operation へまとまる。GPU dispatch 数や必要な palette/source 検証は削減せず、入力捕捉のコピー費用も残る。速度改善量は同条件の Release 計測で検証する。
+shader/asset の解決は producer に残し、worker には所有済み要求・行列と型付き handle だけを渡す。group の native dispatch 失敗時は同じ operation 内で単体 dispatch へ戻り、成功した native 出力版の receipt が得られた時だけ Engine が現在の Scene 世代・Component lifetime・pose・source・owner/reset/frame を再照合して公開する。pump/callback に備える入力コピーと再照合は省かない。worker 内の rows と出力 handle 配列は一つの作業内で容量だけを再利用し、次の group では内容を消す。group 数を G とした時、producer/worker 間の完了同期は O(G) ではなく一回の operation で済む。GPU dispatch 数や必要な palette/source 検証は削減せず、入力捕捉のコピー費用も残る。速度改善量は同条件の Release 計測で検証する。
 
 
 ## ビュー間のメッシュ形状共有

@@ -210,10 +210,11 @@ TEST_F(BakedBoneReplayTest, InvalidOffsetsAndStaleOwnerPublishNoPalette)
     result = Replay(std::span(&row, 1));
     EXPECT_EQ(result.status, renderer::BoneReplayStatus::INVALID_ROW);
     row.alpha = 0;
-    ++m_gpu->owner;
+    const auto uploadedEpoch = m_gpu->epoch;
+    m_gpu->epoch = {uploadedEpoch.GetInstanceId() + 1, uploadedEpoch.GetGeneration()};
     result = Replay(std::span(&row, 1));
     EXPECT_EQ(result.status, renderer::BoneReplayStatus::INVALID_SOURCE);
     EXPECT_FALSE(result.palette.IsValid());
-    --m_gpu->owner;
+    m_gpu->epoch = uploadedEpoch;
 }
 }

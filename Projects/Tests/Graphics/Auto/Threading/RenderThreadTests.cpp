@@ -10,13 +10,12 @@
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/Features/Geometry/Animation/SkinningComputeResources.hpp>
 #include "../../Fixtures/EmptyOwnerFixture.hpp"
-#include <Graphics/RHI/Geometry/SkinningPolicy.hpp>
+#include <Graphics/RHI/Geometry/SkinningReadAhead.hpp>
 #include <Graphics/Features/Geometry/Animation/SkinningComputePass.hpp>
 #include <Graphics/Features/Geometry/Lighting/SkyCapture.hpp>
 #include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Graphics/Frame/Visibility/InstanceBatch.hpp>
-#include "../../../../Graphics/src/RHI/Geometry/OwnedSkinningBatch.hpp"
 #include <Graphics/RHI/Shaders/IShader.hpp>
 #include <cstdlib>
 #include <fstream>
@@ -31,7 +30,6 @@
 #include "../../../../Graphics/src/RHI/Resources/Buffers/BufferStateReadScope.hpp"
 #include "../../../../Graphics/src/RHI/Commands/QueuedComputeComposite.hpp"
 #include <Core/Profiler/Profiler.hpp>
-#include <Core/Util/ExternalCallbackBoundary.hpp>
 #include <atomic>
 #include <array>
 #include <memory>
@@ -174,48 +172,6 @@ TEST_F(RenderThreadTest, StopDrainsAcceptedFrameAndClosesSubmission)
     EXPECT_TRUE(m_thread->WaitUntilCompleted(1));
     EXPECT_FALSE(m_thread->Submit(2, std::make_unique<OwnedRenderFrame>(std::vector<int>{}, m_result)));
     m_thread->Stop();
-}
-
-struct ExternalPumpOrder {
-    std::binary_semaphore* resume = nullptr;
-    bool* resumed = nullptr;
-    uint32_t notifications = 0, pumps = 0;
-    bool ordered = true;
-};
-thread_local ExternalPumpOrder* s_externalPumpOrder = nullptr;
-
-void ObservePreparedPublicationPump()
-{
-    auto& state = *s_externalPumpOrder;
-    state.ordered &= state.notifications > state.pumps;
-    ++state.pumps;
-    if (!*state.resumed) {
-        *state.resumed = true;
-        state.resume->release();
-    }
-}
-
-/// @brief Publishes external boundary before wait pump even when handler fails.
-TEST_F(RenderThreadTest, PublishesExternalBoundaryBeforeWaitPumpEvenWhenHandlerFails)
-{
-    ASSERT_TRUE(m_thread->Submit(1, std::make_unique<OwnedRenderFrame>(std::vector<int>{7}, m_result)));
-    m_result->entered.acquire();
-    ExternalPumpOrder state{&m_result->resume, &m_resumed};
-    s_externalPumpOrder = &state;
-    m_thread->SetWaitPump(&ObservePreparedPublicationPump);
-    {
-        const core::ExternalCallbackScope observer([](void* context) {
-            ++static_cast<ExternalPumpOrder*>(context)->notifications;
-            return false;
-        }, &state);
-        EXPECT_TRUE(m_thread->WaitUntilCompleted(1));
-    }
-    m_thread->SetWaitPump(nullptr);
-    s_externalPumpOrder = nullptr;
-    EXPECT_GT(state.pumps, 0u);
-    EXPECT_TRUE(state.ordered);
-    EXPECT_EQ(state.notifications, state.pumps);
-    EXPECT_TRUE(m_result->destroyed.load());
 }
 
 struct GuiCapture {
@@ -893,7 +849,7 @@ TEST_F(ThreadedRhiTest, NativeComputeCompositeAlsoGatesDrawOnCurrentDispatch)
 }
 
 /// @note Probe resources validate the public synchronous operation boundary without exposing a production test getter.
-struct OwnedSkinningProbe {
+struct SkinningBatchProbe {
     std::function<void()> beforeOperation;
     float sourceValue = 0, paletteValue = 0;
     std::array<uint32_t, 4> constants{};
@@ -914,7 +870,7 @@ private:
 
 class OwnedProbeOutput final : public renderer::IBuffer {
 public:
-    OwnedProbeOutput(OwnedSkinningProbe& probe, size_t bytes, uint32_t stride, uint32_t descriptor)
+    OwnedProbeOutput(SkinningBatchProbe& probe, size_t bytes, uint32_t stride, uint32_t descriptor)
         : m_probe(probe), m_bytes(bytes), m_stride(stride), m_descriptor(descriptor) {}
     void Update(const void*, size_t) override {}
     size_t GetSize() const override { return m_bytes; }
@@ -929,7 +885,7 @@ public:
     void NotifyGpuWrite() override { ++m_version; }
 
 private:
-    OwnedSkinningProbe& m_probe;
+    SkinningBatchProbe& m_probe;
     size_t m_bytes;
     uint32_t m_stride, m_descriptor;
     uint64_t m_version = 5;
@@ -937,7 +893,7 @@ private:
 
 class OwnedProbeStructured final : public renderer::IStructuredBuffer {
 public:
-    OwnedProbeStructured(OwnedSkinningProbe& probe, const void* data, uint32_t count, uint32_t stride)
+    OwnedProbeStructured(SkinningBatchProbe& probe, const void* data, uint32_t count, uint32_t stride)
         : m_probe(probe), m_count(count), m_stride(stride)
     {
         if (data) {
@@ -961,13 +917,13 @@ public:
     size_t GetSize() const override { return static_cast<size_t>(m_count) * m_stride; }
 
 private:
-    OwnedSkinningProbe& m_probe;
+    SkinningBatchProbe& m_probe;
     uint32_t m_count, m_stride;
 };
 
 class OwnedProbeConstants final : public renderer::IConstantBuffer {
 public:
-    OwnedProbeConstants(OwnedSkinningProbe& probe, size_t bytes) : m_probe(probe), m_bytes(bytes) {}
+    OwnedProbeConstants(SkinningBatchProbe& probe, size_t bytes) : m_probe(probe), m_bytes(bytes) {}
     void Update(const void* data, size_t bytes) override
     {
         if (data && bytes == sizeof(m_probe.constants) && bytes <= m_bytes) {
@@ -977,13 +933,13 @@ public:
     size_t GetSize() const override { return m_bytes; }
 
 private:
-    OwnedSkinningProbe& m_probe;
+    SkinningBatchProbe& m_probe;
     size_t m_bytes;
 };
 
 class OwnedProbeRhi final : public TestRhi {
 public:
-    OwnedProbeRhi(RhiResult& result, OwnedSkinningProbe& probe) : TestRhi(result), m_probe(probe) {}
+    OwnedProbeRhi(RhiResult& result, SkinningBatchProbe& probe) : TestRhi(result), m_probe(probe) {}
     renderer::GraphicsCapabilities GetCapabilities() const override
     {
         m_capabilities.bindless = m_probe.bindless;
@@ -1049,54 +1005,21 @@ private:
     {
         return std::make_unique<OwnedProbeStructured>(m_probe, data, count, stride);
     }
-    OwnedSkinningProbe& m_probe;
+    SkinningBatchProbe& m_probe;
     mutable renderer::GraphicsCapabilities m_capabilities;
     std::vector<std::function<void()>> m_pending;
     bool m_executing = false;
     uint32_t m_descriptor = 7;
 };
 
-/// @note Restore the invoking process's comparison settings.
-class SkinningBatchEnvironment {
-public:
-    SkinningBatchEnvironment(const char* owned, const char* demand = "0", const char* readinessReuse = nullptr)
-        : m_overrideReadiness(readinessReuse != nullptr)
-    {
-        if (const char* value = std::getenv("FBZZ_OWNED_SKINNING_BATCH")) {
-            m_owned = value;
-        }
-        if (const char* value = std::getenv("FBZZ_GPU_SKINNING_DEMAND")) {
-            m_demand = value;
-        }
-        _putenv_s("FBZZ_OWNED_SKINNING_BATCH", owned ? owned : "");
-        _putenv_s("FBZZ_GPU_SKINNING_DEMAND", demand ? demand : "");
-        if (m_overrideReadiness) {
-            if (const char* value = std::getenv("FBZZ_DEFORMED_BATCH_READINESS_REUSE")) {
-                m_readiness = value;
-            }
-            _putenv_s("FBZZ_DEFORMED_BATCH_READINESS_REUSE", readinessReuse);
-        }
-    }
-    ~SkinningBatchEnvironment()
-    {
-        _putenv_s("FBZZ_OWNED_SKINNING_BATCH", m_owned ? m_owned->c_str() : "");
-        _putenv_s("FBZZ_GPU_SKINNING_DEMAND", m_demand ? m_demand->c_str() : "");
-        if (m_overrideReadiness)
-            _putenv_s("FBZZ_DEFORMED_BATCH_READINESS_REUSE", m_readiness ? m_readiness->c_str() : "");
-    }
-private:
-    std::optional<std::string> m_owned, m_demand, m_readiness;
-    bool m_overrideReadiness;
-};
-
-class OwnedSkinningOperationTest : public testkit::Fixture {
+class SkinningBatchOperationTest : public testkit::Fixture {
 protected:
     void SetUp() override
     {
         testkit::Fixture::SetUp();
         m_rhi = std::make_unique<OwnedProbeRhi>(m_result, m_probe);
         m_resources = std::make_unique<renderer::ResourceManager>(*m_rhi);
-        const auto shaderPath = m_temp.File("OwnedSkinning.hlsl");
+        const auto shaderPath = m_temp.File("SkinningBatch.hlsl");
         std::ofstream(shaderPath) << "float4 main() : SV_Target { return 0; }";
         auto& skinning = renderer_test::AcquireEmptyOwner<renderer::SkinningComputeResources>(*m_resources);
         skinning.skinningComputeCS = m_resources->Shaders().Load(shaderPath.generic_string());
@@ -1123,21 +1046,16 @@ protected:
     }
     testkit::TempDir m_temp;
     RhiResult m_result;
-    OwnedSkinningProbe m_probe;
+    SkinningBatchProbe m_probe;
     std::unique_ptr<OwnedProbeRhi> m_rhi;
     std::unique_ptr<renderer::ResourceManager> m_resources;
     renderer::Camera m_camera;
     renderer::RenderSettings m_settings;
-    bool OwnedRequested() const
-    {
-        return renderer::skinning_batch_detail::Enabled();
-    }
 };
 
 /// @brief 個別に描く影の頂点は通常の頂点入力で参照し、インスタンス用 SRV を同期取得しない。
-TEST_F(OwnedSkinningOperationTest, SmallDeformedShadowBatchDoesNotWaitForSrvLookup)
+TEST_F(SkinningBatchOperationTest, SmallDeformedShadowBatchDoesNotWaitForSrvLookup)
 {
-    const SkinningBatchEnvironment environment("1", "0", "1");
     m_probe.bindless = true;
     m_settings.geometry.gpuInstancing = true;
     auto& common = m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>();
@@ -1171,9 +1089,8 @@ TEST_F(OwnedSkinningOperationTest, SmallDeformedShadowBatchDoesNotWaitForSrvLook
 }
 
 /// @brief Deformed readiness reuses lookup without moving completion.
-TEST_F(OwnedSkinningOperationTest, DeformedReadinessReusesLookupWithoutMovingCompletion)
+TEST_F(SkinningBatchOperationTest, DeformedReadinessReusesLookupWithoutMovingCompletion)
 {
-    const SkinningBatchEnvironment environment("1", "0", "1");
     m_probe.bindless = true;
     m_settings.geometry.gpuInstancing = true;
     m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().objectCB = m_resources->Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
@@ -1184,7 +1101,7 @@ TEST_F(OwnedSkinningOperationTest, DeformedReadinessReusesLookupWithoutMovingCom
     renderer::ExecuteSkinningRequests(renderer::ViewCore{skinning}, skinningOutputs);
 
     RhiResult drawResult;
-    OwnedSkinningProbe drawProbe;
+    SkinningBatchProbe drawProbe;
     drawProbe.bindless = true;
     OwnedProbeRhi drawRhi(drawResult, drawProbe);
     renderer::RenderViewInputs context{{}, {drawRhi, *m_resources, m_camera, m_settings, {}, ~0u}};
@@ -1229,16 +1146,12 @@ TEST_F(OwnedSkinningOperationTest, DeformedReadinessReusesLookupWithoutMovingCom
     submit(first);
     EXPECT_EQ(m_probe.srvReads, 3u);
     receipt.resourceFrame = m_resources->Lifetime().FrameStamp();
-    const SkinningBatchEnvironment disabled("1", "0", "0");
-    submit(first);
-    EXPECT_EQ(m_probe.srvReads, 4u);
 }
 
-/// @brief Default owned batch completes distinct groups and legacy input in one operation.
+/// @brief Batch completes distinct groups and legacy input in one operation.
 /// @note Three distinct source groups and an unbatched legacy palette must all finish in one producer-to-worker operation.
-TEST_F(OwnedSkinningOperationTest, DefaultOwnedBatchCompletesDistinctGroupsAndLegacyInputInOneOperation)
+TEST_F(SkinningBatchOperationTest, BatchCompletesDistinctGroupsAndLegacyInputInOneOperation)
 {
-    const SkinningBatchEnvironment environment(nullptr);
     m_probe.bindless = true;
     renderer::RenderViewInputs context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u}};
     renderer::RenderPassOutputs outputs;
@@ -1255,7 +1168,6 @@ TEST_F(OwnedSkinningOperationTest, DefaultOwnedBatchCompletesDistinctGroupsAndLe
     EXPECT_EQ(m_probe.attempts, 4u);
     EXPECT_EQ(outputs.stats.skinningDispatchCount, 4u);
     EXPECT_EQ(outputs.stats.skinningVertexCount, 12u);
-    ASSERT_TRUE(outputs.skinningBatchReceipt.ownedPath);
     ASSERT_EQ(outputs.skinningBatchReceipt.writes.size(), 4u);
     for (size_t index = 0; index < context.skinningRequests.size(); ++index) {
         const auto& write = outputs.skinningBatchReceipt.writes[index];
@@ -1268,37 +1180,10 @@ TEST_F(OwnedSkinningOperationTest, DefaultOwnedBatchCompletesDistinctGroupsAndLe
     }
 }
 
-/// @brief Explicit control preserves multiple group failure fallbacks.
-/// @note Explicit control retains each synchronous group failure and individual fallback instead of silently selecting owned work.
-TEST_F(OwnedSkinningOperationTest, ExplicitControlPreservesMultipleGroupFailureFallbacks)
-{
-    const SkinningBatchEnvironment environment("0");
-    m_probe.bindless = true;
-    m_probe.rejectGroup = true;
-    renderer::RenderViewInputs context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u}};
-    renderer::RenderPassOutputs outputs;
-    context.skinningRequests = {Request(), Request(), Request()};
-    context.skinningMatrices = {math::Matrix4::Identity()};
-    m_probe.operations = 0;
-    renderer::ExecuteSkinningRequests(renderer::ViewCore{context}, outputs);
-    EXPECT_GE(m_probe.operations, 6u);
-    EXPECT_EQ(m_probe.attempts, 6u);
-    EXPECT_EQ(m_probe.begin, 1u);
-    EXPECT_EQ(m_probe.end, 1u);
-    EXPECT_FALSE(outputs.skinningBatchReceipt.ownedPath);
-    EXPECT_EQ(outputs.stats.skinningDispatchCount, 3u);
-    EXPECT_EQ(outputs.stats.skinningVertexCount, 9u);
-    for (const auto& request : context.skinningRequests) {
-        ASSERT_NE(m_resources->Get(request.outputVertices), nullptr);
-        EXPECT_EQ(m_resources->Get(request.outputVertices)->GetContentVersion(), 6u);
-    }
-}
-
-/// @brief Owned multiple group failure fallbacks remain inside one operation.
+/// @brief Multiple group failure fallbacks remain inside one operation.
 /// @note The failed group and all individual retries share the same synchronous worker operation.
-TEST_F(OwnedSkinningOperationTest, OwnedMultipleGroupFailureFallbacksRemainInsideOneOperation)
+TEST_F(SkinningBatchOperationTest, MultipleGroupFailureFallbacksRemainInsideOneOperation)
 {
-    const SkinningBatchEnvironment environment("1");
     m_probe.bindless = true;
     m_probe.rejectGroup = true;
     renderer::RenderViewInputs context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u}};
@@ -1321,11 +1206,10 @@ TEST_F(OwnedSkinningOperationTest, OwnedMultipleGroupFailureFallbacksRemainInsid
     }
 }
 
-/// @brief Owned boundary reset does not publish an old resource epoch.
+/// @brief Boundary reset does not publish an old resource epoch.
 /// @note Reset at the synchronous boundary invalidates the captured owner before native validation or dispatch.
-TEST_F(OwnedSkinningOperationTest, OwnedBoundaryResetDoesNotPublishAnOldResourceEpoch)
+TEST_F(SkinningBatchOperationTest, BoundaryResetDoesNotPublishAnOldResourceEpoch)
 {
-    const SkinningBatchEnvironment environment("1");
     renderer::RenderViewInputs context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u}};
     renderer::RenderPassOutputs outputs;
     context.skinningRequests = {Request()};
@@ -1339,39 +1223,12 @@ TEST_F(OwnedSkinningOperationTest, OwnedBoundaryResetDoesNotPublishAnOldResource
     EXPECT_EQ(m_probe.end, 0u);
     EXPECT_EQ(outputs.stats.skinningDispatchCount, 0u);
     EXPECT_EQ(outputs.stats.skinningVertexCount, 0u);
-    EXPECT_TRUE(outputs.skinningBatchReceipt.ownedPath);
     EXPECT_TRUE(outputs.skinningBatchReceipt.resourceEpoch == epoch);
     EXPECT_TRUE(outputs.skinningBatchReceipt.writes.empty());
 }
 
-/// @brief Explicit modes and GPU demand keep their original execution boundaries.
-/// @note A GPU-demand experiment retains its original control path; explicit owned selection still has precedence.
-TEST_F(OwnedSkinningOperationTest, ExplicitModesAndGpuDemandKeepTheirOriginalExecutionBoundaries)
-{
-    struct Mode {
-        const char* owned;
-        const char* demand;
-        bool expectedOwned;
-    };
-    for (const auto& mode : {Mode{"0", "0", false}, Mode{"1", "0", true}, Mode{nullptr, "1", false}, Mode{"1", "1", true}}) {
-        SCOPED_TRACE(mode.owned ? mode.owned : "unset");
-        SCOPED_TRACE(mode.demand);
-        const SkinningBatchEnvironment environment(mode.owned, mode.demand);
-        renderer::RenderViewInputs context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u}};
-        renderer::RenderPassOutputs outputs;
-        context.skinningRequests = {Request()};
-        context.skinningMatrices = {math::Matrix4::Identity()};
-        renderer::ExecuteSkinningRequests(renderer::ViewCore{context}, outputs);
-        EXPECT_EQ(outputs.skinningBatchReceipt.ownedPath, mode.expectedOwned);
-        EXPECT_EQ(outputs.stats.skinningDispatchCount, 1u);
-        EXPECT_EQ(outputs.stats.skinningVertexCount, 3u);
-        ASSERT_NE(m_resources->Get(context.skinningRequests[0].outputVertices), nullptr);
-        EXPECT_EQ(m_resources->Get(context.skinningRequests[0].outputVertices)->GetContentVersion(), 6u);
-    }
-}
-
 /// @brief Owns requests and matrices while queued source bytes reach native dispatch.
-TEST_F(OwnedSkinningOperationTest, OwnsRequestsAndMatricesWhileQueuedSourceBytesReachNativeDispatch)
+TEST_F(SkinningBatchOperationTest, OwnsRequestsAndMatricesWhileQueuedSourceBytesReachNativeDispatch)
 {
     renderer::RenderViewInputs context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u}};
     renderer::RenderPassOutputs outputs;
@@ -1384,7 +1241,7 @@ TEST_F(OwnedSkinningOperationTest, OwnsRequestsAndMatricesWhileQueuedSourceBytes
     m_resources->Update(request.sourceVertices, updated.data(), sizeof(updated));
     updated[0].position.x = -20;
     bool callback = false;
-    if (OwnedRequested()) m_probe.beforeOperation = [&] {
+    m_probe.beforeOperation = [&] {
         callback = true;
         context.skinningRequests.clear();
         context.skinningRequests.shrink_to_fit();
@@ -1392,24 +1249,22 @@ TEST_F(OwnedSkinningOperationTest, OwnsRequestsAndMatricesWhileQueuedSourceBytes
         context.skinningMatrices[0].m[0][0] = -40;
     };
     renderer::ExecuteSkinningRequests(renderer::ViewCore{context}, outputs);
-    EXPECT_EQ(callback, OwnedRequested());
+    EXPECT_TRUE(callback);
     EXPECT_FLOAT_EQ(m_probe.sourceValue, 9);
     EXPECT_FLOAT_EQ(m_probe.paletteValue, 3);
     EXPECT_EQ(m_probe.constants, (std::array<uint32_t, 4>{3, 0, 0, 0}));
     EXPECT_EQ(outputs.stats.skinningDispatchCount, 1u);
     EXPECT_EQ(outputs.stats.skinningVertexCount, 3u);
-    if (OwnedRequested()) {
-        ASSERT_EQ(outputs.skinningBatchReceipt.writes.size(), 1u);
-        EXPECT_EQ(outputs.skinningBatchReceipt.writes[0].output, request.outputVertices);
-        EXPECT_TRUE(outputs.skinningBatchReceipt.writes[0].recorded);
-        EXPECT_GT(outputs.skinningBatchReceipt.writes[0].resultingVersion, outputs.skinningBatchReceipt.writes[0].previousVersion);
-    } else EXPECT_FALSE(outputs.skinningBatchReceipt.ownedPath);
+    ASSERT_EQ(outputs.skinningBatchReceipt.writes.size(), 1u);
+    EXPECT_EQ(outputs.skinningBatchReceipt.writes[0].output, request.outputVertices);
+    EXPECT_TRUE(outputs.skinningBatchReceipt.writes[0].recorded);
+    EXPECT_GT(outputs.skinningBatchReceipt.writes[0].resultingVersion, outputs.skinningBatchReceipt.writes[0].previousVersion);
     EXPECT_EQ(m_probe.begin, 1u);
     EXPECT_EQ(m_probe.end, 1u);
 }
 
 /// @brief Rejected dispatch closes batch without publishing an old native version.
-TEST_F(OwnedSkinningOperationTest, RejectedDispatchClosesBatchWithoutPublishingAnOldNativeVersion)
+TEST_F(SkinningBatchOperationTest, RejectedDispatchClosesBatchWithoutPublishingAnOldNativeVersion)
 {
     renderer::RenderViewInputs context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u}};
     renderer::RenderPassOutputs outputs;
@@ -1422,16 +1277,14 @@ TEST_F(OwnedSkinningOperationTest, RejectedDispatchClosesBatchWithoutPublishingA
     EXPECT_EQ(m_probe.end, 1u);
     EXPECT_EQ(outputs.stats.skinningDispatchCount, 0u);
     EXPECT_EQ(outputs.stats.skinningVertexCount, 0u);
-    if (OwnedRequested()) {
-        ASSERT_EQ(outputs.skinningBatchReceipt.writes.size(), 1u);
-        EXPECT_EQ(outputs.skinningBatchReceipt.writes[0].previousVersion, 5u);
-        EXPECT_FALSE(outputs.skinningBatchReceipt.writes[0].recorded);
-    } else EXPECT_FALSE(outputs.skinningBatchReceipt.ownedPath);
+    ASSERT_EQ(outputs.skinningBatchReceipt.writes.size(), 1u);
+    EXPECT_EQ(outputs.skinningBatchReceipt.writes[0].previousVersion, 5u);
+    EXPECT_FALSE(outputs.skinningBatchReceipt.writes[0].recorded);
     EXPECT_EQ(m_resources->Get(context.skinningRequests[0].outputVertices)->GetContentVersion(), 5u);
 }
 
 /// @brief Rejected mesh group uses worker fallback and confirms each independent output.
-TEST_F(OwnedSkinningOperationTest, RejectedMeshGroupUsesWorkerFallbackAndConfirmsEachIndependentOutput)
+TEST_F(SkinningBatchOperationTest, RejectedMeshGroupUsesWorkerFallbackAndConfirmsEachIndependentOutput)
 {
     m_probe.bindless = true;
     m_probe.rejectGroup = true;
@@ -1448,14 +1301,12 @@ TEST_F(OwnedSkinningOperationTest, RejectedMeshGroupUsesWorkerFallbackAndConfirm
     EXPECT_EQ(m_probe.end, 1u);
     EXPECT_EQ(outputs.stats.skinningDispatchCount, 2u);
     EXPECT_EQ(outputs.stats.skinningVertexCount, 6u);
-    if (OwnedRequested()) {
-        ASSERT_EQ(outputs.skinningBatchReceipt.writes.size(), 2u);
-        for (const auto& write : outputs.skinningBatchReceipt.writes) {
-            EXPECT_TRUE(write.recorded);
-            EXPECT_GT(write.resultingVersion, write.previousVersion);
-        }
-        EXPECT_NE(outputs.skinningBatchReceipt.writes[0].output, outputs.skinningBatchReceipt.writes[1].output);
-    } else EXPECT_FALSE(outputs.skinningBatchReceipt.ownedPath);
+    ASSERT_EQ(outputs.skinningBatchReceipt.writes.size(), 2u);
+    for (const auto& write : outputs.skinningBatchReceipt.writes) {
+        EXPECT_TRUE(write.recorded);
+        EXPECT_GT(write.resultingVersion, write.previousVersion);
+    }
+    EXPECT_NE(outputs.skinningBatchReceipt.writes[0].output, outputs.skinningBatchReceipt.writes[1].output);
 }
 
 void ExpectCapturedCircle(const std::vector<renderer::DebugDrawVertex>& vertices,
@@ -2398,7 +2249,7 @@ TEST_F(ThreadedRhiTest, SkinningReadAheadSynchronizesAtFirstNativeBufferRead)
     m_resources->Update(buffer, &early, sizeof(early));
     bool submitted = false;
     for (uint32_t attempt = 0; attempt < 65536 && !submitted; ++attempt) {
-        submitted = renderer::TryStartOwnedSkinningReadAhead(*m_bundle.renderer);
+        submitted = renderer::TryStartSkinningReadAhead(*m_bundle.renderer);
         if (!submitted) {
             std::this_thread::yield();
         }
@@ -2439,7 +2290,7 @@ TEST_F(ThreadedRhiTest, SkinningReuseReadsStableVerticesDuringConstantTransfer)
     bool submitted = false;
     constexpr uint32_t MAX_SUBMIT_ATTEMPTS = 65536;
     for (uint32_t attempt = 0; attempt < MAX_SUBMIT_ATTEMPTS && !submitted; ++attempt) {
-        submitted = renderer::TryStartOwnedSkinningReadAhead(*m_bundle.renderer);
+        submitted = renderer::TryStartSkinningReadAhead(*m_bundle.renderer);
         if (!submitted) {
             std::this_thread::yield();
         }

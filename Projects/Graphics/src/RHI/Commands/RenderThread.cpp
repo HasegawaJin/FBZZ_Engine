@@ -4,7 +4,6 @@
 /// @date    2026-10-10
 #include <Graphics/RHI/Commands/RenderThread.hpp>
 #include <Graphics/RHI/Diagnostics/RenderCpuTrace.hpp>
-#include <Core/Util/ExternalCallbackBoundary.hpp>
 #include <Core/Profiler/FrameTimeline.hpp>
 #include <cassert>
 #include <chrono>
@@ -66,7 +65,6 @@ void RenderThread::Wait(std::unique_lock<std::mutex>& lock, util::FunctionRef<bo
         {
             const cpu_trace::PumpScope tracePump;
             const profiler::frame_timeline::Scope timelinePump(profiler::frame_timeline::Event::WAIT_PUMP);
-            (void)core::NotifyBeforeExternalCallback();
             m_waitPump();
         }
         lock.lock();

@@ -2,7 +2,6 @@
 /// @brief   スキニング要求と出力バッファの構築、およびコンポーネントへの公開状態の確定。
 /// @author  Hasegawa Jin
 /// @date    2026-12-06
-/// @note SkinningRequestPreparation.cpp (旧 SceneSkinningComputePass.cpp) から、要求の構築と公開を分けた。振る舞いは変えていない。
 #include "SkinningPreparationInternal.hpp"
 #include <Engine/Scene/Scene.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
@@ -38,7 +37,7 @@ struct SkinningCB {
 };
 }
 
-/// @note 公開済みの GPU スキニング状態と、準備済みチケットの参照を捨てる。古い姿勢を現在の変形として使わせないために使う。
+/// @note 公開済みの GPU スキニング状態を捨てる。古い姿勢を現在の変形として使わせないために使う。
 void InvalidatePublication(SkinnedMeshRenderer& smr)
 {
     smr.gpuSkinnedThisFrame = false;
@@ -46,9 +45,6 @@ void InvalidatePublication(SkinnedMeshRenderer& smr)
     smr.gpuSkinningVertexCount = 0;
     smr.gpuSkinningDispatchCount = 0;
     smr.gpuSkinningContent.clear();
-    smr.preparedSkinning.reset();
-    smr.preparedSkinningRows.clear();
-    smr.preparedSkinningFrame = (std::numeric_limits<uint64_t>::max)();
 }
 
 namespace {
@@ -70,9 +66,7 @@ struct SlotRequest {
     const renderer::Mesh* mesh = nullptr; ///< 対象のメッシュ。
     renderer::ResourceHandle<renderer::BufferTag> source;                       ///< 元の頂点バッファ。
     renderer::ResourceHandle<renderer::StructuredBufferTag> sourceVertices;      ///< スキニング入力の StructuredBuffer。
-    uint64_t capturedSourceVersion = 0; ///< 入力頂点バッファの内容の版 (需要経路の捕捉用)。
     uint32_t vertexCount = 0;          ///< 頂点数。
-    uint64_t outputVersion = 0;        ///< 出力バッファの要求前の内容の版。
 };
 
 /// @brief 1 つの submesh の処理結果。
@@ -114,8 +108,8 @@ bool PrepareBonePalette(SkinningPassState& pass, RendererStep& step, RequestBuil
     return true;
 }
 
-/// @brief 所有バッチの公開確認用に、ボーンベイクの受理時点の状態を記録する。
-void RecordOwnedBakeWitness(const AnimatorComponent& anim, PendingPublication& publication)
+/// @brief 公開確認用に、ボーンベイクの受理時点の状態を記録する。
+void RecordBakeWitness(const AnimatorComponent& anim, PendingPublication& publication)
 {
     const auto& bake = anim.boneBake;
     publication.bake = {anim.boneBakeMode, bake.active && bake.source != nullptr, bake.generation, bake.source, bake.target,
@@ -125,7 +119,6 @@ void RecordOwnedBakeWitness(const AnimatorComponent& anim, PendingPublication& p
 }
 
 /// @brief 公開記録の準備: 所有者・世代・フレームなど、結果を書き戻すときの照合用情報を記録する。
-/// @note 旧 ticket の出力へは書かないよう、準備済みスキニングの状態を捨てる。
 void BeginPublication(SkinningPassState& pass, RendererStep& step, RequestBuild& build)
 {
     auto& inputs = pass.inputs;
@@ -136,20 +129,10 @@ void BeginPublication(SkinningPassState& pass, RendererStep& step, RequestBuild&
     publication.owner = step.object->GetID();
     publication.componentLifetime = inputs.scene.GetComponentLifetime<SkinnedMeshRenderer>(publication.owner);
     publication.sceneGeneration = inputs.scene.GetRenderSceneGeneration();
-    publication.resourceOwner = resources.GetInstanceId();
     publication.resourceEpoch = resources.Lifetime().CurrentEpoch();
     publication.resourceFrame = resources.Lifetime().FrameStamp();
     publication.frame = step.frameStamp;
     publication.model = smr->model;
-    publication.demandCandidate = pass.gpuDemand && !pass.gpuDemand->cancelled && !pass.ownedBatchRequested && pass.packed
-        && !step.demandRequired;
-    // 次の dirty 姿勢は旧 ticket 出力へ書かない。旧 snapshot がその lease を引き続き保持する。
-    smr->preparedSkinning.reset();
-    smr->preparedSkinningRows.clear();
-    smr->preparedSkinningFrame = (std::numeric_limits<uint64_t>::max)();
-    if (!pass.ownedBatchRequested) {
-        return;
-    }
     publication.modelMeshCount = step.meshCount;
     publication.slotCount = smr->SubmeshCount();
     publication.animator = step.animatorEntity;
@@ -157,7 +140,7 @@ void BeginPublication(SkinningPassState& pass, RendererStep& step, RequestBuild&
     publication.pose = *step.matrices;
     publication.content.assign(step.content->begin(), step.content->end());
     if (step.anim) {
-        RecordOwnedBakeWitness(*step.anim, publication);
+        RecordBakeWitness(*step.anim, publication);
     }
 }
 
@@ -212,11 +195,10 @@ SlotResult EnsureOutputBuffer(SkinningPassState& pass, RendererStep& step, Skinn
         || output->GetBindlessUavIndex() == renderer::INVALID_BINDLESS_INDEX) {
         return SlotResult::SKIPPED;
     }
-    request.outputVersion = output->GetContentVersion();
     return SlotResult::REQUESTED;
 }
 
-/// @brief 用意できた submesh のスキニング要求を追加し、公開待ちの記録・捕捉・ベイク再生の要求・計測を更新する。
+/// @brief 用意できた submesh のスキニング要求を追加し、公開待ちの記録・ベイク再生の要求・計測を更新する。
 void AppendSlotRequest(SkinningPassState& pass, RendererStep& step, RequestBuild& build, const SlotRequest& request)
 {
     auto& inputs = pass.inputs;
@@ -227,20 +209,12 @@ void AppendSlotRequest(SkinningPassState& pass, RendererStep& step, RequestBuild
     auto& publication = build.publication;
     const auto& outBuffer = smr->skinnedVertexBuffers[request.submesh];
     const uint32_t vertexCount = request.vertexCount;
-    if (pass.ownedBatchRequested) {
-        renderer::BufferResourceMetadata metadata;
-        const bool live = resources.Buffers().GetMetadata(request.source, metadata);
-        publication.slots.push_back({request.slot, request.submesh, request.mesh, request.source, outBuffer, vertexCount,
-            live ? metadata.contentVersion : 0, inputs.requests.size()});
-    }
+    renderer::BufferResourceMetadata metadata;
+    const bool live = resources.Buffers().GetMetadata(request.source, metadata);
+    publication.slots.push_back({request.slot, request.submesh, request.mesh, request.source, outBuffer, vertexCount,
+        live ? metadata.contentVersion : 0, inputs.requests.size()});
     inputs.requests.push_back({request.sourceVertices, build.bonePalette, outBuffer, vertexCount, build.boneOffset,
         pass.packed ? static_cast<uint32_t>(step.matrices->size()) : 0u});
-    if (publication.demandCandidate) {
-        publication.capturedRequestIndices.push_back(inputs.requests.size() - 1u);
-        publication.capturedRequests.push_back({request.source, {}, request.capturedSourceVersion, vertexCount,
-            build.boneOffset, static_cast<uint32_t>(step.matrices->size())});
-        publication.slots.push_back({request.slot, request.submesh, request.mesh, request.source, outBuffer, vertexCount, 0, 0});
-    }
     if (trace) {
         ++trace->requestedDispatches;
         trace->requestedVertexCount += vertexCount;
@@ -251,7 +225,6 @@ void AppendSlotRequest(SkinningPassState& pass, RendererStep& step, RequestBuild
             ++trace->boneBakeQueuedReplayRows;
         }
     }
-    publication.outputs.emplace_back(outBuffer, request.outputVersion);
 
     build.skinnedVertexCount += vertexCount;
     ++build.skinningDispatchCount;
@@ -282,8 +255,7 @@ SlotResult BuildSlotRequest(SkinningPassState& pass, RendererStep& step, Request
     request.mesh = meshPtr.get();
     request.source = smr->ResolveSlotVertexBuffer(slot, meshPtr->vertexBuffer);
     request.sourceVertices = skinning_cache_detail::EnsureSourceVertexBuffer(resources, *meshPtr, request.source, step.matrices->size(),
-        {pass.trace, step.useBufferStates ? &pass.bufferReads : nullptr,
-            build.publication.demandCandidate ? &request.capturedSourceVersion : nullptr});
+        {pass.trace, step.useBufferStates ? &pass.bufferReads : nullptr});
     request.vertexCount = static_cast<uint32_t>(meshPtr->cpuSkinnedVertices.size());
     const auto* sourceVertices = resources.Get(request.sourceVertices);
     if (request.vertexCount == 0 || !sourceVertices || sourceVertices->GetStride() != sizeof(renderer::SkinnedVertex)
@@ -341,24 +313,21 @@ void FinishSkinningRequests(SkinningPassState& pass, RendererStep& step, Request
 {
     auto* trace = pass.trace;
     auto* smr = step.smr;
-    const bool ownedBatchRequested = pass.ownedBatchRequested;
     if(trace && build.skinningDispatchCount!=0) {
         ++trace->renderersWithOutputRequests;
     }
-    // GPU 書き込みと現在の所有者の一致を確認してから、所有済みの作業結果を公開する。
-    smr->gpuSkinnedThisFrame = !ownedBatchRequested && build.allSkinned;
+    // 公開は GPU への書き込みと現在の所有者の一致を確認した後 (ConfirmBatchPublications) に行う。それまでは未公開にしておく。
+    smr->gpuSkinnedThisFrame = false;
     StoreSkinningContent(pass, step, build.allSkinned);
     auto& publication = build.publication;
-    if (ownedBatchRequested || publication.demandCandidate) {
-        publication.vertices = build.skinnedVertexCount;
-        publication.dispatches = build.skinningDispatchCount;
-    }
+    publication.vertices = build.skinnedVertexCount;
+    publication.dispatches = build.skinningDispatchCount;
     if (build.allSkinned) {
         pass.pendingPublications.push_back(std::move(publication));
     }
-    smr->gpuSkinningFrame = ownedBatchRequested ? (std::numeric_limits<uint64_t>::max)() : step.frameStamp;
-    smr->gpuSkinningVertexCount = ownedBatchRequested ? 0 : build.skinnedVertexCount;
-    smr->gpuSkinningDispatchCount = ownedBatchRequested ? 0 : build.skinningDispatchCount;
+    smr->gpuSkinningFrame = (std::numeric_limits<uint64_t>::max)();
+    smr->gpuSkinningVertexCount = 0;
+    smr->gpuSkinningDispatchCount = 0;
 }
 
 }
@@ -382,48 +351,6 @@ void BuildSkinningRequests(SkinningPassState& pass, RendererStep& step)
         }
     }
     FinishSkinningRequests(pass, step, build);
-}
-
-/// @note 所有バッチを使わない経路で、出力の内容版が進んだ Renderer だけを公開状態のまま残し、そうでなければ失効させる。
-void PublishComputedOutputs(SkinningPassState& pass)
-{
-    auto& inputs = pass.inputs;
-    auto& resources = inputs.resources;
-    auto* trace = pass.trace;
-    const bool ownedBatchRequested = pass.ownedBatchRequested;
-    auto& pendingPublications = pass.pendingPublications;
-
-    for (const auto& publication : pendingPublications) {
-        if (ownedBatchRequested) {
-            continue;
-        }
-        if (publication.deferred) {
-            continue;
-        }
-        bool allWritten = true;
-        for (const auto& [handle, previousVersion] : publication.outputs) {
-            const auto* output = resources.Get(handle);
-            if (!output || output->GetContentVersion() <= previousVersion) {
-                allWritten = false;
-                break;
-            }
-        }
-        // 他のアクターの準備中の編集がバッファ待機で実行され得るため、以前のコンポーネントのアドレスを使わない。
-        auto* component = inputs.scene.GetComponent<SkinnedMeshRenderer>(publication.owner);
-        if (!component || inputs.scene.GetRenderSceneGeneration() != publication.sceneGeneration
-            || inputs.scene.GetComponentLifetime<SkinnedMeshRenderer>(publication.owner) != publication.componentLifetime
-            || component->model != publication.model) {
-            continue;
-        }
-        allWritten &= publication.resourceOwner == resources.GetInstanceId() && publication.resourceEpoch.IsCurrent(resources)
-            && publication.resourceFrame == resources.Lifetime().FrameStamp() && publication.frame == inputs.frameCount;
-        if (!allWritten) {
-            InvalidatePublication(*component);
-        }
-        if(trace && component->gpuSkinnedThisFrame) {
-            ++trace->nativePublishedRenderers;
-        }
-    }
 }
 
 } // namespace fbzz::scene::skinning_preparation_detail

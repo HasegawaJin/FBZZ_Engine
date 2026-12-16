@@ -35,12 +35,12 @@ Math は `Vector3` を 12 byte、`Matrix4` を 64 byte のまま扱い、SIMD �
 |---|---|---|
 | **常用**：同一フレームの幾何入力共有 | Scene・フレーム・資源・失効条件が一致する場合、複数ビュー間で幾何の準備を共有する | カメラ、光源、選択、可視性などのビュー固有情報を共有扱いしない。現在の材質や公開値が変わった場合は既存の失効・再照合に従う。[抽出作業領域](runtime-workset-optimization.md) |
 | **条件付き**：静的 MeshRenderer のフレーム間再利用 | 同じ入力の world 行列、逆転置、world 境界を再利用。変更通知で同フレーム snapshot を失効させる。通知されない直接変更も幾何構築時に照合する | Renderer 候補を照合する費用は O(R)。変更数 K のみを処理する方式ではない。材質、draw command、変形頂点、previous world まで永続化する仕様ではない。全件移動・初期化の費用を測る。[静的 Mesh 再利用](static-mesh-render-reuse.md) |
-| 描画候補とビュー抽出 | `revision` は所属・所有順が同じ候補列を共有する。`fused` は色可否を形状と同じ走査で解決する。 | 通常設定で両方を使用する。比較用に `legacy` と候補索引の `validate` を指定できる。[抽出走査](render-extraction-scan-optimization.md) |
+| 描画候補とビュー抽出 | 所属・所有順の版が同じ候補列を共有する。色可否は形状と同じ走査で解決する。 | 版が不明な Scene では毎回照合する。[抽出走査](render-extraction-scan-optimization.md) |
 | **条件付き**：ビューと光源の可視判定 | ビューの視錐台・距離・レイヤー・LOD を適用。影は光源側の候補を使う。CPU 遮蔽はカメラ単位で **任意、既定無効** | 遮蔽に確実な証拠がない場合（near 交差、未確定な境界、未対応の遮蔽物など）は描画側に残す。CPU 遮蔽の結果を影や Ray Scene の除外に流用しない。視点移動中の欠けと判定自体の時間を確認する。[ビュー別カリング](view-culling.md) · [CPU 遮蔽](occlusion-culling.md) |
 | **条件付き**：自動インスタンシング | 同一の mesh、材質・描画状態など、パスが束ねられる不透明描画をまとめ、提出数を減らす | 透過の順序、LOD 遷移、変形・個別の材質などが束の契約を満たさない場合は通常描画。draw call の減少から GPU の短縮を推定せず、束の準備と upload を計上する。[自動インスタンシング](gpu-instancing.md) |
 | **常用**：DX12 の bindless 資源参照 | 共有ヒープ上の添字で参照し、draw / dispatch ごとのディスクリプタテーブル組み立てとコピーを削減する | 添字は資源の寿命に従う。テクスチャの差し替えで古い添字を焼き込まず、バインドを省いても状態遷移は維持する。CPU の提出費用と GPU のパス時間は別々に測る。[Bindless](bindless.md) |
 | **任意**：GPU 間接描画 / Mesh Shader | `render.geometry_mode` は既定 `cpu`。`indirect` は対象の水面・地形・静的 instance、`mesh` は対象の高密度静的形状・影・地形 GPU 経路を比較する | 資源、材質、能力、可視条件で通常描画へ戻る。GPU 側で減った件数を CPU 側の候補統計で代用しない。初回分割・転送と定常描画を分けて記録する。[GPU 駆動描画](gpu-driven-geometry.md) |
-| **条件付き**：スキンド個体の姿勢共有・更新間隔 | 互換な個体の姿勢・パレットを共有し、距離に応じて更新頻度を落とせる。GPU Skinning の需要駆動は `FBZZ_GPU_SKINNING_DEMAND=1` の **任意** 経路 | ゲーム側が読む骨や RootMotion、影、速度、選択など後から必要になる出力を確認。画面外でも別パスが消費する場合は準備が要る。省略した dispatch 数と実時間を別に扱う。[多数個体](skinned-crowds.md) · [GPU 共有姿勢](gpu-shared-pose.md) · [Skinning の需要と所有](gpu-skinning-demand.md) |
+| **条件付き**：スキンド個体の姿勢共有・更新間隔 | 互換な個体の姿勢・パレットを共有し、距離に応じて更新頻度を落とせる | ゲーム側が読む骨や RootMotion、影、速度、選択など後から必要になる出力を確認。画面外でも別パスが消費する場合は準備が要る。[多数個体](skinned-crowds.md) · [GPU 共有姿勢](gpu-shared-pose.md) |
 | **任意**：多数ライトの重要度サンプリング | Forward+ / Deferred+ で明示的に有効化し、候補を調べたうえで完全な材質・影・Cookie の評価数を予算内に制限する | クラスタの候補作成と再構成も費用に含める。少数灯・多数灯、静止・移動、TAA の有無でノイズや光量を通常評価と比較する。同画質の単純な計算短縮とは分けて記録する。[多数ライト](many-light-sampling.md) |
 | **常用**：RenderGraph と Render Thread | 同じグラフ構成では依存解決・パス除外・寿命解析の計画を再利用。所有済み入力を提出し、CPU 更新と描画命令の記録を重ねる | Graph の寿命解析は物理 heap の aliasing と別。描画スレッドの処理完了は GPU fence の完了ではない。提出枠の上限、命令順、資源退役を維持する。Async Compute は **任意、既定無効** で、キュー間の依存と実際の重なりを確認する。[RenderGraph](render-graph.md) · [Render Thread](render-thread.md) · [Async Compute](async-compute.md) |
 
@@ -95,7 +95,6 @@ Math は `Vector3` を 12 byte、`Matrix4` を 64 byte のまま扱い、SIMD �
 | [静的メッシュ再利用](../benchmarks/2026-10-23-static-mesh-reuse/Report.md) | CPU 抽出の 1,000 体・無変更の P50 は 0.1296 → 0.0974 ms。全件変更は 0.1289 → 0.1370 ms。1 万体の初回 2 抽出は 7.3013 → 8.4200 ms | 定常の無変更に効き、全移動・初期化に費用がある。CPU 抽出と実 DX12 フレームは別 |
 | [画面外フレームの Present 削減](../benchmarks/2026-10-23-gpu-queue/Report.md) | 非表示ウィンドウへの描画を継続した 1,000 体の主比較で P50 0.9343 → 0.8214 ms、P99 1.3494 → 1.1635 ms | 通常表示の Present 改善を示さない。1 万体の一部条件では全フレームの P99 が悪化 |
 | [草の品質段](project-render-extensions-and-performance.md) | 初期の任意設定で 100 万本の Color 区間が 46.77% 短縮。主描画 6 → 3 分割、影は 1 分割に変更 | 根の個数は同じでも形状・影が変わる。既定品質の高速化ではない |
-| [GPU Skinning の需要駆動](gpu-skinning-demand.md) | dispatch の省略を確認。比較では FPS の改善を確認できず CPU 準備・待ちが増えた | カウンターの減少だけでは既定有効化の根拠にならない |
 
 ## 追加最適化の判断条件
 

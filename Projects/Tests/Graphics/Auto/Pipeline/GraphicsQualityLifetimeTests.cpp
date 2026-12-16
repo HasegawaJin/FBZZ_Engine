@@ -20,7 +20,7 @@
 #include <Graphics/Features/Pipeline/View/ViewPipeline.hpp>
 #include <Graphics/Features/Pipeline/View/ViewPreparation.hpp>
 #include <Graphics/Frame/Visibility/InstanceBatch.hpp>
-#include "../../../../Engine/src/Rendering/Passes/Geometry/SceneGeometryPasses.hpp"
+#include "../../../../Engine/src/Rendering/Extraction/MaterialSlotSync.hpp"
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
@@ -383,10 +383,8 @@ TEST_F(GraphicsQualityShaderTest, PreparedMaterialKeepsPerInstanceOverridesAndRe
     scene::PreparedMaterialParams prepared;
     prepared.source = source->ReadAuthoring();
     prepared.shaderPath = prepared.source->Data().shaderPath;
-    prepared.resourceOwner = m_resources->GetInstanceId();
-    prepared.resourceEpoch = m_resources->Lifetime().CurrentEpoch();
     prepared.shader = m_resources->Shaders().Load(source->Authoring().shaderPath);
-    prepared.shaderVersion = m_resources->Shaders().Version();
+    prepared.shaderEpoch = renderer::ShaderEpoch::Current(*m_resources);
     prepared.standardDescriptorVerified = true;
     ASSERT_TRUE(prepared.shader);
     ASSERT_EQ(m_resources->Shaders().GetCapabilities(prepared.shader).vertex, renderer::ShaderVertexContract::STANDARD_SURFACE);
@@ -433,15 +431,16 @@ TEST_F(GraphicsQualityShaderTest, PreparedMaterialKeepsPerInstanceOverridesAndRe
     ASSERT_TRUE(m_resources->Shaders().Reload(source->Authoring().shaderPath));
     verify(red, 0, 0.75f);
     verify(green, 1, 0.75f);
-    prepared.shaderVersion = m_resources->Shaders().Version();
+    prepared.shaderEpoch = renderer::ShaderEpoch::Current(*m_resources);
     prepared.descriptor = std::make_shared<const renderer::ShaderDescriptor>(m_resources->Get(prepared.shader)->GetDescriptor());
     m_resources->Release(prepared.shader);
     verify(red, 0, 0.75f);
     verify(green, 1, 0.75f);
-    prepared.resourceOwner ^= 1u;
+    const auto preparedEpoch = prepared.shaderEpoch;
+    prepared.shaderEpoch.resources = {preparedEpoch.resources.GetInstanceId() ^ 1u, preparedEpoch.resources.GetGeneration()};
     verify(red, 0, 0.75f);
     verify(green, 1, 0.75f);
-    prepared.resourceOwner = m_resources->GetInstanceId();
+    prepared.shaderEpoch = preparedEpoch;
     m_resources->Lifetime().Reset();
     verify(red, 0, 0.75f);
     verify(green, 1, 0.75f);

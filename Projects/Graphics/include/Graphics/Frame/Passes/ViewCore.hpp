@@ -41,8 +41,6 @@ public:
     [[nodiscard]] ResourceHandle<RenderTargetTag> OutputRT() const { return m_ctx.outputRT; }
     /// @return このビューで描画を許すレイヤーのビット集合。
     [[nodiscard]] uint32_t CullingMask() const { return m_ctx.cullingMask; }
-    /// @return パスの GPU 計測の区間を開始・終了するフック。
-    [[nodiscard]] const RenderGpuScopes& GpuScopes() const { return m_ctx.gpuScopes; }
     /// @return ビューの内部解像度・出力先・TAA ジッターなどの配置。
     [[nodiscard]] const RenderViewLayout& Layout() const { return m_ctx; }
     /// @return 照明・シーン入力・スキニング要求・フレーム時刻。

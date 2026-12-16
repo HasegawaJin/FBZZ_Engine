@@ -24,11 +24,11 @@ struct RenderSkinningWriteReceipt {
     bool recorded = false;  ///< 書き込みを記録できたか。
     bool deformedInstancingReady = false; ///< このビューで、GPU 書き込み可能な有効出力を最初に順序付きの Add が解決したときに立つ。
 };
-/// @note 資源管理インスタンス、資源の世代、呼び出し元の現在のシーン所有者が一致した場合だけ、所有経路の結果を使う。
+/// @brief スキニングのバッチを実行した結果。
+/// @note 資源の世代とフレームが一致し、呼び出し元の現在のシーン所有者も変わっていない場合だけ、結果を使う。
 struct RenderSkinningBatchReceipt {
-    uint64_t resourceInstance = 0, resourceFrame = 0;  ///< 資源の管理インスタンスとフレームの識別子。
-    ResourceEpoch resourceEpoch; ///< 結果を作った時点の ResourceManager の世代。
-    bool ownedPath = false;  ///< 所有バッチの経路で処理したか。
+    uint64_t resourceFrame = 0;  ///< 実行した時点の資源管理元のフレーム番号。
+    ResourceEpoch resourceEpoch; ///< 実行した時点の ResourceManager の世代。実行していなければ既定値で、どの ResourceManager とも一致しない。
     std::vector<RenderSkinningWriteReceipt> writes;  ///< バッチ内の書き込みごとの受領情報。
 };
 }

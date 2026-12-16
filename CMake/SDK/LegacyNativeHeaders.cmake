@@ -44,7 +44,7 @@ fbzz_install_legacy_headers(Core Core/Logger
     ILogSink.hpp Logger.hpp)
 
 fbzz_install_legacy_headers(Core Core/Util
-    ExternalCallbackBoundary.hpp HResult.hpp)
+    HResult.hpp)
 
 fbzz_install_legacy_headers(Core/Memory Core/Memory/Allocators
     Allocator.hpp FrameAllocator.hpp LinearAllocator.hpp MakeUnique.hpp PoolAllocator.hpp StackAllocator.hpp)
@@ -104,13 +104,13 @@ fbzz_install_legacy_headers(Graphics/Renderer Graphics/RHI/Commands
     ComputeCall.hpp DrawCall.hpp RenderBindingGuard.hpp RenderThread.hpp)
 
 fbzz_install_legacy_headers(Graphics/Renderer Graphics/RHI/Diagnostics
-    DebugDraw.hpp DebugDrawBatch.hpp GpuProfiler.hpp GpuProfilerLedger.hpp RenderBvhDebug.hpp RenderCpuTrace.hpp)
+    DebugDraw.hpp DebugDrawBatch.hpp GpuProfiler.hpp GpuProfilerLedger.hpp RenderCpuTrace.hpp)
 
 fbzz_install_legacy_headers(Graphics/Renderer Graphics/Frame/Diagnostics
     PipelineDiagnostics.hpp)
 
 fbzz_install_legacy_headers(Graphics/Renderer Graphics/RHI/Geometry
-    FiberGeometry.hpp FiberMotionHistory.hpp FiberPlacement.hpp GeometryRoute.hpp Mesh.hpp MeshletGeometry.hpp PrimitiveMesh.hpp RenderGeometryInput.hpp SkinningPolicy.hpp SkinningTrace.hpp SurfacePatchLod.hpp SurfacePatchMorph.hpp)
+    FiberGeometry.hpp FiberMotionHistory.hpp FiberPlacement.hpp GeometryRoute.hpp Mesh.hpp MeshletGeometry.hpp PrimitiveMesh.hpp RenderGeometryInput.hpp SkinningTrace.hpp SurfacePatchLod.hpp SurfacePatchMorph.hpp)
 
 fbzz_install_legacy_headers(Graphics/Renderer Graphics/RHI/Materials
     Material.hpp MaterialTransferScope.hpp RenderMaterial.hpp)
@@ -137,7 +137,7 @@ fbzz_install_legacy_headers(Graphics/Renderer Graphics/Frame/View
     Camera.hpp HybridQualitySettings.hpp OpaqueRenderPlan.hpp PostProcessBlend.hpp RenderMode.hpp RenderSettings.hpp)
 
 fbzz_install_legacy_headers(Graphics/Renderer Graphics/Frame/Visibility
-    GpuGeometrySelection.hpp GpuInstanceCulling.hpp RenderObjectGeometry.hpp RenderObjectSelection.hpp RenderVisibility.hpp)
+    GpuGeometrySelection.hpp GpuInstanceCulling.hpp RenderObjectSelection.hpp RenderVisibility.hpp)
 
 fbzz_install_legacy_headers(Graphics/Renderer Graphics/RHI/Commands
     RenderLayer.hpp)
@@ -161,10 +161,7 @@ fbzz_install_legacy_headers(Graphics/Renderer Graphics/RHI/Resources
     AccelerationStructure.hpp)
 
 fbzz_install_legacy_headers(Graphics/Effects Graphics/Features/Geometry/Animation
-    BakedBoneReplay.hpp ComputedSkinningOutput.hpp)
-
-fbzz_install_legacy_headers(Graphics/Effects Graphics/RHI/Geometry
-    PreparedSkinning.hpp)
+    BakedBoneReplay.hpp)
 
 fbzz_install_legacy_headers(Graphics/Effects Graphics/Frame/RenderData/Effects
     RenderSkinningInput.hpp)
@@ -225,9 +222,6 @@ fbzz_install_legacy_headers(Graphics/Pipeline Graphics/Features/Pipeline/Resourc
 
 fbzz_install_legacy_headers(Graphics/Pipeline Graphics/Features/Pipeline/View
     ResolvedRenderPlan.hpp ViewPipeline.hpp ViewPreparation.hpp)
-
-fbzz_install_legacy_headers(Graphics/Passes/Geometry Graphics/Features/Geometry/Animation
-    ComputedSkinningDemand.hpp)
 
 fbzz_install_legacy_headers(Graphics/Passes/Geometry Graphics/Features/Geometry/Effects
     MeshTrailRenderPass.hpp TrailRenderPass.hpp)

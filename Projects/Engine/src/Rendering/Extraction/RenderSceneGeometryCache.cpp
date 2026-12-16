@@ -7,8 +7,7 @@
 #include "../../Scene/Systems/UI/CanvasGeometryGuard.hpp"
 #include <Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp>
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
-#include "RenderSceneMaterialDemand.hpp"
-#include "../Passes/Geometry/SceneGeometryPasses.hpp"
+#include "RenderObjectBounds.hpp"
 
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
@@ -19,12 +18,10 @@
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <atomic>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
 #include <mutex>
 #include <utility>
 #include <Engine/Scene/Rendering/SceneRenderState.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 
 
 namespace fbzz::scene {
@@ -63,7 +60,6 @@ public:
     {
         // 呼ばれるスレッド: スナップショットの最後の所有者が手放したスレッド。描画側 (別スレッド) のこともある。
         // clear() はロックを取る前に行う。clear が走らせる要素のデストラクター (GPU 資源の参照を手放す処理) は重く、ロックを持ったまま実行するとほかのスレッドを待たせるうえ、ロックの中で別のロックを取る事態にもなりうるため。
-        // 空きプールが GPU 資源の寿命を延ばさないよう、ロック前に変形チケットを解放する。
         items.clear();
         ReturnBuffer(m_items, std::move(items), 16u * 1024u * 1024u);
     }
@@ -149,10 +145,10 @@ std::shared_ptr<renderer::RenderInputs> MakeRenderSnapshot(SnapshotBuffers buffe
     return std::shared_ptr<renderer::RenderInputs>(std::move(lease), snapshot);
 }
 
-/// @note キャッシュの形状スナップショットが姿勢と差分を直接所有する。各ビューはその既存の所有権だけを共有する。
+/// @note キャッシュの形状スナップショットが姿勢を直接所有する。各ビューはその既存の所有権だけを共有する。
 void ShareFrameGeometry(renderer::RenderInputs& view, const std::shared_ptr<const renderer::RenderInputs>& geometry)
 {
-    view.geometry.UseShared(std::shared_ptr<const renderer::RenderObjectGeometry>(geometry, &geometry->geometry.Read()));
+    view.geometry.UseShared(std::shared_ptr<const std::vector<renderer::RenderObject>>(geometry, &geometry->geometry.Read()));
 }
 
 std::shared_ptr<renderer::RenderInputs> PublishObjectGeometry(renderer::RenderInputs& source)
@@ -203,17 +199,6 @@ void ApplyPendingInvalidations()
         }
     }
 }
-
-/// @note 内部公開済みのスナップショットだけを記録し、索引のない場合は全項目から探索する。
-struct PreparedSnapshotItems {
-    const renderer::RenderInputs* identity = nullptr;
-    std::weak_ptr<const renderer::RenderInputs> owner;
-    std::shared_ptr<const std::vector<uint32_t>> indices;
-};
-/// 抽出スレッドごとの、直近 32 件のスナップショットの索引の覚え。thread_local なのでロックなし。リング状に上書きする (s_nextPreparedSnapshot が次の書き込み位置)。
-/// weak_ptr で持つのは、スナップショットが別スレッドの所有者の手で破棄される (参照カウントが 0 になる) ときに、このキャッシュが寿命を延ばさないため。
-thread_local std::array<PreparedSnapshotItems, 32> s_preparedSnapshotItems;
-thread_local size_t s_nextPreparedSnapshot = 0;
 
 bool ShouldProfileFrameGeometry()
 {
@@ -275,22 +260,7 @@ bool CachedMeshVisibilityAndWindMatchScene(Scene& scene, const renderer::RenderI
     return true;
 }
 
-/// @note 通常は形状抽出中に色描画の有効状態も読む。比較用の legacy 設定では従来の走査を使う。
-bool UseFusedExtractionScans()
-{
-    const char* mode = std::getenv("FBZZ_RENDER_EXTRACTION_SCAN_MODE");
-    const bool fused = !mode || std::strcmp(mode, "fused") == 0;
-    // 設定ログを「最初の 1 回だけ」出すための旗。exchange は「新しい値を入れて、前の値を返す」不可分な操作で、複数スレッドが同時に来ても、false を受け取るのは 1 つだけ。
-    // 旗が守るほかのデータは無い (ログは旗と無関係) ので、順序は relaxed で足りる。relaxed は「その変数自体の原子性だけ」を保証する最も軽い指定。
-    // @see https://en.cppreference.com/w/cpp/atomic/memory_order std::memory_order
-    static std::atomic<bool> configurationLogged{false};
-    if (mode && !configurationLogged.exchange(true, std::memory_order_relaxed)) {
-        std::fprintf(stderr, "RENDER_EXTRACTION_SCAN_CONFIG mode=%s\n", fused ? "fused" : "legacy");
-    }
-    return fused;
-}
-
-FrameGeometryView BuildViewMeshInputsFromCache(RenderFrameGeometryCache& cache, bool fusedScans)
+FrameGeometryView BuildViewMeshInputsFromCache(const RenderFrameGeometryCache& cache)
 {
     // 呼ばれるスレッド: ビューの抽出を実行するスレッド。cache はそのフレームの抽出を担当するスレッドが 1 本だけ触る前提で、ロックは無い。
     // cache->geometry は共有の不変データ (shared_ptr) で、ここでは読むだけ。各ビューが同じ形状を安全に共有できるのは、公開後に書き換えないからである。
@@ -310,12 +280,7 @@ FrameGeometryView BuildViewMeshInputsFromCache(RenderFrameGeometryCache& cache, 
     snapshot->sceneGeneration = cache.geometry->sceneGeneration;
     snapshot->frameStamp = cache.geometry->frameStamp;
     snapshot->snapshotSerial = NextRenderSnapshotSerial();
-    if (fusedScans && cache.skinnedObjectRangeOwner == cache.geometry.get()
-        && cache.skinnedObjectRangeSerial != 0
-        && cache.skinnedObjectRangeSerial == cache.geometry->snapshotSerial) {
-        return { std::move(snapshot), SkinnedObjectRange{ cache.skinnedObjectBegin, cache.skinnedObjectEnd } };
-    }
-    return { std::move(snapshot), std::nullopt };
+    return { std::move(snapshot), SkinnedObjectRange{ cache.skinnedObjectBegin, cache.skinnedObjectEnd } };
 }
 
 /// @brief 後続ビューへ公開する形状キャッシュの、抽出時に決まった付帯情報。
@@ -323,13 +288,12 @@ struct GeometryPublishInfo {
     bool rayTracingInputs;                                     ///< レイトレーシング用の入力を含む形状か。
     renderer::ResourceEpoch resourceEpoch;                     ///< 形状を作った時点の資源の世代。
     uint64_t staticGeometryRevision;                           ///< 静的形状キャッシュのリビジョン。
-    const std::optional<SkinnedObjectRange>& skinnedObjects;   ///< スキン付き物体の範囲 (融合走査のときだけ)。
+    SkinnedObjectRange skinnedObjects;                         ///< スキン付き物体を包含する範囲。
 };
 
 void CacheMeshInputsForLaterViews(RenderFrameGeometryCache& cache, const RenderViewInputs& context,
     const std::shared_ptr<renderer::RenderInputs>& snapshot, const GeometryPublishInfo& info)
 {
-    const auto& skinnedObjects = info.skinnedObjects;
     // 呼ばれるスレッド: 抽出を実行するスレッド。cache (RenderFrameGeometryCache) の複数メンバーを書き換えるが、ロックは取らない。
     // 前提: 1 つの cache を同時に触るのは 1 本の抽出スレッドだけ。これらのメンバーは「一組で整合する」ので、2 つのスレッドが交互に書くと不整合になる。
     // 後続のビューへの受け渡し: geometry は PublishObjectGeometry で不変にしてから cache.geometry へ入れる。入れたあとに書き換えない約束で、後続のビューが読むだけで済む。
@@ -357,10 +321,8 @@ void CacheMeshInputsForLaterViews(RenderFrameGeometryCache& cache, const RenderV
     geometry->snapshotSerial = snapshot->snapshotSerial;
     geometry->sceneGeneration = snapshot->sceneGeneration;
     geometry->frameStamp = snapshot->frameStamp;
-    cache.skinnedObjectRangeOwner = skinnedObjects ? geometry.get() : nullptr;
-    cache.skinnedObjectRangeSerial = skinnedObjects ? geometry->snapshotSerial : 0;
-    cache.skinnedObjectBegin = skinnedObjects ? skinnedObjects->begin : 0;
-    cache.skinnedObjectEnd = skinnedObjects ? skinnedObjects->end : 0;
+    cache.skinnedObjectBegin = info.skinnedObjects.begin;
+    cache.skinnedObjectEnd = info.skinnedObjects.end;
     // 最後に公開する。geometry への書き込み (snapshotSerial など) をすべて終えたあとで cache へ渡すので、後続のビューは完成した形状だけを見る。
     // 渡した時点から geometry を書き換えてはならない (std::move で持ち主を cache へ移し、この関数の手元には残さない)。
     cache.geometry = std::move(geometry);
@@ -386,14 +348,6 @@ uint64_t NextRenderSnapshotSerial()
 {
     // 呼ばれるスレッド: 任意の抽出スレッド。++ は atomic の不可分な加算で、複数スレッドが同時に呼んでも同じ番号を 2 回返さない。
     return ++s_renderSceneSerial;
-}
-
-void ShareMeshGeometryForViewCompletion(renderer::RenderInputs& snapshot)
-{
-    // 後段で材質・スキニングを補完する場合も、元のビューと同じ形状に対して検証した差分を保持する。
-    if (!snapshot.geometry.IsShared() && snapshot.geometry.SpatialUpdate()) {
-        PublishObjectGeometry(snapshot);
-    }
 }
 
 std::shared_ptr<renderer::RenderInputs> ForkRenderInputsForMeshCompletion(
@@ -436,47 +390,12 @@ StaticSceneGeometry* FindStaticGeometry(Scene& scene, bool create)
     return &cache;
 }
 
-PreparedSnapshotLookup FindPreparedSnapshotItems(const std::shared_ptr<const renderer::RenderInputs>& snapshot)
-{
-    // 呼ばれるスレッド: 抽出スレッド (thread_local の覚えを自分のスレッドの分だけ読む)。新しい順に探す。
-    // owner.expired() の確認は、スナップショットがすでに破棄されていて identity (ポインター値) だけが残っている場合を弾くため。破棄後に同じアドレスへ別のスナップショットが作られても、別物と取り違えない。
-    for (size_t offset = 0; offset < s_preparedSnapshotItems.size(); ++offset) {
-        const size_t index = (s_nextPreparedSnapshot + s_preparedSnapshotItems.size() - 1 - offset) % s_preparedSnapshotItems.size();
-        const auto& entry = s_preparedSnapshotItems[index];
-        if (entry.identity == snapshot.get() && !entry.owner.expired()) {
-            return {true, entry.indices};
-        }
-    }
-    return {};
-}
-
-/// @note null の索引は既知の空集合。弱参照はスナップショットや GPU チケットの寿命を延ばさない。
-void RememberPreparedSnapshotItems(const std::shared_ptr<const renderer::RenderInputs>& snapshot,
-    std::shared_ptr<const std::vector<uint32_t>> indices)
-{
-    // thread_local のリングへ書き込む。自分のスレッドだけが触るのでロック不要。snapshot は weak_ptr として持つので、所有権は増えない。
-    s_preparedSnapshotItems[s_nextPreparedSnapshot] = {snapshot.get(), snapshot, std::move(indices)};
-    s_nextPreparedSnapshot = (s_nextPreparedSnapshot + 1) % s_preparedSnapshotItems.size();
-}
-
-std::shared_ptr<const std::vector<uint32_t>> OwnPreparedSnapshotItems(std::vector<uint32_t> indices)
-{
-    return indices.empty() ? nullptr : std::make_shared<const std::vector<uint32_t>>(std::move(indices));
-}
-
-void RecordPreparedSnapshotItems(const std::shared_ptr<const renderer::RenderInputs>& snapshot,
-    std::vector<uint32_t> preparedItemIndices)
-{
-    RememberPreparedSnapshotItems(snapshot, OwnPreparedSnapshotItems(std::move(preparedItemIndices)));
-}
-
 FrameGeometryView GetOrBuildViewMeshInputs(const RenderViewInputs& context, RenderFrameGeometryCache* frameCache,
     bool rayTracingInputs, renderer::ResourceEpoch resourceEpoch)
 {
     // 呼ばれるスレッド: ビューの抽出を実行するスレッド。frameCache は 1 フレーム分の共有キャッシュで、その持ち主の抽出スレッドだけが触る前提 (ロックは無い)。
     // 流れ: (1) 使い回せるキャッシュがあれば不変の形状を共有して返す → (2) 無ければ新しく抽出し、キャッシュを借りていれば後続のビューへ公開する。
     // 後続ビューへ渡すのは「公開後は書き換えない不変の形状」なので、読む側にロックは要らない。
-    const bool fusedScans = UseFusedExtractionScans();
     const auto* staticGeometry = FindStaticGeometry(context.scene, false);
     const uint64_t staticGeometryRevision = staticGeometry ? staticGeometry->revision : 0;
 
@@ -499,7 +418,7 @@ FrameGeometryView GetOrBuildViewMeshInputs(const RenderViewInputs& context, Rend
         if (matchesGeometryInputs && staticGeometry->registrations == context.scene.AcquireMeshRegistrations()
             && frameCache->itemGeometry.size() == itemCount
             && CachedMeshVisibilityAndWindMatchScene(context.scene, *frameCache->geometry)) {
-            return BuildViewMeshInputsFromCache(*frameCache, fusedScans);
+            return BuildViewMeshInputsFromCache(*frameCache);
         }
     }
 
@@ -507,19 +426,14 @@ FrameGeometryView GetOrBuildViewMeshInputs(const RenderViewInputs& context, Rend
     FBZZ_PROFILE_SCOPE("RenderSceneExtractor::GeometryBuild");
     uint64_t builtStaticRevision = 0;
     auto snapshot = MakeRenderSnapshot(SnapshotBuffers::ITEMS_AND_OBJECTS);
-    std::optional<SkinnedObjectRange> skinnedObjects;
-    if (fusedScans) {
-        skinnedObjects.emplace();
-    }
+    SkinnedObjectRange skinnedObjects;
     const GeometryBuildOptions options{
         .resources = &context.resources,
         .rayTracingInputs = rayTracingInputs,
-        .extractItemMaterialState = false,
-        .fuseColorEligibility = fusedScans,
         .identityPalette = renderer::ReadPart<renderer::SkinningComputeResources>(context).bindPoseSkinningCB,
     };
     BuildSceneMeshInputs(*snapshot, context.scene, context.frameCount,
-        options, &builtStaticRevision, skinnedObjects ? &*skinnedObjects : nullptr);
+        options, &builtStaticRevision, &skinnedObjects);
     if (frameCache) {
         CacheMeshInputsForLaterViews(*frameCache, context, snapshot,
             { rayTracingInputs, resourceEpoch, builtStaticRevision, skinnedObjects });
@@ -543,61 +457,6 @@ void InvalidateCachedMeshInputs(Scene& scene, EntityID entity)
     // scene は世代を区別しないので使わない (全 Scene のキャッシュが無効になる)。
     static_cast<void>(scene);
     s_invalidationEpoch.fetch_add(1, std::memory_order_release);
-}
-
-std::shared_ptr<const renderer::RenderInputs> PublishCompletedSkinningOutputs(RenderViewInputs& context)
-{
-    // 呼ばれるスレッド: ビューの抽出を実行するスレッド (スキニングの完了後)。context.renderInputs は shared_ptr で、読むだけ。
-    // スキニングの結果が変わったときだけ、前のスナップショット (previous) を複製して差し替える。previous はほかのビューや描画側が参照中かもしれないので、元を書き換えず、新しい completed を作って context へ入れる (コピー・オン・ライト)。
-    // previous を呼び出し元へ返すのは、旧スナップショットを使うバインディングを付け替える (RetargetBindings) ためで、所有者が別スレッドにいても参照カウントが生かしておく。
-    if (!context.renderInputs) {
-        return {};
-    }
-    const auto findCurrentWrite = [](const renderer::RenderMeshItem& item) {
-        if (!item.Geometry().preparedSkinning) {
-            return renderer::PreparedSkinningWrite{};
-        }
-        const auto writes = item.Geometry().preparedSkinning->Writes();
-        return item.Geometry().preparedSkinningWrite < writes.size() && item.Geometry().preparedSkinning->IsWriteCurrent(item.Geometry().preparedSkinningWrite) ? writes[item.Geometry().preparedSkinningWrite]
-            : renderer::PreparedSkinningWrite{};
-    };
-    const auto cachedPreparedItems = FindPreparedSnapshotItems(context.renderInputs);
-    if (cachedPreparedItems.known && !cachedPreparedItems.indices) {
-        return {};
-    }
-    std::vector<uint32_t> discoveredPreparedItems;
-    if (!cachedPreparedItems.known) {
-        for (size_t itemIndex = 0; itemIndex < context.renderInputs->items.size(); ++itemIndex)
-            if (context.renderInputs->items[itemIndex].Geometry().preparedSkinning) {
-                discoveredPreparedItems.push_back(static_cast<uint32_t>(itemIndex));
-            }
-    }
-    const std::span<const uint32_t> preparedItemIndices = cachedPreparedItems.known ? std::span<const uint32_t>(*cachedPreparedItems.indices)
-        : std::span<const uint32_t>(discoveredPreparedItems);
-    bool hasChangedOutput = false;
-    for (uint32_t itemIndex : preparedItemIndices) {
-        const auto& item = context.renderInputs->items[itemIndex];
-        const auto write = findCurrentWrite(item);
-        if (item.Geometry().deformedVertexBuffer != (write.recorded ? write.output : renderer::ResourceHandle<renderer::BufferTag>{}) || item.Geometry().deformedContentVersion != (write.recorded ? write.resultingVersion : 0)) {
-            hasChangedOutput = true;
-            break;
-        }
-    }
-    if (!hasChangedOutput) {
-        return {};
-    }
-    auto previous = context.renderInputs;
-    auto completed = ForkRenderInputsForMeshCompletion(previous);
-    for (uint32_t itemIndex : preparedItemIndices) {
-        auto& item = completed->items[itemIndex];
-        const auto write = findCurrentWrite(item);
-        item.EditGeometry().deformedVertexBuffer = write.recorded ? write.output : renderer::ResourceHandle<renderer::BufferTag>{};
-        item.EditGeometry().deformedContentVersion = write.recorded ? write.resultingVersion : 0;
-    }
-    RememberPreparedSnapshotItems(completed, cachedPreparedItems.known ? cachedPreparedItems.indices : OwnPreparedSnapshotItems(std::move(discoveredPreparedItems)));
-    context.renderInputs = completed;
-    material_demand_detail::RetargetBindings(previous, completed);
-    return previous;
 }
 
 }

@@ -51,7 +51,6 @@ void DX12Renderer::BeginFrame()
     // 診断用のカウンターとバリアの数を 0 に戻す。
     m_diagnostics.ResetFrame();
     m_stateTracker.ResetFrameStats();
-    BeginPreparedSkinningFrame(m_preparedSkinningPool);
     // GPU 計測のためフレームの測定領域を開く。
     m_gpuProfiler.BeginFrame();
 
@@ -114,12 +113,10 @@ void DX12Renderer::EndFrame()
     m_gpuProfiler.EndFrameRecording();
     const uint32_t frameIndex = m_gpuProfiler.GetFrameSlot();
 
-    // 最終提出のフェンスを、変形済み頂点の再利用とクエリの読み戻しの基準にする。
+    // 最終提出のフェンスを、クエリの読み戻しの基準にする。
     // コマンドリストを閉じて GPU へ提出し、表示する。
     // 戻り値のフェンス値は「この値まで GPU が進めばこのフレームは完了」という目印。
     const uint64_t submittedFence = m_context.EndFrame();
-    // 提出のフェンスを、変形済み頂点の再利用とクエリの読み戻しの基準にする。
-    EndPreparedSkinningFrame(m_preparedSkinningPool, submittedFence);
     m_gpuProfiler.OnFrameSubmitted(submittedFence, m_stateTracker.GetFrameStats());
     m_diagnostics.Report(m_uploadArena, frameIndex, m_gpuProfiler.GetPhysicalFrameSerial());
     m_diagnostics.ReportBarriers(m_stateTracker.GetFrameStats(), m_gpuProfiler.GetPhysicalFrameSerial());

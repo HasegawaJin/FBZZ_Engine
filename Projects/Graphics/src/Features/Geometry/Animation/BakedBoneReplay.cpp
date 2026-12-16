@@ -92,7 +92,7 @@ BoneReplayGpuAsset::~BoneReplayGpuAsset()
 {
     // アセットが消えるときに、GPU 上のバッファ 3 つを返す。
     // 作った時と同じ世代 (epoch) の ResourceManager が生きているときだけ返す。リセット後に返すと別の資源を壊すため。
-    auto* resources = ResourceLifetime::FindOwner(owner);
+    auto* resources = ResourceLifetime::FindOwner(epoch.GetInstanceId());
     if (!resources || !epoch.IsCurrent(*resources)) {
         return;
     }
@@ -164,9 +164,7 @@ std::unique_ptr<BoneReplayGpuAsset> UploadBakedBoneReplay(ResourceManager& resou
     }
 
     // 3 つの表を GPU 専用バッファへ送る。同時に、どの ResourceManager のどの世代で作ったかを記録しておく。
-    // 三つの表を受け渡す所有元と世代を記録し、すべてのアップロード後に照合する。
     auto asset = std::make_unique<BoneReplayGpuAsset>();
-    asset->owner = resources.GetInstanceId();
     asset->epoch = resources.Lifetime().CurrentEpoch();
     asset->nodeCount = source.nodeCount;
     asset->boneCount = source.boneCount;
@@ -175,9 +173,9 @@ std::unique_ptr<BoneReplayGpuAsset> UploadBakedBoneReplay(ResourceManager& resou
     asset->samples = resources.Buffers().CreateGpuLocalStructured(source.samples.data(), asset->sampleCount, 48);
     asset->nodes = resources.Buffers().CreateGpuLocalStructured(source.nodes.data(), asset->nodeCount, 16);
     asset->bindings = resources.Buffers().CreateGpuLocalStructured(source.bindings.data(), asset->boneCount, 80);
-    // 作成の途中でリセットが起きていないかを確かめる関数。所有者と世代が作成時のままなら真。
+    // 作成の途中でリセットが起きていないかを確かめる関数。資源の世代が作成時のままなら真。
     const auto matchesResourceEpoch = [&] {
-        return asset->owner == resources.GetInstanceId() && asset->epoch.IsCurrent(resources);
+        return asset->epoch.IsCurrent(resources);
     };
     const bool readyInSameEpoch = matchesResourceEpoch()
         && BoneReplayValidBuffer(resources, asset->samples, asset->sampleCount, 48)
@@ -218,7 +216,7 @@ BoneReplayResult ReplayBakedBones(const ViewCore& core, const BoneReplayGpuAsset
     }
     // ここから先は入力の検証。アセットが別のデバイス世代のものでないか、上限や大きさが正しいかを調べる。
     result.status = BoneReplayStatus::INVALID_SOURCE;
-    if (asset.owner != resources.GetInstanceId() || !asset.epoch.IsCurrent(resources)) {
+    if (!asset.epoch.IsCurrent(resources)) {
         return result;
     }
     if (!BoneReplayDimensionsValid(asset.nodeCount, asset.boneCount)) {

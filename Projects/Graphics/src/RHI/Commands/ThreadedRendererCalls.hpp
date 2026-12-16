@@ -85,7 +85,6 @@ enum class RendererInterface : uint8_t {
     X(BuildAccelerationStructure, SYNC, RAY_TRACING_DEVICE) \
     X(GpuProfBeginView, SYNC, GPU_PROFILER) \
     X(ExecuteResourceOperation, SYNC, RESOURCE_OPERATIONS) \
-    X(PrepareSkinning, SYNC, THREADED_ONLY) \
     X(BakeSkyLight, SYNC, RESOURCE_OPERATIONS) \
     X(CreateIblBaker, SYNC, RESOURCE_OPERATIONS) \
     X(CaptureRenderTargetToPng, SYNC, RESOURCE_OPERATIONS) \
@@ -123,7 +122,6 @@ enum class RendererInterface : uint8_t {
     X(GetBackendName, LOCAL, RENDERER_INFO) \
     X(SupportsIndirectDraw, LOCAL, RENDERER_INFO) \
     X(SupportsMeshShaders, LOCAL, RENDERER_INFO) \
-    X(SupportsPreparedSkinning, LOCAL, THREADED_ONLY) \
     X(Resize, LOCAL, FRAME_CONTROL) \
     X(GetPresentStatus, LOCAL, FRAME_CONTROL) \
     X(GetWidth, LOCAL, RENDERER_INFO) \

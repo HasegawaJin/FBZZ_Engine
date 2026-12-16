@@ -6,10 +6,8 @@
 #include <Graphics/Features/RayTracing/RayRenderPayloads.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
-#include <Graphics/Features/Geometry/Animation/ComputedSkinningOutput.hpp>
 #include <cmath>
 #include <functional>
-#include <optional>
 #include <unordered_map>
 
 namespace fbzz::renderer {
@@ -204,8 +202,6 @@ void AddRayInstance(SceneCollector& collector, const RenderObject& object, const
     if (inserted) {
         output.geometries.push_back({key, {key.vertices, key.indices, key.firstVertex,
             key.vertexCount, key.positionOffset, key.firstIndex, key.indexCount, key.opaque}});
-        output.geometries.back().triangles.preparedSkinning = item.Geometry().preparedSkinning;
-        output.geometries.back().triangles.preparedSkinningRow = item.Geometry().preparedSkinningWrite;
     }
     RaySceneInstance instance;
     instance.objectId = objectId;
@@ -230,22 +226,10 @@ void CollectItem(SceneCollector& collector, const RenderObject& object, uint32_t
 {
     auto& output = collector.output;
     const auto& options = collector.options;
-    const auto& capturedItem = collector.scene.items[sourceItem];
-    if (!capturedItem.slotVisible || RayMaterialOf(capturedItem.material).capabilities.opacity == RayOpacity::EMPTY) {
+    const auto& item = collector.scene.items[sourceItem];
+    if (!item.slotVisible || RayMaterialOf(item.material).capabilities.opacity == RayOpacity::EMPTY) {
         return;
     }
-    std::optional<RenderMeshItem> resolvedItem;
-    const auto& capturedGeometry = capturedItem.Geometry();
-    if (object.skinned && capturedGeometry.preparedSkinning) {
-        resolvedItem = capturedItem;
-        auto& geometry = resolvedItem->EditGeometry();
-        if (!ResolvePreparedSkinningOutput(capturedGeometry.preparedSkinning, capturedGeometry.preparedSkinningWrite,
-            geometry.deformedVertexBuffer, &geometry.deformedContentVersion)) {
-            output.diagnostics.push_back({objectId, sourceItem, RaySceneIssue::SKINNED_UNSUPPORTED});
-            return;
-        }
-    }
-    const auto& item = resolvedItem ? *resolvedItem : capturedItem;
     if (!RayMaterialOf(item.material).surface.standardSurfaceSupported
         && !(options.allowSolidDielectrics && RayMaterialOf(item.material).surface.solidDielectricSupported)) {
         output.surfaceDiagnostics.push_back({objectId, sourceItem,

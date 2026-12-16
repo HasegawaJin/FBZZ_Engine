@@ -22,9 +22,6 @@ public:
 /// @note 現在の描画スコープが公開スナップショットを共有所有し、利用境界で必要になれば省略分を補う。
 void RetainPendingBindings(const RenderViewInputs& context, std::shared_ptr<const renderer::RenderInputs> snapshot,
     std::vector<uint32_t> omittedItemIndices);
-/// @note 省略対象のインデックスが維持されるスナップショット置換に限る。需要なしの判定結果は失効する。
-void RetargetBindings(const std::shared_ptr<const renderer::RenderInputs>& previous,
-    const std::shared_ptr<const renderer::RenderInputs>& completed);
 
 }
 

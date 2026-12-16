@@ -3,11 +3,9 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #pragma once
-#include "../Geometry/PreparedSkinningBackend.hpp"
 #include "RenderCommandTransport.hpp"
 #include "ThreadedRendererCalls.hpp"
 #include "ThreadedRendererResources.hpp"
-#include <Graphics/RHI/Geometry/PreparedSkinning.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <atomic>
 #include <cstdint>
@@ -68,7 +66,6 @@ public:
     const char* GetBackendName() const override { return m_native->GetBackendName(); }
     bool SupportsIndirectDraw() const override { return m_supportsIndirectDraw; }
     bool SupportsMeshShaders() const override { return m_supportsMeshShaders; }
-    bool SupportsPreparedSkinning() const noexcept;
     void Resize(uint32_t width, uint32_t height) override;
     [[nodiscard]] PresentStatus GetPresentStatus() const override { return m_presentStatus.load(std::memory_order_relaxed); }
     uint32_t GetWidth() const override { return m_width; }
@@ -126,9 +123,6 @@ public:
     bool BuildAccelerationStructure(ResourceHandle<AccelerationStructureTag> handle, ResourceManager& resources) override;
     bool GpuProfBeginView(const GpuProfilerViewMetadata& metadata) override;
     void ExecuteResourceOperation(const std::function<void()>& operation) override;
-    std::unique_ptr<prepared_skinning_detail::NativeWork> PrepareSkinning(ResourceManager& resources,
-        ResourceHandle<ShaderTag> shader, std::span<const CapturedSkinningRequest> requests,
-        std::span<const math::Matrix4> matrices);
 
     /// 【フレーム (FRAME): 開始・終了・取消・終了処理】
 

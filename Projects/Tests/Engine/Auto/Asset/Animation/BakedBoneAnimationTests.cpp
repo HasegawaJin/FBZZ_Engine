@@ -1878,7 +1878,6 @@ TEST_F(BakedBoneAnimationTest, GpuPoseDefersCpuPalettesOnlyAfterSuccessfulGpuPre
     EXPECT_FALSE(animator.boneBake.cpuDeferred);
     const auto original = animator.boneMatrices;
     animator.boneBake.gpuReady = true;
-    animator.boneBake.gpuOwner = world.resources.GetInstanceId();
     animator.boneBake.gpuEpoch = world.resources.Lifetime().CurrentEpoch();
     world.renderer.writes.clear();
     world.Step(0.25f);
@@ -1912,7 +1911,6 @@ TEST_F(BakedBoneAnimationTest, GpuPoseHoldSnapshotsDisplayedClockWithoutCpuUploa
     world.Step(0.25f);
     auto& animator = world.Animator();
     animator.boneBake.gpuReady = true;
-    animator.boneBake.gpuOwner = world.resources.GetInstanceId();
     animator.boneBake.gpuEpoch = world.resources.Lifetime().CurrentEpoch();
     world.Step(0.25f);
     ASSERT_TRUE(animator.boneBake.cpuDeferred);
@@ -1935,7 +1933,6 @@ TEST_F(BakedBoneAnimationTest, GpuPoseCpuReaderRestoresPreviousPaletteBeforeLega
     world.Step(0.25f);
     auto& animator = world.Animator();
     animator.boneBake.gpuReady = true;
-    animator.boneBake.gpuOwner = world.resources.GetInstanceId();
     animator.boneBake.gpuEpoch = world.resources.Lifetime().CurrentEpoch();
     world.Step(0.25f);
     ASSERT_TRUE(animator.boneBake.cpuDeferred);
@@ -1960,7 +1957,6 @@ TEST_F(BakedBoneAnimationTest, GpuPoseReimportKeepsPreviousHistoryInvalid)
     world.Step(0.25f);
     auto& animator = world.Animator();
     animator.boneBake.gpuReady = true;
-    animator.boneBake.gpuOwner = world.resources.GetInstanceId();
     animator.boneBake.gpuEpoch = world.resources.Lifetime().CurrentEpoch();
     world.Step(0.25f);
     ASSERT_TRUE(animator.boneBake.cpuDeferred);
@@ -1993,7 +1989,6 @@ TEST_F(BakedBoneAnimationTest, GpuPoseCpuReturnSurvivesActorRetirementInTheResou
     world.Step(0.25f);
     auto& animator = world.Animator();
     animator.boneBake.gpuReady = true;
-    animator.boneBake.gpuOwner = world.resources.GetInstanceId();
     animator.boneBake.gpuEpoch = world.resources.Lifetime().CurrentEpoch();
     world.Step(0.25f);
     ASSERT_TRUE(animator.boneBake.cpuDeferred);

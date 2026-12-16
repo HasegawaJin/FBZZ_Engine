@@ -95,7 +95,7 @@ BlendOutは常にactivationWeightを起点に計算するため、weight=0.2で�
 
 ### 7. [P2] ラグドール後の姿勢が描画カリング範囲へ反映されない
 
-現行の関連箇所は [Animator の更新](../../Projects/Engine/src/Scene/Systems/Animation/AnimatorSystem.cpp#L3072)、[最終姿勢の書き戻し](../../Projects/Engine/src/Scene/Systems/Physics/RagdollSystem.cpp#L637)、[描画側の処理](../../Projects/Engine/src/Rendering/Passes/Geometry/SceneGeometryPassHelpers.cpp#L532)。
+現行の関連箇所は [Animator の更新](../../Projects/Engine/src/Scene/Systems/Animation/AnimatorSystem.cpp#L3072)、[最終姿勢の書き戻し](../../Projects/Engine/src/Scene/Systems/Physics/RagdollSystem.cpp#L637)、[描画側の処理](../../Projects/Engine/src/Rendering/Extraction/RenderObjectBounds.cpp#L160)。
 
 カリング用のskinnedBoundsはAnimatorの姿勢で更新される。その後RagdollSystemが骨とスキニング行列を動かすが、範囲を更新しない。
 描画側は古い中心・半径を使うため、Passiveで本体原点から離れた死体や、大きく押された部位を誤って画面外と判定する可能性がある。

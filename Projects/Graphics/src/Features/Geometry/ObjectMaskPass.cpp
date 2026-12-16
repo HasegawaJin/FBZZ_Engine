@@ -8,7 +8,6 @@
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include "RenderScenePassHelpers.hpp"
 #include <Graphics/RHI/Geometry/GeometryRoute.hpp>
-#include <Graphics/Features/Geometry/Animation/ComputedSkinningOutput.hpp>
 #include <Graphics/Frame/Visibility/InstanceBatch.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
@@ -68,23 +67,20 @@ void DrawObjectMask(const renderer::RenderObject& object, const ObjectMaskScope&
         // スキンドは、スキニング済みの頂点バッファがあればそれを使い、無ければ元の頂点を使う。
         dc.vertexBuffer = object.skinned ? (item.Geometry().deformedVertexBuffer.IsValid()
             ? item.Geometry().deformedVertexBuffer : item.Geometry().skinningVertexBuffer) : item.Geometry().vertexBuffer;
-        if (object.skinned && !BindPreparedSkinningOutput(item, dc)) {
-            continue;
-        }
         if (object.skinned && item.Geometry().deformedVertexBuffer.IsValid()) {
             dc.deformationSource = item.Geometry().skinningVertexBuffer;
         }
         dc.indexBuffer = item.Geometry().indexBuffer;
         dc.indexCount = item.Geometry().indexCount;
         dc.vertexCount = item.Geometry().vertexCount;
-        dc.shader = object.skinned && (item.Geometry().preparedSkinning || item.Geometry().deformedVertexBuffer.IsValid()) ? outline.objectMaskShader : shader;
+        dc.shader = object.skinned && item.Geometry().deformedVertexBuffer.IsValid() ? outline.objectMaskShader : shader;
         // マスク用の PSO と、カメラ・マスクの定数を設定する。シーンの深度 (HDR の深度) も渡す。visibleOnly の物は、手前の物に隠れた部分を描かないための深度テストに使う。
         dc.pipelineState = outline.selectionMaskPso;
         dc.constantBuffers[cb::CAMERA] = common.frameCB;
         dc.constantBuffers[cb::MATERIAL] = outline.objectMaskCB;
         dc.textures[srv::DEPTH] = core.Resources().RenderTargets().GetDepthTexture(core.Res().Target(resname::HDR));
         // 頂点シェーダーでスキニングするときは、骨のパレットが物体ごとに違うので、バッチにまとめず、溜まった分を出してから 1 つずつ描く。それ以外はバッチ処理器へ追加する。
-        if (object.skinned && !item.Geometry().preparedSkinning && !item.Geometry().deformedVertexBuffer.IsValid()) {
+        if (object.skinned && !item.Geometry().deformedVertexBuffer.IsValid()) {
             batcher.Flush();
             core.Resources().Update(common.objectCB, &constants, sizeof(constants));
             batcher.InvalidateObjectConstants();

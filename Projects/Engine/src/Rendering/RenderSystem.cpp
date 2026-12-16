@@ -14,8 +14,7 @@
 #include <Engine/Rendering/Extraction/Lighting/RenderLightExtractor.hpp>
 #include "Graphics/RHI/Diagnostics/DebugDraw.hpp"
 #include <Physics/World/World.hpp>
-#include "Passes/Geometry/SceneGeometryPasses.hpp"
-#include "Extraction/Skinning/SkinningOutputDemand.hpp"
+#include "Extraction/Skinning/SceneSkinning.hpp"
 #include <Core/Profiler/FrameTimeline.hpp>
 #include "Extraction/MaterialDemandTrace.hpp"
 #include "Extraction/Lighting/RenderShadowPreparation.hpp"
@@ -193,11 +192,9 @@ void ApplyDistanceCulling(RenderViewInputs& passCtx, const CameraCullingSettings
     }
 }
 
-/// @brief スキニングの計算パスを、出力要求の診断範囲とタイムライン計測の中で実行する。
+/// @brief スキニングの計算パスを、タイムライン計測の中で実行する。
 void RunSkinningCompute(RenderViewInputs& passCtx, renderer::RenderPassOutputs& out, renderer::IRenderer& renderer)
 {
-    // 出力要求の件数を診断するときに、このビューの呼び出しを識別する。
-    skinning_demand_detail::OutputDemandScope demandScope(passCtx);
     profiler::frame_timeline::Scope timelineSkinning(profiler::frame_timeline::Event::SKINNING);
     ExecuteSkinningComputePass(passCtx, out, renderer);
 }
@@ -458,7 +455,6 @@ void RenderViewPasses(const ViewEnv& env, ViewPrepared& prepared, ViewScopes& sc
     // 抽出段 (3/3): スキニング、水の要求、Scene からの描画入力の抽出を順に行う。
     // プローブも同じ入力を読むため、グラフ外の捕捉より前に変形と抽出を完了する。
     scopes.cpuTrace.SetPhase(cpu_trace::Phase::SKIN);
-    skinning_demand_detail::GpuOutputDemandScope gpuOutputDemand(passCtx, out, call.renderer);
     RunSkinningCompute(passCtx, out, call.renderer);
     RequestWaterfallFluidForView(call.scene, env.camera, *passCtx.cullingView.frustum, passCtx.height);
     scopes.cpuTrace.SetPhase(cpu_trace::Phase::EXTRACT);

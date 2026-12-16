@@ -10,7 +10,7 @@
 #include <Graphics/Features/Geometry/Animation/SkinningComputeResources.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include "../../Passes/Geometry/SceneGeometryPasses.hpp"
+#include "../RenderObjectBounds.hpp"
 #include <Engine/Asset/Model/Model.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>

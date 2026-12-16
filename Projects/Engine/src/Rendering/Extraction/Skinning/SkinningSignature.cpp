@@ -2,7 +2,6 @@
 /// @brief   スキニング入力の内容シグネチャの作成・照合と、一致した出力の再利用。
 /// @author  Hasegawa Jin
 /// @date    2026-12-06
-/// @note SkinningRequestPreparation.cpp (旧 SceneSkinningComputePass.cpp) から、DirectSignature と SignatureWordWriter を分けた。振る舞いは変えていない。
 #include "SkinningPreparationInternal.hpp"
 #include <Engine/Scene/Scene.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
@@ -95,10 +94,10 @@ private:
 
 /// @note 通常の非ベイク経路と同じ入力値を照合し、GPU 資源の照会・状態の保持・結果の公開は行わない。
 DirectSignatureResult CompareCurrentSignature(const SkinnedMeshRenderer& skin,
-    std::span<const math::Matrix4> matrices, std::span<const renderer::BufferResourceState> states, bool allowPending = false)
+    std::span<const math::Matrix4> matrices, std::span<const renderer::BufferResourceState> states)
 {
     const auto& published = skin.gpuSkinningContent;
-    if ((!skin.gpuSkinnedThisFrame && !allowPending) || states.size() != skin.SubmeshCount() * 2) {
+    if (!skin.gpuSkinnedThisFrame || states.size() != skin.SubmeshCount() * 2) {
         return DirectSignatureResult::UNAVAILABLE;
     }
     size_t offset = 0;
@@ -119,7 +118,7 @@ DirectSignatureResult CompareCurrentSignature(const SkinnedMeshRenderer& skin,
         return DirectSignatureResult::DIFFERENT;
     }
     offset += matrices.size() * 16;
-    bool ready = skin.gpuSkinnedThisFrame;
+    bool ready = true;
     for (size_t slot = 0; slot < skin.SubmeshCount(); ++slot) {
         const auto* mesh = skin.SubmeshMesh(slot);
         if (!mesh) {
@@ -145,7 +144,7 @@ DirectSignatureResult CompareCurrentSignature(const SkinnedMeshRenderer& skin,
 }
 
 /// @note 公開済みの内容と現在の入力を、GPU 資源の照会や状態の保持なしで照合する。計測が有効なら照合時間を記録する。
-DirectSignatureResult CompareSkinningInputs(SkinningPassState& pass, RendererStep& step, bool allowPending)
+DirectSignatureResult CompareSkinningInputs(SkinningPassState& pass, RendererStep& step)
 {
     auto* trace = pass.trace;
     auto& skinCpu = pass.skinCpu;
@@ -154,7 +153,7 @@ DirectSignatureResult CompareSkinningInputs(SkinningPassState& pass, RendererSte
     auto& bufferStates = step.bufferStates;
 
     const uint64_t compareStart = trace ? skinCpu.Mark() : 0;
-    const auto match = CompareCurrentSignature(*smr, *matrices, bufferStates, allowPending);
+    const auto match = CompareCurrentSignature(*smr, *matrices, bufferStates);
     if (trace) {
         trace->signatureCompareNs += skinCpu.Elapsed(compareStart);
         ++trace->signatureCompareCalls;
@@ -172,9 +171,6 @@ void ReuseCurrentOutput(SkinningPassState& pass, RendererStep& step,
     auto* trace = pass.trace;
     auto*& smr = step.smr;
 
-    if (smr->preparedSkinning) {
-        smr->preparedSkinningFrame = frameStamp;
-    }
     if (trace) {
         ++trace->alreadyCurrentReuse;
     }
@@ -213,24 +209,40 @@ void ReportDirectReuse(SkinningPassState& pass)
 StageResult TryReuseRecordedOutput(SkinningPassState& pass, RendererStep& step)
 {
     auto& inputs = pass.inputs;
-    auto* gpuDemand = pass.gpuDemand;
     auto& bufferReads = pass.bufferReads;
     auto*& smr = step.smr;
     auto*& anim = step.anim;
     auto& bufferHandles = step.bufferHandles;
     auto& bufferStates = step.bufferStates;
 
-    if (smr->gpuSkinnedThisFrame && !smr->preparedSkinning && !gpuDemand && !(anim && anim->boneBake.active)
+    if (smr->gpuSkinnedThisFrame && !(anim && anim->boneBake.active)
         && bufferReads.TryReadStable(bufferHandles, bufferStates)
-        && CompareSkinningInputs(pass, step, false) == DirectSignatureResult::EQUAL_READY) {
-        if (inputs.statsDemandMode != 0) {
-            ++inputs.statsDemandRequired;
-        }
+        && CompareSkinningInputs(pass, step) == DirectSignatureResult::EQUAL_READY) {
         ReportDirectReuse(pass);
         ReuseCurrentOutput(pass, step, bufferStates, inputs.frameCount);
         return StageResult::DONE;
     }
     return StageResult::NEXT;
+}
+
+/// @note 待機して読んだバッファ状態を使い、公開済みの内容と現在の入力を照合する。ボーンベイク再生中は照合しない。
+/// @note 一致しなくても照合結果は step に残し、後の完全な照合 (MatchFullSignature) が参照する。
+StageResult TryReuseReadyOutput(SkinningPassState& pass, RendererStep& step)
+{
+    const auto* smr = step.smr;
+    step.frameStamp = pass.inputs.frameCount;
+    step.currentStates = step.useBufferStates
+        ? std::span<const renderer::BufferResourceState>(step.bufferStates) : std::span<const renderer::BufferResourceState>{};
+    step.directSignature = DirectSignatureResult::UNAVAILABLE;
+    if (step.useBufferStates && smr->gpuSkinnedThisFrame && !(step.anim && step.anim->boneBake.active)) {
+        step.directSignature = CompareSkinningInputs(pass, step);
+    }
+    if (step.directSignature != DirectSignatureResult::EQUAL_READY || !pass.bufferReads.HasCurrentReadBoundary()) {
+        return StageResult::NEXT;
+    }
+    ReportDirectReuse(pass);
+    ReuseCurrentOutput(pass, step, step.currentStates, step.frameStamp);
+    return StageResult::DONE;
 }
 
 namespace {

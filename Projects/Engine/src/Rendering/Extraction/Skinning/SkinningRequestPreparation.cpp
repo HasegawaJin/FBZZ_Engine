@@ -4,13 +4,12 @@
 /// @date    2026-08-14
 
 /// @note 静的頂点と同じレイアウトを共有し、入力や GPU 書き込みが未対応なら頂点シェーダーへ戻す。
-/// @note 旧 SceneSkinningComputePass.cpp。Graphics の実行は変えず、準備を役割ごとの翻訳単位へ分け、入力を SkinningPreparationInputs に切り出した。
 #include "SkinningPreparationInternal.hpp"
 #include <Graphics/Features/Geometry/Animation/SkinningComputePass.hpp>
 #include <Engine/Rendering/Extension/RenderExtensionRegistry.hpp>
-#include <Graphics/RHI/Geometry/SkinningPolicy.hpp>
 #include <Engine/Scene/Animation/BoneBakeRuntime.hpp>
 #include <Engine/Scene/Scene.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Core/Profiler/Profiler.hpp>
 #include <vector>
@@ -57,7 +56,6 @@ void PrepareBoneBakeAnimators(SkinningPreparationInputs& inputs, bool replayAvai
         }
         // 画面外の個体は CPU パレットを省き、再生に失敗した直後に可視になった個体は描画前に復旧する。
         animator->boneBake.gpuReady = replayAvailable;
-        animator->boneBake.gpuOwner = resources.GetInstanceId();
         animator->boneBake.gpuEpoch = resources.Lifetime().CurrentEpoch();
         if (!replayAvailable && animator->boneBake.cpuDeferred) {
             restoreCpuActors.push_back(id);
@@ -143,8 +141,8 @@ void PrepareRenderer(SkinningPassState& pass, RendererStep& step)
         return;
     }
 
-    // 準備済みチケットの提出・再利用と、直接照合による再利用。
-    if (ResolveTicketReuse(pass, step) == StageResult::DONE) {
+    // 入力が公開済みの内容と同じなら、現在の出力を再利用する。
+    if (TryReuseReadyOutput(pass, step) == StageResult::DONE) {
         return;
     }
 
@@ -180,21 +178,6 @@ void ExecuteSkinningComputePass(RenderViewInputs& ctx, renderer::RenderPassOutpu
     FBZZ_PROFILE_SCOPE("RenderSystem::SkinningCompute");
     AnimationSkinningCpuFrame skinCpu(ctx.resources.Lifetime().FrameStamp(),ctx.scene.GetRenderSceneGeneration(),ctx.resources.Lifetime().CurrentEpoch().GetGeneration(),ctx.resources.GetInstanceId());
     auto* trace=skinCpu.TraceRow();
-    skinning_demand_detail::SceneDemandSnapshot demand;
-    if(trace) {
-        // 開始時のスナップショットは診断専用であり、省略・公開・資源寿命の判定には使わない。
-        demand=skinning_demand_detail::ObserveSceneDemand(ctx);
-        trace->demandScopeActive=demand.scopeActive;
-        trace->sceneObjectCount=demand.sceneObjects;
-        trace->sceneAnimatorComponentCount=demand.animatorComponents;
-        trace->sceneSkinnedRendererComponentCount=demand.skinnedRendererComponents;
-        trace->activeManagedScriptEntries=demand.activeManagedScriptEntries;
-        trace->activeReflectionProbes=demand.activeReflectionProbes;
-        trace->activeReflectionSceneProbes=demand.activeReflectionSceneProbes;
-        trace->activeLightProbeVolumes=demand.activeLightProbeVolumes;
-        trace->activeLightProbeBakeConsumers=demand.activeLightProbeBakeConsumers;
-        trace->activeInstancedComponents=demand.activeInstancedComponents;
-    }
     skinning_preparation_detail::SignatureScratchPassGauge scratchGauge(trace);
     renderer::skinning_trace_detail::RequestCounterScope requestTrace(trace?&trace->requests:nullptr);
     if(trace){
@@ -208,16 +191,11 @@ void ExecuteSkinningComputePass(RenderViewInputs& ctx, renderer::RenderPassOutpu
     skinning_preparation_detail::SkinningPreparationInputs inputs{ctx.scene, device, ctx.resources,
         ctx.resources.Lifetime().AcquireOwnedSystem<renderer::SkinningComputeResources>(),
         ctx.skinningRequests, ctx.skinningMatrices, out.skinningExecuted, out.skinningBatchReceipt,
-        out.stats.skinningDemandMode, out.stats.skinningDemandRequired, out.stats.skinningDemandCandidates,
-        out.stats.skinningDemandPrepared, out.stats.skinningDemandSkipped, out.stats.skinningPaletteUploads,
-        out.stats.skinningPaletteUploadBytes, ctx.frameCount, ctx, out};
+        out.stats.skinningPaletteUploads, out.stats.skinningPaletteUploadBytes, ctx.frameCount, ctx, out};
     auto& resources = inputs.resources;
     const auto& skinning = inputs.skinning;
     renderer::buffer_state_detail::BufferStateReadScope bufferReads(resources, inputs.renderer);
-    auto* gpuDemand = skinning_demand_detail::FindGpuOutputDemand(inputs.legacyContext);
 
-    const bool ownedBatchRequested = renderer::UseOwnedSkinningBatch();
-    inputs.statsDemandMode = renderer::GpuSkinningDemandEnabled() ? 1 : 0;
     inputs.requests.clear();
     inputs.matrices.clear();
     const bool packed = renderer::ResolveSkinningBatchShader(inputs.legacyContext.info, resources).IsValid();
@@ -239,18 +217,15 @@ void ExecuteSkinningComputePass(RenderViewInputs& ctx, renderer::RenderPassOutpu
 
     skinning_preparation_detail::RendererWorklistLease worklist(inputs.scene);
     const bool rayDemand = RenderExtensionRegistry::Instance().NeedsSceneInputs(ctx);
-    skinning_preparation_detail::SkinningPassState pass{inputs, skinCpu, trace, demand, bufferReads, gpuDemand,
-        ownedBatchRequested, packed, rayDemand};
+    skinning_preparation_detail::SkinningPassState pass{inputs, skinCpu, trace, bufferReads, packed, rayDemand};
     for (EntityID entity : worklist.Entities()) {
         skinning_preparation_detail::RendererStep step(entity, worklist.Storage());
         skinning_preparation_detail::PrepareRenderer(pass, step);
     }
 
-    skinning_preparation_detail::SubmitDemandCapturedTicket(pass);
     skinning_preparation_detail::DispatchSkinningRequests(pass);
     skinning_cache_detail::AccumulateSkinningFrameStats(ctx, out);
-    skinning_preparation_detail::ConfirmOwnedBatchPublications(pass);
-    skinning_preparation_detail::PublishComputedOutputs(pass);
+    skinning_preparation_detail::ConfirmBatchPublications(pass);
 }
 
 }

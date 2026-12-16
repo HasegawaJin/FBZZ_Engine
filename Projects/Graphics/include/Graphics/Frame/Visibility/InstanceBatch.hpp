@@ -111,7 +111,6 @@ private:
     renderer::ResourceHandle<renderer::ShaderTag> m_baseShader; ///< 単体描画に使うシェーダーのハンドル。
     renderer::ResourceHandle<renderer::ShaderTag> m_instancedShader; ///< 複数のインスタンスをまとめて描くシェーダーのハンドル。
     bool                                          m_shadow = false; ///< 影の深度を描くバッチか。
-    bool                                          m_reuseDeformedReadiness = false; ///< 変形後頂点の準備状態をバッチ内で再利用できるか。
 
     renderer::DrawCall       m_prototype{}; ///< 保留中の描画に共通する設定を保持する描画コマンド。
     std::vector<PerObjectCB> m_pending; ///< まとめて描画する各インスタンスのオブジェクト定数。

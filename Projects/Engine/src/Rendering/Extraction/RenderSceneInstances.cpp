@@ -4,13 +4,14 @@
 /// @date    2026-11-21
 #include "RenderSceneExtraction.hpp"
 #include "RenderExtractionPhases.hpp"
+#include "RenderObjectBounds.hpp"
 #include "RenderSceneMaterialBindings.hpp"
 #include "RenderSceneMaterialResolver.hpp"
 #include "../Passes/Debug/SelectionPasses.hpp"
 
 #include <Core/Profiler/ProfileScope.hpp>
-#include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/AssetCacheStamp.hpp>
+#include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Instances/InstanceSetAsset.hpp>
 #include <Engine/Asset/Instances/MeshInstancesAsset.hpp>

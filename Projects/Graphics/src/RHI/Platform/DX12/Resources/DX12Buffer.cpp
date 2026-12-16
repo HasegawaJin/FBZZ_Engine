@@ -7,7 +7,6 @@
 #include "../DX12Context.hpp"
 #include "../Commands/DX12StateTracker.hpp"
 #include "../Commands/DX12UploadArena.hpp"
-#include "../../../Geometry/PreparedSkinningBackend.hpp"
 
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/HResult.hpp>
@@ -28,7 +27,7 @@ DX12Buffer::~DX12Buffer()
     }
     m_mapped = nullptr;
     // 状態追跡から外してから解放する。残すと同アドレスへ載った別リソースの状態を誤認する。
-    if (m_tracker && (!m_preparedWriteVersion || m_preparedWriteVersion.use_count() == 1)) {
+    if (m_tracker) {
         m_tracker->Remove(m_resource.Get());
     }
     // ディスクリプター (GPU にリソースの見方を教える小さな記述子) の枠を返す。
@@ -264,29 +263,14 @@ void DX12Buffer::NotifyGpuWrite()
     if (!IsGpuWritable()) {
         return;
     }
-    assert(GetContentVersion() != (std::numeric_limits<uint64_t>::max)());
-    if (m_preparedWriteVersion) {
-        m_contentVersion = m_preparedWriteVersion->value.fetch_add(1, std::memory_order_acq_rel) + 1;
-    }
-    else {
-        ++m_contentVersion;
-    }
+    assert(m_contentVersion != (std::numeric_limits<uint64_t>::max)());
+    ++m_contentVersion;
 }
 
-// 内容の版番号を返す。スキニングと共有している場合は共有側の番号を読む。
+// 内容の版番号を返す。
 uint64_t DX12Buffer::GetContentVersion() const
 {
-    return m_preparedWriteVersion ? m_preparedWriteVersion->value.load(std::memory_order_acquire) : m_contentVersion;
-}
-
-// スキニング処理と版番号を共有するための入れ物を (無ければ作って) 返す。現在の版番号を初期値にする。
-std::shared_ptr<prepared_skinning_detail::BufferWriteVersion> DX12Buffer::RetainPreparedWriteVersion()
-{
-    if (!m_preparedWriteVersion) {
-        m_preparedWriteVersion = std::make_shared<prepared_skinning_detail::BufferWriteVersion>();
-        m_preparedWriteVersion->value.store(m_contentVersion, std::memory_order_relaxed);
-    }
-    return m_preparedWriteVersion;
+    return m_contentVersion;
 }
 
 // CPU 側から新しいデータを書き込む。Upload ヒープ上の元データには書かず、CPU 側のコピーへ書いて版番号を進める。

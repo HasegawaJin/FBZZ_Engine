@@ -4,7 +4,8 @@
 /// @date    2026-11-21
 #pragma once
 
-#include "../Passes/Geometry/SceneGeometryPasses.hpp"
+#include "MaterialSlotSync.hpp"
+#include <Engine/Asset/AssetCacheStamp.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Graphics/RHI/Shaders/ShaderDescriptor.hpp>
@@ -41,9 +42,8 @@ enum class TexturedDefaultSharing : uint8_t {
 
 class RenderMaterialResolver {
 public:
-    explicit RenderMaterialResolver(renderer::ResourceManager* resources = nullptr);
-
-    renderer::GeometryMaterialInput ReadSlotCapabilities(const MaterialSlot& slot);
+    /// @param[in] resources 描画に使う資源の管理先。解決器より長く生きること。
+    explicit RenderMaterialResolver(renderer::ResourceManager& resources);
 
     /// @note スロットのアセットロード後に呼び、同じ公開版の材質と設定から描画状態を得る。
     /// @param[in] useLoadedShader 描画対象ならロード済みシェーダーの公開情報を優先する。
@@ -74,15 +74,11 @@ private:
     renderer::GeometryMaterialInput ExtractCapabilities(const MaterialSlotAuthoring& slot,
         const asset::MaterialAsset::AuthoringSnapshotPtr& snapshot, const renderer::Material* loadedMaterial = nullptr);
 
-    /// @note 先行スロットのコールバックがアセットの公開版を変えずにシェーダーを再ロードできる。
-    void RefreshCapabilitiesEpoch();
-
     static bool CanShareSynchronization(const MaterialSlot& slot);
 
     struct SynchronizedMaterial {
         renderer::RenderMaterial material;
-        uint64_t shaderVersion = 0;
-        renderer::ResourceEpoch resourceEpoch; ///< 同期時の ResourceManager の世代。
+        renderer::ShaderEpoch shaderEpoch; ///< 同期時の資源の世代とシェーダーの版。
         uint32_t textureRequest = 0;
         bool skinned = false;
     };
@@ -101,9 +97,7 @@ private:
     /// @brief 準備済みの既定値を識別する、原本と資源世代の組。
     struct DefaultsKey {
         asset::MaterialAsset::AuthoringSnapshotPtr source; ///< 材質アセットの原本。
-        uint64_t resourceOwner = 0;                        ///< ResourceManager のインスタンス ID。
-        renderer::ResourceEpoch resourceEpoch;             ///< ResourceManager の世代。
-        uint64_t shaderVersion = 0;                        ///< シェーダー再読み込みの版。
+        renderer::ShaderEpoch shaderEpoch;                 ///< 資源の世代とシェーダーの版。
     };
     /// @brief 既定値が現在の原本と資源世代で作られたものか。
     static bool IsCurrentDefaults(const std::shared_ptr<const MaterialDefaults>& defaults, const DefaultsKey& key);
@@ -116,11 +110,9 @@ private:
         std::vector<PackedVariant> packedVariants;
         std::vector<SynchronizedMaterial> synchronized;
     };
-    renderer::ResourceManager* m_resources = nullptr; ///< 描画に使う資源の管理先。形状単独抽出では未設定。
-    uint64_t m_resourceOwner = 0; ///< 解決器を作った（更新した）時点の ResourceManager のインスタンス ID。
-    renderer::ResourceEpoch m_epoch; ///< 解決器を作った（更新した）時点の ResourceManager の世代。
-    uint64_t m_shaderVersion = 0; ///< 解決器を作った（更新した）時点のシェーダー再読み込みの版。
-    int m_assetGeneration = -1;
+    renderer::ResourceManager& m_resources; ///< 描画に使う資源の管理先。
+    /// @note 先行スロットのコールバックが、アセットの公開版を変えずにシェーダーを再ロードできるため、読むたびに照合する。
+    asset::AssetCacheStamp m_capabilitiesStamp; ///< m_shaderCapabilities を作った時点の版。
     std::unordered_map<std::string, bool> m_shaderCapabilities;
     std::unordered_map<asset::MaterialAsset::AuthoringSnapshotPtr, CachedMaterial> m_prepared; ///< 同一ハンドルへの差し替えを区別し、コールバックの間も既定値を所有する。
 };

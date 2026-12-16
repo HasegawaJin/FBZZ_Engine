@@ -9,7 +9,7 @@
 
 namespace fbzz::tests {
 
-/// @brief 本体の BuildSceneMeshInputs を既定の構築オプションで呼び、描画入力を値で返す。
+/// @brief 本体の BuildSceneMeshInputs を呼び、描画入力 (形状だけで、材質は含まない) を値で返す。
 /// @param[in,out] scene 描画入力を集めるシーン。
 /// @param[in] frameStamp 収集フレームの識別子。
 /// @param[in] identityPalette 骨を持たない物体へ与える恒等パレット。

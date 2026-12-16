@@ -5,11 +5,14 @@
 #include "Common/Constants.hlsli"
 #include "Common/Fullscreen.hlsli"
 #include "Rendering/IBL.hlsli"
+#include "UI/UIShading.hlsli"
 cbuffer QualityConstants : register(b2) { uint mode; float value; uint blocked; float reserved; };
 FBZZ_TEXCUBE(environmentMap, 17);
 FBZZ_TEX2D_T(float4, brdfMap, 18);
 FBZZ_SBUFFER_T(float, qualityExposure, 29);
 SamplerState sampLinear : register(SAMPLER_LINEAR_CLAMP);
+// value を中心とする太さ 0.7 ピクセルの横線。文字アトラスの SDF と同じく 0.5 が輪郭。
+float ThinStrokeField(float y) { return saturate(0.5f + 0.25f * (0.35f - abs(y - value))); }
 FBZZFullscreenVertex VSMain(uint id : SV_VertexID) { return FBZZMakeFullscreenVertex(id); }
 struct Output { float4 color : SV_Target0; float4 depth : SV_Target1; };
 Output PSMain(FBZZFullscreenVertex p)
@@ -31,5 +34,12 @@ Output PSMain(FBZZFullscreenVertex p)
     else if (mode == 4u) result.color = float4(-0.2f, 0.3f, -0.1f, 0.0f);
     else if (mode == 5u) result.color = 0.0f;
     else if (mode == 6u) result.color = float4(qualityExposure[0].xxx, 1.0f);
+    else if (mode == 7u)
+    {
+        const float y = p.svPosition.y;
+        const float field = ThinStrokeField(y);
+        const float width = UI_FieldWidth(field, float4(field, field, ThinStrokeField(y - 0.5f), ThinStrokeField(y + 0.5f)));
+        result.color = float4(saturate((field - 0.5f) / width + 0.5f).xxx, 1.0f);
+    }
     return result;
 }

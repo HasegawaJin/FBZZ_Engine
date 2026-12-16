@@ -5,7 +5,6 @@
 #pragma once
 
 #include <Engine/Rendering/Extraction/ViewRenderInputs.hpp>
-#include <optional>
 #include <span>
 
 namespace fbzz::renderer { struct Mesh; }
@@ -27,24 +26,15 @@ struct SkinnedObjectRange {
 struct GeometryBuildOptions {
     const renderer::ResourceManager* resources = nullptr;
     bool rayTracingInputs = false;
-    bool extractItemMaterialState = true;
-    bool fuseColorEligibility = false;
     renderer::ResourceHandle<renderer::ConstantBufferTag> identityPalette{}; ///< 骨を持たない物体へ与える恒等パレット。
 };
 
 struct FrameGeometryView {
     std::shared_ptr<renderer::RenderInputs> snapshot;
-    std::optional<SkinnedObjectRange> skinnedObjects;
-};
-
-/// @note 既知の空集合は known が true で indices が null。未知のスナップショットは走査で補う。
-struct PreparedSnapshotLookup {
-    bool known = false;
-    std::shared_ptr<const std::vector<uint32_t>> indices;
+    SkinnedObjectRange skinnedObjects; ///< snapshot の物体のうち、スキン付きの物体を包含する範囲。
 };
 
 [[nodiscard]] uint64_t NextRenderSnapshotSerial();
-void ShareMeshGeometryForViewCompletion(renderer::RenderInputs& snapshot);
 /// @param[in] previous 元の公開版。メッシュ項目以外の入力を新しい版と共有する。
 [[nodiscard]] std::shared_ptr<renderer::RenderInputs> ForkRenderInputsForMeshCompletion(
     const std::shared_ptr<const renderer::RenderInputs>& previous);
@@ -58,16 +48,9 @@ FBZZ_ENGINE_API void BuildSceneMeshInputs(renderer::RenderInputs& output, Scene&
 [[nodiscard]] renderer::RenderMeshItem ExtractMesh(const math::Matrix4& world, float maximumScale,
     const renderer::Mesh& mesh);
 [[nodiscard]] renderer::RenderMeshItem ExtractMesh(GameObject& owner, const renderer::Mesh& mesh);
-[[nodiscard]] std::vector<uint32_t> ResolveViewSkinningAndRayInputs(const RenderViewInputs& context, renderer::RenderInputs& snapshot,
-    bool rayTracingInputs, const std::optional<SkinnedObjectRange>& skinnedObjects);
-void ApplyRecordedSkinningWrites(renderer::RenderInputs& snapshot, std::span<const uint32_t> preparedItemIndices);
-void RecordPreparedSnapshotItems(const std::shared_ptr<const renderer::RenderInputs>& snapshot,
-    std::vector<uint32_t> preparedItemIndices);
-[[nodiscard]] PreparedSnapshotLookup FindPreparedSnapshotItems(const std::shared_ptr<const renderer::RenderInputs>& snapshot);
-void RememberPreparedSnapshotItems(const std::shared_ptr<const renderer::RenderInputs>& snapshot,
-    std::shared_ptr<const std::vector<uint32_t>> indices);
+void ResolveViewSkinningAndRayInputs(const RenderViewInputs& context, renderer::RenderInputs& snapshot,
+    bool rayTracingInputs, SkinnedObjectRange skinnedObjects);
 
-void ReadMeshMaterialFlags(Scene& scene, renderer::MeshRenderInputs& snapshot, bool extractItemMaterialState);
 /// @note 走査で得た添字は、材質コールバックを含む抽出の終了後にスナップショットとともに公開する。
 struct ViewMaterialResult {
     std::vector<uint32_t> omittedItemIndices;

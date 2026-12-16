@@ -68,8 +68,6 @@
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
 #include "../../Engine/src/Scene/Systems/UI/CanvasGeometryGuard.hpp"
 #include "../../Engine/src/Rendering/Extraction/Terrain/TerrainPatchIndices.hpp"
-#include "../../Graphics/src/Frame/Visibility/RenderMeshFrustumQuery.hpp"
-#include "../../Graphics/src/Frame/Visibility/RenderMeshSpatialIndex.hpp"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -445,73 +443,6 @@ Result GeometryCase(const std::string& name, int count, int warmup, int samples)
     held = {};
     cache = {};
     scene.Clear();
-    result.retired = ReadMemory();
-    return result;
-}
-
-Result BvhCase(const std::string& name, int count, int warmup, int samples)
-{
-    using namespace renderer::spatial_detail;
-    Result result;
-    Reserve(result, samples);
-    const size_t split = name.find('-');
-    const int volumeCount = std::atoi(name.substr(1, split - 1).c_str());
-    const std::string layout = name.substr(split + 1);
-    if (volumeCount <= 0 || volumeCount > 128) {
-        result.valid = false;
-        return result;
-    }
-    std::vector<MeshSource> sources;
-    const bool separated = layout == "separated" || layout == "moving";
-    for (int index = 0; index < count; ++index) {
-        const float x = separated ? (index % volumeCount) * 600.0f : static_cast<float>(index % 100 - 50) * 2;
-        sources.push_back({{static_cast<uint32_t>(index), 2, static_cast<uint64_t>(index + 1), false},
-            {x, static_cast<float>(index / 100 % 10), separated ? 30.0f : 1000.0f}, 1, index % 7 == 0});
-    }
-    std::vector<math::Frustum> values;
-    values.reserve(volumeCount);
-    for (int index = 0; index < volumeCount; ++index) {
-        const math::Vector3 position{separated ? index * 600.0f : 0, 0, 0};
-        const math::Vector3 forward = layout == "offscreen" ? math::Vector3{0, 0, -1} : math::Vector3{0, 0, 1};
-        values.push_back(math::Frustum::FromViewProjection(math::Matrix4::Perspective(math::ToRad(70.0f), 1.2f, 0.1f, separated ? 200.0f : 5000.0f)
-            * math::Matrix4::LookAt(position, position + forward, math::Vector3::UP)));
-    }
-    std::vector<const math::Frustum*> volumes;
-    for (const auto& value : values) volumes.push_back(&value);
-    IndexOptions options;
-    options.mode = QueryMode::BVH;
-    options.minimumTreeItems = 1;
-    options.updateMode = UpdateMode::STABLE;
-    options.denseUpdate = DenseUpdate::REFIT;
-    RenderMeshSpatialIndex index;
-    const auto initial = index.Refresh(1, sources, options);
-    result.retainedBytes = initial.retainedBytes;
-    QueryDiagnostics diagnostics;
-    std::vector<uint32_t> expected, actual;
-    RenderMeshFrustumQuery(index).QueryUnion(volumes, expected, diagnostics, QueryMode::LINEAR);
-    RenderMeshFrustumQuery(index).QueryUnion(volumes, actual, diagnostics, QueryMode::BVH);
-    result.valid = expected == actual;
-    result.cold = ReadMemory();
-    for (int iteration = 0; iteration < warmup + samples; ++iteration) {
-        const auto begin = Clock::now();
-        if (layout == "moving") {
-            const float delta = iteration % 2 == 0 ? 0.125f : -0.125f;
-            for (int ordinal = 0; ordinal < count; ordinal += 100) sources[ordinal].center.x += delta;
-            (void)index.Refresh(1, sources, options);
-        }
-        const auto updated = Clock::now();
-        RenderMeshFrustumQuery(index).QueryUnion(volumes, actual, diagnostics, QueryMode::BVH);
-        const auto end = Clock::now();
-        Append(result, iteration, warmup, Us(begin, end), Us(begin, updated), Us(updated, end));
-        result.candidates = actual.size();
-        result.visitedNodes = diagnostics.visitedNodes;
-        result.testedLeaves = diagnostics.testedLeaves;
-        result.checksum += actual.size();
-    }
-    RenderMeshFrustumQuery(index).QueryUnion(volumes, expected, diagnostics, QueryMode::LINEAR);
-    result.valid = result.valid && expected == actual;
-    result.warm = ReadMemory();
-    index = {};
     result.retired = ReadMemory();
     return result;
 }
@@ -1285,8 +1216,6 @@ int Measure(int argc, char** argv)
         results.push_back(CanvasCase(scenario, label == "before", count, warmup, samples));
     } else if (family == "geometry") {
         results.push_back(GeometryCase(scenario, count, warmup, samples));
-    } else if (family == "bvh") {
-        results.push_back(BvhCase(scenario, count, warmup, samples));
     } else if (family == "water-spline") {
         results.push_back(WaterSplineCase(scenario, count, warmup, samples));
     } else if (family == "water-cache") {

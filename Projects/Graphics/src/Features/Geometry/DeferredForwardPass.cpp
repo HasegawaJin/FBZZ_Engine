@@ -16,7 +16,6 @@
 #include <Graphics/Frame/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Culling/GpuHiZ.hpp>
-#include <Graphics/Features/Geometry/Animation/ComputedSkinningOutput.hpp>
 #include <Graphics/Features/Geometry/Surfaces/FiberRenderPass.hpp>
 #include <Graphics/Features/Pipeline/Geometry/MeshletDrawHelpers.hpp>
 #include <Graphics/Frame/Visibility/InstanceBatch.hpp>
@@ -294,6 +293,7 @@ void RecordDeferredForwardOpaque(const GeometryDrawParts& parts, RenderPassOutpu
 {
     // Deferred の流れの中で、GBuffer では描けない不透明物を HDR へ Forward 描画する。インスタンシングの物もここで描く。
     const ViewCore& core = parts.visibility.core;
+    core.Commands().SetRenderTarget(core.Res().Target(resname::HDR), core.Resources());
 
     // 画面空間の AO と接触影は、これから描く物が入っていない深度から作られる。掛けると、奥の物の影と輪郭が表面に写る。
     // 材質のシェーダーは b8 の強さが正なら必ず読むので、遮蔽なし (白) を渡して効果だけを消す。
@@ -302,7 +302,6 @@ void RecordDeferredForwardOpaque(const GeometryDrawParts& parts, RenderPassOutpu
     unoccluded.screenContactShadowTexture = unoccluded.screenAoTexture;
     const GeometryDrawParts opaqueParts{core, parts.view, parts.environment, parts.access, unoccluded};
 
-    core.Commands().SetRenderTarget(core.Res().Target(resname::HDR), core.Resources());
     ForwardRefractionSource noRefraction{nullptr};
     SubmitForwardRoute(opaqueParts, out, {renderer::GeometryRoute::ForwardOpaque, false}, noRefraction);
     ExecuteInstanceForward(opaqueParts, out);

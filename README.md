@@ -338,7 +338,7 @@ graph LR
 | `DynamicBufferPool` | フレームを跨いで安全に使い回す動的頂点 / 定数バッファ (3 列輪番) |
 | `RenderState` | ブレンド・深度・ラスタライザー状態の正本。DX12 の PSO へ変換する |
 | GPU 駆動描画 | 条件に応じて GPU カリング／`ExecuteIndirect`／Mesh Shader を選べる。既定は CPU 側の描画指示。 [適用条件と計測](Docs/design/gpu-driven-geometry.md) |
-| 描画の比較経路 | 影候補の保持 BVH と更新経路を起動設定で比較できる。DXR／Path Tracing は DeveloperMode の実験機能。 [空間索引](Docs/design/spatial-water-optimization.md) · [RT 実験](Docs/design/rt-experiment.md) |
+| レイトレーシング | DXR／Path Tracing は DeveloperMode の実験機能。 [RT 実験](Docs/design/rt-experiment.md) |
 | PostProcess 効果 | Fog / Color Grading / Vignette / Film Grain / Lens Distortion / Chromatic Aberration / Sharpen / Depth of Field / LUT (32³) |
 
 ### シェーダー (HLSL)

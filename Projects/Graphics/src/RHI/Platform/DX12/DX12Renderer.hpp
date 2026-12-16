@@ -23,7 +23,6 @@
 #include "DX12RenderTargetBinder.hpp"
 #include "Commands/DX12UploadArena.hpp"
 #include "Commands/DX12StateTracker.hpp"
-#include "Pipeline/DX12PreparedSkinning.hpp"
 
 namespace fbzz::renderer {
 
@@ -112,10 +111,6 @@ private:
     /// @brief 定数未指定の CBV と資源未指定の b14 で共有する既定値を、当該フレームの転送領域に用意する。
     void PrepareFrameDefaultBindings();
 
-    FBZZ_GRAPHICS_API static std::unique_ptr<prepared_skinning_detail::NativeWork> PrepareCapturedNative(
-        IRenderer& native, ResourceManager& resources, ResourceHandle<ShaderTag> shader,
-        std::span<const CapturedSkinningRequest> requests, std::span<const math::Matrix4> matrices);
-    std::shared_ptr<class DX12PreparedSkinningPool> m_preparedSkinningPool; ///< 発行済みのスキニングチケットと共有する GPU 資源プール。
     FBZZ_GRAPHICS_API bool PrepareShaderReload() override;
     FBZZ_GRAPHICS_API std::unique_ptr<IAccelerationStructure> CreateNativeAccelerationStructure(
         const AccelerationStructureDesc&, ResourceManager&) override;

@@ -162,7 +162,7 @@ Terrain Fiber は、除外領域を持たない有効な Horizon 水面がある
 - `bladeDensity`・`bladeWidth`・`seed` で分布を制御する。CPU / GPU の過剰確保を避けるため 1 メッシュ / 地形パッチは最大 32768 葉。超過時は警告して生成を拒否するので、密度かパッチを小さくする。
 - Blade は頂点バッファを持たない。CPU は 1 葉 64 バイトの根元 (`FiberBladeRoot`: 位置・相対高さ・法線・乱数・2 リボンの半幅ベクトル・UV) だけを作り、GPU ローカルの StructuredBuffer (VS の `vsBuffers[0]`) に置く。VS が `SV_VertexID` から 1 葉 72 頂点 (リボン 2 × 高さ 6 区間 × 6 頂点) を組み立て、インデックスなしで描く。三角形の並びと各頂点の高さ・左右は旧インデックスバッファと同じで、乱数の消費順も変えていないため形状は一致する。32768 葉で以前は約 108 MB (28 頂点 × 108 バイト + 72 インデックス) を CPU で生成・転送していたが、約 2 MB になる。距離 LOD は提出する頂点数を 72 の倍数で減らす。
 - `distanceLod` を有効にすると `lodNear`～`lodFar` で Shell 層数と Blade の提出本数を減らす。最後の 10% は根元の決定的ディザで消し、far 以降は提出しない。影も同じ閲覧カメラの LOD を使う。層数が変わったフレームは速度履歴をリセットする。
-- 接触の走査は頂点ごとにチャンクに届く最大32件。b10 の末尾 (`FiberContactCB::m_count` / `m_previousCount`) までで打ち切り、接触0件と `planarShading = 0` (毛皮) では走査しない。通常抽出は現在・前フレームをそれぞれ密に詰める。直接CBを作る呼出元向けの `UpdateFiberContactCounts` は従来の疎な枠も受理する。
+- 接触の走査は頂点ごとにチャンクに届く最大32件。b10 の末尾 (`FiberContactCB::m_count` / `m_previousCount`) までで打ち切り、接触0件と `planarShading = 0` (毛皮) では走査しない。抽出は現在・前フレームをそれぞれ密に詰める。
 - `FiberInteractorComponent` は Collider または手動球を使う。`radius` は手動球の m、`strength` は0～1、`recoverySeconds` は復元秒数。個体ごとの32件の履歴とチャンクへの抽出は「Collider による局所接触」に従う。現在と前フレームの履歴を分け、踏み倒し・復元も velocity に含める。草への見た目の変形であり、物理力ではない。
 - 選択マスクも同じ頂点変形・Alpha Clip・距離 LOD を使い、両面を描く。元の表面だけを囲む輪郭を繊維まで拡張する。
 

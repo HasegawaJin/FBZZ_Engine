@@ -9,7 +9,6 @@
 #include <Engine/Reflection/References/Entity.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
-#include <Graphics/RHI/Geometry/PreparedSkinning.hpp>
 #include <cstdint>
 #include <limits>
 #include <string>
@@ -26,16 +25,14 @@ struct SkinnedMeshRendererGpuState {
 
     /// @name コンピュートスキニングの出力
     /// @{
-    /// @brief 従来の全 dispatch 経路が再利用する mutable 出力。配列自体は現在姿勢の公開境界ではない。
+    /// @brief スキニング結果の出力先。model->meshes の添字で引く。配列があるだけでは、現在の姿勢の結果とは限らない。
     /// @note 現在の可用性と変形入力は ResolveSkinnedVertexBuffer / ResolveSlotSkinnedVertexBuffer で解決する。
-    /// @note 遅延 ticket は専用世代を持ち、この配列へ別所有の lease を混ぜない。
     std::vector<renderer::OwnedResource<renderer::BufferTag>> skinnedVertexBuffers;
     /// @brief skinnedVertexBuffers を確保したときのモデル。model が差し替わったら作り直す。
     /// @note バッファは submesh の頂点数に合わせて確保するため、古いバッファを使い回すと
     /// @note 頂点数が足りず描画が途中で切れる / 範囲外へ書き込む。
     const asset::Model* skinnedBufferModel = nullptr;
     /// @brief このフレームで GPU スキニングが成立したか。
-    /// @note false は未投入 ticket も含む。既知の描画 consumer は RenderInputs の元入力 ticket を必要時に完了する。
     bool gpuSkinnedThisFrame = false;
     /// @brief 最後にポーズを GPU へ展開したエンジンフレーム。
     /// @note Scene View と Game View は同じ Time::frameCount 内で別々に RenderSystem を実行するため、
@@ -44,9 +41,6 @@ struct SkinnedMeshRendererGpuState {
     uint64_t gpuSkinningVertexCount = 0; ///< 同フレームの別ビューでも同じパス統計を表示できるよう、実際に処理した仕事量を保持する。
     uint32_t gpuSkinningDispatchCount = 0; ///< 同フレームのスキニングで dispatch した回数。統計の表示用。
     std::vector<uint32_t> gpuSkinningContent; ///< 入力の完全比較で同じポーズの再 Dispatch を省く。保存せず、model / resource 世代が変われば棄却する。
-    std::shared_ptr<renderer::PreparedSkinningTicket> preparedSkinning; ///< 未使用の元姿勢は GPU 未投入のまま所有する。mutable 出力とは別世代で古い snapshot も保持できる。
-    std::vector<uint32_t> preparedSkinningRows; ///< model->meshes 添字から ticket の行への対応。未担当 submesh は UINT32_MAX。
-    uint64_t preparedSkinningFrame = (std::numeric_limits<uint64_t>::max)(); ///< 元入力の一致を確認したエンジンフレーム。ticket の RHI frame や成功投入 frame とは別である。
     /// @}
 
 };
@@ -123,14 +117,6 @@ struct SkinnedMeshRenderer : TransientGpuState<SkinnedMeshRendererGpuState> {
     /// @note こちらを VS スキニング用シェーダーへ渡すと二重に変形がかかって崩れる。
     renderer::ResourceHandle<renderer::BufferTag> ResolveSkinnedVertexBuffer(size_t index) const
     {
-        if (gpuSkinnedThisFrame && preparedSkinning && index < preparedSkinningRows.size()) {
-            const uint32_t row = preparedSkinningRows[index];
-            const auto writes = preparedSkinning->Writes();
-            if (row < writes.size() && writes[row].recorded && preparedSkinning->IsWriteCurrent(row)) {
-                return writes[row].output;
-            }
-            return {};
-        }
         if (!gpuSkinnedThisFrame || index >= skinnedVertexBuffers.size()) {
             return {};
         }

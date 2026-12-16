@@ -85,24 +85,10 @@ void ThreadedRenderer::CancelCpuFrame()
     m_transport.CancelCpuFrame();
 }
 
-// native がスキニングの事前準備に対応しているかを返す。
-bool ThreadedRenderer::SupportsPreparedSkinning() const noexcept
-{
-    return prepared_skinning_detail::HasRegisteredBackend(*m_native);
-}
-
 // リソース操作を描画スレッドで実行し、終わるまで待つ (SyncCall)。GPU リソースの作成・破棄は描画スレッドで行う必要があるため。
 void ThreadedRenderer::ExecuteResourceOperation(const std::function<void()>& operation)
 {
     SyncCall<RendererCall::ExecuteResourceOperation>(operation);
-}
-
-// スキニングの GPU 作業を描画スレッドで準備して、結果を受け取る。
-std::unique_ptr<prepared_skinning_detail::NativeWork> ThreadedRenderer::PrepareSkinning(ResourceManager& resources,
-    ResourceHandle<ShaderTag> shader, std::span<const CapturedSkinningRequest> requests,
-    std::span<const math::Matrix4> matrices)
-{
-    return SyncCall<RendererCall::PrepareSkinning>([&] { return prepared_skinning_detail::PrepareExactNative(*m_native, resources, shader, requests, matrices); });
 }
 
 // リソース更新 (CPU から GPU への書き込み) を、描画スレッドの命令列へ積む。描画スレッド自身からなら積まずに false を返し、呼び出し側が直接実行する。

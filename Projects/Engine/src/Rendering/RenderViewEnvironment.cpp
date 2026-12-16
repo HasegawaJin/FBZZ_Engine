@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-05
 #include "RenderViewEnvironment.hpp"
+#include "Extraction/Environment/ActiveWeather.hpp"
 #include "Passes/Geometry/SceneGeometryPasses.hpp"
 #include "Extraction/RenderSceneMaterialDemand.hpp"
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>

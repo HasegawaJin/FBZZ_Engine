@@ -8,38 +8,23 @@
 #include <string_view>
 
 namespace fbzz::asset {
-struct MaterialAsset;
 struct MaterialAssetAuthoring;
 }
 
 namespace fbzz::scene {
 
-struct MaterialSlot;
 struct MaterialSlotAuthoring;
 
 /// @param[in] shaderPath アセット参照またはパス。未宣言・未知・空欄は非対応。
 /// @note .meta の能力契約と変種セットを要求する。GUID の解決は Engine 側で完結させる。
 [[nodiscard]] FBZZ_ENGINE_API bool IsGBufferEquivalentShader(std::string_view shaderPath);
 
-/// @note SyncMaterialAsset 後に呼ぶ。ロードや GPU 材質の更新は行わない。
-/// @note 未解決・失効済みのアセットは GBuffer 非対応。インスタンスの上書きを優先する。
-/// @note 戻り値は独立した値であり、後続の材質編集・破棄では変化しない。再抽出で反映する。
-[[nodiscard]] FBZZ_ENGINE_API renderer::GeometryMaterialInput ExtractGeometryMaterial(const MaterialSlot& slot);
-
-/// @note 呼び出し側で共有アセットを解決済みの場合の入口。nullptr は未解決として扱う。
-[[nodiscard]] FBZZ_ENGINE_API renderer::GeometryMaterialInput ExtractGeometryMaterial(
-    const MaterialSlot& slot, const asset::MaterialAsset* material);
-
-/// @note 解決済みのシェーダー能力を使う。アセットの探索や .meta の照会は行わない。
-/// @note nullptr はシェーダー能力にかかわらず未解決として扱う。
-[[nodiscard]] FBZZ_ENGINE_API renderer::GeometryMaterialInput ExtractGeometryMaterial(
-    const MaterialSlot& slot, const asset::MaterialAsset* material, bool shaderSupportsGBuffer);
-
-/// @note 所有済みの不変な値から経路を判定し、アセットや資源にはアクセスしない。
+/// @brief 材質と、スロットの上書きから、描画経路の判定に使う値を作る。
+/// @param[in] slot スロットの上書き。材質の値より優先する。
+/// @param[in] material 解決済みの材質。nullptr は未解決で、GBuffer 非対応として扱う。
+/// @param[in] shaderSupportsGBuffer 材質のシェーダーが GBuffer に対応するか (IsGBufferEquivalentShader)。
+/// @note 渡された値だけから決め、アセットや資源にはアクセスしない。
 [[nodiscard]] FBZZ_ENGINE_API renderer::GeometryMaterialInput ExtractGeometryMaterial(
     const MaterialSlotAuthoring& slot, const asset::MaterialAssetAuthoring* material, bool shaderSupportsGBuffer);
-
-/// @note フレーム入力へ移行中の描画パス用。抽出後は Renderer の規則に委ねる。
-[[nodiscard]] FBZZ_ENGINE_API renderer::GeometryRoute ResolveGeometryRoute(const MaterialSlot& slot, bool gbufferPipeline);
 
 } // namespace fbzz::scene

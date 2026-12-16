@@ -5,7 +5,6 @@
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include "FiberRenderInternal.hpp"
 #include <Graphics/Features/Geometry/Surfaces/FiberRenderPass.hpp>
-#include <Graphics/Features/Geometry/Animation/ComputedSkinningOutput.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 #include "../RenderScenePassHelpers.hpp"
@@ -238,12 +237,8 @@ bool ResolveFiberShaders(const FiberPassScope& scope, const RenderFiberInput& su
 {
     const auto mode = scope.mode;
     auto& resources = scope.parts.visibility.core.Resources();
-    // スキニング (骨による変形) 済みの頂点が準備できていれば、殻はそれを使う。準備できていない場合は描かずに次へ進む。速度モードは前フレームとの比較のため常にシェーダー側で変形する。
+    // スキニング (骨による変形) 済みの頂点があれば、殻はそれを使う。速度モードは前フレームとの比較のため常にシェーダー側で変形する。
     draw.skinnedVertices = surface.skinnedVertices;
-    if (draw.skinned && draw.drawShells && surface.preparedSkinning && mode != FiberPassMode::VELOCITY
-        && !ResolvePreparedSkinningOutput(surface.preparedSkinning, surface.preparedSkinningWrite, draw.skinnedVertices)) {
-        return false;
-    }
     draw.shellPreSkinned = draw.skinned && draw.skinnedVertices.IsValid() && mode != FiberPassMode::VELOCITY;
     // 今回使う 3 種類 (殻・ひれ・葉) のシェーダーを取得する。葉はスキニング非対応なので、スキンドなら使わない。
     const auto* appearance = surface.appearance.get();
@@ -444,10 +439,6 @@ void SubmitFiberShells(const FiberPassScope& scope, const RenderFiberInput& surf
     }
     call.shader = draw.shellShader;
     call.vertexBuffer = draw.shellPreSkinned ? draw.skinnedVertices : surface.vertices;
-    if (draw.shellPreSkinned && surface.preparedSkinning) {
-        call.preparedSkinning = surface.preparedSkinning;
-        call.preparedSkinningRow = surface.preparedSkinningWrite;
-    }
     call.indexBuffer = surface.indices;
     call.indexCount = surface.indexCount;
     call.instanceCount = static_cast<uint32_t>(frame.m_shellCount);
@@ -461,8 +452,6 @@ void SubmitFiberBlades(const FiberPassScope& scope, const RenderFiberInput& surf
     if (!draw.bladeShader.IsValid()) {
         return;
     }
-    call.preparedSkinning.reset();
-    call.preparedSkinningRow = 0;
     const auto& blades=surface.blades;
     if (!blades.m_blades.IsValid() || blades.m_bladeCount == 0) {
         return;

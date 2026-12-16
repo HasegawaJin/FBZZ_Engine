@@ -42,11 +42,10 @@ void ResetSkinningPalettes(renderer::ResourceManager& resources);
 /// @note 再利用した入力もフレーム全体の使用集合へ含める。
 void RetainSkinningSource(renderer::ResourceManager& resources, const renderer::Mesh& mesh, renderer::ResourceHandle<renderer::BufferTag> source,
     uint64_t contentVersion);
-/// @brief EnsureSourceVertexBuffer が計測・状態追跡・版の控えに使う任意の出力先。
+/// @brief EnsureSourceVertexBuffer が計測・状態追跡に使う任意の出力先。
 struct SourceVertexObserver {
     AnimationSkinningCpuRow* trace = nullptr;                              ///< キャッシュの命中・作成の計測先 (null なら記録しない)
     renderer::buffer_state_detail::BufferStateReadScope* bufferReads = nullptr; ///< バッファ状態を追跡した読み取り (null なら ResourceManager から直接読む)
-    uint64_t* capturedVersion = nullptr;                                   ///< 読んだ入力頂点バッファの内容の版の控え先 (null なら控えない)
 };
 [[nodiscard]] renderer::ResourceHandle<renderer::StructuredBufferTag> EnsureSourceVertexBuffer(
     renderer::ResourceManager& resources, const renderer::Mesh& mesh,
@@ -55,7 +54,6 @@ struct SourceVertexObserver {
     renderer::ResourceManager& resources, EntityID animatorEntity,
     const std::vector<math::Matrix4>& matrices, AnimationSkinningCpuRow* trace);
 
-void RecordDeferredSkinningDispatches(renderer::ResourceManager& resources, uint32_t dispatches, uint64_t vertices);
 void AccumulateSkinningFrameStats(const RenderViewInputs& context, renderer::RenderPassOutputs& out);
 
 }

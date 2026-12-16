@@ -62,12 +62,6 @@ bool DX12DrawRecorder::TrySubmit(const DrawCall& call, ResourceManager& resource
         return RejectDraw("frame closed", call, resources);
     }
 
-    // スキニング (骨の動きで頂点を変形する処理) をあらかじめ GPU で済ませた結果を使う描画なら、その出力を解決する。
-    PreparedDraw skinning;
-    if (!ResolvePreparedDraw(call, skinning)) {
-        return RejectDraw("prepared skinning", call, resources);
-    }
-
     // シェーダーと描画設定 (ブレンド・深度・カリングなど) のハンドルを実体へ引く。無ければ描けない。同じ警告を毎フレーム出さないよう 1 回だけ出す。
     auto* shader = static_cast<DX12Shader*>(resources.Get(call.shader));
     auto* state = static_cast<DX12PipelineState*>(resources.Get(call.pipelineState));
@@ -88,7 +82,7 @@ bool DX12DrawRecorder::TrySubmit(const DrawCall& call, ResourceManager& resource
     if (!ValidateDrawTopology(call, *shader)) {
         return RejectDraw("topology", call, resources);
     }
-    if (!ValidateDrawReads(call, resources, skinning, meshDispatch)) {
+    if (!ValidateDrawReads(call, resources, meshDispatch)) {
         return RejectDraw("buffer reads", call, resources);
     }
     // 間接描画のときは、GPU のバッファの引数をどう解釈するか示すコマンドシグネチャを選び、その検証もする。
@@ -143,7 +137,7 @@ bool DX12DrawRecorder::TrySubmit(const DrawCall& call, ResourceManager& resource
 
     // 定数・添字・頂点入力がそろった要求から、GPU が実行する描画命令を記録する。
     // 定数バッファ・bindless 添字・頂点入力をコマンドリストへ設定する。
-    const DrawRecordRequest request{call, resources, skinning};
+    const DrawRecordRequest request{call, resources};
     if (!PrepareDrawBindings(*commands, *pipeline, request, *shader, meshDispatch)) {
         ++m_diagnostics.rejectedDrawPreparations;
         return RejectDraw("bindings", call, resources);
@@ -179,7 +173,6 @@ bool DX12DrawRecorder::PrepareDrawBindings(ID3D12GraphicsCommandList& commands, 
 {
     const DrawCall& call = request.call;
     ResourceManager& resources = request.resources;
-    const PreparedDraw& skinning = request.skinning;
     // 描画の直前に必要な設定 (PSO・定数・添字・資源の状態・頂点入力) を、コマンドリストへ順に設定する。
     // ルートシグネチャ・PSO・ディスクリプターヒープを設定する (変化があるときだけ)。
     BindDrawPipeline(commands, pipeline);
@@ -188,7 +181,7 @@ bool DX12DrawRecorder::PrepareDrawBindings(ID3D12GraphicsCommandList& commands, 
         return false;
     }
     // テクスチャなどの読み取り遷移を予約し、bindless 添字をシェーダーへ渡す。
-    if (!BindDrawResources(commands, call, resources, skinning, meshDispatch)) {
+    if (!BindDrawResources(commands, call, resources, meshDispatch)) {
         // 添字を束縛できなくても、そこまでに積んだ遷移を同じコマンドリストで確定する。
         m_stateTracker.FlushBarriers(&commands);
         return false;
@@ -196,7 +189,7 @@ bool DX12DrawRecorder::PrepareDrawBindings(ID3D12GraphicsCommandList& commands, 
 
     // 頂点・メッシュシェーダーが参照する資源の遷移を、描画命令より先に記録する。
     // 頂点シェーダー・メッシュシェーダーが読む資源の状態遷移を予約し、まとめてバリアを発行する。
-    QueueDrawVertexReads(call, resources, skinning);
+    QueueDrawVertexReads(call, resources);
     m_stateTracker.FlushBarriers(&commands);
     if (meshDispatch) {
         return true;
@@ -204,10 +197,10 @@ bool DX12DrawRecorder::PrepareDrawBindings(ID3D12GraphicsCommandList& commands, 
 
     // 通常描画は入力アセンブラーで頂点とインデックスを読む。
     // 通常の描画では、入力アセンブラー (IA: 頂点やインデックスを読んで三角形を組み立てる固定機能) へ頂点バッファ等を設定する。
-    if (!BindDrawInputAssembler(commands, call, resources, skinning)) {
+    if (!BindDrawInputAssembler(commands, call, resources)) {
         return false;
     }
-    WarnDrawVertexStride(call, resources, shader, skinning);
+    WarnDrawVertexStride(call, resources, shader);
     return true;
 }
 
@@ -217,16 +210,11 @@ bool DX12DrawRecorder::RecordDraw(ID3D12GraphicsCommandList& commands, ID3D12Gra
 {
     const DrawCall& call = request.call;
     ResourceManager& resources = request.resources;
-    const PreparedDraw& skinning = request.skinning;
     // 描画命令そのものを記録する。間接描画・メッシュシェーダー・通常の描画 (インデックス付き / なし) のうち、DrawCall に合うものを選ぶ。
     // 間接描画と通常描画で共用する b15 の初期値をそろえる。
     /// @see https://github.com/microsoft/DirectX-Specs/blob/master/d3d/IndirectDrawing.md State leakage.
     // 間接描画のインスタンス補正用ルート定数を 0 にそろえる。前の描画の値が残って影響しないようにするため。
     commands.SetGraphicsRoot32BitConstant(kIndirectInstanceOffsetRootParam, 0, 0);
-    // スキニング結果が最新の書き込みのものか確認する。古い結果を描くと、アニメーションが 1 フレーム遅れて見える。
-    if (skinning.work && !call.preparedSkinning->IsWriteCurrent(skinning.row)) {
-        return false;
-    }
     // バックバッファ (画面) へ描いたことを記録する。画面を更新するべきかの判断に使う。
     if (usesBackBuffer) {
         m_context.GetFrameSync().MarkBackBufferWritten();
@@ -235,10 +223,6 @@ bool DX12DrawRecorder::RecordDraw(ID3D12GraphicsCommandList& commands, ID3D12Gra
     // GPU 引数、直接 Mesh dispatch、通常の IA 描画の順に記録経路を選ぶ。
     if (indirectSignature) {
         auto* argumentBuffer = static_cast<DX12StructuredBuffer*>(resources.Get(call.indirectArguments));
-        // 引数の解決を挟むため、間接命令を積む直前にも変形済み出力の版を照合する。
-        if (skinning.work && !call.preparedSkinning->IsWriteCurrent(skinning.row)) {
-            return false;
-        }
         /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-executeindirect ExecuteIndirect argument buffer state and range.
         // ExecuteIndirect は、描画の引数を GPU が書いたバッファから読んで実行する命令。CPU は描画数を知らなくてよい。
         commands.ExecuteIndirect(indirectSignature, call.indirectCommandCount, argumentBuffer->GetResource(),

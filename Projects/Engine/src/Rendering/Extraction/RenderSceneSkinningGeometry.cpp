@@ -3,7 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-21
 #include "RenderSceneSkinningGeometry.hpp"
-#include "../Passes/Geometry/SceneGeometryPasses.hpp"
+#include "RenderObjectBounds.hpp"
+#include "RenderObjectQueries.hpp"
 
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Model/Model.hpp>
@@ -11,6 +12,7 @@
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Graphics/RHI/Geometry/MeshletGeometry.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <algorithm>
 #include <cmath>
 #include <span>
@@ -120,7 +122,7 @@ void ExtractSkinnedPose(GameObject& owner, const SkinnedMeshRenderer& skin,
     if (animator) {
         const auto& bake = animator->boneBake;
         if (resources && bake.active && bake.gpuFrame == resources->Lifetime().FrameStamp()
-            && bake.gpuOwner == resources->GetInstanceId() && bake.gpuEpoch.IsCurrent(*resources)) {
+            && bake.gpuEpoch.IsCurrent(*resources)) {
             object.gpuBones = {bake.gpuPalette, bake.gpuPreviousPalette, bake.gpuOffset, bake.gpuPreviousOffset};
         }
         // リソースのコールバックで退役した入力では、保留中の CPU 姿勢を描画に渡さない。

@@ -22,15 +22,14 @@
 namespace fbzz::renderer::shadow_detail {
 
 ShadowCasterCollector::ShadowCasterCollector(const ShadowViewParts& view, uint32_t updateMask, const math::Matrix4& sortView,
-    const spatial_detail::CandidateBatch* candidates, uint32_t bakedCascadeBit, uint32_t staticCascadeMask)
+    uint32_t bakedCascadeBit, uint32_t staticCascadeMask)
     : m_view(view)
     , m_updateMask(updateMask)
     , m_sortView(sortView)
-    , m_candidates(candidates)
     , m_bakedCascadeBit(bakedCascadeBit)
     , m_staticCascadeMask(staticCascadeMask)
 {
-    // 収集器のコンストラクター。収集に必要な文脈 (コンテキスト・更新するカスケード・ソート用ビュー・候補・焼き済みカスケード) を保存するだけで、収集自体は Collect で行う。
+    // 収集器のコンストラクター。収集に必要な文脈 (コンテキスト・更新するカスケード・ソート用ビュー・焼き済みカスケード) を保存するだけで、収集自体は Collect で行う。
     // カスケードは、方向光の影を距離ごとに分けた領域 (近い所は細かく、遠い所は粗く描く)。
 }
 
@@ -64,7 +63,6 @@ ShadowCaster MakeShadowCaster(const ShadowViewParts& view, const RenderObject& o
     ShadowCaster caster;
     // スキンメッシュの項目の境界は、初期姿勢 (バインドポーズ) の大きさを表している。
     // 影を落とすかどうかの判定には、物体の現在の姿勢の境界だけを使う。
-    /// @see Docs/design/gpu-skinning-demand.md directional / punctual shadow の現在姿勢契約。
     caster.cascadeMask = info.cascadeMask;
     caster.punctualMask = info.punctualMask;
     caster.depthKey = info.depthKey;
@@ -88,8 +86,8 @@ ShadowCaster MakeShadowCaster(const ShadowViewParts& view, const RenderObject& o
     }
     caster.lodDither = object.lodDither;
     caster.skinClusterDisplacement = object.skinClusterDisplacement;
-    // 頂点シェーダーでスキニングする項目か。準備済みのスキニング結果も変形済みの頂点バッファーも無いときだけ、頂点シェーダー側で骨の変形を行う。
-    const bool vertexSkinning = skinned && !item.Geometry().preparedSkinning && !item.Geometry().deformedVertexBuffer.IsValid();
+    // 頂点シェーダーでスキニングする項目か。変形済みの頂点バッファーが無いときだけ、頂点シェーダー側で骨の変形を行う。
+    const bool vertexSkinning = skinned && !item.Geometry().deformedVertexBuffer.IsValid();
     // 使う頂点バッファーを決める。スキンメッシュなら、頂点シェーダーで変形する元の頂点か、変形済みの頂点を使う。
     caster.vertexBuffer = item.Geometry().vertexBuffer;
     if (skinned) {
@@ -118,9 +116,7 @@ void ShadowCasterCollector::Collect(std::vector<ShadowCaster>& outCasters, bool 
     const RenderLightingInput& lighting = core.PassInputs().Lighting();
     const uint32_t updateMask = m_updateMask;
     const math::Matrix4& sortView = m_sortView;
-    const spatial_detail::CandidateBatch* candidates = m_candidates;
-    // 候補が指定されていればその一覧、無ければシーン全体を調べる。
-    const auto& input = candidates ? *candidates->snapshot : SceneInput(core.PassInputs());
+    const auto& input = SceneInput(core.PassInputs());
     // スキンメッシュ用の影シェーダーが無ければ描けないので、何も集めない。
     if (skinned && !core.Owner<ShadowResources>().skinnedShadowShader.IsValid()) {
         return;
@@ -168,15 +164,8 @@ void ShadowCasterCollector::Collect(std::vector<ShadowCaster>& outCasters, bool 
                 { itemCascadeMask, punctualMask, depthKey, bounds, hasBounds }, m_staticCascadeMask != 0));
         }
     };
-    // 候補が指定されていれば候補だけ、無ければシーン内のすべての物体を調べる。
-    if (candidates) {
-        for (size_t position = 0; position < candidates->Size(); ++position) {
-            collectObject(input.Objects()[candidates->ObjectIndex(position)]);
-        }
-    } else {
-        for (const auto& object : input.Objects()) {
-            collectObject(object);
-        }
+    for (const auto& object : input.Objects()) {
+        collectObject(object);
     }
 }
 

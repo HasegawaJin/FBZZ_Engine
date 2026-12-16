@@ -738,20 +738,15 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Geometry/OcclusionCullerTests.cpp
         Graphics/Auto/Geometry/ParticleBillboardTests.cpp
         Graphics/Auto/Geometry/ParticleDrawLogicTests.cpp
-        Graphics/Auto/Geometry/RenderMeshBvhDebugCaptureTests.cpp
-        Graphics/Auto/Geometry/RenderMeshFrustumQueryTests.cpp
-        Graphics/Auto/Geometry/RenderMeshSpatialBoundsTests.cpp
-        Graphics/Auto/Geometry/RenderMeshSpatialIndexTests.cpp
-        Graphics/Auto/Geometry/RenderSceneSpatialQueriesTests.cpp
         Graphics/Auto/Geometry/SurfacePatchLodTests.cpp
         Graphics/Auto/Geometry/SurfacePatchMorphTests.cpp
         Graphics/Auto/Geometry/TerrainChunkSelectionTests.cpp
-        Graphics/Auto/Pipeline/ForwardOpaqueDepthTests.cpp
         Graphics/Auto/Lighting/ProbeCaptureBudgetTests.cpp
         Graphics/Auto/Lighting/ShadowCasterKeysTests.cpp
         Graphics/Auto/Pipeline/ConstantBufferLayoutTests.cpp
         Graphics/Auto/Pipeline/DX12PipelineCacheFileTests.cpp
         Graphics/Auto/Pipeline/DX12PipelineResolverTests.cpp
+        Graphics/Auto/Pipeline/ForwardOpaqueDepthTests.cpp
         Graphics/Auto/Pipeline/GraphResourceIdTests.cpp
         Graphics/Auto/Pipeline/PipelineTableTests.cpp
         Graphics/Auto/Pipeline/RenderViewInputsNarrowingTests.cpp
@@ -776,7 +771,6 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/RayTracing/SolidDielectricSettingsTests.cpp
         Graphics/Auto/Resources/DX12UploadArenaSizingTests.cpp
         Graphics/Auto/Resources/BufferStoreTests.cpp
-        Graphics/Auto/Resources/DeferredDirtySetTests.cpp
         Graphics/Auto/Resources/DX12BindlessSlotAllocatorTests.cpp
         Graphics/Auto/Resources/DX12RenderTargetStateTests.cpp
         Graphics/Auto/Resources/DX12RootBindingCacheTests.cpp

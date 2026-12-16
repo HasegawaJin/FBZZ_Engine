@@ -312,34 +312,6 @@ void PublishMaterialPhases(const MaterialPhaseTimes& phases)
 
 }
 
-void ReadMeshMaterialFlags(Scene& scene, renderer::MeshRenderInputs& snapshot, bool extractItemMaterialState)
-{
-    std::optional<RenderMaterialResolver> materialResolver;
-    if (extractItemMaterialState) {
-        materialResolver.emplace();
-    }
-    for (auto& object : snapshot.geometry.EditObjects()) {
-        auto* owner = scene.GetGameObject({ object.sourceIndex, object.sourceGeneration });
-        const auto* materialComponent = owner ? owner->GetComponent<MaterialComponent>() : nullptr;
-        if (!materialComponent) {
-            object.colorEligible = true;
-            continue;
-        }
-        object.colorEligible = materialComponent->enabled;
-        // 全抽出では SyncRenderSceneState が同期した値を使うため、ここでスロットを読むのは形状単独抽出に限る。
-        if (!materialResolver) {
-            continue;
-        }
-        for (uint32_t itemIndex = object.firstItem; itemIndex < object.firstItem + object.itemCount; ++itemIndex) {
-            auto& item = snapshot.items[itemIndex];
-            const auto& slot = materialComponent->SlotAt(item.Geometry().materialSlot);
-            item.slotVisible = slot.visible;
-            item.visible = materialComponent->enabled && slot.visible;
-            item.material.capabilities = materialResolver->ReadSlotCapabilities(slot);
-        }
-    }
-}
-
 ViewMaterialResult PrepareViewMaterialBindings(const RenderViewInputs& context, renderer::RenderInputs& snapshot,
     const RenderSelectionLookup& selection, bool rayTracingInputs, MaterialDemandTraceScope& materialDemandTrace,
     RenderMaterialResolver& materialResolver)
@@ -381,7 +353,7 @@ ViewMaterialResult PrepareViewMaterialBindings(const RenderViewInputs& context, 
 void RestoreMaterialBindings(const RenderViewInputs& context, renderer::RenderInputs& snapshot, std::span<const uint32_t> omittedItemIndices,
                              MaterialDemandTraceScope* trace)
 {
-    RenderMaterialResolver materialResolver(&context.resources);
+    RenderMaterialResolver materialResolver(context.resources);
     const bool rayInputs = CurrentRayMaterialInputs(context);
     if (trace) {
         auto& counters = trace->Counters();

@@ -263,7 +263,6 @@ public:
 
 private:
     using SceneGeneration = decltype(std::declval<Scene&>().GetRenderSceneGeneration());
-    using ResourceOwnerId = decltype(std::declval<renderer::ResourceManager&>().GetInstanceId());
     using ResourceEpochValue = decltype(std::declval<renderer::ResourceManager&>().Lifetime().CurrentEpoch());
     using ResourceFrameStamp = decltype(std::declval<renderer::ResourceManager&>().Lifetime().FrameStamp());
 
@@ -271,7 +270,6 @@ private:
     void CaptureIdentity()
     {
         m_sceneGeneration = m_context.scene.GetRenderSceneGeneration();
-        m_owner = m_context.resources.GetInstanceId();
         m_epoch = m_context.resources.Lifetime().CurrentEpoch();
         m_frame = m_context.resources.Lifetime().FrameStamp();
     }
@@ -280,7 +278,7 @@ private:
     bool IsIdentityCurrent() const
     {
         return m_context.scene.GetRenderSceneGeneration() == m_sceneGeneration
-            && m_context.resources.GetInstanceId() == m_owner && m_epoch.IsCurrent(m_context.resources)
+            && m_epoch.IsCurrent(m_context.resources)
             && m_context.resources.Lifetime().FrameStamp() == m_frame
             && asset::AssetManager::GetAssetGeneration() == m_generation;
     }
@@ -348,7 +346,6 @@ private:
         for (const auto& [runtime, compatible] : m_eligible) {
             runtime->gpuPalette = {};
             runtime->gpuPreviousPalette = {};
-            runtime->gpuOwner = m_context.resources.GetInstanceId();
             runtime->gpuEpoch = m_context.resources.Lifetime().CurrentEpoch();
             runtime->gpuFrame = m_context.resources.Lifetime().FrameStamp();
             if (!compatible) {
@@ -554,7 +551,6 @@ private:
     std::span<const BoneBakeSkinRequest> m_requests;     ///< 呼び出し側の要求
     int m_generation = 0;                                ///< 要求時点のアセット世代
     SceneGeneration m_sceneGeneration{};                 ///< 要求時点の Scene の描画世代
-    ResourceOwnerId m_owner{};                           ///< 要求時点の ResourceManager の識別値
     ResourceEpochValue m_epoch{};                        ///< 要求時点の資源の世代
     ResourceFrameStamp m_frame{};                        ///< 要求時点のフレーム番号
     std::map<BoneBakeRuntime*, RuntimeWitness> m_witnesses;              ///< 要求時点のランタイムの姿勢の控え

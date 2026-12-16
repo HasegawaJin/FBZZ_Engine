@@ -13,7 +13,7 @@
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include "../../../Scene/Systems/VFX/ParticleSimulationHelpers.hpp"
-#include "../../Passes/Geometry/SceneGeometryPasses.hpp"
+#include "../RenderObjectQueries.hpp"
 #include <Engine/Scene/Systems/VFX/ParticleSimulationRuntime.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitterSpace.hpp>
 #include <Engine/Scene/Components/Particles/ParticleGpuSimulation.hpp>

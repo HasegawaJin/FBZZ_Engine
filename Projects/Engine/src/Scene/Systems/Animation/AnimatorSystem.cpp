@@ -934,8 +934,7 @@ bool IsPreparedBatchActor(const ActorUpdate& actor)
     EntityID batchRendererId = EntityID::INVALID;
     const auto* batchRenderer = frame.automaticBatch ? LivePhaseRenderer(actor.go, batchRendererId) : nullptr;
     return frame.automaticBatch && animator.skinningBuffer.IsValid() && animator.prevSkinningBuffer.IsValid()
-        && animator.boneBake.gpuReady && animator.boneBake.gpuOwner == frame.resources.GetInstanceId()
-        && animator.boneBake.gpuEpoch.IsCurrent(frame.resources)
+        && animator.boneBake.gpuReady && animator.boneBake.gpuEpoch.IsCurrent(frame.resources)
         && scene.GetEntities<IKSolverComponent>().empty() && scene.GetEntities<SpringBoneComponent>().empty()
         && scene.GetEntities<RagdollComponent>().empty()
         && scene.GetEntities<MotionWarpComponent>().empty() && batchRenderer && batchRenderer->model
@@ -1166,14 +1165,13 @@ bool MaterializeDeferredCpuBake(const ActorUpdate& actor)
         const auto lifetime = scene.GetComponentLifetime<AnimatorComponent>(id);
         const auto generation = scene.GetRenderSceneGeneration();
         const auto assetGeneration = asset::AssetManager::GetAssetGeneration();
-        const auto owner = resources.GetInstanceId();
         const auto epoch = resources.Lifetime().CurrentEpoch();
         BoneCbBatch::BeforeBoneHierarchy(resources);
         MaterializeBoneBakeCpu(animator, resources, false);
         // ネイティブ更新中に編集が走り得るため、以前のコンポーネントやスケルトンを通して姿勢を反映しない。
         if (scene.GetRenderSceneGeneration() != generation || scene.GetGameObject(id) != &actor.go
             || scene.GetComponent<AnimatorComponent>(id) != &animator || scene.GetComponentLifetime<AnimatorComponent>(id) != lifetime
-            || asset::AssetManager::GetAssetGeneration() != assetGeneration || resources.GetInstanceId() != owner
+            || asset::AssetManager::GetAssetGeneration() != assetGeneration
             || !epoch.IsCurrent(resources)) {
             return false;
         }

@@ -18,7 +18,7 @@ flowchart TB
     Engine["Engine (Rendering)<br/>シーンを読み、描画入力を作り、ビューごとに描画を頼む"]
     subgraph Graphics
         Features["Features — 何を描くか<br/>パス (影・水・地形・後処理…)、機能ごとの資源の持ち主、<br/>パスを並べる組み立て (ViewPipeline)、拡張点 (IRenderExtension)、<br/>ビューごとの描画状態 (RenderResources)、RayTracing 拡張"]
-        Frame["Frame — 1 フレームを描く土台<br/>RenderGraph、パスの文脈、シーン入力、カメラと設定、<br/>可視性 (空間索引・カリング)、共通資源"]
+        Frame["Frame — 1 フレームを描く土台<br/>RenderGraph、パスの文脈、シーン入力、カメラと設定、<br/>可視性 (カリング)、共通資源"]
         RHI["RHI — GPU とのやりとり<br/>資源 (ResourceManager と Store)、コマンドと描画スレッド、<br/>シェーダー・状態・メッシュ・材質、DX12"]
     end
     Engine --> Features
@@ -83,9 +83,8 @@ sequenceDiagram
 
 - **RenderGraph**: 宣言 (`RenderGraphDeclaration` と `PassBuilder`)、計画 (`RenderGraphPlanner`: 依存の解析と順序と検査)、実行 (`RenderGraphExecutor`: 資源の束縛と各パスの実行) の 3 つに分かれ、`RenderGraph` はそれを束ねる窓口。ブラックボードも RenderGraph が持つ。
 - **シーン入力**: `RenderInputs` (メッシュ・照明・エフェクトのビュー入力)。Engine が組み立て、Graphics は const で読む。粒子・デカール・水などの入力の値型も `Frame/RenderData/Effects/` にある (値型は読む層のうち最も下に置く)。拡張が要る追加の入力は `RenderExtensionPayloads` の箱に入る (材質も使うので箱の型は RHI にある)。
-- **パス文脈の窓口**: `RenderPassBinding` (`Frame/Passes/Context/`) が上の 4 つの窓口と `RenderGpuScopes` を持つ。`RenderFacadeRegistry` は `IRenderContext` を鍵にするので、`IRenderer&` でも `IRenderContext&` でも同じ登録を引ける。Engine の `scene::RenderViewInputs` も `IRenderer&` を保持しない (コンストラクターは `IRenderer&` から 4 つの窓口を作るだけ)。フレーム制御・GPU 計測・準備済みスキニングの backend 照合が要る組み立て側 (`RenderSystem`・`ExecuteSkinningComputePass`・`GpuOutputDemandScope`) は、`IRenderer&` を引数で別に受け取る。コンパイル時の検査は `Tests/Graphics/Auto/Pipeline/RenderViewInputsNarrowingTests.cpp` と `Tests/Engine/Auto/Rendering/Passes/EngineRenderViewInputsNarrowingTests.cpp`。
+- **パス文脈の窓口**: `RenderPassBinding` (`Frame/Passes/Context/`) が上の 4 つの窓口と `RenderGpuScopes` を持つ。`RenderFacadeRegistry` は `IRenderContext` を鍵にするので、`IRenderer&` でも `IRenderContext&` でも同じ登録を引ける。Engine の `scene::RenderViewInputs` も `IRenderer&` を保持しない (コンストラクターは `IRenderer&` から 4 つの窓口を作るだけ)。フレーム制御・GPU 計測・バッファの読み取り区間が要る組み立て側 (`RenderSystem`・`ExecuteSkinningComputePass`) は、`IRenderer&` を引数で別に受け取る。コンパイル時の検査は `Tests/Graphics/Auto/Pipeline/RenderViewInputsNarrowingTests.cpp` と `Tests/Engine/Auto/Rendering/Passes/EngineRenderViewInputsNarrowingTests.cpp`。
 - **カメラ・設定・ライト入力**: `Camera`、`RenderSettings`、`RenderLightingInput`、`RenderEnvironment`。
-- **可視性**: `RenderMeshSpatialIndex` (索引の構築と更新) と、問い合わせ (`RenderMeshFrustumQuery` など)、カリング。
 - **共通資源**: 複数の機能が本当に共有するものだけ (`CommonRenderResources`: フレーム・物体・光源の定数バッファ、既定の PSO、コピー用シェーダー、拡張の状態)。
 - **拡張の箱**: `RenderExtensionState` (拡張がビュー・共有で預ける状態)、`RenderExtensionDemands` (拡張が通常経路へ求める要求)。拡張点そのもの (`IRenderExtension`) は Features、抽出のフック (`IRenderExtractionExtension`) は Engine にある。
 - **空の照明の状態**: `EnvironmentResources` (ベイク結果のハンドルと dirty の制御。`RenderEnvironmentState` が借用で指し、Features の Sky パスと Engine が使う)。畳み込みの結果の型 (`SkyLightingBakeResult`) もここに定義する。
@@ -186,7 +185,7 @@ flowchart TB
 | `Frame/Passes/` | IRenderPass・RenderViewInputs・RenderPassOutputs・ブラックボードのキー |
 | `Frame/RenderData/` | シーン入力 RenderInputs と各機能の入力の値型 |
 | `Frame/View/` | カメラ・描画設定・ライト入力 |
-| `Frame/Visibility/`・`Frame/Culling/` | 空間索引・視錐台の問い合わせ・カリング |
+| `Frame/Visibility/`・`Frame/Culling/` | 可視判定・カリング・インスタンスの束ね |
 | `Frame/Resources/`・`Frame/Constants/` | 共通資源・パスのハンドル・資源名・定数バッファの構造体 |
 | `RHI/` (直下) | IRenderer 系のインターフェースと生成 |
 | `RHI/Resources/` | ResourceManager・Registry・Store・Lifetime・Diagnostics |
@@ -227,6 +226,6 @@ flowchart TB
 ## 10. 残っている課題
 
 - **大きいファイル**: `ParticlePass.cpp` と `ShadowPass.cpp` は役割ごとのファイルへ分割済み (それぞれ約 180 行・約 280 行の振り分けだけが残る)。
-- **スキニングの IRenderer**: Engine のパス文脈からは `device` を外した。prepared-skinning のバックエンド登録が `IRenderer` の同一性で引くため、`SupportsCapturedSkinning` とスキニング準備は `IRenderer&` のまま組み立て層 (`RenderSystem`) から引数で受け取る。`IRenderContext` へ狭めるには登録の鍵を変える必要がある。
+- **スキニングの IRenderer**: Engine のパス文脈からは `device` を外した。スキニング準備は GPU 計測と `BufferStateReadScope` の登録照合に `IRenderer&` を使うため、組み立て層 (`RenderSystem`) から引数で受け取る。
 - **テストの揺れ**: `ManagedDataAssetAuthoringTest.LargeAssetSaveReopenLaterLeafAndUndoRetainBeyond16MiB` (Editor 側) は、一時的な共有違反を再試行するようにしてから全件実行で通っている。再発したら失敗メッセージの手順名と Win32 エラーで原因を確定する。
 - **Editor のリファクタ**: Roadmap Phase 6 は 6-1〜6-4 が完了。6-5 は結果型の統一と TS 契約の生成まで済み、Undo 付きバスビルダー 53 型と直接コマンド 22 型の Operator への移行が残る。

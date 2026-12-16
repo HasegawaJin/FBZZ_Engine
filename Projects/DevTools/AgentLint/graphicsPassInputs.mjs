@@ -23,7 +23,7 @@ const PASS_IMPLEMENTATION_PATTERN = /^Projects\/(?:Graphics\/src\/Features|Engin
  * @note 新しいパスをここへ足さないこと。足してよいのは、入力を作る・書き換える側と、入力全体が要る理由を書ける関数だけ。
  */
 const VIEW_INPUTS_INCLUDE_ALLOWED = [
-    { file: 'Projects/Engine/src/Rendering/Passes/Geometry/SceneGeometryPasses.hpp', reason: 'スキニング・反射プローブ撮影・面撮影・ライトプローブのベイクの入口 (ExecuteXxx(RenderViewInputs&)) を宣言する窓口。パスではなく、Extraction や RenderSystem がフレームの準備中に呼ぶ関数で、型と宣言を include で届ける。' },
+    { file: 'Projects/Engine/src/Rendering/Passes/Geometry/SceneGeometryPasses.hpp', reason: '反射プローブ撮影・面撮影・ライトプローブのベイクの入口 (ExecuteXxx(RenderViewInputs&)) を宣言する窓口。パスではなく、ビューの準備中に呼ぶ関数で、型と宣言を include で届ける。' },
 ];
 
 /**

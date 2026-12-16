@@ -32,13 +32,6 @@ struct StaticGeometryEntry {
     bool reliable = false, valid = false;
 };
 
-struct SpatialObjectIdentity {
-    EntityID entity;
-    uint64_t lifetime = 0;
-    bool skinned = false;
-    bool operator==(const SpatialObjectIdentity&) const = default;
-};
-
 /// @brief Scene 順の候補を ComponentArray の描画スロットへ対応づける登録データ。
 struct StaticSceneGeometry {
     const Scene* scene = nullptr;
@@ -48,8 +41,6 @@ struct StaticSceneGeometry {
     uint32_t denseBuildsRemaining = 0;
     std::vector<StaticGeometryEntry> entries;
     std::shared_ptr<const std::vector<Scene::RegisteredMeshRenderer>> registrations; ///< 形状を作った Scene 登録の版。
-    uint64_t spatialVersion = 0;
-    std::vector<SpatialObjectIdentity> spatialObjects;
 };
 
 /// @note マテリアルなどのコールバックをまたいで戻り値を保持しない。再入した抽出がスロットを更新し得る。

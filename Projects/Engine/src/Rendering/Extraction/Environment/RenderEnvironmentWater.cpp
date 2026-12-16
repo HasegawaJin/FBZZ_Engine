@@ -15,7 +15,6 @@
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
 #include <Engine/Asset/Water/WaterOpticalSettings.hpp>
 #include <Math/Scalar/MathUtils.hpp>
-#include "../../Passes/Geometry/SceneGeometryPasses.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>

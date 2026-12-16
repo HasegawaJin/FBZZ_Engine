@@ -12,7 +12,7 @@
 #include "../RenderExtractionPhases.hpp"
 #include "RenderTerrainExtraction.hpp"
 #include "../../Passes/Debug/SelectionPasses.hpp"
-#include "../../Passes/Geometry/SceneGeometryPasses.hpp"
+#include "../Environment/ActiveWeather.hpp"
 #include <Engine/Rendering/Extraction/Terrain/RenderTerrainExtractor.hpp>
 #include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Engine/Scene/Scene.hpp>

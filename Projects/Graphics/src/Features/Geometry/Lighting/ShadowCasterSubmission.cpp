@@ -8,7 +8,6 @@
 #include <Graphics/Frame/Passes/ViewCore.hpp>
 #include "../RenderScenePassHelpers.hpp"
 #include <Graphics/RHI/Geometry/GeometryRoute.hpp>
-#include <Graphics/Features/Geometry/Animation/ComputedSkinningOutput.hpp>
 #include <Graphics/Features/Pipeline/Geometry/MeshletDrawHelpers.hpp>
 #include <Graphics/Frame/Visibility/InstanceBatch.hpp>
 #include "Graphics/RHI/Commands/DrawCall.hpp"
@@ -112,16 +111,12 @@ const ShadowCaster& PickOrderedCaster(const std::vector<ShadowCaster>& casters, 
     return casters[next->casterIndex];
 }
 
-/// 描画命令の頂点・インデックス・シェーダー・カメラ定数を設定する。スキンの準備済み出力が使えなければ描けないので false。
+/// 描画命令の頂点・インデックス・シェーダー・カメラ定数を設定する。
 /// common は既定の PSO とカメラ定数を持つフレーム共通の資源。
-bool BindCasterGeometry(const CommonRenderResources& common, const ShadowCaster& caster, DrawCall& dc)
+void BindCasterGeometry(const CommonRenderResources& common, const ShadowCaster& caster, DrawCall& dc)
 {
     dc.vertexBuffer       = caster.vertexBuffer;
     dc.vsBuffers[VertexBufferIndex(vsSlot::BUFFER0)] = caster.gpuBones.current;
-    // スキンメッシュは、準備済みのスキニング結果を束縛する。結果が使えなければ描けないので飛ばす。
-    if (caster.skinned && caster.item && !BindPreparedSkinningOutput(*caster.item, dc)) {
-        return false;
-    }
     // 変形済みの頂点バッファーがあり、頂点シェーダーのスキニングも使わない場合は、変形の元になる頂点バッファーを指定する。
     if (caster.skinned && caster.item && caster.item->Geometry().deformedVertexBuffer.IsValid()
         && !caster.skinningCB.IsValid()) {
@@ -132,7 +127,6 @@ bool BindCasterGeometry(const CommonRenderResources& common, const ShadowCaster&
     dc.shader             = caster.shader;
     dc.pipelineState      = common.defaultPSO;
     dc.constantBuffers[cb::CAMERA] = common.frameCB;
-    return true;
 }
 
 /// 材質と LOD の遷移状態に合わせて影の PSO を選ぶ。
@@ -222,9 +216,7 @@ void EmitOneCaster(ShadowEmitState& state, const ShadowCaster& caster)
 
     // ここから 1 件ぶんの描画命令 (DrawCall) を組み立てる。
     renderer::DrawCall dc;
-    if (!BindCasterGeometry(core.Owner<CommonRenderResources>(), caster, dc)) {
-        return;
-    }
+    BindCasterGeometry(core.Owner<CommonRenderResources>(), caster, dc);
     // アルファ切り抜き、または風で揺れる材質かを調べる。この 2 つは通常の深度のみの描画ができず、材質専用の処理が要る (maskedSurface)。
     const bool alpha = caster.item && caster.item->material.alphaCutoff > 0.0f;
     const float windStrength = caster.item ? ReadShadowWindStrength(caster.item->material) : 0.0f;

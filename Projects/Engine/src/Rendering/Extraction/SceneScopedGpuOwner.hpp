@@ -44,16 +44,6 @@ public:
         return found == m_entries.end() ? nullptr : found->second.get();
     }
 
-    /// @brief 全世代の Entry を渡す。
-    /// @param[in] visit Entry& (と世代) を受ける関数。
-    template<class Visit>
-    void ForEachEntry(Visit&& visit)
-    {
-        for (auto& [generation, entry] : m_entries) {
-            visit(generation, *entry);
-        }
-    }
-
     /// @brief 抱えている Scene 世代の数。テスト用。
     [[nodiscard]] size_t EntryCount() const { return m_entries.size(); }
 

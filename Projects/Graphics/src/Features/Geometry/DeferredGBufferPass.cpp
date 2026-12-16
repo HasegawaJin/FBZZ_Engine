@@ -17,7 +17,6 @@
 #include <Graphics/Frame/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Culling/GpuHiZ.hpp>
-#include <Graphics/Features/Geometry/Animation/ComputedSkinningOutput.hpp>
 #include <Graphics/Features/Geometry/Surfaces/FiberRenderPass.hpp>
 #include <Graphics/Features/Pipeline/Geometry/MeshletDrawHelpers.hpp>
 #include <Graphics/Frame/Visibility/InstanceBatch.hpp>
@@ -75,11 +74,11 @@ bool CanCullFrustumOnGpu(const ViewVisibility& visibility, const RenderObject& o
         && core.Info().SupportsIndirectDraw() && core.Resources().Get(core.Owner<DeferredResources>().gbufferInstancedShader);
 }
 
-/// スキンド (骨で変形する) 項目が描けるか。材質が有効で、変形済み・準備済みの頂点か、頂点シェーダーでスキニングできる頂点が要る。
+/// スキンド (骨で変形する) 項目が描けるか。材質が有効で、変形済みの頂点か、頂点シェーダーでスキニングできる頂点が要る。
 bool CanDrawSkinnedItem(const DeferredResources& deferred, const RenderMeshItem& item)
 {
     const auto& geometry = item.Geometry();
-    return item.material.valid && (geometry.preparedSkinning || geometry.deformedVertexBuffer.IsValid()
+    return item.material.valid && (geometry.deformedVertexBuffer.IsValid()
         || (geometry.skinningVertexBuffer.IsValid() && deferred.gbufferSkinnedShader.IsValid()));
 }
 
@@ -141,22 +140,19 @@ void SortGBufferQueue(std::vector<MeshEntry>& queue, bool skinned)
     });
 }
 
-/// 頂点シェーダーでスキニングするか。変形済み・準備済みの頂点が無いスキンド項目だけが、骨のパレットを GPU の頂点シェーダーで適用する。
+/// 頂点シェーダーでスキニングするか。変形済みの頂点が無いスキンド項目だけが、骨のパレットを GPU の頂点シェーダーで適用する。
 bool UsesVertexSkinning(const RenderMeshItem& item, bool skinned)
 {
-    return skinned && !item.Geometry().preparedSkinning && !item.Geometry().deformedVertexBuffer.IsValid();
+    return skinned && !item.Geometry().deformedVertexBuffer.IsValid();
 }
 
-/// 描画コールの頂点・インデックス・シェーダーを決める。スキンドの準備済み出力を束縛できなければ false。
-bool BindGBufferGeometry(const DeferredResources& deferred, const MeshEntry& entry, bool skinned, DrawCall& dc)
+/// 描画コールの頂点・インデックス・シェーダーを決める。
+void BindGBufferGeometry(const DeferredResources& deferred, const MeshEntry& entry, bool skinned, DrawCall& dc)
 {
     const auto& item = *entry.item;
     // 頂点バッファを決める。スキンドで変形済みの頂点があればそれを使う。骨のパレットを GPU の頂点シェーダーで適用する場合は、元の頂点を使う。
     dc.vertexBuffer = skinned ? (item.Geometry().deformedVertexBuffer.IsValid()
         ? item.Geometry().deformedVertexBuffer : item.Geometry().skinningVertexBuffer) : item.Geometry().vertexBuffer;
-    if (skinned && !BindPreparedSkinningOutput(item, dc)) {
-        return false;
-    }
     dc.indexBuffer = item.Geometry().indexBuffer;
     dc.indexCount = item.Geometry().indexCount;
     dc.vertexCount = item.Geometry().vertexCount;
@@ -164,7 +160,6 @@ bool BindGBufferGeometry(const DeferredResources& deferred, const MeshEntry& ent
     if (skinned && item.Geometry().deformedVertexBuffer.IsValid()) {
         dc.deformationSource = item.Geometry().skinningVertexBuffer;
     }
-    return true;
 }
 
 /// PSO・カメラ・材質の定数を設定する。材質の定数は、前の項目と値が同じなら同じバッファを使い続け、違うときだけ溜まったバッチを出して中身を更新する。
@@ -271,9 +266,7 @@ bool TrySubmitGBufferMeshlet(GBufferPassState& s, InstanceBatcher& batcher, cons
 void SubmitGBufferEntry(GBufferPassState& s, InstanceBatcher& batcher, const MeshEntry& entry, bool skinned)
 {
     renderer::DrawCall dc;
-    if (!BindGBufferGeometry(s.parts.visibility.core.Owner<DeferredResources>(), entry, skinned, dc)) {
-        return;
-    }
+    BindGBufferGeometry(s.parts.visibility.core.Owner<DeferredResources>(), entry, skinned, dc);
     BindGBufferMaterial(s, batcher, entry, dc);
     BindGBufferObjectInputs(s.parts, entry, skinned, dc);
     const size_t itemIndex = entry.item - s.input.items.data();

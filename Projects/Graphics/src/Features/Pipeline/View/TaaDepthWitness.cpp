@@ -196,7 +196,7 @@ bool AppendDepthItem(std::vector<uint64_t>& witness, const auto& item, size_t ob
     if (transparent) {
         return true;
     }
-    if (item.Geometry().deformedVertexBuffer.IsValid() || item.Geometry().preparedSkinning) {
+    if (item.Geometry().deformedVertexBuffer.IsValid()) {
         return false;
     }
     AppendTaaHandle(witness, item.Geometry().vertexBuffer);

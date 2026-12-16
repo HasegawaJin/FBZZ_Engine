@@ -969,6 +969,27 @@ TEST_F(GraphicsQualityShaderTest, CompilesTerrainReflectionAndProbeProductionSha
         EXPECT_TRUE(m_resources->Shaders().Load((root / file).generic_string()).IsValid());
     }
 }
+/// @brief 1 ピクセルより細い文字の線は、2 行の境目に乗っても消えない。
+TEST_F(GraphicsQualityShaderTest, ThinTextStrokeSurvivesBetweenTwoPixelRows)
+{
+    // 読み戻すのは y = 4.5 の行。線の中心と、その行に掛かる割合。
+    for (const auto [center, expected] : {std::pair{4.5f, 0.85f}, std::pair{5.0f, 0.35f}, std::pair{4.0f, 0.35f}, std::pair{7.0f, 0.0f}}) {
+        SCOPED_TRACE(center);
+        Begin();
+        Probe(m_output, {7, center});
+        End();
+        EXPECT_NEAR(Read().x, expected, 0.02f);
+    }
+}
+/// @brief 文字のシェーダーがコンパイルできる。
+TEST_F(GraphicsQualityShaderTest, CompilesUiTextProductionShaders)
+{
+    const auto root = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
+    for (const auto* file : {"UI/UIText.hlsl", "UI/UISprite.hlsl", "UI/Material/UITextGradient.hlsl"}) {
+        SCOPED_TRACE(file);
+        EXPECT_TRUE(m_resources->Shaders().Load((root / file).generic_string()).IsValid());
+    }
+}
 /// @brief タイル内の共有メモリで支配速度を求めるモーションブラーと、トーンマッパー選択・物理被写界深度を持つ合成がコンパイルできる。
 TEST_F(GraphicsQualityShaderTest, CompilesMotionBlurReconstructionAndCompositeLensShaders)
 {

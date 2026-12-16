@@ -17,7 +17,6 @@
 #include "DX12RootBindingCache.hpp"
 #include "Commands/DX12StateTracker.hpp"
 #include "Commands/DX12UploadArena.hpp"
-#include "Pipeline/DX12PreparedSkinning.hpp"
 
 namespace fbzz::renderer {
 
@@ -54,30 +53,12 @@ public:
     bool RejectDraw(const char* stage, const DrawCall& call, ResourceManager& resources);
 
 private:
-    struct PreparedDraw {
-        const prepared_skinning_detail::NativeWork* work = nullptr; ///< チケットが保持する変形結果への借用参照。
-        ID3D12Resource* resource = nullptr; ///< 選択した行の変形済み頂点を格納する GPU 資源。
-        uint32_t row = 0; ///< チケット内の変形済み出力の行番号。
-
-        /// @brief 頂点・メッシュ段の raw SRV に同じ変形結果を使うか調べる。
-        /// @param[in] handle 描画が raw SRV として指定した頂点バッファ。
-        bool UsesRawOutput(ResourceHandle<BufferTag> handle) const
-        {
-            return work && row < work->writes.size() && handle == work->writes[row].output;
-        }
-    };
-    /// @brief 1 回の描画を記録するために、束縛と記録の両方が読む入力 (描画要求・資源管理・変形済み頂点)。
+    /// @brief 1 回の描画を記録するために、束縛と記録の両方が読む入力 (描画要求・資源管理)。
     struct DrawRecordRequest {
         const DrawCall& call; ///< 束縛する資源と描画方式を指定した要求。
         ResourceManager& resources; ///< ハンドルを解決する資源管理。
-        const PreparedDraw& skinning; ///< チケットで指定された場合に使う変形済み頂点。
     };
 
-    /// @brief チケットの出力を照合し、Draw が使用する変形済み頂点を解決する。
-    /// @param[in] call チケットと出力行を含む描画要求。
-    /// @param[out] skinning 描画中に借用する出力。チケットの指定がなければ初期値を保つ。
-    /// @return 出力を使用できるか、チケットの指定がないとき true。
-    [[nodiscard]] bool ResolvePreparedDraw(const DrawCall& call, PreparedDraw& skinning) const;
     /// @brief 準備済みの描画命令を選択し、ネイティブリストへ記録する。
     [[nodiscard]] bool RecordDraw(ID3D12GraphicsCommandList& commands, ID3D12GraphicsCommandList6* meshCommands,
                     ID3D12CommandSignature* indirectSignature, const DrawRecordRequest& request,
@@ -85,7 +66,7 @@ private:
     /// @brief PSO・定数・参照資源を束縛し、通常描画では入力アセンブラーも準備する。
     /// @param[in,out] commands 束縛と遷移を記録する描画コマンドリスト。
     /// @param[in] pipeline 描画先の形式と要求されたトポロジーに対応する PSO。
-    /// @param[in] request 束縛する資源と描画方式を指定した要求、ハンドルを解決する管理元、チケットで指定された場合に使う変形済み頂点。
+    /// @param[in] request 束縛する資源と描画方式を指定した要求、ハンドルを解決する管理元。
     /// @param[in] shader 入力ストライドの診断に使うシェーダー。
     /// @param[in] meshDispatch メッシュシェーダーを起動する場合は true。
     /// @return 描画に必要な束縛がそろえば true。失敗時も記録済みの束縛と遷移はリストに残る。
@@ -94,26 +75,24 @@ private:
     /// @brief トポロジーと、通常描画・メッシュシェーダー・間接描画の指定を照合する。
     [[nodiscard]] bool ValidateDrawTopology(const DrawCall& call, const DX12Shader& shader) const;
     [[nodiscard]] bool ValidateMeshDispatch(const DrawCall& call, bool isListTopology) const;
-    [[nodiscard]] bool ValidateDrawReads(const DrawCall& call, ResourceManager& resources,
-                                         const PreparedDraw& skinning, bool meshDispatch) const;
+    [[nodiscard]] bool ValidateDrawReads(const DrawCall& call, ResourceManager& resources, bool meshDispatch) const;
     [[nodiscard]] ID3D12CommandSignature* ResolveIndirectSignature(const DrawCall& call, bool meshDispatch) const;
     [[nodiscard]] bool ValidateIndirectDraw(const DrawCall& call, ResourceManager& resources, bool meshDispatch,
                                             const ID3D12CommandSignature* signature) const;
     [[nodiscard]] bool ValidateDrawColorReads(const DrawCall& call, ResourceManager& resources) const;
     void BindDrawPipeline(ID3D12GraphicsCommandList& commands, ID3D12PipelineState& pipeline);
     [[nodiscard]] bool BindDrawResources(ID3D12GraphicsCommandList& commands, const DrawCall& call,
-                           ResourceManager& resources, const PreparedDraw& skinning, bool meshDispatch);
+                           ResourceManager& resources, bool meshDispatch);
     /// @brief 頂点・メッシュ段で参照するディスクリプタの添字を集める。
-    static void CollectDrawVertexIndices(const DrawCall& call, ResourceManager& resources,
-                                         const PreparedDraw& skinning, BindlessIndicesConstants& indices);
+    static void CollectDrawVertexIndices(const DrawCall& call, ResourceManager& resources, BindlessIndicesConstants& indices);
     /// @brief 全スロットが未使用なら共有ブロックを、それ以外なら今回の添字を b14 に束縛する。
     [[nodiscard]] bool BindDrawBindingIndices(ID3D12GraphicsCommandList& commands, const BindlessIndicesConstants& indices);
-    void QueueDrawVertexReads(const DrawCall& call, ResourceManager& resources, const PreparedDraw& skinning);
+    void QueueDrawVertexReads(const DrawCall& call, ResourceManager& resources);
     [[nodiscard]] bool BindDrawInputAssembler(ID3D12GraphicsCommandList& commands, const DrawCall& call,
-                                               ResourceManager& resources, const PreparedDraw& skinning);
+                                               ResourceManager& resources);
     [[nodiscard]] bool BindDrawConstants(ID3D12GraphicsCommandList& commands, const DrawCall& call, ResourceManager& resources);
     void WarnDrawVertexStride(const DrawCall& call, ResourceManager& resources,
-                              const DX12Shader& shader, const PreparedDraw& skinning);
+                              const DX12Shader& shader);
 
     DX12Context& m_context; ///< デバイス・フレーム同期・コマンドリストの所有元 (DX12Renderer が所有)。
     DX12UploadArena& m_uploadArena; ///< 定数・添字を置く転送領域 (DX12Renderer が所有)。

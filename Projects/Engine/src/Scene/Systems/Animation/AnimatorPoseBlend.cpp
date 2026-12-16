@@ -159,7 +159,7 @@ void SnapshotPreviousBonePalette(AnimatorComponent& animator,
     bake.gpuPalette = {};
     bake.gpuPreviousPalette = {};
     bake.gpuFrame = UINT64_MAX;
-    bake.gpuReady &= bake.gpuOwner == resources.GetInstanceId() && bake.gpuEpoch.IsCurrent(resources);
+    bake.gpuReady &= bake.gpuEpoch.IsCurrent(resources);
     bake.previousCpuDeferred = bake.cpuDeferred;
     if (bake.cpuDeferred) {
         animator.prevBoneMatricesValid = bake.previousPoseValid;

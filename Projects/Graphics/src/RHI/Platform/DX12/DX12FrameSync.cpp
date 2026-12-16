@@ -4,7 +4,6 @@
 /// @date    2026-12-07
 #include "DX12FrameSync.hpp"
 #include "DX12CheckResult.hpp"
-#include <Graphics/RHI/Geometry/PreparedSkinning.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Profiler/FrameTimeline.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
@@ -184,7 +183,6 @@ void DX12FrameSync::Shutdown()
     m_synchronousFence.Reset();
     m_commandList.Reset();
     for (auto& frame : m_frames) {
-        frame.preparedSkinning.clear();
         frame.allocator.Reset();
         frame.fenceValue = 0;
     }
@@ -215,7 +213,6 @@ bool DX12FrameSync::BeginRecording()
         || !CheckResult(m_commandList->Reset(frame.allocator.Get(), nullptr), "CommandList::Reset")) {
         return false;
     }
-    frame.preparedSkinning.clear();
     ++m_graphicsCommandListSerial;
     m_backBufferWritten = false;
     return true;
@@ -409,17 +406,6 @@ bool DX12FrameSync::WaitForSynchronousQueue()
     FBZZ_LOG_ERROR("DX12Context: failed to wait for synchronous transfer completion (wait=0x%08X)",
         static_cast<unsigned int>(waitResult));
     return false;
-}
-
-void DX12FrameSync::RetainPreparedSkinning(std::shared_ptr<const PreparedSkinningTicket> ticket)
-{
-    // 変形済み頂点 (スキニング結果) の持ち主を、このフレームの GPU 作業が終わるまで保持しておく。同じものを続けて登録しない。
-    if (IsFrameOpen() && ticket) {
-        auto& owners = m_frames[m_frameIndex].preparedSkinning;
-        if (owners.empty() || owners.back() != ticket) {
-            owners.push_back(std::move(ticket));
-        }
-    }
 }
 
 void DX12FrameSync::DeferRelease(Microsoft::WRL::ComPtr<ID3D12Resource>& resource)

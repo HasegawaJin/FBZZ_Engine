@@ -32,7 +32,7 @@ inline bool CanCacheInstanceGroup(const RenderInstanceInput& input, uint32_t mas
         const auto& geometry = part.mesh.Geometry();
         return material.valid && IsOpaqueBlend(material.capabilities.blend)
             && instancing::LeafWindStrength(material) == 0.0f
-            && !geometry.deformedVertexBuffer.IsValid() && !geometry.preparedSkinning
+            && !geometry.deformedVertexBuffer.IsValid()
             && geometry.vertexBuffer.IsValid() && geometry.indexBuffer.IsValid() && geometry.indexCount != 0;
     });
 }

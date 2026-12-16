@@ -9,7 +9,6 @@
 
 #include <Core/Logger/ILogSink.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/ExternalCallbackBoundary.hpp>
 #include <Core/Util/HResult.hpp>
 
 #define WIN32_LEAN_AND_MEAN
@@ -227,74 +226,6 @@ TEST_F(LoggerCallTest, DeliversTheSameEntryToEveryRegisteredSink)
     EXPECT_CALL(second, OnLog(_)).Times(1);
 
     core::Logger::Error("broadcast");
-}
-
-/// @brief Completes owner thread observers before sink delivery.
-TEST_F(LoggerCallTest, CompletesOwnerThreadObserversBeforeSinkDelivery)
-{
-    testkit::ScopedLogSink registered(&mock);
-    std::vector<int> order;
-    auto append = [](void* context) {
-        static_cast<std::vector<int>*>(context)->push_back(1);
-        return true;
-    };
-    core::ExternalCallbackScope outer(append, &order);
-    auto complete = [](void* context) {
-        static_cast<std::vector<int>*>(context)->push_back(2);
-        return false;
-    };
-    {
-        core::ExternalCallbackScope inner(complete, &order);
-        EXPECT_CALL(mock, OnLog(_)).WillOnce([&](const core::LogEntry&) {
-            EXPECT_EQ(order, (std::vector<int>{1, 2}));
-        });
-        core::Logger::Info("completed or invalidated before callback");
-    }
-    order.clear();
-    EXPECT_CALL(mock, OnLog(_)).WillOnce([&](const core::LogEntry&) {
-        EXPECT_EQ(order, (std::vector<int>{1}));
-    });
-    core::Logger::Info("outer scope remains active");
-}
-
-/// @brief Filtered entries do not complete pending work.
-TEST_F(LoggerCallTest, FilteredEntriesDoNotCompletePendingWork)
-{
-    testkit::ScopedLogSink registered(&mock);
-    int observations = 0;
-    core::ExternalCallbackScope scope([](void* context) {
-        ++*static_cast<int*>(context);
-        return true;
-    }, &observations);
-    SetLogLevel(core::LogLevel::LOG_ERROR);
-    EXPECT_CALL(mock, OnLog(_)).Times(0);
-    core::Logger::Info("filtered");
-    EXPECT_EQ(observations, 0);
-}
-
-/// @brief Observer scopes stay on their owner thread.
-TEST_F(LoggerCallTest, ObserverScopesStayOnTheirOwnerThread)
-{
-    int ownerObservations = 0;
-    core::ExternalCallbackScope owner([](void* context) {
-        ++*static_cast<int*>(context);
-        return true;
-    }, &ownerObservations);
-    bool workerSucceeded = false;
-    int workerObservations = 0;
-    std::thread worker([&] {
-        core::ExternalCallbackScope scope([](void* context) {
-            ++*static_cast<int*>(context);
-            return false;
-        }, &workerObservations);
-        workerSucceeded = core::NotifyBeforeExternalCallback();
-    });
-    worker.join();
-    EXPECT_FALSE(workerSucceeded);
-    EXPECT_EQ(workerObservations, 1);
-    EXPECT_EQ(ownerObservations, 0);
-    EXPECT_TRUE(core::NotifyBeforeExternalCallback());
-    EXPECT_EQ(ownerObservations, 1);
 }
 
 } /// @note namespace fbzz::tests

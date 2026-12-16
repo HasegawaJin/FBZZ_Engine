@@ -3,19 +3,12 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-06
 #pragma once
-#include <Graphics/Frame/View/Lighting/RenderLightingInput.hpp>
-#include <Graphics/RHI/Geometry/SurfacePatchLod.hpp>
 #include <cstdint>
-#include <Graphics/Frame/RenderData/Effects/RenderSkinningInput.hpp>
-#include <array>
-#include <functional>
-#include <memory>
-#include <vector>
 
 namespace fbzz::renderer {
 
 /// @brief カメラ視点・影・スキニング・粒子の描画統計。パスは SubmitCounted() 経由で集計する。
-/// @note RenderPassOutputs::stats が保持する描画統計。
+/// @note パスの出力 (RenderPassOutputs::stats) と診断表示 (RenderDebugSnapshot::renderStats) が同じ型を使う。項目を足せば、写しを書かずに診断側へ届く。
 /// @see Docs/design/graphics-library.md
 struct RenderFrameStats {
     /// @note カメラ視点で実際に発行した描画の統計。
@@ -50,13 +43,6 @@ struct RenderFrameStats {
     uint32_t skinningDispatchCount = 0; ///< GPU へ記録したスキニングのディスパッチ数。
     uint64_t skinningPaletteUploadBytes = 0; ///< ボーン行列パレットの GPU 転送量 [byte]。
     uint32_t skinningPaletteUploads = 0; ///< ボーン行列パレットを転送した回数。
-    /// @note demand の候補・準備・実投入を分け、CPU 側の保留を GPU 省略として誤計上しない。
-    uint64_t skinningDemandMode = 0; ///< 計測時に選択されていたスキニング要求の処理モード。
-    uint64_t skinningDemandCandidates = 0; ///< スキニング要求の候補数。
-    uint64_t skinningDemandRequired = 0; ///< パス構成によってスキニングが必要になった要求数。
-    uint64_t skinningDemandPrepared = 0; ///< 実行用の資源を準備できたスキニング要求数。
-    uint64_t skinningDemandSubmitted = 0; ///< GPU 記録まで進んだスキニング要求数。
-    uint64_t skinningDemandSkipped = 0; ///< 不要と判断して省略したスキニング要求数。
     /// @note シャドウマップ描画は同じジオメトリを光源視点で再描画するため、
     /// @note カメラ統計に混ぜず独立したカウンターへ集計する。
     int shadowDrawCalls     = 0; ///< 光源視点で発行した影の描画コマンド数。

@@ -1,11 +1,11 @@
 /// @file    RenderSceneGeometry.cpp
-/// @brief   Scene 順にメッシュと境界を抽出し、空間更新履歴とともに公開する。
+/// @brief   Scene 順にメッシュと境界を抽出する。
 /// @author  Hasegawa Jin
 /// @date    2026-11-21
 #include "RenderSceneExtraction.hpp"
 #include "RenderSceneGeometryCache.hpp"
 #include "RenderSceneSkinningGeometry.hpp"
-#include "../Passes/Geometry/SceneGeometryPasses.hpp"
+#include "RenderObjectBounds.hpp"
 
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Asset/AssetManager.hpp>
@@ -18,10 +18,7 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Graphics/RHI/Geometry/MeshletGeometry.hpp>
 #include <algorithm>
-#include <atomic>
 #include <bit>
-#include <cstdlib>
-#include <cstring>
 #include <unordered_map>
 #include <utility>
 
@@ -31,97 +28,6 @@ namespace fbzz::scene {
 namespace render_extraction_detail {
 
 namespace {
-
-/// 空間更新 (境界の変更記録) の版番号の発行元。複数の抽出スレッドが同時に静的キャッシュを作り直しうるので atomic にしている。
-/// 用語: atomic は、複数スレッドが同時に触っても途中の値が見えず、更新が取りこぼされない変数。
-/// 番号は互いに区別できれば足り、ほかのデータの可視性を担わないので、メモリオーダーは relaxed (その変数自体の原子性だけを保証する最も軽い指定) で足りる。
-/// @see https://en.cppreference.com/w/cpp/atomic/memory_order std::memory_order
-std::atomic<uint64_t> s_spatialUpdateVersion{0};
-
-uint64_t NextSpatialUpdateVersion()
-{
-    // 呼ばれるスレッド: 静的キャッシュを作り直す抽出スレッド (複数同時に来うる)。
-    // 版を 1 つ進めて返すが、上限 (UINT64_MAX) に達したら 0 を返して「版なし」と扱う。fetch_add だと上限を超えて 0 へ巻き戻り、古い版と衝突しかねないので、上限で止まる CAS のループにしている。
-    // 用語: compare_exchange_weak は「いまの値が version のままなら version+1 に置き換える。違えば version を最新値に直して失敗を返す」不可分な操作。失敗したら読み直しからやり直す。
-    // weak 版は理由なく失敗することがあるが、ループで再試行するので問題ない。値は増える一方なので、A→B→A と戻って変化に気付けない ABA 問題も起きない。
-    // @see https://en.cppreference.com/w/cpp/atomic/atomic/compare_exchange std::atomic::compare_exchange_weak
-    auto version = s_spatialUpdateVersion.load(std::memory_order_relaxed);
-    while (version != UINT64_MAX) {
-        if (s_spatialUpdateVersion.compare_exchange_weak(version, version + 1, std::memory_order_relaxed)) {
-            return version + 1;
-        }
-    }
-    return 0;
-}
-
-/// @note 静的キャッシュの再構築時に境界変更を記録し、スキン付きとキャッシュ外の境界は常に変更扱いとする。
-/// @note 個体の追加順で寿命を照合するため、公開後に境界を再走査する必要がない。
-class SpatialUpdateBuilder {
-public:
-    explicit SpatialUpdateBuilder(StaticSceneGeometry& cache) : m_cache(cache)
-    {
-        const char* mode = std::getenv("FBZZ_MESH_SPATIAL_PRODUCER");
-        if (!mode || std::strcmp(mode, "journal") != 0) {
-            m_cache.spatialVersion = 0;
-            m_cache.spatialObjects.clear();
-            return;
-        }
-        const uint64_t version = NextSpatialUpdateVersion();
-        if (version == 0) {
-            m_cache.spatialVersion = 0;
-            m_cache.spatialObjects.clear();
-            return;
-        }
-        m_update.emplace();
-        m_update->version = version;
-        m_update->baseVersion = m_cache.spatialVersion;
-        m_update->fullReplacement = m_cache.spatialVersion == 0;
-    }
-
-    bool Enabled() const { return m_update.has_value(); }
-
-    void Append(EntityID entity, uint64_t lifetime, bool skinned, bool boundsChanged)
-    {
-        if (!m_update) {
-            return;
-        }
-        const size_t ordinal = m_update->objectCount++;
-        const SpatialObjectIdentity identity{entity, lifetime, skinned};
-        if (ordinal == m_cache.spatialObjects.size()) {
-            m_cache.spatialObjects.push_back(identity);
-            m_update->fullReplacement = true;
-        } else if (m_cache.spatialObjects[ordinal] != identity) {
-            m_cache.spatialObjects[ordinal] = identity;
-            m_update->fullReplacement = true;
-        }
-        if (boundsChanged && ordinal <= UINT32_MAX) {
-            m_update->changedObjectOrdinals.push_back(static_cast<uint32_t>(ordinal));
-        }
-    }
-
-    std::optional<renderer::RenderSpatialUpdate> Finish()
-    {
-        if (!m_update) {
-            return std::nullopt;
-        }
-        if (m_update->objectCount != m_cache.spatialObjects.size()) {
-            m_cache.spatialObjects.resize(m_update->objectCount);
-            m_update->fullReplacement = true;
-        }
-        if (m_update->objectCount > UINT32_MAX) {
-            m_cache.spatialVersion = 0;
-            return std::nullopt;
-        }
-        if (m_update->fullReplacement) {
-            m_update->baseVersion = 0;
-        }
-        m_cache.spatialVersion = m_update->version;
-        return std::move(m_update);
-    }
-private:
-    StaticSceneGeometry& m_cache;
-    std::optional<renderer::RenderSpatialUpdate> m_update;
-};
 
 std::array<uint32_t, 10> StaticPoseInputs(const Transform& transform)
 {
@@ -471,9 +377,8 @@ renderer::RenderObject AppendCachedStaticObject(const StaticGeometryEntry& cache
 /// @note 通知は同フレームの共有を失効させ、行列と境界の再計算は現在の入力値で決める。
 /// @see https://github.com/godotengine/godot/blob/master/servers/rendering/renderer_scene_cull.h インスタンス依存の変更通知。
 renderer::RenderObject ExtractStaticObject(const Scene::RegisteredMeshRenderer& registration, StaticSceneGeometry& cache,
-    GameObject& owner, MeshRenderer& component, const StaticExtractionSink& sink, bool& boundsChanged)
+    GameObject& owner, MeshRenderer& component, const StaticExtractionSink& sink)
 {
-    boundsChanged = false;
     const auto entity = owner.GetID();
     const uint64_t frameStamp = sink.frameStamp;
     auto& denseGeometry = sink.denseGeometry;
@@ -490,7 +395,6 @@ renderer::RenderObject ExtractStaticObject(const Scene::RegisteredMeshRenderer& 
     const bool firstExtractionThisFrame = cachedGeometry.lastExtractFrame != frameStamp;
     cachedGeometry.lastExtractFrame = frameStamp;
     if (IsContinuousPoseChange(cachedGeometry, sameMeshComponent, poseChanged, firstExtractionThisFrame, frameStamp)) {
-        boundsChanged = true;
         cachedGeometry.pose = poseInputs;
         cachedGeometry.lastPoseChangeFrame = frameStamp;
         cachedGeometry.valid = false;
@@ -508,7 +412,6 @@ renderer::RenderObject ExtractStaticObject(const Scene::RegisteredMeshRenderer& 
     const bool reusableBounds = cachedGeometry.valid && sameMeshComponent && !poseChanged
         && cachedGeometry.meshInputs == meshInputs && cachedGeometry.windPadding == windPadding;
     if (!reusableBounds) {
-        boundsChanged = true;
         if (cachedGeometry.entity.IsValid()) {
             denseGeometry.MarkExistingChange();
         }
@@ -524,14 +427,11 @@ renderer::RenderObject ExtractStaticObject(const Scene::RegisteredMeshRenderer& 
 /// @brief 色の適格判定 (MaterialComponent が無いか有効) を物体へ書く。1 つの所有者で 1 回だけ読む。
 class ColorEligibility {
 public:
-    ColorEligibility(bool fuse, GameObject& owner) : m_fuse(fuse), m_owner(owner) {}
+    explicit ColorEligibility(GameObject& owner) : m_owner(owner) {}
 
-    /// @brief 融合が有効なら、所有者の材質コンポーネントの有効状態を物体へ書く。
+    /// @brief 所有者の材質コンポーネントの有効状態を物体へ書く。
     void Apply(renderer::RenderObject& object)
     {
-        if (!m_fuse) {
-            return;
-        }
         if (!m_value.has_value()) {
             const auto* material = m_owner.GetComponent<MaterialComponent>();
             m_value = !material || material->enabled;
@@ -540,7 +440,6 @@ public:
     }
 
 private:
-    bool m_fuse;                    ///< 色の適格判定を走査へ融合するか。
     GameObject& m_owner;            ///< 判定の元になる所有者。
     std::optional<bool> m_value;    ///< 読み取り済みの判定結果。
 };
@@ -555,13 +454,11 @@ public:
     MeshInputCollector(renderer::RenderInputs& output, Scene& scene, uint64_t frameStamp,
         const GeometryBuildOptions& options, const RayLodMap& rayLodRenderers)
         : m_output(output), m_scene(scene), m_frameStamp(frameStamp), m_options(options),
-          m_fuseColorEligibility(options.fuseColorEligibility && !options.extractItemMaterialState),
           m_rayLodRenderers(rayLodRenderers),
           m_staticGeometry(*FindStaticGeometry(scene, true)),
           m_registrations(scene.AcquireMeshRegistrations()),
           m_denseGeometry(output, m_registrations->size()),
           m_objects(output.geometry.EditObjects()),
-          m_spatialUpdates(m_staticGeometry),
           m_staticMeshes(detail::ComponentStorageAccess<MeshRenderer>::Get(scene).Data()),
           m_skinnedMeshes(detail::ComponentStorageAccess<SkinnedMeshRenderer>::Get(scene).Data())
     {
@@ -581,6 +478,7 @@ public:
     }
 
     /// @brief 登録された物体ごとに、非アクティブを除いて静的メッシュとスキンメッシュを変換する。
+    /// @param[out] skinnedObjects スキンメッシュの物体を包含する範囲の書き込み先。不要なら nullptr。
     void Collect(SkinnedObjectRange* skinnedObjects)
     {
         for (const auto& registration : *m_registrations) {
@@ -592,14 +490,14 @@ public:
             if (!owner.activeInHierarchy()) {
                 continue;
             }
-            ColorEligibility color(m_fuseColorEligibility, owner);
+            ColorEligibility color(owner);
             CollectStaticObject(registration, owner, color);
             CollectSkinnedObject(registration, owner, color, skinnedObjects);
         }
     }
 
-    /// @brief 走査後の更新: 静的形状を準備済みにし、空間更新と登録の写しを確定してリビジョンを返す。
-    std::optional<renderer::RenderSpatialUpdate> Finish(uint64_t* staticGeometryRevision)
+    /// @brief 走査後の更新: 静的形状を準備済みにし、登録の写しを確定してリビジョンを返す。
+    void Finish(uint64_t* staticGeometryRevision)
     {
         if (m_reuseStaticGeometry) {
             // 単発のテレポートを除外するため、変更が多い抽出が連続したときだけ一時的に追跡を省く。
@@ -613,12 +511,10 @@ public:
             }
         }
         m_staticGeometry.primed = true;
-        auto update = m_spatialUpdates.Finish();
         m_staticGeometry.registrations = m_registrations;
         if (staticGeometryRevision) {
             *staticGeometryRevision = m_staticGeometry.revision;
         }
-        return update;
     }
 
 private:
@@ -674,17 +570,13 @@ private:
         MeshRenderer& meshRenderer, ColorEligibility& color)
     {
         const StaticExtractionSink sink{ m_output, m_denseGeometry, m_frameStamp };
-        bool boundsChanged = true;
         auto object = m_reuseStaticGeometry
-            ? ExtractStaticObject(registration, m_staticGeometry, owner, meshRenderer, sink, boundsChanged)
+            ? ExtractStaticObject(registration, m_staticGeometry, owner, meshRenderer, sink)
             : ExtractUncachedStaticObject(owner, meshRenderer, sink);
         ++m_staticObjectCount;
         ApplyRayLod(object, owner);
         if (meshRenderer.bakeStaticShadow) {
             MarkShadowBakeStatic(object, owner);
-        }
-        if (m_spatialUpdates.Enabled()) {
-            m_spatialUpdates.Append(registration.entity, registration.meshLifetime, false, boundsChanged);
         }
         color.Apply(object);
         m_objects.push_back(object);
@@ -728,9 +620,6 @@ private:
         ExtractSkinnedPose(owner, *skinnedRenderer, m_options.identityPalette, m_options.resources, object);
         AppendSkinnedItems(*skinnedRenderer, object, maximumScale);
         object.itemCount = static_cast<uint32_t>(m_output.items.size()) - object.firstItem;
-        if (m_spatialUpdates.Enabled()) {
-            m_spatialUpdates.Append(registration.entity, registration.skinLifetime, true, true);
-        }
         color.Apply(object);
         if (skinnedObjects) {
             if (skinnedObjects->begin == skinnedObjects->end) {
@@ -745,13 +634,11 @@ private:
     Scene& m_scene;                                                                   ///< 走査する Scene。
     uint64_t m_frameStamp;                                                            ///< 収集フレームの識別子。
     const GeometryBuildOptions& m_options;                                            ///< 構築オプション。
-    bool m_fuseColorEligibility;                                                      ///< 色の適格判定を走査へ融合するか。
     const RayLodMap& m_rayLodRenderers;                                               ///< レイトレーシング用の LOD 選択結果。
     StaticSceneGeometry& m_staticGeometry;                                            ///< 静的形状の永続キャッシュ。
     std::shared_ptr<const std::vector<Scene::RegisteredMeshRenderer>> m_registrations; ///< 走査する描画登録の版。
     DenseGeometryBatch m_denseGeometry;                                               ///< 形状を共有ブロックへ追加するバッチ。
     std::vector<renderer::RenderObject>& m_objects;                                   ///< 物体の追加先。
-    SpatialUpdateBuilder m_spatialUpdates;                                            ///< 空間更新の記録。
     bool m_reuseStaticGeometry = false;                                               ///< 前回の静的キャッシュを使うか。
     StaticMeshSpan m_staticMeshes;                                                    ///< 静的メッシュコンポーネントの格納領域。
     SkinnedMeshSpan m_skinnedMeshes;                                                  ///< スキンメッシュコンポーネントの格納領域。
@@ -771,11 +658,7 @@ void BuildSceneMeshInputs(renderer::RenderInputs& output, Scene& scene, uint64_t
     if (skinnedObjects) {
         *skinnedObjects = {};
     }
-    // オプションの解決: 色の適格判定を同じ走査へ融合するか、レイトレーシング用の入力を作るかを決める。
-    const bool fuseColorEligibility = options.fuseColorEligibility && !options.extractItemMaterialState;
     const bool rayTracingInputs = options.rayTracingInputs;
-    if (fuseColorEligibility && profiler::Profiler::IsEnabled())
-        FBZZ_PROFILE_MARKER("RenderSceneExtractor::FusedColorEligibility");
     output.snapshotSerial = NextRenderSnapshotSerial();
     output.sceneGeneration = scene.GetRenderSceneGeneration();
     output.frameStamp = frameStamp;
@@ -792,16 +675,8 @@ void BuildSceneMeshInputs(renderer::RenderInputs& output, Scene& scene, uint64_t
         profiler::ProfilerMarker("RenderSceneExtractor::GeometryObjects", "Rendering"));
     MeshInputCollector collector(output, scene, frameStamp, options, rayLodRenderers);
     collector.Collect(skinnedObjects);
-    auto update = collector.Finish(staticGeometryRevision);
+    collector.Finish(staticGeometryRevision);
     profiler::Profiler::EndScope(objectsProfile);
-    const auto materialCapabilitiesProfile = profiler::Profiler::BeginScope(
-        profiler::ProfilerMarker("RenderSceneExtractor::GeometryMaterialCapabilities", "Rendering"));
-    if (!fuseColorEligibility) {
-        // 色の適格判定を走査へ融合しなかった場合だけ、材質フラグを別に読む。
-        ReadMeshMaterialFlags(scene, output, options.extractItemMaterialState);
-    }
-    output.geometry.SetSpatialUpdate(std::move(update));
-    profiler::Profiler::EndScope(materialCapabilitiesProfile);
 }
 
 }

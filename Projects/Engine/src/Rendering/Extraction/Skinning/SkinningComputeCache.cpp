@@ -4,7 +4,7 @@
 /// @date    2026-11-21
 #include "SkinningComputeCache.hpp"
 #include "BoneBakeSkinning.hpp"
-#include "../../Passes/Geometry/SceneGeometryPasses.hpp"
+#include "SceneSkinning.hpp"
 #include "../../../Scene/Systems/Animation/AnimationWorkTrace.hpp"
 
 #include <Graphics/Features/Geometry/Animation/SkinningComputePass.hpp>
@@ -13,11 +13,12 @@
 #include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/RHI/Resources/Buffers/BufferReadScope.hpp>
-#include <Graphics/RHI/Geometry/SkinningPolicy.hpp>
 #include <limits>
 #include <unordered_map>
 #include <unordered_set>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 
 namespace fbzz::scene {
 
@@ -147,7 +148,6 @@ renderer::ResourceHandle<renderer::StructuredBufferTag> EnsureSourceVertexBuffer
 {
     AnimationSkinningCpuRow* trace = observer.trace;
     auto* bufferReads = observer.bufferReads;
-    uint64_t* capturedVersion = observer.capturedVersion;
     // cpuSkinnedVertices はインポート時に保持される。空なら GPU スキニングは行えない。
     const auto* sourceBuffer = bufferReads ? bufferReads->Get(source) : resources.Get(source);
     if (mesh.cpuSkinnedVertices.empty() || mesh.cpuSkinnedVertices.size() > UINT32_MAX
@@ -161,9 +161,6 @@ renderer::ResourceHandle<renderer::StructuredBufferTag> EnsureSourceVertexBuffer
         mesh.cpuSkinnedVertices.data(),
         static_cast<uint32_t>(mesh.cpuSkinnedVertices.size()),
         source, sourceBuffer->GetContentVersion()};
-    if (capturedVersion) {
-        *capturedVersion = key.contentVersion;
-    }
     SkinningComputeSystem& system = System(resources);
     system.m_usedSourceKeys.insert(key);
     const auto it = system.m_srcVertexCache.find(key);
@@ -255,13 +252,6 @@ void RetainSkinningSource(renderer::ResourceManager& resources, const renderer::
 {
     System(resources).m_usedSourceKeys.insert({mesh.cpuSkinnedVertices.data(), static_cast<uint32_t>(mesh.cpuSkinnedVertices.size()),
         source, contentVersion});
-}
-
-void RecordDeferredSkinningDispatches(renderer::ResourceManager& resources, uint32_t dispatches, uint64_t vertices)
-{
-    FrameSkinningStats& stats = System(resources).m_frameStats;
-    stats.dispatches += dispatches;
-    stats.vertices += vertices;
 }
 
 void AccumulateSkinningFrameStats(const RenderViewInputs& context, renderer::RenderPassOutputs& out)

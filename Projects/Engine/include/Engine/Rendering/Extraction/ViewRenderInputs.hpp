@@ -31,10 +31,8 @@ struct RenderFrameGeometryCache {
     std::vector<std::shared_ptr<renderer::RenderMeshGeometry>> itemGeometry; ///< フレーム内で共有する形状への参照。
     std::shared_ptr<render_extraction_detail::RenderMaterialResolver> materialResolver; ///< フレーム内で材質の解決結果を共有する。
     uint64_t staticGeometryRevision = 0; ///< 静的メッシュ入力を構築した版。異なる版の抽出結果は再利用しない。
-    const renderer::RenderInputs* skinnedObjectRangeOwner = nullptr; ///< スキンドメッシュの半開区間は所有者と公開番号がともに一致するときだけ有効。不明なら全件を調べる。
-    uint64_t skinnedObjectRangeSerial = 0; ///< スキンドオブジェクト範囲を得たスナップショットの公開番号。
-    size_t skinnedObjectBegin = 0; ///< RenderInputs のオブジェクト配列でスキンドメッシュが始まる添字。
-    size_t skinnedObjectEnd = 0; ///< オブジェクト配列でスキンドメッシュの末尾の次を指す添字。
+    size_t skinnedObjectBegin = 0; ///< geometry のオブジェクト配列で、スキンドメッシュが始まる添字。geometry と同時に更新する。
+    size_t skinnedObjectEnd = 0; ///< geometry のオブジェクト配列で、スキンドメッシュの末尾の次を指す添字。
 };
 /// @note シーンの更新・抽出スレッドで MeshRenderer への書き込み後に呼ぶ。コンポーネントへの参照を保持せずにキャッシュを無効化する。
 /// @note 直接のフィールド更新も、次の形状構築時に現在の入力を照合して検出する。
@@ -47,9 +45,5 @@ FBZZ_ENGINE_API void InvalidateCachedMeshInputs(Scene& scene, EntityID entity);
 
 /// @note 材質・テクスチャを解決してから const としてパスへ公開する。GPU スキニング完了後に呼ぶ。
 FBZZ_ENGINE_API void PrepareViewRenderInputs(RenderViewInputs& context, renderer::RenderPassOutputs& out, RenderFrameGeometryCache* frameGeometry = nullptr);
-
-/// @note 成功済み ticket の参照だけを COW 完成し、旧 geometry/material と旧 snapshot を保持する。
-/// @return 差替前の所有 snapshot。callback handler は返値を handler の外まで退役保持する。
-[[nodiscard]] FBZZ_ENGINE_API std::shared_ptr<const renderer::RenderInputs> PublishCompletedSkinningOutputs(RenderViewInputs& context);
 
 }

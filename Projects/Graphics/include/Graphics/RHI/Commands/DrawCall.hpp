@@ -15,7 +15,6 @@
 #include "Graphics/RHI/Resources/ResourceHandle.hpp"
 
 namespace fbzz::renderer {
-class PreparedSkinningTicket;
 
 /// @brief DrawCall::psBuffers が占めるピクセルシェーダー SRV の先頭レジスタ。
 inline constexpr uint32_t kPsBufferBaseSlot = srv::PIXEL_BUFFER_FIRST;
@@ -23,9 +22,6 @@ inline constexpr uint32_t kPsBufferBaseSlot = srv::PIXEL_BUFFER_FIRST;
 inline constexpr uint32_t kAuxiliaryPsBufferBaseSlot = srv::AUXILIARY_FIRST;
 
 struct DrawCall {
-    /// @note 原 snapshot の出力 lease。通常 handle の退役後も捕捉済み native 頂点を保持する。
-    std::shared_ptr<const PreparedSkinningTicket> preparedSkinning; ///< 元のスナップショットの変形頂点を保持するチケット。通常ハンドルの退役後も描画に使う。
-    uint32_t preparedSkinningRow = 0; ///< preparedSkinning が保持する変形出力の添字。
     ResourceHandle<BufferTag> deformationSource; ///< 異なる変形出力の自動バッチ化で元メッシュを識別する、不変のハンドル。
     std::vector<ResourceHandle<BufferTag>> indirectReadBuffers; ///< インスタンス行が読む raw 頂点バッファの全件。DIRECT キューの検証と状態遷移の対象。
     ResourceHandle<BufferTag> vertexBuffer; ///< 頂点入力に使う非所有ハンドル。

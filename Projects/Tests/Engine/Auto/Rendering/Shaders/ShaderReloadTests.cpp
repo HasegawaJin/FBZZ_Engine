@@ -16,7 +16,6 @@
 #include <Graphics/Features/RayTracing/RayTracingRenderExtension.hpp>
 #include <Graphics/RHI/Shaders/BuiltinShader.hpp>
 #include <Graphics/RHI/Shaders/ShaderDependencyTracker.hpp>
-#include <Graphics/Features/Geometry/Animation/ComputedSkinningDemand.hpp>
 #include <Graphics/Features/Pipeline/RenderPipeline.hpp>
 #include <limits>
 #include <Engine/Rendering/Extraction/Effects/RenderParticleExtractor.hpp>
@@ -33,7 +32,7 @@
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <functional>
 #include <utility>
-#include "../../../../../Engine/src/Rendering/Passes/Geometry/SceneGeometryPasses.hpp"
+#include "../../../../../Engine/src/Rendering/Extraction/MaterialSlotSync.hpp"
 #include <Graphics/Features/Geometry/DeferredForwardOpaquePass.hpp>
 #include <Graphics/Features/Geometry/ForwardOpaquePass.hpp>
 #include <Graphics/Features/Geometry/GBufferPass.hpp>
@@ -89,6 +88,7 @@
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include "../../../../../Engine/src/Rendering/Extraction/Lighting/RenderShadowPreparation.hpp"
 #include <Engine/Scene/Rendering/SceneRenderState.hpp>
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/Features/Geometry/DeferredResources.hpp>
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
@@ -3970,95 +3970,6 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandRechecksResourceFrameAfterNo
     ASSERT_NE(context.renderInputs, original);
     EXPECT_TRUE(context.renderInputs->items[0].material.valid);
     EXPECT_FALSE(original->items[0].material.valid);
-}
-
-/// @brief 入力 context から RequiresComputedSkinning が読む部品を取り出して呼ぶ (Extraction の NeedsCurrentOutput と同じ渡し方)。
-/// @param[in] context ビューの入力。設定は参照なので、呼ぶたびに今の値を読む。
-/// @param[in] object 調べる物。
-/// @param[in] unknownConsumers 出力を読む側が分からないか。
-/// @return 出力が要るなら true。
-bool RequiresSkinningOutput(const scene::RenderViewInputs& context, const r::RenderObject& object, bool unknownConsumers = false)
-{
-    return r::RequiresComputedSkinning(r::ViewVisibility{context}, context, r::ReadPart<r::ShadowSettings>(context),
-        r::ReadPart<r::VolumetricLightSettings>(context), object, unknownConsumers);
-}
-
-/// @brief Computed skinning demand keeps off camera shadow casters.
-TEST_F(MaterialExtractionSharingTest, ComputedSkinningDemandKeepsOffCameraShadowCasters)
-{
-    r::RenderSettings settings;
-    settings.shadow.enabled = true;
-    r::Camera camera;
-    scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX});
-    const auto cameraFrustum = math::Frustum::FromViewProjection(math::Matrix4::Identity());
-    context.cullingView.frustum = cameraFrustum;
-    auto wide = math::Matrix4::Identity();
-    wide.m[0][0] = wide.m[1][1] = 0.1f;
-    context.Lighting().shadowCascades[0].frustum = math::Frustum::FromViewProjection(wide);
-    context.Lighting().shadowCascades[0].texelWorldSize = 0.01f;
-    r::RenderObject object;
-    object.boundsCenter = {3, 0, 0.5f};
-    object.boundsRadius = 0.25f;
-    object.castShadows = true;
-    EXPECT_TRUE(RequiresSkinningOutput(context, object));
-    object.castShadows = false;
-    EXPECT_FALSE(RequiresSkinningOutput(context, object));
-    object.castShadows = true;
-    settings.shadow.enabled = false;
-    EXPECT_FALSE(RequiresSkinningOutput(context, object));
-}
-
-/// @brief Computed skinning demand keeps punctual shadows when directional strength is zero.
-TEST_F(MaterialExtractionSharingTest, ComputedSkinningDemandKeepsPunctualShadowsWhenDirectionalStrengthIsZero)
-{
-    r::RenderSettings settings;
-    settings.shadow.enabled = true;
-    r::Camera camera;
-    scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, UINT32_MAX});
-    const auto cameraFrustum = math::Frustum::FromViewProjection(math::Matrix4::Identity());
-    context.cullingView.frustum = cameraFrustum;
-    context.Lighting().shadowStrength = 0;
-    context.Lighting().punctualShadowViewCount = 1;
-    auto wide = math::Matrix4::Identity();
-    wide.m[0][0] = wide.m[1][1] = 0.1f;
-    context.Lighting().punctualShadowViews[0].frustum = math::Frustum::FromViewProjection(wide);
-    context.Lighting().punctualShadowViews[0].texelAngularSize = 0;
-    r::RenderObject object;
-    object.boundsCenter = {3, 0, 0.5f};
-    object.boundsRadius = 0.25f;
-    object.castShadows = true;
-    EXPECT_TRUE(RequiresSkinningOutput(context, object));
-    context.cullMaxDistance = 1;
-    EXPECT_FALSE(RequiresSkinningOutput(context, object));
-}
-
-/// @brief Computed skinning demand preserves unknown consumers and unavailable bounds.
-TEST_F(MaterialExtractionSharingTest, ComputedSkinningDemandPreservesUnknownConsumersAndUnavailableBounds)
-{
-    r::RenderSettings settings;
-    settings.shadow.enabled = false;
-    r::Camera camera;
-    scene::RenderViewInputs context(m_scene, {m_backend, *m_resources, camera, settings, {}, 0});
-    r::RenderObject object;
-    object.boundsCenter = {3, 0, 0.5f};
-    object.boundsRadius = 0.25f;
-    EXPECT_FALSE(RequiresSkinningOutput(context, object));
-    EXPECT_TRUE(RequiresSkinningOutput(context, object, true));
-    context.objectMaskEnabled = true;
-    EXPECT_TRUE(RequiresSkinningOutput(context, object));
-    context.objectMaskEnabled = false;
-    context.selectionOutlineEnabled = true;
-    object.selected = true;
-    EXPECT_TRUE(RequiresSkinningOutput(context, object));
-    object.selected = false;
-    context.experimentalFeaturesEnabled = true;
-    settings.modeRequest.mode = r::RenderMode::PATH_TRACING;
-    context.extensionDemands = r::RayTracingExtensionDemands(context.experimentalFeaturesEnabled, context.settings);
-    EXPECT_TRUE(RequiresSkinningOutput(context, object));
-    context.experimentalFeaturesEnabled = false;
-    context.extensionDemands = r::RayTracingExtensionDemands(context.experimentalFeaturesEnabled, context.settings);
-    object.boundsRadius = std::numeric_limits<float>::quiet_NaN();
-    EXPECT_TRUE(RequiresSkinningOutput(context, object));
 }
 
 } /// @note namespace fbzz::tests

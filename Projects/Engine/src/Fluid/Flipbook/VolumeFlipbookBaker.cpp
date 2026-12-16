@@ -58,7 +58,7 @@ constexpr std::uint32_t kDisplayAlpha = 2;
 
 /// @note ComputeCall::srvBuffers の添字 = レジスタ番号 (VolumeFill.cs.hlsl の gPuffs)。
 constexpr std::size_t kPuffBufferSlot = renderer::srv::VOLUME_PUFFS;
-/// @note VolumeUpload.cs.hlsl の gMediumIn / gVelocityIn (どちらも kComputeStructuredBufferSlots)。
+/// @note VolumeUpload.cs.hlsl の gMediumIn / gVelocityIn (どちらも StructuredBuffer)。
 constexpr std::size_t kFluidMediumSlot = renderer::srv::VOLUME_MEDIUM_UPLOAD;
 constexpr std::size_t kFluidVelocitySlot = renderer::srv::VOLUME_VELOCITY_UPLOAD;
 /// @note CPU の流体は上げすぎると 1 コマに数秒かかる (96³ ≈ 88 万セル)。GPU は 3D テクスチャの VRAM で決まる

@@ -113,17 +113,6 @@ uint32_t FrameSetting(const char* name, uint32_t fallback)
     return parsed >= 1 && parsed <= 600 ? static_cast<uint32_t>(parsed) : fallback;
 }
 
-std::string SpatialModeSetting()
-{
-    char value[16]{};
-    const DWORD length = GetEnvironmentVariableA("FBZZ_MESH_SPATIAL_MODE", value, sizeof(value));
-    if (length == 0 || length >= sizeof(value)) {
-        return "linear";
-    }
-    const std::string_view mode(value, length);
-    return mode == "bvh" || mode == "auto" || mode == "validate" ? std::string(mode) : "linear";
-}
-
 struct ScopeTotal {
     double inclusiveMs = 0;
     double selfMs = 0;
@@ -724,7 +713,6 @@ protected:
             if (animated) {
                 EXPECT_TRUE(input.skin && input.previousSkin);
                 EXPECT_TRUE(input.validPreviousSkin);
-                EXPECT_FALSE(input.preparedSkinning);
                 EXPECT_FALSE(input.skinnedVertices);
             }
             context.renderInputs = inputs;
@@ -1243,7 +1231,6 @@ protected:
             << ",\"clockCalibrationQpcBefore\":" << qpcBefore.QuadPart
             << ",\"clockCalibrationQpcAfter\":" << qpcAfter.QuadPart
             << ",\"clockCalibrationMs\":" << std::setprecision(17) << clockCalibrationMs << std::setprecision(9)
-            << ",\"spatialMode\":" << JsonString(SpatialModeSetting())
             << ",\"objects\":" << count << ",\"visiblePercent\":" << visiblePercent
             << ",\"width\":" << kWidth << ",\"height\":" << kHeight
             << ",\"warmup\":" << warmup << ",\"samples\":" << samples

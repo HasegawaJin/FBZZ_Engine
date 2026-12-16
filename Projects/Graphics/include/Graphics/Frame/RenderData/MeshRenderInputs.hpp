@@ -5,7 +5,7 @@
 #pragma once
 
 #include <Graphics/RHI/Materials/RenderExtensionPayloads.hpp>
-#include <Graphics/Frame/Visibility/RenderObjectGeometry.hpp>
+#include <Graphics/Frame/RenderData/RenderObjectStorage.hpp>
 #include <Graphics/Frame/Visibility/RenderObjectSelection.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <cstddef>
@@ -25,11 +25,11 @@ struct RenderMaskGroup {
 
 /// @brief 補完時に差し替える可能性があるメッシュの姿勢と描画項目。
 struct MeshRenderInputs {
-    RenderObjectStorage geometry; ///< オブジェクトの姿勢列と Graphics の空間索引向けの差分。
+    RenderObjectStorage geometry; ///< オブジェクトの姿勢列。
     std::vector<RenderMeshItem> items; ///< マテリアルスロット単位のメッシュ候補。
 
     /// @return RenderMeshItem::objectIndex が指す姿勢列。使い終えるまで描画入力の所有者を保持する。
-    [[nodiscard]] std::span<const RenderObject> Objects() const { return geometry.Read().objects; }
+    [[nodiscard]] std::span<const RenderObject> Objects() const { return geometry.Read(); }
 };
 
 /// @brief 補完前後で同じメッシュ項目の順序を参照する描画入力。

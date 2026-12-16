@@ -6,7 +6,6 @@
 /// @note StaticShadowCache) だけが使う内部ヘッダー。公開 API ではない。
 #pragma once
 #include "../RenderScenePassHelpers.hpp"
-#include "../../../Frame/Visibility/RenderSceneSpatialQueries.hpp"
 #include "ShadowCasterKeys.hpp"
 #include "ShadowViewParts.hpp"
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
@@ -122,11 +121,10 @@ public:
     /// @param[in] view 収集が読む部品 (可視性の束と影の状態)。コレクターより長く生きること。
     /// @param[in] updateMask 描き直すカスケードのビットマスク。
     /// @param[in] sortView 光源に近い順の深度キーを取るライトビュー。
-    /// @param[in] candidates 空間索引で絞った候補。nullptr なら全オブジェクトを走査する。
     /// @param[in] bakedCascadeBit ベイク済み深度で代替するカスケードのビット。静的メッシュだけが除外される。
     /// @param[in] staticCascadeMask 静的キャッシュを使うカスケードのビット。0 でなければ方向光の静的キャッシュ対象を判定する。
     ShadowCasterCollector(const ShadowViewParts& view, uint32_t updateMask, const math::Matrix4& sortView,
-        const spatial_detail::CandidateBatch* candidates, uint32_t bakedCascadeBit, uint32_t staticCascadeMask);
+        uint32_t bakedCascadeBit, uint32_t staticCascadeMask);
 
     /// @brief 静的メッシュの caster を末尾へ追加する。
     void CollectStatic(std::vector<ShadowCaster>& outCasters) const;
@@ -140,7 +138,6 @@ private:
     const ShadowViewParts& m_view; ///< 収集が読む部品への参照。
     uint32_t m_updateMask; ///< 描き直すカスケードのビットマスク。
     const math::Matrix4& m_sortView; ///< 深度キーを取るライトビュー。
-    const spatial_detail::CandidateBatch* m_candidates; ///< 空間索引の候補。nullptr なら全走査。
     uint32_t m_bakedCascadeBit; ///< ベイク深度で代替するカスケードのビット。
     uint32_t m_staticCascadeMask; ///< 静的キャッシュを使うカスケードのビット。
 };

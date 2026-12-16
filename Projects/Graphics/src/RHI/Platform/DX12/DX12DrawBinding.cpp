@@ -131,7 +131,7 @@ void DX12DrawRecorder::BindDrawPipeline(ID3D12GraphicsCommandList& commands, ID3
 }
 
 bool DX12DrawRecorder::BindDrawResources(ID3D12GraphicsCommandList& commands, const DrawCall& call,
-                                     ResourceManager& resources, const PreparedDraw& skinning, bool meshDispatch)
+                                     ResourceManager& resources, bool meshDispatch)
 {
     // 描画が読む資源の状態遷移を予約し、bindless 添字をまとめてシェーダーへ渡す。
     // 同じ添字でも Compute の書き込みで資源状態は変わるため、Draw ごとに遷移を確認する。
@@ -160,7 +160,7 @@ bool DX12DrawRecorder::BindDrawResources(ID3D12GraphicsCommandList& commands, co
     // ピクセルシェーダー側は、遷移の予約と添字の収集を 1 回の走査で行う。間接参照の資源は状態だけを追跡する。
     PrepareDrawPixelReads(call, resources, m_stateTracker, graphicsShaderResourceState, indices);
     // 頂点シェーダー側の添字も集める。
-    CollectDrawVertexIndices(call, resources, skinning, indices);
+    CollectDrawVertexIndices(call, resources, indices);
     // 集めた添字をアップロードメモリへ書き、シェーダーへ渡す。
     const bool bound = BindDrawBindingIndices(commands, indices);
 
@@ -171,8 +171,7 @@ bool DX12DrawRecorder::BindDrawResources(ID3D12GraphicsCommandList& commands, co
     return bound;
 }
 
-void DX12DrawRecorder::CollectDrawVertexIndices(const DrawCall& call, ResourceManager& resources,
-                                             const PreparedDraw& skinning, BindlessIndicesConstants& indices)
+void DX12DrawRecorder::CollectDrawVertexIndices(const DrawCall& call, ResourceManager& resources, BindlessIndicesConstants& indices)
 {
     // 頂点・メッシュシェーダーが読む資源 (インスタンス・メッシュレット・バッファ) の bindless 添字を集める。
     if (auto* instanceBase = resources.Get(call.instanceBuffer)) {
@@ -185,10 +184,7 @@ void DX12DrawRecorder::CollectDrawVertexIndices(const DrawCall& call, ResourceMa
         if (auto* bufferBase = resources.Get(call.vsBuffers[i])) {
             indices.vertex[vsSlot::BUFFER0 + i] = bufferBase->GetBindlessIndex();
         }
-        if (skinning.UsesRawOutput(call.vsRawBuffers[i])) {
-            indices.vertex[vsSlot::BUFFER0 + i] = skinning.work->OutputSrv(skinning.row);
-        }
-        else if (auto* bufferBase = resources.Get(call.vsRawBuffers[i])) {
+        if (auto* bufferBase = resources.Get(call.vsRawBuffers[i])) {
             indices.vertex[vsSlot::BUFFER0 + i] = bufferBase->GetBindlessSrvIndex();
         }
     }
@@ -225,8 +221,7 @@ bool DX12DrawRecorder::BindDrawBindingIndices(ID3D12GraphicsCommandList& command
     return false;
 }
 
-void DX12DrawRecorder::QueueDrawVertexReads(const DrawCall& call, ResourceManager& resources,
-                                        const PreparedDraw& skinning)
+void DX12DrawRecorder::QueueDrawVertexReads(const DrawCall& call, ResourceManager& resources)
 {
     // 頂点・メッシュシェーダーが読む資源を、NON_PIXEL_SHADER_RESOURCE (ピクセル以外のシェーダーで読む) 状態へ切り替える予約をする。
     // 間接描画の引数バッファは INDIRECT_ARGUMENT 状態にする。
@@ -245,12 +240,6 @@ void DX12DrawRecorder::QueueDrawVertexReads(const DrawCall& call, ResourceManage
         }
     }
     for (const auto handle : call.vsRawBuffers) {
-        if (skinning.UsesRawOutput(handle)) {
-            m_stateTracker.QueueTransition(skinning.resource,
-                D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-            m_context.GetFrameSync().RetainPreparedSkinning(call.preparedSkinning);
-            continue;
-        }
         if (auto* bufferBase = resources.Get(handle)) {
             auto* buffer = static_cast<DX12Buffer*>(bufferBase);
             // アップロードヒープのスナップショットは GENERIC_READ のまま読める。GPU が書いた DEFAULT ヒープの資源は SRV へ明示的に遷移させる。
@@ -283,7 +272,7 @@ void DX12DrawRecorder::QueueDrawVertexReads(const DrawCall& call, ResourceManage
 }
 
 bool DX12DrawRecorder::BindDrawInputAssembler(ID3D12GraphicsCommandList& commands, const DrawCall& call,
-                                          ResourceManager& resources, const PreparedDraw& skinning)
+                                          ResourceManager& resources)
 {
     // 入力アセンブラー (IA) の設定。プリミティブの形、頂点バッファ、インデックスバッファをコマンドリストへ設定する。
     // プリミティブの形 (三角形リスト・線・ストリップ) を GPU に伝える。
@@ -296,25 +285,7 @@ bool DX12DrawRecorder::BindDrawInputAssembler(ID3D12GraphicsCommandList& command
     }
     commands.IASetPrimitiveTopology(topology);
 
-    // スキニング済みの場合はチケットの頂点を使う。通常の描画は DrawCall の頂点バッファを使う。
-    if (skinning.work) {
-        const bool readsVerticesAsRaw = std::any_of(call.vsRawBuffers.begin(), call.vsRawBuffers.end(),
-            [&](ResourceHandle<BufferTag> handle) { return skinning.UsesRawOutput(handle); });
-        // 頂点バッファとして読める状態にする。シェーダーが raw SRV としても読むなら、その状態も足す。
-        auto vertexState = D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER;
-        if (readsVerticesAsRaw) {
-            vertexState |= D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
-        }
-        m_stateTracker.Transition(&commands, skinning.resource, vertexState);
-        // 頂点バッファビュー (GPU アドレス・サイズ・頂点 1 個のバイト数) を作って IA に設定する。
-        const D3D12_VERTEX_BUFFER_VIEW view{
-            skinning.work->OutputAddress(skinning.row), skinning.work->OutputBytes(skinning.row), sizeof(Vertex)};
-        if (view.BufferLocation == 0) {
-            return false;
-        }
-        m_context.GetFrameSync().RetainPreparedSkinning(call.preparedSkinning);
-        commands.IASetVertexBuffers(0, 1, &view);
-    } else if (auto* vertexBase = resources.Get(call.vertexBuffer)) {
+    if (auto* vertexBase = resources.Get(call.vertexBuffer)) {
         auto* vertexBuffer = static_cast<DX12Buffer*>(vertexBase);
         // Compute が書いた頂点を IA が読める状態へ移す。
         if (vertexBuffer->IsGpuWritable()) {
@@ -370,16 +341,14 @@ bool DX12DrawRecorder::BindDrawConstants(ID3D12GraphicsCommandList& commands, co
 }
 
 void DX12DrawRecorder::WarnDrawVertexStride(const DrawCall& call, ResourceManager& resources,
-                                        const DX12Shader& shader, const PreparedDraw& skinning)
+                                        const DX12Shader& shader)
 {
     // 頂点バッファの 1 頂点の大きさ (stride) が、シェーダーの入力が要求する大きさより小さいと、読み出しが頂点境界をまたいで形が壊れる。
     // そのときだけ、シェーダーごとに 1 回警告する。
     // レイアウトが要求するサイズが実頂点を超えた場合だけ警告する。
     // POSITION のみ読むシェーダーなど、実頂点の一部を読む場合は成立する。
     uint32_t actualStride = 0;
-    if (skinning.work) {
-        actualStride = sizeof(Vertex);
-    } else if (const auto* vertex = resources.Get(call.vertexBuffer)) {
+    if (const auto* vertex = resources.Get(call.vertexBuffer)) {
         actualStride = static_cast<const DX12Buffer*>(vertex)->GetStride();
     }
     const uint32_t reflectedStride = shader.GetReflectedStride();

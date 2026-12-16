@@ -8,7 +8,6 @@
 #include "../DX12Context.hpp"
 #include "../Commands/DX12StateTracker.hpp"
 #include "../Commands/DX12UploadArena.hpp"
-#include "../../../Geometry/PreparedSkinningBackend.hpp"
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Core/Util/HResult.hpp>
@@ -116,12 +115,6 @@ bool FitsRange(uint64_t first, uint64_t count, uint64_t available)
     return count <= available && first <= available - count;
 }
 
-/// @brief スキニング済みの出力が、同じデバイスの有効なリソースとして使えるか。
-bool UsablePreparedOutput(const auto& prepared, const auto* context, uint32_t row)
-{
-    return context && prepared.DeviceIdentity() == context->GetDevice() && prepared.OutputResource(row);
-}
-
 /// @brief インデックスありなら、三角形 (3 の倍数) で、すべてのインデックスが頂点数未満か。無しなら、頂点が 3 の倍数で先頭からそのまま三角形になるか。
 bool ValidTriangleIndices(const auto& source, const DX12Buffer* indices)
 {
@@ -152,25 +145,19 @@ bool DX12AccelerationStructure::ResolveGeometry(ResourceManager& resources, DX12
     geometry.reserve(m_desc.geometries.size());
     uint64_t primitiveCount = 0;
     for (const auto& source : m_desc.geometries) {
-        // スキニング (骨で頂点を動かす処理) 済みの出力があれば、その GPU バッファを頂点として使う。
-        const auto* prepared = source.preparedSkinning
-            ? &prepared_skinning_detail::TicketFactory::Native(*source.preparedSkinning) : nullptr;
-        if (prepared && !UsablePreparedOutput(*prepared, m_context, source.preparedSkinningRow)) {
-            return false;
-        }
         // 頂点とインデックスのバッファを、ハンドルからリソースマネージャー経由で実体に引き直す。
         auto* vertices = static_cast<DX12Buffer*>(resources.Get(source.vertices));
         auto* indices = static_cast<DX12Buffer*>(resources.Get(source.indices));
-        if ((!prepared && !IsBufferOfKind(vertices, DX12Buffer::Kind::Vertex)) || source.vertexCount == 0) {
+        if (!IsBufferOfKind(vertices, DX12Buffer::Kind::Vertex) || source.vertexCount == 0) {
             return false;
         }
         // 頂点 1 つの大きさ。位置は float3 (12 バイト) で、位置の開始オフセットとともに 4 バイト境界に揃っていて、1 頂点の中に収まる必要がある。
-        const uint32_t stride = prepared ? sizeof(Vertex) : vertices->GetStride();
+        const uint32_t stride = vertices->GetStride();
         if (!ValidPositionLayout(stride, source.positionOffset)) {
             return false;
         }
         // バッファに入っている頂点の数。要求された範囲 (firstVertex から vertexCount 個) がはみ出さないかを、足し算の桁あふれを避けて引き算で比べる。
-        const uint64_t availableVertices = (prepared ? prepared->OutputBytes(source.preparedSkinningRow) : vertices->GetDataSize()) / stride;
+        const uint64_t availableVertices = vertices->GetDataSize() / stride;
         if (!FitsRange(source.firstVertex, source.vertexCount, availableVertices)) {
             return false;
         }
@@ -184,10 +171,8 @@ bool DX12AccelerationStructure::ResolveGeometry(ResourceManager& resources, DX12
         if (primitiveCount > (1u << 29)) {
             return false;
         }
-        // 変形出力があれば、その GPU アドレスを BLAS の頂点入力に使う。
         // 頂点データの GPU アドレス (GPU から見たメモリ上の位置) を決める。
-        const D3D12_GPU_VIRTUAL_ADDRESS vertexAddress = prepared ? prepared->OutputAddress(source.preparedSkinningRow)
-            : BufferAddress(vertices, arena, true);
+        const D3D12_GPU_VIRTUAL_ADDRESS vertexAddress = BufferAddress(vertices, arena, true);
         // アリーナを使う場合は、共有資源全体の先頭ではなく個別のバッファビューを参照する。
         const D3D12_GPU_VIRTUAL_ADDRESS indexAddress = indices ? BufferAddress(indices, arena, false) : 0;
         if (!vertexAddress || (indices && !indexAddress)) {
@@ -330,16 +315,6 @@ bool DX12AccelerationStructure::Build(ID3D12GraphicsCommandList4& commands,
         build.Inputs.pGeometryDescs = geometry.data();
         // GPU が書いたスキニング結果などを頂点に使う場合、構築の前に NON_PIXEL_SHADER_RESOURCE (読み取り) の状態へ切り替えておく必要がある。ここでは予約だけして、後でまとめてバリアを出す。
         for (const auto& source : m_desc.geometries) {
-            if (source.preparedSkinning) {
-                const auto& prepared = prepared_skinning_detail::TicketFactory::Native(*source.preparedSkinning);
-                auto* resource = static_cast<ID3D12Resource*>(prepared.OutputResource(source.preparedSkinningRow));
-                if (!resource) {
-                    return false;
-                }
-                m_tracker->QueueTransition(resource, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-                m_context->GetFrameSync().RetainPreparedSkinning(source.preparedSkinning);
-                continue;
-            }
             auto* vertices = static_cast<DX12Buffer*>(resources.Get(source.vertices));
             if (vertices->IsGpuWritable()) {
                 m_tracker->QueueTransition(vertices->GetResource(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
@@ -364,13 +339,6 @@ bool DX12AccelerationStructure::Build(ID3D12GraphicsCommandList4& commands,
     // スクラッチを UAV の状態にして、予約してあったバリアをまとめて発行する (FlushBarriers)。
     m_tracker->QueueTransition(m_scratch.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
     m_tracker->FlushBarriers(&commands);
-    if (bottomLevel) {
-        for (const auto& source : m_desc.geometries) {
-            if (source.preparedSkinning && !source.preparedSkinning->IsWriteCurrent(source.preparedSkinningRow)) {
-                return false;
-            }
-        }
-    }
     // 実際に加速構造を構築する命令。ここで GPU に構築を依頼する。
     commands.BuildRaytracingAccelerationStructure(&build, 0, nullptr);
     // 構築の書き込み完了を後の読み (TLAS の構築・レイの追跡) に待たせる同期は、ここでは出さない。

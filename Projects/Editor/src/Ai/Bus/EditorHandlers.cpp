@@ -499,12 +499,6 @@ OpResult DoProfilerSnapshot(editor::EditorContext& ctx, const JsonValue& payload
         static_cast<std::int64_t>(rendering.renderStats.skinningPaletteUploadBytes)));
     result.Set("skinningPaletteUploads", JsonValue(
         static_cast<std::int64_t>(rendering.renderStats.skinningPaletteUploads)));
-    result.Set("skinningDemandMode", JsonValue(static_cast<std::int64_t>(rendering.renderStats.skinningDemandMode)));
-    result.Set("skinningDemandCandidates", JsonValue(static_cast<std::int64_t>(rendering.renderStats.skinningDemandCandidates)));
-    result.Set("skinningDemandRequired", JsonValue(static_cast<std::int64_t>(rendering.renderStats.skinningDemandRequired)));
-    result.Set("skinningDemandPrepared", JsonValue(static_cast<std::int64_t>(rendering.renderStats.skinningDemandPrepared)));
-    result.Set("skinningDemandSubmitted", JsonValue(static_cast<std::int64_t>(rendering.renderStats.skinningDemandSubmitted)));
-    result.Set("skinningDemandSkipped", JsonValue(static_cast<std::int64_t>(rendering.renderStats.skinningDemandSkipped)));
     result.Set("totalObjects", JsonValue(rendering.renderStats.totalObjects));
     result.Set("frustumCulled", JsonValue(rendering.renderStats.frustumCulled));
     result.Set("occlusionCulled", JsonValue(rendering.renderStats.occlusionCulled));

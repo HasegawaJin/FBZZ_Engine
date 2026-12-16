@@ -17,7 +17,6 @@
 
 namespace fbzz::renderer {
 
-class PreparedSkinningTicket;
 
 /// @brief GPU の仕事の「提出と完了」を一箇所で管理する。フレームの進行と資源の寿命を結ぶフェンスの持ち主。
 /// @note DX12Context の部品の 1 つ。持つもの:
@@ -106,7 +105,6 @@ public:
         return m_nextFenceValue > 0 ? m_nextFenceValue - 1 : 0;
     }
     [[nodiscard]] uint64_t GetCompletedFenceValue() const { return m_fence ? m_fence->GetCompletedValue() : 0; }
-    [[nodiscard]] uint64_t GetFrameFenceValue(uint32_t index) const { return m_frames[index % FRAME_COUNT].fenceValue; }
     [[nodiscard]] uint32_t GetFrameIndex() const { return m_frameIndex; }
     /// @}
 
@@ -120,8 +118,6 @@ public:
     FBZZ_GRAPHICS_API void DeferRelease(Microsoft::WRL::ComPtr<ID3D12Heap>& heap);
     /// @brief 描画フェンスを通過した遅延解放を回収する。
     FBZZ_GRAPHICS_API void CollectDeferredReleases();
-    /// @note 描画 list の fence 通過まで保持し、専用 compute fence の完了だけで output を再利用しない。
-    FBZZ_GRAPHICS_API void RetainPreparedSkinning(std::shared_ptr<const PreparedSkinningTicket> ticket);
     /// @}
 
     /// @name キューとリストの参照
@@ -208,7 +204,6 @@ private:
     struct FrameResource {
         Microsoft::WRL::ComPtr<ID3D12CommandAllocator> allocator; ///< このスロットの DIRECT リストの記録メモリ。
         uint64_t fenceValue = 0; ///< このスロットで最後に Signal できた描画フェンス値。
-        std::vector<std::shared_ptr<const PreparedSkinningTicket>> preparedSkinning; ///< 描画 list の fence 通過まで保持するスキニング出力の所有者。
     };
     /// @brief フェンス通過まで解放を保留しているリソース。
     struct DeferredResource {

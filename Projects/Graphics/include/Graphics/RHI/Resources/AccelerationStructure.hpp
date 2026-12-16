@@ -12,13 +12,12 @@
 #include <vector>
 
 namespace fbzz::renderer {
-class PreparedSkinningTicket;
 
 /// @note Positions are float3 in object space; indices are uint32 relative to firstVertex.
 /// @pre Position components must be finite; indices must be less than vertexCount.
 /// @note Non-indexed geometry uses vertexCount / 3 triangles. Opaque skips candidate alpha testing.
 struct RayTriangleGeometry {
-    ResourceHandle<BufferTag> vertices; ///< 頂点レコードを読み取る非所有バッファハンドル。変形済み入力ではチケットが頂点を供給できる。
+    ResourceHandle<BufferTag> vertices; ///< 頂点レコードを読み取る非所有バッファハンドル。
     ResourceHandle<BufferTag> indices; ///< `uint32_t` のインデックス列を読む非所有ハンドル。無効なら非インデックス形状。
     uint32_t firstVertex = 0; ///< 頂点バッファ内でこの形状が始まる頂点の添字。
     uint32_t vertexCount = 0; ///< `firstVertex` から続く、形状が参照できる頂点の数。
@@ -26,9 +25,6 @@ struct RayTriangleGeometry {
     uint32_t firstIndex = 0; ///< インデックスバッファ内でこの形状が始まるインデックスの添字。
     uint32_t indexCount = 0; ///< `firstIndex` から続くこの形状のインデックス数。
     bool opaque = true; ///< 三角形候補のアルファ被覆判定を省略できるか。
-    /// @note 捕捉済み変形を使う BLAS は native 頂点資源を build frame の完了まで所有する。
-    std::shared_ptr<const PreparedSkinningTicket> preparedSkinning; ///< BLAS を作るフレームの完了まで変形頂点資源を保持する共有チケット。
-    uint32_t preparedSkinningRow = 0; ///< `preparedSkinning` 内で使用する出力行の添字。
 };
 
 /// @note transform uses Math's column-vector convention and must be finite, affine and invertible.

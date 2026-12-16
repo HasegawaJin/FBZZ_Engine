@@ -13,22 +13,6 @@
 
 namespace fbzz::renderer {
 
-/// @brief コンピュートシェーダーが StructuredBuffer として宣言しうるレジスタ。
-/// @note 束縛されなかったスロットへ Texture2D の null を差すとデバッグレイヤーが警告し読み値も
-/// @note       未定義になる。どのレジスタがバッファかは HLSL にしか無い情報なので、束縛先を決める
-/// @note       バックエンドが引ける形で置いておく。
-inline constexpr std::array<uint32_t, 4> kComputeStructuredBufferSlots = { srv::GPU_PARTICLES, srv::GPU_SPAWN, srv::PUNCTUAL_LIGHTS, srv::CLUSTER_INDICES };
-
-inline constexpr bool IsComputeStructuredBufferSlot(uint32_t slot)
-{
-    for (const uint32_t declared : kComputeStructuredBufferSlots) {
-        if (declared == slot) {
-            return true;
-        }
-    }
-    return false;
-}
-
 struct ComputeCall {
     ResourceHandle<ShaderTag> shader; ///< 実行するコンピュートシェーダーの非所有ハンドル。
     std::array<ResourceHandle<ConstantBufferTag>, bindingCount::CONSTANT_BUFFERS> constantBuffers = {}; ///< 読み取り定数バッファ。添字は b レジスタ番号。

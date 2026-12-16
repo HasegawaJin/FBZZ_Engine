@@ -143,8 +143,7 @@ RenderSkinningWriteReceipt* FindDeformedWrite(ResourceManager& resources, Render
     auto& receipt = out.skinningBatchReceipt;
     // 描画側の検索は小さな範囲に限る。書き込み数が多い大きなスキニングバッチは、通常のネイティブ側の検証に任せる。
     constexpr size_t MAX_MEMOIZED_OUTPUTS = 2;
-    if (!receipt.ownedPath || receipt.writes.size() > MAX_MEMOIZED_OUTPUTS
-        || receipt.resourceInstance != resources.GetInstanceId()
+    if (receipt.writes.size() > MAX_MEMOIZED_OUTPUTS
         || !receipt.resourceEpoch.IsCurrent(resources)
         || receipt.resourceFrame != resources.Lifetime().FrameStamp()) {
         return nullptr;
@@ -166,7 +165,7 @@ namespace {
 /// instanceBuffer / instanceCount は束ね側が決めるので含めない。
 auto BatchIdentity(const renderer::DrawCall& call)
 {
-    return std::tie(call.preparedSkinning, call.preparedSkinningRow, call.deformationSource, call.indirectReadBuffers,
+    return std::tie(call.deformationSource, call.indirectReadBuffers,
         call.indexBuffer, call.shader, call.pipelineState, call.indexCount, call.vertexCount, call.startIndex,
         call.baseVertex, call.layer, call.topology, call.indirectArguments, call.indirectArgumentOffset,
         call.indirectCommandCount, call.indirectInstanceOffset, call.meshGroupCountX, call.meshGroupCountY,
@@ -242,12 +241,7 @@ InstanceBatcher::InstanceBatcher(const ViewVisibility& view, RenderPassOutputs& 
     // 1 つの描画パス (メインの不透明描画や影など) の間だけ生きる束ね役。baseShader は束ねる前のシェーダー、instancedShader は束ねた後に使うシェーダー。
     // shadow は影の描画か (統計の数え方が変わる)。gpuFrustum が与えられるとき、GPU 側で視錐台カリングも行える。
     m_gpuFrustum = gpuFrustum;
-    // 変形メッシュ用のシェーダーがあれば、環境変数 FBZZ_DEFORMED_BATCH_READINESS_REUSE で「準備済みの確認結果の再利用」を切り替えられる (既定は有効、0 で無効)。
     m_deformedShader = DeformedShader(view, baseShader);
-    if (m_deformedShader.IsValid()) {
-        const char* mode = std::getenv("FBZZ_DEFORMED_BATCH_READINESS_REUSE");
-        m_reuseDeformedReadiness = !mode || std::strcmp(mode, "0") != 0;
-    }
 }
 
 InstanceBatcher::~InstanceBatcher()
@@ -267,7 +261,7 @@ bool InstanceBatcher::CheckDeformedReadiness(ResourceHandle<BufferTag> output)
         return m_view.core.Resources().Buffers().GetMetadata(output, metadata) && metadata.gpuWritable;
     };
     // 以前に「準備済み」と確認した記録があれば、バッファアクセスの同期だけして、それを再利用する。
-    if (const auto* write = m_reuseDeformedReadiness ? FindDeformedWrite(m_view.core.Resources(), m_out, output) : nullptr; write && write->deformedInstancingReady) {
+    if (const auto* write = FindDeformedWrite(m_view.core.Resources(), m_out, output); write && write->deformedInstancingReady) {
         const cpu_trace::SourceScope retainedWait(cpu_trace::Source::BATCH_DEFORMED,
             "InstanceBatcher::DeformedReadinessRetainedWait", true);
         m_view.core.Resources().Buffers().SynchronizeAccess(false);
@@ -283,7 +277,7 @@ bool InstanceBatcher::CheckDeformedReadiness(ResourceHandle<BufferTag> output)
     const bool ready = deformed && deformed->GetContentVersion()
         && deformed->GetBindlessSrvIndex() != INVALID_BINDLESS_INDEX;
     // 準備済みと分かったら、次回から再利用できるよう記録に印を付ける。
-    if (m_reuseDeformedReadiness && ready) {
+    if (ready) {
         if (auto* write = FindDeformedWrite(m_view.core.Resources(), m_out, output); write && liveGpuOutput()) {
             write->deformedInstancingReady = true;
         }
@@ -301,7 +295,7 @@ void InstanceBatcher::Add(const renderer::DrawCall& prototype, const PerObjectCB
     // LOD 遷移中は objectParams.x を PS が読む。per-instance に運べないので束ねない
     // (Docs/design/gpu-instancing.md §2.1)。
     // 束ねられる条件: 通常のインスタンス 1 つの単純な描画で、束ね後のシェーダーがあること。
-    bool batchable = !prototype.preparedSkinning && m_instancedShader.IsValid()
+    bool batchable = m_instancedShader.IsValid()
         && prototype.shader == m_baseShader && object.objectParams.x == 0.0f
         && !prototype.instanceBuffer.IsValid() && prototype.instanceCount == 1
         && !prototype.indirectArguments.IsValid() && prototype.meshGroupCountX == 0;

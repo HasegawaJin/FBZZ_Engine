@@ -15,7 +15,6 @@
 
 namespace fbzz::renderer {
 
-class PreparedSkinningTicket;
 struct MeshletClusterData;
 
 /// @brief ビューを組み立てる前に共有できるメッシュの形状入力。
@@ -27,8 +26,6 @@ struct RenderMeshGeometry {
     ResourceHandle<BufferTag> indexBuffer; ///< ResourceManager が所有するインデックスバッファ。
     ResourceHandle<BufferTag> skinningVertexBuffer; ///< VS スキニングの入力。モーフがある場合はインスタンス専用の頂点列。
     ResourceHandle<BufferTag> deformedVertexBuffer; ///< 当該フレームに変形済みの静的レイアウト。VS スキニングの入力には使わない。
-    std::shared_ptr<PreparedSkinningTicket> preparedSkinning; ///< 元入力と GPU 資源を保持し、公開済みスナップショットからも変形出力を参照できるようにする。
-    uint32_t preparedSkinningWrite = UINT32_MAX; ///< チケット内の出力行の添字。UINT32_MAX は未割り当て。
     uint32_t indexCount = 0; ///< indexBuffer の描画対象インデックス数。
     uint32_t vertexCount = 0; ///< この項目の描画対象頂点数。
     /// @note 内容版 0 は未解決または GPU 変形専用。バッファの世代と独立して Update を識別する。

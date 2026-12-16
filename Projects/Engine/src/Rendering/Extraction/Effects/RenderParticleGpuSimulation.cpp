@@ -10,7 +10,6 @@
 #include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include "../../../Scene/Systems/VFX/ParticleSimulationHelpers.hpp"
 #include "FlowFieldGpu.hpp"
-#include "../../Passes/Geometry/SceneGeometryPasses.hpp"
 #include <Engine/Scene/Systems/VFX/ParticleSimulationRuntime.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
@@ -25,6 +24,7 @@
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
 #include <Graphics/Features/Geometry/Effects/ParticleResources.hpp>
+#include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>

@@ -22,7 +22,7 @@
 #include <Graphics/RHI/Shaders/IShader.hpp>
 #include <Graphics/RHI/Resources/Buffers/IConstantBuffer.hpp>
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
-#include "../../../../../Engine/src/Rendering/Passes/Geometry/SceneGeometryPasses.hpp"
+#include "../../../../../Engine/src/Rendering/Extraction/MaterialSlotSync.hpp"
 #include <functional>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/Material/MatAssetImporter.hpp>

@@ -16,7 +16,6 @@
 #include "../Instancing/InstanceShadowBatch.hpp"
 #include "../Surfaces/TerrainShadowBatch.hpp"
 #include "../../../RHI/Commands/GpuCullDrawQueue.hpp"
-#include "../../../Frame/Visibility/RenderSceneSpatialQueries.hpp"
 #include <Graphics/Features/Pipeline/Capture/DirectionalShadowBake.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/Features/Geometry/Lighting/ShadowPass.hpp>
@@ -73,20 +72,11 @@ void ClearShadowAtlases(const ViewCore& core, bool hasPunctualAtlas, ResourceHan
 }
 
 /// 影を落とす物体 (caster) を、静的メッシュ → スキンメッシュの順に同じ collector で集める。
-/// 空間クエリ (空間分割による絞り込み) が使える場合は、影の候補をそれで絞ってから収集し、使えない場合はすべての物体から集める。
-/// 集めた caster が持つメッシュ項目へのポインターは提出が終わるまで同じシーンを指すので、戻り値のスナップショットを呼び出し側が保持する。
-std::shared_ptr<const RenderInputs> CollectShadowCasters(const ShadowViewParts& view, uint32_t directionalUpdateMask,
+/// 集めた caster が持つメッシュ項目へのポインターは、ビューの描画入力 (RenderInputs) が生きている間だけ有効。
+void CollectShadowCasters(const ShadowViewParts& view, uint32_t directionalUpdateMask,
     const math::Matrix4& sortView, uint32_t bakedCascadeBit, uint32_t staticCascadeMask, std::vector<ShadowCaster>& casters)
 {
-    std::shared_ptr<const RenderInputs> spatialSnapshot;
-    spatial_detail::CandidateBatch candidates;
-    if (spatial_detail::MeshSpatialQueriesEnabled()) {
-        const ViewVisibility& visibility = view.draw.visibility;
-        candidates = spatial_detail::CollectShadowCandidates(visibility.core.PassInputs(), visibility.core.OutputRT(), visibility.culling, directionalUpdateMask);
-        spatialSnapshot = candidates.snapshot;
-    }
-    const auto* validCandidates = candidates.snapshot ? &candidates : nullptr;
-    const ShadowCasterCollector collector(view, directionalUpdateMask, sortView, validCandidates, bakedCascadeBit, staticCascadeMask);
+    const ShadowCasterCollector collector(view, directionalUpdateMask, sortView, bakedCascadeBit, staticCascadeMask);
     collector.CollectStatic(casters);
     collector.CollectSkinned(casters);
     // 光源に近い順。Hi-Z が後続の遮蔽フラグメントを捨てられるようにする。
@@ -94,7 +84,6 @@ std::shared_ptr<const RenderInputs> CollectShadowCasters(const ShadowViewParts& 
                      [](const ShadowCaster& a, const ShadowCaster& b) {
                          return a.depthKey < b.depthKey;
                      });
-    return spatialSnapshot;
 }
 
 /// 更新するカスケードと、点光源・スポットの面を、描くビューの配列へ集める。更新しないカスケードは前フレームの影をそのまま使う。
@@ -372,8 +361,7 @@ void ShadowPass::Run(PassResources&, const Inputs& in, RenderPassOutputs& out)
     casters.clear();
     // 並び順はカスケードによらず同じなので、ソート基準はカスケード 0 の view でよい。
     // 戻り値のスナップショットは、途中でリソースのフック (コールバック) が別のスナップショットを公開しても元のデータを指し続けるよう、提出が終わるまで持つ。
-    const auto spatialSnapshot = CollectShadowCasters(view, directionalUpdateMask, lighting.shadowCascades[0].view, bakedCascadeBit, staticInputs.cascadeMask, casters);
-    (void)spatialSnapshot;
+    CollectShadowCasters(view, directionalUpdateMask, lighting.shadowCascades[0].view, bakedCascadeBit, staticInputs.cascadeMask, casters);
 
     // 方向光の影をインスタンス描画 (同じメッシュを 1 回の命令でまとめて描く) するための並び順。CPU 描画かつ GPU インスタンシングが有効なときだけ作る。
     thread_local std::vector<DirectionalShadowBatchEntry> directionalBatchOrder;

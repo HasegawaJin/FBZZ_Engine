@@ -1,48 +1,29 @@
-/// @file    SceneGeometryPassHelpers.cpp
-/// @brief   ジオメトリパス共有ヘルパー関数。
+/// @file    MaterialSlotSync.cpp
+/// @brief   材質スロットの設定を、描画に使う GPU 材質へ同期する。
 /// @author  Hasegawa Jin
-/// @date    2026-06-18
-#include "SceneGeometryPasses.hpp"
-#include <vector>
-#include <Engine/Asset/VFX/Particles/ParticleColorSpace.hpp>
-#include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Graphics/RHI/Shaders/BuiltinShader.hpp>
-#include <Graphics/RHI/State/IPipelineState.hpp>
-#include <Graphics/Frame/Visibility/RenderVisibility.hpp>
-#include "Engine/Asset/AssetManager.hpp"
-#include "Engine/Asset/Material/MaterialAsset.hpp"
-#include "Engine/Asset/Material/MaterialParamBinding.hpp"
-#include "Engine/Asset/Streaming/StreamedTextureResolver.hpp"
-#include "Engine/Asset/Texture/TexDescSerializer.hpp"
-#include "Engine/Asset/Texture/TextureAsset.hpp"
+/// @date    2026-12-16
+#include "MaterialSlotSync.hpp"
 #include <Core/Logger/Logger.hpp>
-#include "Engine/Scene/Scene.hpp"
-#include "Engine/Scene/Components/Animation/AnimatorComponent.hpp"
-#include "Engine/Scene/Components/Geometry/MaterialComponent.hpp"
-#include "Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp"
-#include "Engine/Scene/Components/Environment/WeatherComponent.hpp"
-#include <Engine/Scene/Rendering/CameraCullingSettings.hpp>
-#include "Graphics/RHI/Materials/Material.hpp"
-#include "Graphics/RHI/Shaders/IShader.hpp"
-#include "Graphics/RHI/Resources/Textures/ITexture.hpp"
-#include "Graphics/RHI/Resources/ResourceManager.hpp"
-#include "Graphics/RHI/State/RenderState.hpp"
-#include <Math/Scalar/MathUtils.hpp>
-#include <Math/LinearAlgebra/Matrix4.hpp>
+#include <Engine/Asset/AssetManager.hpp>
+#include <Engine/Asset/Material/MaterialParamBinding.hpp>
+#include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
+#include <Engine/Asset/Texture/TextureAsset.hpp>
+#include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
+#include <Graphics/RHI/Materials/Material.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/Textures/ITexture.hpp>
+#include <Graphics/RHI/Shaders/BuiltinShader.hpp>
+#include <Graphics/RHI/Shaders/IShader.hpp>
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cmath>
 #include <cstring>
-#include <filesystem>
-#include <map>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <system_error>
-#include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 namespace fbzz::scene {
 
@@ -212,18 +193,7 @@ float TextureRequestPixels(float pixels, const renderer::ShaderDescriptor& descr
     return coverage > 0.0f ? pixels / coverage : 0.0f;
 }
 
-}
-
-AnimatorComponent* FindAnimator(GameObject& go)
-{
-    // Skinned submesh はモデル構造により複数階層下へ配置されるため、直親だけで打ち切らない。Animator を見失うと bind pose 用 CB へフォールバックし、Trail の初期位置もずれる。
-    for (GameObject* current = &go; current; current = current->GetParent())
-        if (auto* animator = current->GetComponent<AnimatorComponent>()) {
-            return animator;
-        }
-    return nullptr;
-}
-
+/// @brief 描画できない材質の代わりに使うシェーダーのパス。
 const char* GetFallbackMaterialPath(bool skinned)
 {
     return skinned ? renderer::ERROR_SKINNED_SHADER : renderer::ERROR_SURFACE_SHADER;
@@ -244,6 +214,8 @@ void LogSkinnedSurfaceFallbackWarningOnce(std::string_view shaderPath)
                   GetFallbackMaterialPath(true));
 }
 
+} // namespace
+
 namespace material_detail {
 
 /// @note ストリーミング前に作る不変データには Sprite の UV、テクスチャの常駐状態・マスク・バインドレス番号、GPU バッファを含めない。
@@ -251,8 +223,7 @@ struct EffectiveMaterialTemplate {
     MaterialSlot::AuthoringSnapshotPtr slot;
     asset::MaterialAsset::AuthoringSnapshotPtr asset;
     asset::AssetHandle<asset::MaterialAsset> assetHandle;
-    uint64_t resourceOwner = 0, shaderVersion = 0;
-    renderer::ResourceEpoch resourceEpoch; ///< 作成時の ResourceManager の世代。
+    renderer::ShaderEpoch shaderEpoch; ///< 作成時の資源の世代とシェーダーの版。
     renderer::ResourceHandle<renderer::ShaderTag> shader;
     std::shared_ptr<const renderer::ShaderDescriptor> descriptor;
     std::vector<uint8_t> bytes;
@@ -343,8 +314,7 @@ bool EffectiveMaterialWitnessMatches(const material_detail::EffectiveMaterialTem
     const EffectiveMaterialWitness& witness, renderer::ResourceManager& resources)
 {
     return value.slot == witness.slot && value.asset == witness.material && value.assetHandle == witness.handle
-        && value.resourceOwner == resources.GetInstanceId() && value.resourceEpoch.IsCurrent(resources)
-        && value.shaderVersion == resources.Shaders().Version() && value.shader == witness.shader
+        && value.shaderEpoch.IsCurrent(resources) && value.shader == witness.shader
         && value.skinned == witness.skinned
         && value.descriptor && MaterialShaderLayoutEqual(*value.descriptor, witness.descriptor);
 }
@@ -356,8 +326,7 @@ bool EffectiveMaterialInputsCurrent(const MaterialComponent& component, size_t s
     const auto current = currentSlot.ReadAuthoring();
     // 同じ所有者が編集されても今回のスナップショットは変わらず、公開時にだけ現在の版との一致を求める。
     return current && current->OwnerToken() == value.slot->OwnerToken()
-        && resources.GetInstanceId() == value.resourceOwner && value.resourceEpoch.IsCurrent(resources)
-        && resources.Shaders().Version() == value.shaderVersion && resources.Shaders().GetCapabilities(value.shader).vertex == value.vertex;
+        && value.shaderEpoch.IsCurrent(resources) && resources.Shaders().GetCapabilities(value.shader).vertex == value.vertex;
 }
 
 bool EffectiveMaterialLayoutCurrent(const material_detail::EffectiveMaterialTemplate& value,
@@ -365,13 +334,8 @@ bool EffectiveMaterialLayoutCurrent(const material_detail::EffectiveMaterialTemp
 {
     const auto* shader = resources.Get(value.shader);
     const bool matches = shader && value.descriptor && MaterialShaderLayoutEqual(*value.descriptor, shader->GetDescriptor());
-    return matches && resources.GetInstanceId() == value.resourceOwner && value.resourceEpoch.IsCurrent(resources)
-        && resources.Shaders().Version() == value.shaderVersion;
+    return matches && value.shaderEpoch.IsCurrent(resources);
 }
-
-} // namespace
-
-namespace {
 
 /// @brief 頂点契約が標準のサーフェス / スキン付きのどちらかか。
 bool IsStandardVertexContract(renderer::ShaderVertexContract vertex)
@@ -389,10 +353,10 @@ bool VertexContractMismatchesMesh(renderer::ShaderVertexContract vertex, bool sk
 
 /// @brief 準備済みの既定値が、同じ原本・資源・シェーダー版・シェーダーパスで作られた候補か。
 bool IsPreparationCandidate(const PreparedMaterialParams* prepared, const asset::MaterialAsset::AuthoringSnapshotPtr& source,
-    uint64_t owner, const renderer::ResourceEpoch& epoch, uint64_t shaderVersion, const std::string& shaderPath)
+    const renderer::ShaderEpoch& epoch, const std::string& shaderPath)
 {
     return prepared && prepared->source == source
-        && prepared->resourceOwner == owner && prepared->resourceEpoch == epoch && prepared->shaderVersion == shaderVersion
+        && prepared->shaderEpoch == epoch
         && prepared->shaderPath == shaderPath && prepared->shader.IsValid() && prepared->descriptor;
 }
 
@@ -529,11 +493,8 @@ private:
     {
         const auto& assetData = AssetData();
         const auto* prepared = m_prepared;
-        m_owner = m_resources.GetInstanceId();
-        m_epoch = m_resources.Lifetime().CurrentEpoch();
-        m_shaderVersion = m_resources.Shaders().Version();
-        const bool preparationCandidate = IsPreparationCandidate(prepared, m_assetSnapshot, m_owner, m_epoch,
-            m_shaderVersion, assetData.shaderPath);
+        m_epoch = renderer::ShaderEpoch::Current(m_resources);
+        const bool preparationCandidate = IsPreparationCandidate(prepared, m_assetSnapshot, m_epoch, assetData.shaderPath);
         const auto preparedVertex = preparationCandidate ? m_resources.Shaders().GetCapabilities(prepared->shader).vertex
             : renderer::ShaderVertexContract{};
         const auto* preparedNative = preparationCandidate ? m_resources.Get(prepared->shader) : nullptr;
@@ -565,8 +526,7 @@ private:
     /// @brief 試行の開始後に、資源の世代・シェーダー版・スロットや材質の原本が変わったか。
     bool ResourcesOrAuthoringChanged() const
     {
-        return m_resources.GetInstanceId() != m_owner || !m_epoch.IsCurrent(m_resources)
-            || m_resources.Shaders().Version() != m_shaderVersion
+        return !m_epoch.IsCurrent(m_resources)
             || Slot().ReadAuthoring() != m_slotSnapshot || Slot().GetMaterialAsset() != m_handle
             || asset::ReadMaterialAuthoring(m_handle) != m_assetSnapshot;
     }
@@ -580,9 +540,7 @@ private:
         derived.slot = m_slotSnapshot;
         derived.asset = m_assetSnapshot;
         derived.assetHandle = m_handle;
-        derived.resourceOwner = m_owner;
-        derived.resourceEpoch = m_epoch;
-        derived.shaderVersion = m_shaderVersion;
+        derived.shaderEpoch = m_epoch;
         derived.shader = m_shaderHandle;
         derived.descriptor = std::move(m_descriptor);
         derived.skinned = m_skinned;
@@ -729,9 +687,7 @@ private:
     MaterialSlot::AuthoringSnapshotPtr m_slotSnapshot;           ///< 今回の試行で読んだスロットの原本。
     asset::AssetHandle<asset::MaterialAsset> m_handle;           ///< 今回の試行で読んだ材質アセットのハンドル。
     asset::MaterialAsset::AuthoringSnapshotPtr m_assetSnapshot;  ///< 今回の試行で読んだ材質アセットの原本。
-    uint64_t m_owner = 0;                                        ///< 試行開始時の ResourceManager のインスタンス ID。
-    renderer::ResourceEpoch m_epoch;                             ///< 試行開始時の ResourceManager の世代。
-    uint64_t m_shaderVersion = 0;                                ///< 試行開始時のシェーダー再読み込みの版。
+    renderer::ShaderEpoch m_epoch;                               ///< 試行開始時の資源の世代とシェーダーの版。
     bool m_preparationMatches = false;                           ///< 準備済みの既定値が今回のシェーダーと一致するか。
     renderer::ResourceHandle<renderer::ShaderTag> m_shaderHandle; ///< 解決したシェーダー。
     renderer::ShaderVertexContract m_vertex{};                   ///< シェーダーの頂点契約。
@@ -745,361 +701,11 @@ private:
 
 } // namespace
 
-/// @pre 実行中はコンポーネントが生存すること。資源コールバック後にスロットを再取得し、その前の参照を使わない。
-static renderer::Material* SyncMaterialSlotImpl(MaterialComponent& component, size_t slotIndex,
-    renderer::ResourceManager& resources, bool preferSkinnedFallback, float screenPixels,
-    const PreparedMaterialParams* prepared = nullptr)
-{
-    return MaterialSlotSynchronizer(component, slotIndex, resources, preferSkinnedFallback, screenPixels, prepared).Run();
-}
-
 renderer::Material* SyncMaterialSlotPrepared(MaterialComponent& mc, size_t slotIndex,
     renderer::ResourceManager& resources, bool preferSkinnedFallback, float screenPixels,
     const PreparedMaterialParams* prepared)
 {
-    return SyncMaterialSlotImpl(mc, slotIndex, resources, preferSkinnedFallback, screenPixels, prepared);
+    return MaterialSlotSynchronizer(mc, slotIndex, resources, preferSkinnedFallback, screenPixels, prepared).Run();
 }
 
-bool ShouldRenderGameObject(const GameObject& go, fbzz::LayerMask mask)
-{
-    return go.activeInHierarchy() && fbzz::Layer::Contains(mask, go.layer);
-}
-
-/// @note かつてここに IsForwardOnly があった。GBuffer に入れるかどうかの判断は
-/// @note ResolveGeometryRoute (Engine/Rendering/Passes/GeometryRoute.hpp) が唯一の正本。
-/// @note 判定が 2 つあると片方だけ古くなり、物が二重に描かれるか黙って消える。
-/// @note mesh_type だけで静的メッシュ専用かを決める IsSurfaceMaterial も、呼び出し元が無くなったため置かない (境界リファクタ フェーズ 4)。
-/// @see Docs/design/pipeline-boundary.md
-
-/// @name カリング ヘルパー
-
-bool IsReliableOccluder(const renderer::Mesh& mesh)
-{
-    if (mesh.boundsRadius <= 0.0f) {
-        return false;
-    }
-
-    // 立方体で 0.577、球で 1.0。板・壁・棒はこれを大きく下回る。
-    // 0.40 は「立方体は通し、厚み比 1:4 を超える扁平は落とす」あたりの線。
-    constexpr float kMinFillRatio = 0.40f;
-    const float minExtent = std::min({ mesh.boundsExtents.x,
-                                       mesh.boundsExtents.y,
-                                       mesh.boundsExtents.z });
-    return minExtent / mesh.boundsRadius >= kMinFillRatio;
-}
-
-renderer::WorldBounds ComputeWorldBounds(const Transform& tf, const renderer::Mesh& mesh, float padding)
-{
-    const math::Matrix4 world = tf.GetWorldMatrix();
-    return ComputeWorldBounds(world, ComputeWorldBoundsScale(world), mesh, padding);
-}
-
-float ComputeWorldBoundsScale(const math::Matrix4& world)
-{
-    // 各軸の最大ノルムを使うと、非一様・負スケールでも境界球が小さくなり過ぎない。
-    const float sx = std::sqrt(world.m[0][0]*world.m[0][0] + world.m[1][0]*world.m[1][0] + world.m[2][0]*world.m[2][0]);
-    const float sy = std::sqrt(world.m[0][1]*world.m[0][1] + world.m[1][1]*world.m[1][1] + world.m[2][1]*world.m[2][1]);
-    const float sz = std::sqrt(world.m[0][2]*world.m[0][2] + world.m[1][2]*world.m[1][2] + world.m[2][2]*world.m[2][2]);
-    return std::max({ sx, sy, sz });
-}
-
-namespace {
-
-/// @brief 材質の風強度を読み、設定がない場合と無効な値を区別せず空値に戻す。
-/// @param[in] parameters 材質原本またはスロット上書きのパラメーター。
-template<class ParameterMap>
-std::optional<float> ReadLeafWindStrength(const ParameterMap& parameters)
-{
-    const auto found = parameters.find("leafWindStrength");
-    if (found == parameters.end() || found->second.size() != 1) {
-        return std::nullopt;
-    }
-    const float strength = static_cast<float>(found->second.front());
-    if (!std::isfinite(strength)) {
-        return std::nullopt;
-    }
-    return strength;
-}
-
-/// @brief 同じ材質原本の風強度を形状抽出とコールバック後の境界確認で共有する。
-/// @param[in] source 読み取り中の有効な材質スナップショット。
-float GetDefaultLeafWindStrength(const asset::MaterialAsset::AuthoringSnapshotPtr& source)
-{
-    using Snapshot = asset::MaterialAsset::AuthoringSnapshotPtr;
-    struct CachedStrength {
-        std::weak_ptr<Snapshot::element_type> owner; ///< 元スナップショットの所有者識別。原本を延命しない。
-        float value = 0.0f; ///< 元材質の風強度。
-    };
-    constexpr size_t CACHE_CAPACITY = 257;
-    static thread_local std::array<CachedStrength, CACHE_CAPACITY> cache;
-    auto& entry = cache[std::hash<Snapshot>{}(source) % cache.size()];
-    if (!entry.owner.owner_before(source) && !source.owner_before(entry.owner)) {
-        return entry.value;
-    }
-
-    // 原本がホットリロードされれば同じハンドルでも所有者が変わる。
-    const auto& data = source->Data();
-    const auto strength = data.integerParams.contains("leafWindStrength")
-        ? ReadLeafWindStrength(data.integerParams) : ReadLeafWindStrength(data.params);
-    entry = {source, strength.value_or(0.0f)};
-    return entry.value;
-}
-
-} // namespace
-
-float ComputeLeafWindBoundsPadding(const GameObject& go, size_t slotCount)
-{
-    const auto* component = const_cast<GameObject&>(go).GetComponent<MaterialComponent>();
-    if (!component) {
-        return 0.0f;
-    }
-    float maximumStrength = 0.0f;
-    for (size_t index = 0; index < slotCount; ++index) {
-        const auto& slot = component->SlotAt(index);
-        const auto source = asset::ReadMaterialAuthoring(slot.GetMaterialAsset());
-        const auto authoring = slot.ReadAuthoring();
-        const auto& values = authoring->Data();
-        bool known = source || (values.materialPath.empty() && !values.materialAsset.IsValid());
-        float strength = source ? GetDefaultLeafWindStrength(source) : 0.0f;
-        // 車両材質や Editor の上書きは、そのフレームに公開された値で既定値を置き換える。
-        const auto apply = [&](const auto& parameters) {
-            if (!parameters.empty()) {
-                if (const auto value = ReadLeafWindStrength(parameters)) {
-                    strength = *value;
-                    known = true;
-                }
-            }
-        };
-        apply(values.presentationParamDefaults);
-        apply(values.paramOverrides);
-        apply(values.integerParamOverrides);
-        if (!known) {
-            return -1.0f;
-        }
-        maximumStrength = (std::max)(maximumStrength, strength);
-    }
-    // |gust| ≤ 1、|flutter| ≤ 0.5 なので局所の葉の変位は 2 × strength 未満。シェーダーの変形後にワールドスケールを掛ける。
-    /// @see Assets/Shaders/Rendering/LeafWind.hlsli の FbzzLeafWind の変位。
-    /// @see https://learn.microsoft.com/en-us/windows/win32/direct3dhlsl/dx-graphics-hlsl-sin HLSL の正弦関数の値域。
-    const auto& scale = go.transform.worldScale;
-    const float padding = maximumStrength * 2.0f * (std::max)({std::abs(scale.x), std::abs(scale.y), std::abs(scale.z)});
-    return std::isfinite(padding) ? padding : -1.0f;
-}
-
-renderer::WorldBounds ComputeWorldBounds(const math::Matrix4& world, float maximumScale,
-                               const renderer::Mesh& mesh, float padding)
-{
-
-    // ローカル空間バウンディング球中心をワールド空間に変換する。
-    // 行列は列ベクトル規則 (M * v) なので:
-    // wx = m[0][0]*bx + m[0][1]*by + m[0][2]*bz + m[0][3]
-    const float bx = mesh.boundsCenter.x;
-    const float by = mesh.boundsCenter.y;
-    const float bz = mesh.boundsCenter.z;
-    const math::Vector3 worldCenter = {
-        world.m[0][0]*bx + world.m[0][1]*by + world.m[0][2]*bz + world.m[0][3],
-        world.m[1][0]*bx + world.m[1][1]*by + world.m[1][2]*bz + world.m[1][3],
-        world.m[2][0]*bx + world.m[2][1]*by + world.m[2][2]*bz + world.m[2][3],
-    };
-
-    return { worldCenter, mesh.boundsRadius * maximumScale + (padding > 0.0f ? padding : 0.0f) };
-}
-
-namespace {
-
-/// @brief 骨から作った球があれば、それをワールド球として書く。
-/// @return 骨の球を使えたら true。使えなければ false で、呼び出し側がバインドポーズの球へ進む。
-bool TryAnimatorSkinnedBounds(const GameObject& go, const SkinnedMeshRenderer& smr, float padding,
-                              renderer::WorldBounds& outBounds)
-{
-    // 骨から作った球があればそちらを使う。下のループはバインドポーズの submesh バウンズを Renderer の Transform で運ぶだけで骨の移動を見ないため、Script が骨を数十 m 動かす構成では球がバインドポーズの場所に取り残され部位ごとに明滅する。
-    // Animator が持つのは骨の広がりだけで周囲のジオメトリは submesh のバインド半径ぶん外へ出るため、この Renderer が描く submesh の最大値を肉の厚みとして足す。
-    // GetComponent に const 版が無いので剥がす。ここは読むだけ。
-    for (GameObject* current = const_cast<GameObject*>(&go); current;
-         current = current->GetParent()) {
-        const auto* animator = current->GetComponent<AnimatorComponent>();
-        if (!animator) {
-            continue;
-        }
-        if (animator->skinnedBoundsRadius <= 0.0f) {
-            break;
-        }
-
-        float flesh = 0.0f;
-        for (size_t slot = 0; slot < smr.SubmeshCount(); ++slot)
-            if (const renderer::Mesh* meshPtr = smr.SubmeshMesh(slot)) {
-                flesh = (std::max)(flesh, meshPtr->boundsRadius);
-            }
-
-        // 球は Animator の owner のローカル空間にある。運ぶのもその Transform。
-        const math::Matrix4 world = current->transform.GetWorldMatrix();
-        const math::Vector3& c = animator->skinnedBoundsCenter;
-        outBounds.center = {
-            world.m[0][0]*c.x + world.m[0][1]*c.y + world.m[0][2]*c.z + world.m[0][3],
-            world.m[1][0]*c.x + world.m[1][1]*c.y + world.m[1][2]*c.z + world.m[1][3],
-            world.m[2][0]*c.x + world.m[2][1]*c.y + world.m[2][2]*c.z + world.m[2][3],
-        };
-        const float maxScale = ComputeWorldBoundsScale(world);
-
-        outBounds.radius = (animator->skinnedBoundsRadius + flesh) * maxScale;
-        if (padding > 0.0f) {
-            outBounds.radius += padding;
-        }
-        return true;
-    }
-    return false;
-}
-
-/// @brief この Renderer が描く submesh のバインドポーズ球を、半径重みで平均した中心と全体を包む半径へ合成する。
-/// @return 描く submesh が無ければ false。
-bool ComputeBindPoseBounds(const GameObject& go, const SkinnedMeshRenderer& smr, float padding,
-                           renderer::WorldBounds& outBounds)
-{
-    const Transform& tf = go.transform;
-    bool hasBounds = false;
-    math::Vector3 weightedCenter = math::Vector3::ZERO;
-    float totalWeight = 0.0f;
-    math::Matrix4 world;
-    float maximumScale = 0.0f;
-
-    // 各 submesh のワールド球を半径重みで平均し、最後に全 submesh を包む半径へ拡張する。毎フレーム CPU スキニングして厳密 bounds を取ると頂点数に比例して重いため、視錐台外の遠いキャラクターを安く除外できる保守的なバインドポーズ球を使う。
-    // この Renderer が描く submesh だけを包む。ノードごとに子 GameObject へ分けた構成ではモデル全体の球はどの子にとっても過大になり画面外の部位のぶんまで視錐台に残るため、カリングの単位は「実際に描くもの」に揃える。
-    for (size_t slot = 0; slot < smr.SubmeshCount(); ++slot) {
-        const renderer::Mesh* meshPtr = smr.SubmeshMesh(slot);
-        if (!meshPtr || meshPtr->boundsRadius <= 0.0f) {
-            continue;
-        }
-        if (!hasBounds) {
-            world = tf.GetWorldMatrix();
-            maximumScale = ComputeWorldBoundsScale(world);
-        }
-        const renderer::WorldBounds bounds = ComputeWorldBounds(world, maximumScale, *meshPtr);
-        const float weight = (std::max)(bounds.radius, 0.001f);
-        weightedCenter = weightedCenter + bounds.center * weight;
-        totalWeight += weight;
-        hasBounds = true;
-    }
-
-    if (!hasBounds || totalWeight <= 0.0f) {
-        return false;
-    }
-
-    outBounds.center = weightedCenter * (1.0f / totalWeight);
-    outBounds.radius = 0.0f;
-    // この Renderer が描く submesh だけを包む。モデル全体で取ると、ノードごとに子 GameObject へ分けた構成では過大な球になり画面外の部位のぶんまで視錐台に残るため、カリングの単位は「実際に描くもの」に揃える。
-    for (size_t slot = 0; slot < smr.SubmeshCount(); ++slot) {
-        const renderer::Mesh* meshPtr = smr.SubmeshMesh(slot);
-        if (!meshPtr || meshPtr->boundsRadius <= 0.0f) {
-            continue;
-        }
-        const renderer::WorldBounds bounds = ComputeWorldBounds(world, maximumScale, *meshPtr);
-        const math::Vector3 delta = bounds.center - outBounds.center;
-        outBounds.radius = (std::max)(outBounds.radius, delta.Length() + bounds.radius);
-    }
-
-    // 余白は submesh ごとではなく合成後の球へ 1 回だけ足す。ComputeWorldBounds へ渡して submesh 単位で足すと、合成時の「中心距離 + 半径」に padding が二重・三重で積み上がる。
-    if (padding > 0.0f) {
-        outBounds.radius += padding;
-    }
-    return true;
-}
-
-} // namespace
-
-bool ComputeSkinnedWorldBounds(const GameObject& go,
-                               const SkinnedMeshRenderer& smr,
-                               renderer::WorldBounds& outBounds,
-                               float padding)
-{
-    if (!smr.model) {
-        return false;
-    }
-    const float windPadding = ComputeLeafWindBoundsPadding(go, smr.SubmeshCount());
-    if (windPadding < 0.0f) {
-        return false;
-    }
-    padding = (std::max)(padding, 0.0f) + windPadding;
-
-    if (TryAnimatorSkinnedBounds(go, smr, padding, outBounds)) {
-        return true;
-    }
-    return ComputeBindPoseBounds(go, smr, padding, outBounds);
-}
-
-ActiveWeather FindActiveWeather(Scene& scene)
-{
-    ActiveWeather result;
-    const auto entities = scene.GetEntities<WeatherComponent>();
-    if (entities.empty()) {
-        return result;
-    }
-    // コールバックなしの走査で容量のみ保持し、Scene の所有順で最初の天候を選ぶ。
-    thread_local std::vector<EntityID> candidates;
-    candidates.assign(entities.begin(), entities.end());
-    scene.SortEntitiesBySceneOrder(candidates);
-    for (const auto entity : candidates) {
-        auto* go = scene.GetGameObject(entity);
-        if (!go || !go->activeInHierarchy()) {
-            continue;
-        }
-        const auto* weather = go->GetComponent<WeatherComponent>();
-        if (!weather || !weather->enabled) {
-            continue;
-        }
-        result.wetness      = std::clamp(weather->wetness, 0.0f, 1.0f);
-        result.darkening    = std::clamp(weather->darkening, 0.0f, 1.0f);
-        result.puddleAmount = std::clamp(weather->puddleAmount, 0.0f, 1.0f);
-        // シーンに 1 つ想定。環境風と同じ扱い
-        break;
-    }
-    candidates.clear();
-    return result;
-}
-
-bool IsEffectTextureSrgb(const std::string& texturePath)
-{
-    // 1x1 白フォールバックなど参照が無い場合。1.0 はどちらの空間でも 1.0 なので変換しない。
-    if (texturePath.empty()) {
-        return false;
-    }
-
-    // 毎フレーム呼ばれる経路 (Trail) があるため結果を持つ。.meta の更新時刻で無効化して、
-    // エディターで再インポートしたときに古い判定が残らないようにする。
-    struct CachedSrgb {
-        std::filesystem::file_time_type metaWriteTime{};
-        bool srgb = true;
-        bool resolved = false;
-    };
-    static std::unordered_map<std::string, CachedSrgb> s_cache;
-
-    const std::string resolved = asset::AssetManager::ResolveAssetPath(texturePath);
-    std::string sourcePath;
-    if (!asset::TexDescSerializer::ResolveSourcePath(resolved, sourcePath)) {
-        return true;
-    }
-    const std::string metaPath = asset::MetaSidecarPath(sourcePath);
-    std::error_code ec;
-    const auto metaWriteTime = std::filesystem::last_write_time(metaPath, ec);
-
-    CachedSrgb& cached = s_cache[texturePath];
-    if (cached.resolved && cached.metaWriteTime == metaWriteTime) {
-        return cached.srgb;
-    }
-    cached.resolved = true;
-    cached.metaWriteTime = metaWriteTime;
-
-    asset::TextureAsset described;
-    const asset::TexDescSerializer serializer;
-    if (!ec && serializer.Load(metaPath, described)) {
-        cached.srgb = described.settings.srgb;
-        return cached.srgb;
-    }
-    // サイドカーが無い素材はインポーターと同じ推定に従う (色テクスチャ = sRGB)。
-    const auto slash = sourcePath.find_last_of("/\\");
-    const std::string filename =
-        slash == std::string::npos ? sourcePath : sourcePath.substr(slash + 1);
-    cached.srgb = asset::DefaultSettingsForType(asset::GuessTextureType(filename)).srgb;
-    return cached.srgb;
-}
-
-}
+} // namespace fbzz::scene

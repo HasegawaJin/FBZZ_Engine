@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
 #include "DebugPasses.hpp"
+#include "../../Extraction/RenderObjectQueries.hpp"
 #include <Graphics/RHI/Diagnostics/DebugDraw.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/GameObject.hpp>
@@ -25,26 +26,6 @@ constexpr math::Vector4 kJointColor      = { 1.00f, 1.00f, 0.20f, 1.0f };
 constexpr math::Vector4 kBindBoneColor   = { 0.45f, 0.45f, 0.50f, 1.0f };
 constexpr math::Vector4 kBindJointColor  = { 0.65f, 0.65f, 0.70f, 1.0f };
 ///@}
-
-/// @brief 自分から親へたどって最初の Animator。Geometry パスの FindAnimator と同じ規約。
-AnimatorComponent* FindAnimatorUpwards(GameObject& go)
-{
-    for (GameObject* current = &go; current; current = current->GetParent())
-        if (auto* animator = current->GetComponent<AnimatorComponent>()) {
-            return animator;
-        }
-    return nullptr;
-}
-
-/// @brief Animator を持つ祖先 (無ければ自身)。nodeGlobalTransforms はこの GO のローカル空間。
-GameObject& FindAnimatorOwner(GameObject& go)
-{
-    for (GameObject* current = &go; current; current = current->GetParent())
-        if (current->GetComponent<AnimatorComponent>()) {
-            return *current;
-        }
-    return go;
-}
 
 /// @brief バインド TRS を root から辿った owner ローカル行列。停止中のフォールバック。
 /// @note nodes は親が先に来る保証がないので、添字順でなく children を辿る。
@@ -130,14 +111,16 @@ void AnimatorDebugPass::Run(renderer::PassResources&, const Inputs& in, renderer
             continue;
         }
 
-        GameObject& owner = FindAnimatorOwner(go);
+        const auto animatorOwner = FindAnimatorOwner(go);
+        // 骨の行列は、Animator を持つ GO (無ければ自身) のローカル空間にある。
+        GameObject& owner = animatorOwner.object ? *animatorOwner.object : go;
         // キャラクターのルート (Animator 側) を選んでも、メッシュの子を選んでも出す。
         if (in.view.debugView.skeletonSelectedOnly
             && !IsSelectedForDebug(go, in.selection) && !IsSelectedForDebug(owner, in.selection)) {
             continue;
         }
 
-        const AnimatorComponent* anim = FindAnimatorUpwards(go);
+        const AnimatorComponent* anim = animatorOwner.animator;
         if (anim && !anim->enabled) {
             anim = nullptr;
         }

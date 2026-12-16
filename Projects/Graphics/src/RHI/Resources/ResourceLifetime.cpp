@@ -6,7 +6,6 @@
 /// @see Docs/design/graphics-library.md 6.1.1 GPU 資源の寿命（持ち主が作成と解放を持つ）
 #include <Graphics/RHI/Resources/ShaderEpoch.hpp>
 #include <Graphics/RHI/Resources/ResourceLifetime.hpp>
-#include "../Geometry/PreparedSkinningBackend.hpp"
 #include <Core/Logger/Logger.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
@@ -74,12 +73,12 @@ bool ResourceEpoch::IsCurrent(const ResourceManager& resources) const
 {
     return *this == resources.Lifetime().CurrentEpoch();
 }
+
 ShaderEpoch ShaderEpoch::Current(const ResourceManager& manager)
 {
     // 資源の世代とシェーダーの版を、同じ時点の値でひと組にする。
     return {manager.Lifetime().CurrentEpoch(), manager.Shaders().Version()};
 }
-
 
 // 描画器が切り離され、GPU を触れない状態かを返す。終了処理が済んだ後に true になる。
 bool ResourceLifetime::IsRendererDetached() const
@@ -96,7 +95,6 @@ void ResourceLifetime::PrepareRendererShutdown()
     if (registry.m_rendererDetached) {
         return;
     }
-    prepared_skinning_detail::InvalidateResourceOwner(registry.GetInstanceId());
     // CPU が進めたフレームを GPU が使い終わるまで待つ。まだ GPU が使っているリソースを解放すると、画面が壊れたり落ちたりする。
     registry.m_renderer.WaitForCpuFrame();
     ReleaseAllResourceOwners();
@@ -108,7 +106,6 @@ void ResourceLifetime::PrepareRendererShutdown()
 // 持ち主へ「解放」→全リソース破棄と世代更新→「再作成」の順に通知する。
 void ResourceLifetime::Reset()
 {
-    prepared_skinning_detail::InvalidateResourceOwner(m_manager.GetInstanceId());
     // 持ち主へ先に解放を通知する。ハンドルが有効なうちに返させ、旧い実体を持ち越させない。
     ReleaseAllResourceOwners();
     // 所有リソースを全て手放し、ResourceHandle の gen を進めて旧ハンドルを無効化する。
@@ -209,7 +206,6 @@ void ResourceLifetime::ReleaseOwnedResourcesForShutdown()
 void ResourceLifetime::BeginDestruction()
 {
     ResourceRegistry& registry = m_manager;
-    prepared_skinning_detail::InvalidateResourceOwner(registry.GetInstanceId());
     if (!registry.m_rendererDetached) {
         registry.m_renderer.WaitForCpuFrame();
     }

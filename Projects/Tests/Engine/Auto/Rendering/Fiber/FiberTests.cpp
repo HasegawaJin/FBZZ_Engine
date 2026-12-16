@@ -520,33 +520,6 @@ TEST_F(FiberTest, DistanceLodIsBoundedAndMonotonic)
     EXPECT_EQ(renderer::FiberLodShellCount(0,90,10,10,10),1);
 }
 
-/// @brief Contact counts stop at the last slot that can still bend.
-TEST_F(FiberTest, ContactCountsStopAtTheLastSlotThatCanStillBend)
-{
-    renderer::FiberContactCB data;
-    renderer::UpdateFiberContactCounts(data, 10.0f);
-    EXPECT_EQ(data.m_count, 0u) << "接触が無いシーンでは頂点ごとの走査を 1 回もしない";
-    EXPECT_EQ(data.m_previousCount, 0u);
-
-    // 枠 0 は回復済み、枠 2 は回復中、枠 5 はまだ発生していない。
-    data.m_centers[0] = { 0, 0, 0, 1 };
-    data.m_times[0] = { 1.0f, 1.0f, 2.0f, 0 };
-    data.m_centers[2] = { 0, 0, 0, 1 };
-    data.m_times[2] = { 9.5f, 1.0f, 2.0f, 0 };
-    data.m_centers[5] = { 0, 0, 0, 1 };
-    data.m_times[5] = { 11.0f, 1.0f, 2.0f, 0 };
-    data.m_centers[32 + 7] = { 0, 0, 0, 1 };
-    data.m_times[32 + 7] = { 0.0f, 1.0f, 0.05f, 0 };
-    renderer::UpdateFiberContactCounts(data, 10.0f);
-    EXPECT_EQ(data.m_count, 3u);
-    // 前フレームは評価時刻が履歴でずれるので、回復済みでも半径を持つ枠までは走査する。
-    EXPECT_EQ(data.m_previousCount, 8u);
-
-    data.m_times[2].x = 7.0f;
-    renderer::UpdateFiberContactCounts(data, 10.0f);
-    EXPECT_EQ(data.m_count, 0u) << "回復しきった枠だけなら走査しない";
-}
-
 /// @brief Saves blade terrain LOD and interactor settings.
 TEST_F(FiberTest, SavesBladeTerrainLodAndInteractorSettings)
 {

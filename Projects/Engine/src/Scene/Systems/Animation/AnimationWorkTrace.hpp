@@ -7,7 +7,6 @@
 #include <string>
 #include <memory>
 #include <array>
-#include <Engine/Scene/Systems/Animation/SkinningDemandTypes.hpp>
 #include <Graphics/RHI/Geometry/SkinningTrace.hpp>
 #include <algorithm>
 #include <atomic>
@@ -357,14 +356,7 @@ struct AnimationSkinningCpuRow {
     uint64_t resourceInstanceId=0,passOrdinalWithinResourceFrame=0;
     uint64_t renderersVisited=0,renderersEligible=0,alreadyCurrentReuse=0;
     uint64_t requestedDispatches=0,requestedVertexCount=0;
-    uint64_t demandScopeActive=0,sceneObjectCount=0,sceneAnimatorComponentCount=0,sceneSkinnedRendererComponentCount=0; ///< 需要の件数だけを任意収集する。理由は重複するため、合計値を内訳や省略可能件数として扱わない。
-    uint64_t activeManagedScriptEntries=0,activeReflectionProbes=0,activeReflectionSceneProbes=0;
-    uint64_t activeLightProbeVolumes=0,activeLightProbeBakeConsumers=0,activeInstancedComponents=0;
-    uint64_t demandObservedRenderers=0,provisionalColorExcludedRenderers=0,conservativeNonColorRequiredRenderers=0;
-    uint64_t provisionalNoKnownConsumerRenderers=0,legacyEnteredRenderers=0,renderersWithOutputRequests=0,nativePublishedRenderers=0;
-    std::array<uint64_t,skinning_demand_detail::REASON_COUNT> outputDemandReasonRenderers{};
-    uint64_t demandClassifierVersion=2; ///< 版 2 では論理上のモーフ配列、選択した入力経路、GPU 側の観測を区別する。計測値による GPU 処理の省略は行わない。
-    std::array<uint64_t,skinning_demand_detail::INPUT_FLAG_COUNT> inputObservedRenderers{};
+    uint64_t renderersWithOutputRequests=0,nativePublishedRenderers=0; ///< 出力を要求した Renderer の数と、GPU への書き込みを確認して公開した Renderer の数。
     uint64_t sourceObservedSlots=0,sourceBasePathSlots=0,sourceMorphPathSlots=0,sourceDiffersFromBaseSlots=0; ///< 各スロットは既存のシグネチャ取得で観測する。取得に成功しても、内容の整合性や頂点形式の完全性は保証しない。
     uint64_t sourceLookupNonNullBasePathSlots=0,sourceLookupNonNullMorphPathSlots=0,sourceLookupNullSlots=0,sourceNativeVersionZeroSlots=0;
     uint64_t boneBakeQueuedReplayRows=0;

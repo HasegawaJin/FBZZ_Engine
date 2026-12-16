@@ -561,12 +561,11 @@ int main(int argc, char** argv)
         }
     }
     std::ostream& output = options.output.empty() ? std::cout : file;
-    const char* workset = std::getenv("FBZZ_RENDERER_WORKSET_MODE");
     output << std::setprecision(17) << "{\"kind\":\"metadata\",\"label\":" << Quote(options.label)
         << ",\"config\":" << Quote(FBZZ_SCENE_PREPARATION_CONFIG)
         << ",\"clock\":\"steady_clock\",\"percentile\":\"nearest_rank\",\"unit\":\"microseconds\",\"cpuOnly\":true"
         << ",\"treeDestructionTimed\":false,\"validationTimed\":false,\"sceneCreationTimed\":false,\"mutationTimedInTotalOnly\":true"
-        << ",\"labelSelectsImplementation\":false,\"worksetEnvironment\":" << Quote(workset ? workset : "unset")
+        << ",\"labelSelectsImplementation\":false"
         << ",\"memoryBytes\":null,\"allocationCount\":null}\n";
     size_t executed = 0;
     bool valid = RunTrees(options, output, executed);

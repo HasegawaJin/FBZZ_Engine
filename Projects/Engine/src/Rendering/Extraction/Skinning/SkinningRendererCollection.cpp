@@ -2,13 +2,12 @@
 /// @brief   スキン付き Renderer の候補列挙と、Renderer ごとの準備開始・待機後の再検証。
 /// @author  Hasegawa Jin
 /// @date    2026-12-06
-/// @note SkinningRequestPreparation.cpp (旧 SceneSkinningComputePass.cpp) から、候補の収集と参照ポーズの準備を分けた。振る舞いは変えていない。
 #include "SkinningPreparationInternal.hpp"
 #include <Engine/Asset/Animation/Rig/Skeleton.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Features/Geometry/Animation/SkinningComputeResources.hpp>
-#include <Graphics/RHI/Geometry/SkinningPolicy.hpp>
+#include <Graphics/RHI/Geometry/SkinningReadAhead.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Graphics/RHI/Resources/Buffers/IBuffer.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
@@ -28,8 +27,7 @@ void PrepareViewSkinning(Scene& scene, renderer::IRenderer& renderer, renderer::
 {
     const auto& skinning = resources.Lifetime().AcquireOwnedSystem<renderer::SkinningComputeResources>();
     FBZZ_PROFILE_SCOPE("RenderSystem::SkinningPreparation");
-    const bool canReadAhead = renderer::UseSkinningWaitOptimization() && renderer::UseOwnedSkinningBatch()
-        && resources.Get(skinning.skinningComputeCS) && resources.Get(skinning.skinningCB);
+    const bool canReadAhead = resources.Get(skinning.skinningComputeCS) && resources.Get(skinning.skinningCB);
     bool hasReusableOutput = false;
     for (EntityID id : scene.GetEntities<SkinnedMeshRenderer>()) {
         const auto* smr = scene.GetComponent<SkinnedMeshRenderer>(id);
@@ -48,7 +46,7 @@ void PrepareViewSkinning(Scene& scene, renderer::IRenderer& renderer, renderer::
     if (hasReusableOutput) {
         // バッファーの読み取りは ResourceManager が先行パケットも含めて順序付ける。
         // ビュー準備と影の計算は、その読み取りまでワーカーと並行して進める。
-        (void)renderer::TryStartOwnedSkinningReadAhead(renderer);
+        (void)renderer::TryStartSkinningReadAhead(renderer);
     }
 }
 
@@ -154,45 +152,12 @@ void InvalidateCollectedRenderers(SkinningPreparationInputs& inputs, AnimationSk
 
 namespace {
 
-/// @brief 計測: 出力の要求元と入力の種別ごとに Renderer の数を数える。
-void RecordRendererDemand(SkinningPassState& pass, GameObject& go, const SkinnedMeshRenderer& smr)
-{
-    auto* trace = pass.trace;
-    ++trace->renderersEligible;
-    ++trace->legacyEnteredRenderers;
-    const auto observation=skinning_demand_detail::ObserveRendererDemand(pass.inputs.legacyContext,go,smr,pass.demand);
-    ++trace->demandObservedRenderers;
-    if(observation.provisionalColorExcluded) {
-        ++trace->provisionalColorExcludedRenderers;
-    }
-    if(observation.conservativeNonColorRequired) {
-        ++trace->conservativeNonColorRequiredRenderers;
-    }
-    if(observation.provisionalColorExcluded && !observation.conservativeNonColorRequired) {
-        ++trace->provisionalNoKnownConsumerRenderers;
-    }
-    for(uint32_t reason=0;reason<skinning_demand_detail::REASON_COUNT;++reason)
-        if((observation.reasons&(uint32_t{1}<<reason))!=0) {
-            ++trace->outputDemandReasonRenderers[reason];
-        }
-    for(uint32_t flag=0;flag<skinning_demand_detail::INPUT_FLAG_COUNT;++flag)
-        if((observation.inputFlags&(uint32_t{1}<<flag))!=0) {
-            ++trace->inputObservedRenderers[flag];
-        }
-}
-
 /// @brief 祖先から最も近い Animator を探し、step の anim と animatorEntity に書く。無ければ null と INVALID。
 void ResolveAnimator(GameObject& go, RendererStep& step)
 {
-    step.anim = nullptr;
-    step.animatorEntity = EntityID::INVALID;
-    for (GameObject* current = &go; current; current = current->GetParent()) {
-        if (auto* candidate = current->GetComponent<AnimatorComponent>()) {
-            step.anim = candidate;
-            step.animatorEntity = current->GetID();
-            break;
-        }
-    }
+    const auto owner = FindAnimatorOwner(go);
+    step.anim = owner.animator;
+    step.animatorEntity = owner.object ? owner.object->GetID() : EntityID::INVALID;
 }
 
 /// @brief Animator の行列か、無ければスケルトンの基準姿勢を返す。どちらも無ければ null。
@@ -233,7 +198,6 @@ void CaptureBufferReadTargets(SkinningPassState& pass, RendererStep& step)
     const auto* smr = step.smr;
     step.readSceneGeneration = inputs.scene.GetRenderSceneGeneration();
     step.readComponentLifetime = inputs.scene.GetComponentLifetime<SkinnedMeshRenderer>(step.entity);
-    step.readResourceOwner = resources.GetInstanceId();
     step.readResourceEpoch = resources.Lifetime().CurrentEpoch();
     step.readResourceFrame = resources.Lifetime().FrameStamp();
     step.readModel = smr->model;
@@ -303,7 +267,7 @@ StageResult BeginRenderer(SkinningPassState& pass, RendererStep& step)
         return StageResult::DONE;
     }
     if(trace) {
-        RecordRendererDemand(pass, go, *smr);
+        ++trace->renderersEligible;
     }
 
     // ポーズの解決: 祖先から Animator を探し、その行列かスケルトンの基準姿勢を使う。
@@ -346,9 +310,9 @@ StageResult ResumeAfterBufferRead(SkinningPassState& pass, RendererStep& step)
         return StageResult::DONE;
     }
 
-    // 同じコンポーネントでも、資源管理元・世代・フレームが変われば待機前の読み取り結果を使わない。
-    const bool sameResourceFrame = resources.GetInstanceId() == step.readResourceOwner
-        && step.readResourceEpoch.IsCurrent(resources) && resources.Lifetime().FrameStamp() == step.readResourceFrame;
+    // 同じコンポーネントでも、資源の世代かフレームが変われば待機前の読み取り結果を使わない。
+    const bool sameResourceFrame = step.readResourceEpoch.IsCurrent(resources)
+        && resources.Lifetime().FrameStamp() == step.readResourceFrame;
     if (!sameResourceFrame) {
         return StageResult::DONE;
     }

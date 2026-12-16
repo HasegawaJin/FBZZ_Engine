@@ -96,24 +96,6 @@ bool ValidateIndirectArgumentLayout(const DrawCall& call, const DX12StructuredBu
 
 } // namespace
 
-bool DX12DrawRecorder::ResolvePreparedDraw(const DrawCall& call, PreparedDraw& skinning) const
-{
-    // スキニング済みの出力 (事前に GPU で計算した変形後の頂点) を使う描画なら、その資源を取り出す。
-    // 別のデバイスで作られたものや、無効な行は使えないので false を返す。
-    // スキニング済み出力は同じデバイスの有効な行だけを描画に使う。
-    if (!call.preparedSkinning) {
-        return true;
-    }
-    const auto& work = prepared_skinning_detail::TicketFactory::Native(*call.preparedSkinning);
-    const auto row = call.preparedSkinningRow;
-    auto* resource = static_cast<ID3D12Resource*>(work.OutputResource(row));
-    if (!resource || work.DeviceIdentity() != m_context.GetDevice()) {
-        return false;
-    }
-    skinning = {&work, resource, row};
-    return true;
-}
-
 bool DX12DrawRecorder::ValidateDrawTopology(const DrawCall& call, const DX12Shader& shader) const
 {
     // 描画の種類 (メッシュシェーダーか通常か、間接か直接か) とプリミティブの形 (三角形リスト・線・ストリップ) が、シェーダーや設定と矛盾していないか確認する。
@@ -182,11 +164,10 @@ bool DX12DrawRecorder::ValidateMeshDispatch(const DrawCall& call, bool isListTop
     return true;
 }
 
-bool DX12DrawRecorder::ValidateDrawReads(const DrawCall& call, ResourceManager& resources,
-                                     const PreparedDraw& skinning, bool meshDispatch) const
+bool DX12DrawRecorder::ValidateDrawReads(const DrawCall& call, ResourceManager& resources, bool meshDispatch) const
 {
     // raw SRV (型を持たないバイト列として読むバッファ)・メッシュレット・間接参照のバッファが、有効で読める状態かを確認する。
-    // raw SRV を指定したスロットだけ照合する。準備済み出力はチケット側が記述子を保持する。
+    // raw SRV を指定したスロットだけ照合する。
     // 頂点側の raw バッファは t14 以降のレジスタに割り当てる。ログに出すレジスタ番号の計算に使う。
     constexpr uint32_t FIRST_RAW_VERTEX_REGISTER = 14;
     for (uint32_t slot = 0; slot < call.vsRawBuffers.size(); ++slot) {
@@ -198,9 +179,6 @@ bool DX12DrawRecorder::ValidateDrawReads(const DrawCall& call, ResourceManager& 
             FBZZ_LOG_ERROR("DX12DrawRecorder::Submit: raw and structured VS buffer conflict at t%u",
                            FIRST_RAW_VERTEX_REGISTER + slot);
             return false;
-        }
-        if (skinning.UsesRawOutput(rawHandle)) {
-            continue;
         }
         const auto* rawBuffer = resources.Get(rawHandle);
         if (!rawBuffer || rawBuffer->GetBindlessSrvIndex() == INVALID_BINDLESS_INDEX) {

@@ -7,6 +7,7 @@
 #include "RenderSceneMaterialResolver.hpp"
 #include "Lighting/RenderDirectLightmaps.hpp"
 #include "../Passes/Debug/SelectionPasses.hpp"
+#include "RenderObjectQueries.hpp"
 #include "../Passes/Geometry/SceneGeometryPasses.hpp"
 
 #include <Core/Profiler/ProfileScope.hpp>
@@ -195,16 +196,16 @@ void PrepareViewRenderInputs(RenderViewInputs& context, renderer::RenderPassOutp
 
     // 各ビューの可視性とストリーミング要求を評価しつつ、同じ材質入力の解決を再利用する。
     if (frameGeometry && !frameGeometry->materialResolver) {
-        frameGeometry->materialResolver = std::make_shared<RenderMaterialResolver>(&context.resources);
+        frameGeometry->materialResolver = std::make_shared<RenderMaterialResolver>(context.resources);
     }
     std::shared_ptr<RenderMaterialResolver> frameMaterialResolver;
     if (frameGeometry && frameGeometry->materialResolver.use_count() == 1) {
         frameMaterialResolver = frameGeometry->materialResolver;
     }
-    RenderMaterialResolver localResolver(&context.resources);
+    RenderMaterialResolver localResolver(context.resources);
     auto& materialResolver = frameMaterialResolver ? *frameMaterialResolver : localResolver;
     // このビューの変形結果を先に解決し、材質の需要判定が実際に描く形状を参照できるようにする。
-    auto preparedItemIndices = ResolveViewSkinningAndRayInputs(context, *snapshot, rayTracingInputs, skinnedObjects);
+    ResolveViewSkinningAndRayInputs(context, *snapshot, rayTracingInputs, skinnedObjects);
     auto [omittedItemIndices, selectedOrdinals] = PrepareViewMaterialBindings(context, *snapshot, selection, rayTracingInputs,
         materialDemandTrace, materialResolver);
     auto& view = snapshot->EditView();
@@ -214,7 +215,6 @@ void PrepareViewRenderInputs(RenderViewInputs& context, renderer::RenderPassOutp
     // 材質・環境の callback 後に、資源の状態が変わって省略した材質が必要になっていないか再確認する。
     RepairViewMaterialBindings(context, *snapshot, omittedItemIndices,
         resourceFrame, resourceEpoch, materialDemandTrace);
-    ApplyRecordedSkinningWrites(*snapshot, preparedItemIndices);
     CollectDirectLightmapInputs(context, *snapshot, view);
 
     if (!context.scene.GetEntities<WaterfallPart>().empty()) {
@@ -228,11 +228,6 @@ void PrepareViewRenderInputs(RenderViewInputs& context, renderer::RenderPassOutp
         }
     }
 
-    const bool hasPendingViewGeometry = !omittedItemIndices.empty() || !preparedItemIndices.empty();
-    if (hasPendingViewGeometry) {
-        ShareMeshGeometryForViewCompletion(*snapshot);
-    }
-    RecordPreparedSnapshotItems(snapshot, std::move(preparedItemIndices));
     view.selection.Publish(std::move(selectedOrdinals));
     // 公開先は const の共有参照。以降の描画パスは同じ抽出結果を読む。
     context.renderInputs = std::move(snapshot);

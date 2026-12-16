@@ -60,10 +60,10 @@ protected:
 TEST_F(GeometryMaterialExtractionTest, MissingAssetKeepsBlendOverrideAndStaysForward)
 {
     scene::MaterialSlot slot;
-    EXPECT_EQ(ResolveGeometryRoute(ExtractGeometryMaterial(slot), true), GeometryRoute::ForwardOpaque);
+    EXPECT_EQ(ResolveGeometryRoute(ExtractGeometryMaterial(slot.Authoring(), nullptr, false), true), GeometryRoute::ForwardOpaque);
     EditMaterialAuthoring(slot, [&](auto& values) { values.hasBlendModeOverride = true; });
     EditMaterialAuthoring(slot, [&](auto& values) { values.blendModeOverride = renderer::BlendMode::ADDITIVE; });
-    const auto input = ExtractGeometryMaterial(slot);
+    const auto input = ExtractGeometryMaterial(slot.Authoring(), nullptr, false);
     EXPECT_FALSE(input.gbufferEquivalentShader);
     EXPECT_EQ(ResolveGeometryRoute(input, true), GeometryRoute::ForwardTransparent);
     EXPECT_EQ(ResolveGeometryRoute(input, false), GeometryRoute::ForwardTransparent);

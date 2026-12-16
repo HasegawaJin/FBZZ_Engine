@@ -6,7 +6,6 @@
 /// @note 出力先は非所有ポインタとして扱い、寿命管理は登録側が行う。
 #include "Core/Logger/Logger.hpp"
 #include "Core/Logger/ILogSink.hpp"
-#include <Core/Util/ExternalCallbackBoundary.hpp>
 #include <Core/Util/StringUtils.hpp>
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -80,9 +79,6 @@ void Logger::Log(LogLevel level, const char* fmt, va_list args)
     if (level < s_minLevel) {
         return;
     }
-
-    // 通知前の確定処理が描画ワーカーを待つことがあるため、ワーカーも使うログのロックを取る前に通知する。
-    (void)NotifyBeforeExternalCallback();
 
     const char* prefix = nullptr;
     switch (level) {

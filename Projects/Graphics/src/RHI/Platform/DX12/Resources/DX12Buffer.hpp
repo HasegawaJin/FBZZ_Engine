@@ -17,7 +17,6 @@ class DX12Context;
 class DX12UploadArena;
 
 class DX12StateTracker;
-namespace prepared_skinning_detail { struct BufferWriteVersion; }
 
 class DX12Buffer final : public IBuffer {
 public:
@@ -55,8 +54,6 @@ public:
     FBZZ_GRAPHICS_API uint32_t GetBindlessSrvIndex() const override;
     FBZZ_GRAPHICS_API uint64_t GetContentVersion() const override;
     FBZZ_GRAPHICS_API void NotifyGpuWrite() override;
-    /// @note 未公開の出力だけに使い、wrapper 退役後も native ticket が内容版を所有する。
-    FBZZ_GRAPHICS_API std::shared_ptr<prepared_skinning_detail::BufferWriteVersion> RetainPreparedWriteVersion();
     /// @pre GetBindlessSrvIndex が成功した直後に使う。
     ID3D12Resource* GetSrvResource() const { return m_srvResource.Get(); }
     FBZZ_GRAPHICS_API bool CopyData(size_t offset, size_t sizeBytes, void* output) const override;
@@ -81,7 +78,6 @@ private:
     mutable uint64_t m_srvContentVersion = 0;  ///< m_srvResource を作った時点の内容バージョン。m_contentVersion と違えば作り直す。
     mutable Microsoft::WRL::ComPtr<ID3D12Resource> m_srvResource;  ///< SRV から読む資源。内容が変わったときに作り直し、旧資源はフェンス経由で退役する。
     uint64_t m_contentVersion = 0;  ///< 内容を更新するたびに増えるバージョン。
-    std::shared_ptr<prepared_skinning_detail::BufferWriteVersion> m_preparedWriteVersion;  ///< PreparedSkinning が書いた内容のバージョン共有状態。
     DX12StateTracker* m_tracker = nullptr;  ///< 所有しないリソース状態トラッカー。
     uint8_t* m_mapped = nullptr;  ///< CPU から直接書けるときのマップ済みアドレス。
     size_t m_size = 0;  ///< バッファのサイズ [byte]。

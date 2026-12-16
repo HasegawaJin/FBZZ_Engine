@@ -83,7 +83,6 @@ BindingDemandWitness CaptureBindingDemandWitness(const View& view)
 struct PendingBindings {
     std::shared_ptr<const renderer::RenderInputs> snapshot;
     std::vector<uint32_t> items;
-    uint64_t resourceOwner = 0;
     renderer::ResourceEpoch resourceEpoch;
     uint64_t resourceFrame = 0;
     int assetGeneration = 0;
@@ -138,23 +137,12 @@ void RetainPendingBindings(const RenderViewInputs& context, std::shared_ptr<cons
     auto pending = std::make_unique<PendingBindings>();
     pending->snapshot = std::move(snapshot);
     pending->items = std::move(omittedItemIndices);
-    pending->resourceOwner = context.resources.GetInstanceId();
     pending->resourceEpoch = context.resources.Lifetime().CurrentEpoch();
     pending->resourceFrame = context.resources.Lifetime().FrameStamp();
     pending->assetGeneration = asset::AssetManager::GetAssetGeneration();
     s_bindingDemandScope->m_pending = std::move(pending);
 }
 
-void RetargetBindings(const std::shared_ptr<const renderer::RenderInputs>& previous,
-    const std::shared_ptr<const renderer::RenderInputs>& completed)
-{
-    if (s_bindingDemandScope && s_bindingDemandScope->m_pending
-        && s_bindingDemandScope->m_pending->snapshot == previous)
-    {
-        s_bindingDemandScope->m_pending->snapshot = completed;
-        s_bindingDemandScope->m_pending->noDemandWitness.reset();
-    }
-}
 }
 
 namespace render_extraction_detail {
@@ -297,8 +285,7 @@ void CompleteBindings(RenderViewInputs& context)
         return;
     }
     const auto view = CurrentMaterialDemandView(context, CurrentRayMaterialInputs(context), true);
-    const bool changed = pending.resourceOwner != context.resources.GetInstanceId()
-        || !pending.resourceEpoch.IsCurrent(context.resources) || pending.resourceFrame != context.resources.Lifetime().FrameStamp()
+    const bool changed = !pending.resourceEpoch.IsCurrent(context.resources) || pending.resourceFrame != context.resources.Lifetime().FrameStamp()
         || pending.snapshot->sceneGeneration != context.scene.GetRenderSceneGeneration()
         || pending.assetGeneration != asset::AssetManager::GetAssetGeneration()
         || std::any_of(pending.items.begin(), pending.items.end(), [&](uint32_t index) {
@@ -319,16 +306,12 @@ void CompleteBindings(RenderViewInputs& context)
     FBZZ_PROFILE_SCOPE("RenderSceneExtractor::CompleteMaterialBindings");
     // 資源コールバックの前に補完対象の所有権を移し、再入時の二重補完を防ぐ。
     auto owned = std::move(s_bindingDemandScope->m_pending);
-    const auto preparedItems = FindPreparedSnapshotItems(owned->snapshot);
     auto completed = ForkRenderInputsForMeshCompletion(owned->snapshot);
     renderer::material_transfer_detail::MaterialTransferPayloadScope materialTransferPayloads(context.resources);
     CompletionDepthScope completionDepth;
     FailOpenChangedLeafWindBounds(context.scene, *completed);
     RestoreMaterialBindings(context, *completed, owned->items);
     FailOpenChangedLeafWindBounds(context.scene, *completed);
-    if (preparedItems.known) {
-        RememberPreparedSnapshotItems(completed, preparedItems.indices);
-    }
     context.renderInputs = std::move(completed);
 }
 }

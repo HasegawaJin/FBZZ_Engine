@@ -43,16 +43,6 @@ TEST_F(InstanceBatchTest, IdenticalCallsShareABatch)
     EXPECT_TRUE(renderer::IsSameInstanceBatch(MakeCall(), MakeCall()));
 }
 
-/// @brief Different captured pose rows do not share a batch.
-TEST_F(InstanceBatchTest, DifferentCapturedPoseRowsDoNotShareABatch)
-{
-    auto first = MakeCall();
-    first.deformationSource = {77, 2};
-    auto second = first;
-    second.preparedSkinningRow = 1;
-    EXPECT_FALSE(renderer::IsSameInstanceBatch(first, second));
-}
-
 /// @brief Object constant buffer is ignored.
 /// @note b1 は per-object なので束ね条件に含めない。
 TEST_F(InstanceBatchTest, ObjectConstantBufferIsIgnored)

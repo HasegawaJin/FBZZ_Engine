@@ -5,6 +5,8 @@
 
 #include "RenderFiberExtraction.hpp"
 #include "../RenderSceneSkinningGeometry.hpp"
+#include "../RenderObjectBounds.hpp"
+#include "../RenderObjectQueries.hpp"
 #include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include <Graphics/Features/Geometry/Animation/SkinningComputeResources.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
@@ -63,12 +65,6 @@ void CollectFiberSurfaces(GameObject& owner, const FiberComponent& fiber, float 
             }
             FiberSurface surface{mesh,skinnedRenderer->ResolveSlotVertexBuffer(submeshSlot,mesh->vertexBuffer),skin,previousSkin,skinnedRenderer->castShadows,hasPreviousSkin,skinnedRenderer->lodDither};
             surface.skinnedVertices=skinnedRenderer->ResolveSlotSkinnedVertexBuffer(submeshSlot);
-            const uint32_t submesh = skinnedRenderer->SubmeshAt(submeshSlot);
-            if (skinnedRenderer->preparedSkinning && skinnedRenderer->preparedSkinningFrame == context.frameCount
-                && submesh < skinnedRenderer->preparedSkinningRows.size()) {
-                surface.preparedSkinning = skinnedRenderer->preparedSkinning;
-                surface.preparedSkinningWrite = skinnedRenderer->preparedSkinningRows[submesh];
-            }
             surface.hasSkinBounds=hasSkinBounds;
             surface.skinBounds=skinBounds;
             surfaces.push_back(surface);

@@ -104,9 +104,7 @@ TEST_F(RaySceneBuilderTest, ReadsSharedGeometryAfterTheOriginalViewRetires)
 {
     AddObject(12, 3);
     m_scene.geometry.EditObjects()[0].world = math::Matrix4::Translate({2, 3, 4});
-    auto geometry = std::make_shared<renderer::RenderObjectGeometry>();
-    geometry->objects = std::move(m_scene.geometry.EditObjects());
-    m_scene.geometry.UseShared(std::move(geometry));
+    m_scene.geometry.UseShared(std::make_shared<const std::vector<renderer::RenderObject>>(m_scene.geometry.EditObjects()));
     renderer::RenderInputs secondView = m_scene;
     secondView.EditView().selection.EditFlags() = {1};
     const auto first = renderer::BuildRayScene(m_scene);

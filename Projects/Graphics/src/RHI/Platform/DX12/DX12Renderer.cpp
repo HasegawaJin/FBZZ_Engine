@@ -60,17 +60,7 @@ auto ReadUploadArenaSizing()
 /// @note (unique_ptr<DX12IblBaker>) のデリーターを完全型として実体化できる。
 DX12Renderer::DX12Renderer() = default;
 
-DX12Renderer::~DX12Renderer()
-{
-    // 描画器の破棄。スキニング用の作業プール (準備済みの変形データ) を止め、GPU がそれを使い終わるまで待つ。
-    // スキニング準備の登録先からこの描画器を外す。破棄後に呼ばれないようにするため。
-    prepared_skinning_detail::UnregisterBackend(*this);
-    StopPreparedSkinningPool(m_preparedSkinningPool);
-    // プールが GPU に仕事を出している可能性があるので、提出済みの作業の完了を待ってから破棄する。
-    if (m_preparedSkinningPool) {
-        m_context.GetFrameSync().Flush();
-    }
-}
+DX12Renderer::~DX12Renderer() = default;
 
 bool DX12Renderer::Init(HWND hwnd, uint32_t width, uint32_t height)
 {
@@ -116,41 +106,16 @@ bool DX12Renderer::Init(HWND hwnd, uint32_t width, uint32_t height)
     // 計測を初期化できなくても描画は続ける (台帳は非対応として初期化される)。
     // GPU 時間の計測 (タイムスタンプクエリ) を準備する。
     (void)m_gpuProfiler.Initialize(m_context.GetDevice(), m_context.GetFrameSync());
-    // スキニング (骨の動きで頂点を変形する処理) の事前計算を、この描画器の GPU で実行できるよう登録する。
-    prepared_skinning_detail::RegisterBackend(*this, PrepareCapturedNative);
     return true;
-}
-
-std::unique_ptr<prepared_skinning_detail::NativeWork> DX12Renderer::PrepareCapturedNative(
-    IRenderer& native, ResourceManager& resources, ResourceHandle<ShaderTag> shader,
-    std::span<const CapturedSkinningRequest> requests, std::span<const math::Matrix4> matrices)
-{
-    // キャプチャしたスキニング要求を GPU 上の計算 (コンピュート) としてまとめて準備する。
-    // コンピュート用コマンドリストが記録中のときは同時に使えないので何もしない。
-    // 登録時に型を消して渡されているので、ここで DX12Renderer へ戻す。
-    auto& renderer = static_cast<DX12Renderer&>(native);
-    if (renderer.m_context.GetFrameSync().IsComputeListOpen()) {
-        return {};
-    }
-    // 作業プールは最初に必要になったときに作る (使わないゲームでは作らない)。
-    if (!renderer.m_preparedSkinningPool) {
-        renderer.m_preparedSkinningPool = CreatePreparedSkinningPool(renderer.m_context);
-    }
-    const DX12PreparedSkinningRefs refs{renderer.m_preparedSkinningPool, renderer.m_context,
-        renderer.m_pipelines.GetCache(), renderer.m_stateTracker, resources};
-    return PrepareDX12Skinning(refs, shader, requests, matrices);
 }
 
 void DX12Renderer::Shutdown()
 {
     // 描画器の終了。GPU が動作中の資源を解放しないよう、先に GPU の完了を待ってから、作った順と逆に片付ける。
-    prepared_skinning_detail::UnregisterBackend(*this);
-    StopPreparedSkinningPool(m_preparedSkinningPool);
     // 記録中のコンピュートのまとまりがあれば閉じる。
     m_compute.EndComputeBatch();
     // GPU に提出した作業がすべて終わるまで待つ。以降の解放で使用中の資源を壊さないため。
     m_context.GetFrameSync().Flush();
-    m_preparedSkinningPool.reset();
     m_iblBaker.reset();
     m_gpuProfiler.Shutdown();
     m_pipelines.Shutdown();

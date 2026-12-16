@@ -7,7 +7,6 @@
 #include <Engine/Rendering/Passes/GeometryRoute.hpp>
 #include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 
-#include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
 #include <Engine/Asset/Material/ShaderCapabilities.hpp>
@@ -23,7 +22,6 @@ namespace fbzz::scene {
 namespace {
 
 /// @brief 拡張ローブ (GBuffer 2 枚に入らない反射モデル) を持つか。
-/// @note 判定の中身は従来の IsForwardOnly から «ローブの有無» の部分だけを切り出したもの。
 /// @note シェーダーで決まる部分は IsGBufferEquivalentShader が持つ。
 bool HasAdvancedLobe(const MaterialSlotAuthoring& slot, const asset::MaterialAssetAuthoring& material)
 {
@@ -50,31 +48,6 @@ bool IsGBufferEquivalentShader(std::string_view shaderPath)
     return asset::ResolveShaderCapabilities(shaderPath).SupportsGBuffer();
 }
 
-renderer::GeometryMaterialInput ExtractGeometryMaterial(const MaterialSlot& slot)
-{
-    const auto snapshot = asset::ReadMaterialAuthoring(slot.GetMaterialAsset());
-    const auto slotSnapshot = slot.ReadAuthoring();
-    return ExtractGeometryMaterial(slotSnapshot->Data(), snapshot ? &snapshot->Data() : nullptr,
-        snapshot && IsGBufferEquivalentShader(snapshot->Data().shaderPath));
-}
-
-renderer::GeometryMaterialInput ExtractGeometryMaterial(
-    const MaterialSlot& slot, const asset::MaterialAsset* material)
-{
-    const auto snapshot = material ? material->ReadAuthoring() : asset::MaterialAsset::AuthoringSnapshotPtr{};
-    const auto slotSnapshot = slot.ReadAuthoring();
-    return ExtractGeometryMaterial(slotSnapshot->Data(), snapshot ? &snapshot->Data() : nullptr,
-        snapshot && IsGBufferEquivalentShader(snapshot->Data().shaderPath));
-}
-
-renderer::GeometryMaterialInput ExtractGeometryMaterial(
-    const MaterialSlot& slot, const asset::MaterialAsset* material, bool shaderSupportsGBuffer)
-{
-    const auto snapshot = material ? material->ReadAuthoring() : asset::MaterialAsset::AuthoringSnapshotPtr{};
-    const auto slotSnapshot = slot.ReadAuthoring();
-    return ExtractGeometryMaterial(slotSnapshot->Data(), snapshot ? &snapshot->Data() : nullptr, shaderSupportsGBuffer);
-}
-
 renderer::GeometryMaterialInput ExtractGeometryMaterial(
     const MaterialSlotAuthoring& slot, const asset::MaterialAssetAuthoring* material, bool shaderSupportsGBuffer)
 {
@@ -91,11 +64,6 @@ renderer::GeometryMaterialInput ExtractGeometryMaterial(
     input.gbufferEquivalentShader = shaderSupportsGBuffer;
     input.advancedLobe            = HasAdvancedLobe(slot, *material);
     return input;
-}
-
-renderer::GeometryRoute ResolveGeometryRoute(const MaterialSlot& slot, bool gbufferPipeline)
-{
-    return renderer::ResolveGeometryRoute(ExtractGeometryMaterial(slot), gbufferPipeline);
 }
 
 } // namespace fbzz::scene
