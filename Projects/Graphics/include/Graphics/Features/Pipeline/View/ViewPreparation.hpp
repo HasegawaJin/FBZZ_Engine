@@ -140,9 +140,6 @@ FBZZ_GRAPHICS_API void PrepareViewPassContext(RenderViewInputs& context, RenderV
 FBZZ_GRAPHICS_API void PrepareViewLighting(RenderViewInputs& context, RenderViewResources& view,
     RenderLightingInput&& lighting, const PreparedShadows& shadows, uint64_t frame);
 
-/// @brief ビューごとの点光源シャドウのタイル割当を取得する。個別割当モードでは nullptr を返す。
-[[nodiscard]] FBZZ_GRAPHICS_API PunctualShadowTileHistory* ViewPunctualShadowHistory(RenderViewResources& view);
-
 /// @brief ビューの履歴と影キャッシュを今回の描画結果で確定する。
 FBZZ_GRAPHICS_API void CommitViewRenderState(const RenderPassOutputs& out, RenderViewResources& view, bool graphExecuted);
 }

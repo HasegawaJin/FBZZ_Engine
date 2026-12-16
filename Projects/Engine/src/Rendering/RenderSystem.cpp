@@ -263,7 +263,7 @@ bool PrepareViewStage(const ViewEnv& env, ViewPrepared& prepared)
     prepared.punctualShadowRes = (std::max)(env.rs.shadow.punctualMapResolution, 64u);
     prepared.lighting = ExtractRenderLights(call.scene, env.camera, env.rs, prepared.punctualShadowRes,
         env.experimentalFeaturesEnabled,
-        PunctualShadowOptions{ call.renderer.GetCapabilities().bindless, renderer::ViewPunctualShadowHistory(env.viewTargets) });
+        PunctualShadowOptions{ call.renderer.GetCapabilities().bindless, &env.viewTargets.punctualShadowTiles });
     const bool viewResourcesReady = env.renderResources.PrepareView(env.viewTargets, call.renderer, call.target.outputRT,
         env.rs, prepared.lighting.stencilLight.w > 0.0f);
     profiler::Profiler::EndScope(viewResourcesProfile);

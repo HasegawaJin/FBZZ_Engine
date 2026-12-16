@@ -99,7 +99,7 @@ DrawData の snapshot は完了後に再利用する。pool 以外の shared_ptr
 
 SSRの非同期命令も、旧TryDispatchと同じ位置で保留命令列を提出する。EndFrameまでnative処理の開始を遅らせず、既存の提出枠上限を維持して当該packetの完了receiptだけを待たない。
 
-Raster の SSR と合成は、TAA・Hybrid の反射選択・パス上書きがない場合に限り、パラメーターを所有する一つの命令にまとめる。ネイティブの TryDispatch が成功した場合だけ同じ命令内で HDR へ合成する。SSR パスが HDR の ReadWrite を宣言し、後続パスとの順序を維持する。この経路は CPU へ記録結果を返さず、SSRResolve は実行しない。Hybrid の反射選択は同期 TryDispatch の結果を、TAA はその結果を参照する HDR 描画の投入を確認する。起動時の FBZZ_RASTER_SSR_FORCE_SYNC=1 で同期経路に切り替え、同じバイナリーで性能を比較できる。
+Raster の SSR と合成は、TAA・Hybrid の反射選択・パス上書きがない場合に限り、パラメーターを所有する一つの命令にまとめる。ネイティブの TryDispatch が成功した場合だけ同じ命令内で HDR へ合成する。SSR パスが HDR の ReadWrite を宣言し、後続パスとの順序を維持する。この経路は CPU へ記録結果を返さず、SSRResolve は実行しない。Hybrid の反射選択は同期 TryDispatch の結果を、TAA はその結果を参照する HDR 描画の投入を確認する。
 
 同期APIはpending commandと同期operationを一つの所有済みpacketへまとめ、実際のoperation完了を一回だけ待つ。producer上のcommand順、値の所有、未完了packet最大一個、TryDispatchの成功receiptは変えない。従来のpending packet完了待ちと別の同期packet完了待ちの二往復を除く。Render Threadからの再入はその場で実行し、資源破棄・リサイズ・読み戻しの必要な完了境界は維持する。
 

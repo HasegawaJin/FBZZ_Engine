@@ -7,8 +7,6 @@
 /// @note ベイクは空を立方体テクスチャに描いて環境光に変換する重い処理なので、毎フレームは行わない。
 #include <Graphics/Frame/Resources/EnvironmentResources.hpp>
 #include <cmath>
-#include <cstdlib>
-#include <string_view>
 
 namespace fbzz::renderer {
 
@@ -108,25 +106,9 @@ bool EnvironmentResources::ConsumeDirty(const SkySignature& current, float curre
     constexpr float kCloudRebakeInterval = 0.5f;
     constexpr float kCloudCaptureMove = 50.0f;
 
-    // A/B 計測でプロセス起動時に 0 を指定すると、再生中も雲設定の変更を即時反映する。
-    static const bool throttleCloudAnimation = [] {
-#if defined(_MSC_VER)
-        char* value = nullptr;
-        size_t size = 0;
-        const auto result = _dupenv_s(&value, &size, "FBZZ_IBL_THROTTLE_CLOUD_ANIMATION");
-        const bool enabled = result != 0 || !value || std::string_view{value} != "0";
-        std::free(value);
-        return enabled;
-#else
-        const char* value = std::getenv("FBZZ_IBL_THROTTLE_CLOUD_ANIMATION");
-        return !value || std::string_view{value} != "0";
-#endif
-    }();
-    // 雲の設定が動いているとき、間引き (kCloudRebakeInterval) を適用するか。
-    const bool throttleCloudSettings = animateCloudSettings && throttleCloudAnimation;
     const bool cloudSettingsChanged = !m_lastSignature.CloudApproxEquals(current, kParamEps);
-    // 雲の有効切り替えと Edit の設定変更は間引かない。
-    if (m_lastSignature.cloudEnabled != current.cloudEnabled || (!throttleCloudSettings && cloudSettingsChanged)) {
+    // 雲の有効切り替えと、再生中でない (Edit の) 設定変更は間引かず、すぐに反映する。
+    if (m_lastSignature.cloudEnabled != current.cloudEnabled || (!animateCloudSettings && cloudSettingsChanged)) {
         return consume();
     }
 

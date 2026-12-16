@@ -14,7 +14,6 @@
 #include <Core/Profiler/ProfileScope.hpp>
 
 #include <algorithm>
-#include <cstdlib>
 
 namespace fbzz::renderer::view_pipeline_detail {
 namespace {
@@ -64,13 +63,8 @@ bool ResolveSsrQueueComposite(const RenderViewInputs& ctx)
 {
     // SSR の計算と合成を、描画キューとは別の「キュー内の記録」にまとめて入れてよいかを判定する。
     // 条件が合わないとき (TAA 有効、外部反射の解決あり、パスの上書きありなど) は、通常どおりその場の順序で記録する。
-    // 環境変数 FBZZ_RASTER_SSR_FORCE_SYNC=1 のとき、常に同期経路にする。同じバイナリで 2 つの経路を見比べるための切り替えで、起動後に最初の 1 回だけ読む。
-    static const bool forceSynchronous = [] {
-        const char* value = std::getenv("FBZZ_RASTER_SSR_FORCE_SYNC");
-        return value && value[0] == '1' && value[1] == '\0';
-    }();
     // bindless (テクスチャを番号で自由に参照できる仕組み) が使え、ほかの反射処理と順序を合わせる必要が無いときだけ true。
-    return !forceSynchronous && ctx.info.GetCapabilities().bindless && !ctx.externalReflectionResolvePlanned
+    return ctx.info.GetCapabilities().bindless && !ctx.externalReflectionResolvePlanned
         && !ctx.settings.taa.enabled && ctx.settings.graph.passOverrides.empty();
 }
 
@@ -105,13 +99,13 @@ bool IsSsrPlanned(const RenderViewInputs& context, const RenderViewResources& vi
 }
 
 } // namespace
-    context.forwardOpaqueFirst = false;
 
 void ResetPerBuildPassFlags(RenderViewInputs& context, const RenderExtensionList& renderExtensions)
 {
     // ビューを組み立てるたびに初期化する印 (SSR や外部反射を使う予定か) をリセットし、各拡張の組み立て開始の処理を呼ぶ。
     context.ssrPassPlanned = false;
     context.ssrQueueComposite = false;
+    context.forwardOpaqueFirst = false;
     context.externalReflectionResolvePlanned = false;
     for (const auto& extension : renderExtensions) {
         extension->BeginViewBuild(context);
@@ -155,15 +149,15 @@ void PrepareViewPlan(RenderViewInputs& context, RenderViewResources& view, Commo
 
 void PlanWaterAndScreenSpace(RenderViewInputs& context, RenderViewResources& view, const OpaqueRenderPlan& opaquePlan)
 {
-    // Forward の不透明物を照明より先に描くか。反射の解決より先に SSR を走らせる構成は、パスの並びが違うので対象外。
-    context.forwardOpaqueFirst = opaquePlan.UsesDeferredLighting() && !context.IsScreenFirstReflectionPlanned()
-        && context.settings.IsPassEnabled(passname::DEFERRED_OPAQUE_DEPTH);
     // 水の媒質の資源を準備し、設定でパスが無効にされていれば使わない予定に倒す。
     PrepareWaterMediumResources(ViewCore{context}, context, context, view);
     ApplyWaterPassOverrides(context, view);
     // SSR を使う予定かと、計算と合成をまとめて記録してよいかを、ここで 1 回だけ決める。SSR のパスはこの値を読むだけ。
     context.ssrPassPlanned = IsSsrPlanned(context, view, opaquePlan);
     context.ssrQueueComposite = ResolveSsrQueueComposite(context);
+    // Forward の不透明物を照明より先に描くか。反射の解決より先に SSR を走らせる構成は、パスの並びが違うので対象外。
+    context.forwardOpaqueFirst = opaquePlan.UsesDeferredLighting() && !context.IsScreenFirstReflectionPlanned()
+        && context.settings.IsPassEnabled(passname::DEFERRED_OPAQUE_DEPTH);
 }
 
 void ResolveScreenSpaceTextures(RenderViewInputs& context)

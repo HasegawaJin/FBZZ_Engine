@@ -17,8 +17,6 @@
 #include <Core/Profiler/ProfileScope.hpp>
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
-#include <string_view>
 #include <utility>
 #include <Graphics/Features/Geometry/Lighting/ClusterLightResources.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
@@ -362,18 +360,6 @@ void PrepareViewLighting(RenderViewInputs& context, RenderViewResources& view,
     context.Lighting() = std::move(lighting);
     PrepareViewPunctualShadowCache(context, view);
     PrepareViewPunctualLighting(context, view.renderPlan, frame);
-}
-
-PunctualShadowTileHistory* ViewPunctualShadowHistory(RenderViewResources& view)
-{
-    // 点光源の影のタイル履歴を返す。計測用の環境変数が legacy のときは、使わないので nullptr を返す。
-    // 比較計測の legacy 設定では固定タイル履歴を提供しない。
-    // 環境変数 FBZZ_PUNCTUAL_SHADOW_TILE_MODE が legacy のときだけ旧方式にする。比較計測用で、起動後に最初の 1 回だけ読む。
-    static const bool useStableTiles = [] {
-        const char* mode = std::getenv("FBZZ_PUNCTUAL_SHADOW_TILE_MODE");
-        return !mode || std::string_view{mode} != "legacy";
-    }();
-    return useStableTiles ? &view.punctualShadowTiles : nullptr;
 }
 
 void CommitViewRenderState(const RenderPassOutputs& out, RenderViewResources& view, bool graphExecuted)
