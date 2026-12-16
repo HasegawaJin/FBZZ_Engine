@@ -131,4 +131,38 @@ TEST_F(SharedSDKAssetTest, SharedIncludesRemainCacheableAndTrackSdkChanges)
     std::filesystem::last_write_time(include, timestamp + std::chrono::seconds(3));
     EXPECT_TRUE(renderer::shader_dependency::IsBinaryStale(source, binary));
 }
+
+/// @brief プロジェクトが置き換えた SDK のシェーダーは、SDK の CSO を自分のものとして扱わない。
+TEST_F(SharedSDKAssetTest, ProjectOverrideDoesNotShareTheSdkBinary)
+{
+    const auto shared = m_temp.File("SDK/Assets/Shaders");
+    const auto sdkSource = shared / "PostProcess/TAA.hlsl";
+    const auto sdkBinary = shared / "compiled_dx12/PostProcess.TAA.ps.cso";
+    const auto project = m_temp.File("Project/Assets/Shaders");
+    const auto projectSource = project / "PostProcess/TAA.hlsl";
+    const auto projectBinary = project / "compiled_dx12/PostProcess.TAA.ps.cso";
+    for (const auto& file : {sdkSource, sdkBinary, projectSource, projectBinary}) {
+        std::filesystem::create_directories(file.parent_path());
+        ASSERT_TRUE(util::file_io::WriteText(file, "float Value = 1;\n"));
+    }
+    // どの CSO も HLSL より新しい。更新時刻だけで判定すると、SDK の CSO が置き換え後のものに見える。
+    const auto timestamp = std::filesystem::file_time_type{} + std::chrono::hours(24);
+    std::filesystem::last_write_time(sdkSource, timestamp);
+    std::filesystem::last_write_time(projectSource, timestamp);
+    std::filesystem::last_write_time(sdkBinary, timestamp + std::chrono::seconds(2));
+    std::filesystem::last_write_time(projectBinary, timestamp + std::chrono::seconds(2));
+
+    using namespace renderer::shader_dependency;
+    EXPECT_TRUE(BelongsToAnotherSource(projectSource, sdkBinary));
+    EXPECT_TRUE(IsBinaryStale(projectSource, sdkBinary));
+    EXPECT_FALSE(BelongsToAnotherSource(projectSource, projectBinary));
+    EXPECT_FALSE(IsBinaryStale(projectSource, projectBinary));
+    EXPECT_FALSE(BelongsToAnotherSource(sdkSource, sdkBinary));
+    EXPECT_FALSE(IsBinaryStale(sdkSource, sdkBinary));
+
+    // 置き換えていないシェーダーは、プロジェクトの下に置いた CSO でも使える。
+    std::filesystem::remove(projectSource);
+    EXPECT_FALSE(BelongsToAnotherSource(sdkSource, projectBinary));
+    EXPECT_FALSE(IsBinaryStale(sdkSource, projectBinary));
+}
 } /// @note namespace fbzz::tests

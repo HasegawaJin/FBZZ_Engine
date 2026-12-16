@@ -388,12 +388,38 @@ inline bool HasNewerDependency(
     return detail::HasNewerDependency(sourcePath, shaderRoot, binaryTime, visited, state);
 }
 
-/// @note HLSL本体または再帰includeがCSOより新しい場合、再コンパイルが必要と判定する。
+/// @brief CSO が、同じ論理パスにある別の HLSL から作られたものかを調べる。
+/// @param[in] sourcePath 今コンパイルする HLSL の実際の場所。
+/// @param[in] binaryPath CSO の実際の場所 (`<Shaders>/compiled_dx12/<名前>.cso`)。
+/// @return CSO と同じ Shaders の下に、sourcePath とは別の実体の同名 HLSL があれば true。
+/// @note プロジェクトの HLSL が SDK の同名ファイルを置き換えているとき、SDK の CSO を読み書きしないために使う。
+/// @note 読むと置き換えが効かず、書くと同じ SDK を使う別のプロジェクトまで置き換わる。更新時刻だけでは区別できない。
+inline bool BelongsToAnotherSource(const std::filesystem::path& sourcePath, const std::filesystem::path& binaryPath)
+{
+    const auto logicalPath = sourcePath.lexically_relative(FindShaderRoot(sourcePath));
+    if (logicalPath.empty() || *logicalPath.begin() == "..") {
+        return false;
+    }
+
+    const auto sibling = binaryPath.parent_path().parent_path() / logicalPath;
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(sibling, error)) {
+        return false;
+    }
+    error.clear();
+    const bool sameFile = std::filesystem::equivalent(sibling, sourcePath, error);
+    return !error && !sameFile;
+}
+
+/// @note HLSL本体または再帰includeがCSOより新しい場合、再コンパイルが必要と判定する。別の HLSL から作られた CSO も使わない。
 inline bool IsBinaryStale(const std::filesystem::path& source,
                           const std::filesystem::path& binary)
 {
     const std::filesystem::path sourcePath = ResolveExistingPath(source);
     const std::filesystem::path binaryPath = ResolveExistingPath(binary);
+    if (BelongsToAnotherSource(sourcePath, binaryPath)) {
+        return true;
+    }
     std::error_code error;
     if (!std::filesystem::is_regular_file(sourcePath, error)) {
         return true;

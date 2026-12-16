@@ -209,7 +209,7 @@ HRESULT ReportDxcMessages(IDxcResult* result, const std::string& path, const cha
     return status;
 }
 
-// 保存先の CSO のパスを決める。すでにファイルがあればその場所へ、なければ HLSL のあるシェーダーのルート配下の同じ相対位置へ作る。
+// 保存先の CSO のパスを決める。すでにファイルがあればその場所へ、なければ HLSL のあるシェーダーのルート配下の同じ相対位置へ作る。既存の CSO が別の HLSL のもの (プロジェクトが置き換えた SDK のシェーダー) のときも、SDK を書き換えないよう HLSL の側へ作る。
 // csoSavePath は呼び出し側が渡した保存先、resolved は解決済みの HLSL のパス。
 std::filesystem::path ResolveCsoOutputPath(const std::string& csoSavePath, const std::wstring& resolved)
 {
@@ -219,9 +219,10 @@ std::filesystem::path ResolveCsoOutputPath(const std::string& csoSavePath, const
     }
     std::filesystem::path output = shader_dependency::ResolveExistingPath(
         util::StringUtils::ToWide(csoSavePath));
+    const std::filesystem::path sourcePath(resolved);
     std::error_code error;
-    if (!std::filesystem::is_regular_file(output, error)) {
-        const std::filesystem::path sourcePath(resolved);
+    if (!std::filesystem::is_regular_file(output, error)
+        || shader_dependency::BelongsToAnotherSource(sourcePath, output)) {
         const std::filesystem::path resolvedShaderRoot =
             shader_dependency::FindShaderRoot(sourcePath);
         std::string normalized = csoSavePath;
