@@ -64,7 +64,7 @@ Inspector の playback 設定と理由表示、`animation.state` の `boneBakeMo
 
 cold preparation を別記録し、120 frame warm-up 後の 600 frame を採取する。CPU frame p50 / p95、GPU skinning / 全 frame、VRAM、転送、draw / dispatch の取得可否を記録する。取得できない値は null とし、異なる counter で代用しない。測定は Release、同じ backend / adapter / 解像度。readback / screenshot / debug layer を定常測定に混ぜない。
 
-既存 `statsSkinningPaletteUploadBytes` は CPU packed palette、BAT 初回 resident payload と per-frame replay row を数える。互換 CB、SkinningBatch row / constants、source vertices、instance data を含まない。通常再生中は互換 CB が 8192 byte × 2 × 更新個体数 / frame 残る（初 frame の previous 無効時を除く）。全転送量の比較ではこれらも別途足し、既存カウンターだけを全転送量として表示しない。BAT の palette resident は GPU pool の三 lane 分と source / target pair の atlas を含める。VRAM は adapter の実測値と payload 算出値を区別する。
+既存 `stats.skinningPaletteUploadBytes` は CPU packed palette、BAT 初回 resident payload と per-frame replay row を数える。互換 CB、SkinningBatch row / constants、source vertices、instance data を含まない。通常再生中は互換 CB が 8192 byte × 2 × 更新個体数 / frame 残る（初 frame の previous 無効時を除く）。全転送量の比較ではこれらも別途足し、既存カウンターだけを全転送量として表示しない。BAT の palette resident は GPU pool の三 lane 分と source / target pair の atlas を含める。VRAM は adapter の実測値と payload 算出値を区別する。
 
 画質は元 clip のサンプリングと baked palette の行列・変形頂点誤差を sample endpoint / 中間 / seam / transition で採る。60 Hz の再標本化は任意 key 境界の動きを厳密保存しない。実魚の raster / shadow / velocity / ray 画像、LOD 切替、近距離への fallback、再 import を同時刻で確認する。比較結果が出るまで速度向上・画質同等を断言しない。
 

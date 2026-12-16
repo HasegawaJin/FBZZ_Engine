@@ -1877,8 +1877,8 @@ TEST_F(ShadowPreparationRenderTest, UsesCurrentPoseBoundsForSkinnedDirectionalAn
 
                 const uint32_t expected = boundsCase == 1 ? 0u : 1u;
                 EXPECT_EQ(m_backend.drawSubmits - before, expected);
-                EXPECT_EQ(outputs.statsShadowDrawCalls, expected);
-                EXPECT_EQ(outputs.statsShadowTriangleCount, expected);
+                EXPECT_EQ(outputs.stats.shadowDrawCalls, expected);
+                EXPECT_EQ(outputs.stats.shadowTriangleCount, expected);
             }
         }
     }
@@ -2085,8 +2085,8 @@ TEST_F(MaterialExtractionSharingTest, FiltersOpaqueCoverageInForwardAndGBufferOc
             const bool omittedNear = materialCase == 13 || (!gbuffer && materialCase == 12);
             const uint32_t expected = provenOpaque || omittedNear ? 1u : 2u;
             EXPECT_EQ(m_backend.drawSubmits - before, expected);
-            EXPECT_EQ(outputs.statsDrawCalls, expected);
-            EXPECT_EQ(outputs.statsOcclusionCulled, provenOpaque ? 1 : 0);
+            EXPECT_EQ(outputs.stats.drawCalls, expected);
+            EXPECT_EQ(outputs.stats.occlusionCulled, provenOpaque ? 1 : 0);
         }
     }
 }
@@ -2174,7 +2174,7 @@ TEST_F(MaterialExtractionSharingTest, CpuOcclusionUsesTheDrawnSurfaceOfOpenOpaqu
         r::PrepareViewOcclusion(r::ViewVisibility{context}, context);
         r::DeferredForwardOpaquePass opaquePass;
         renderer_test::ExecutePassOutsideGraph(opaquePass, context, outputs);
-        counts.emplace_back(outputs.statsOcclusionCulled, outputs.statsDrawCalls);
+        counts.emplace_back(outputs.stats.occlusionCulled, outputs.stats.drawCalls);
     }
     const uint32_t allDraws = std::size(centers);
     const std::vector<DrawCounts> expected{ {0, allDraws}, {0, allDraws}, {1, allDraws - 1} };

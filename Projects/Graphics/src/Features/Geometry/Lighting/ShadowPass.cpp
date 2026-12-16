@@ -194,11 +194,11 @@ struct ShadowPassRun {
         uint32_t drawnMask = 0;
         Core().Commands().SetRenderTarget(shadowAtlas, Core().Resources());
         for (int i = 0; i < set.directionalViewCount; ++i) {
-            const int before = out.statsShadowDrawCalls;
+            const int before = out.stats.shadowDrawCalls;
             tiles.DrawCascade(set.directionalViews[i], set.directionalIndices[i], i,
                 static_cast<size_t>(i) == set.bakedViewIndex,
                 (set.staticCacheViewMask & (1u << i)) != 0 ? staticDepth : ResourceHandle<TextureTag>{}, phase);
-            if (before != out.statsShadowDrawCalls) {
+            if (before != out.stats.shadowDrawCalls) {
                 drawnMask |= 1u << i;
             }
         }
@@ -211,11 +211,11 @@ struct ShadowPassRun {
         uint32_t drawnMask = 0;
         Core().Commands().SetRenderTarget(punctualAtlas, Core().Resources());
         for (int i = 0; i < set.localViewCount; ++i) {
-            const int before = out.statsShadowDrawCalls;
+            const int before = out.stats.shadowDrawCalls;
             const auto tileDepth = (out.staticPunctualShadowCache.readyMask & (1u << i)) != 0
                 ? staticPunctualDepth : ResourceHandle<TextureTag>{};
             tiles.DrawPunctualView(set.punctualViews[i], i, static_cast<size_t>(set.directionalViewCount + i), tileDepth, phase);
-            if (before != out.statsShadowDrawCalls) {
+            if (before != out.stats.shadowDrawCalls) {
                 drawnMask |= 1u << i;
             }
         }

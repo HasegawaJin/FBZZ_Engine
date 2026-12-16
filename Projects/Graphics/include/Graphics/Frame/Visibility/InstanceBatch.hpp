@@ -58,7 +58,7 @@ public:
     /// @param[in] out 描画命令数などの統計の書き込み先。
     /// @param[in] baseShader 束ねてよい描画が使っているシェーダー。
     /// @param[in] instancedShader baseShader の変種。無効なら束ねず 1 件ずつ出す。
-    /// @param[in] shadow true なら統計を影側 (statsShadowDrawCalls) へ積む。
+    /// @param[in] shadow true なら統計を影側 (stats.shadowDrawCalls) へ積む。
     /// @note baseShader を受けるのは、同じループに別のシェーダーで描く物体が混ざるため
     /// @note (影の列には VS スキニングへ落ちた caster が混ざる)。シェーダーを見ずに差し替えると、
     /// @note 変種が想定していない頂点入力のまま描いてジオメトリが壊れる。

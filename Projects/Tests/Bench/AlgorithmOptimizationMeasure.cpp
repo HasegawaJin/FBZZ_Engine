@@ -1019,11 +1019,11 @@ Result LandscapeCase(LandscapePass pass, const std::string& scenario, uint32_t c
             ctx.renderInputs = prior;
             renderer::ShadowPass shadowPass;
             renderer_test::ExecutePassOutsideGraph(shadowPass, ctx, ctxOutputs);
-            if (ctxOutputs.statsShadowDrawCalls == 0) {
+            if (ctxOutputs.stats.shadowDrawCalls == 0) {
                 result.valid = false;
             }
-            ctxOutputs.statsShadowDrawCalls = 0;
-            ctxOutputs.statsShadowTriangleCount = 0;
+            ctxOutputs.stats.shadowDrawCalls = 0;
+            ctxOutputs.stats.shadowTriangleCount = 0;
             ctx.renderInputs = snapshot;
         }
         if (occlusion) {
@@ -1066,12 +1066,12 @@ Result LandscapeCase(LandscapePass pass, const std::string& scenario, uint32_t c
             result.recorded += occlusionRows[8].w > 0 ? 1 : 0;
             continue;
         }
-        const int draws = shadow ? ctxOutputs.statsShadowDrawCalls : ctxOutputs.statsDrawCalls;
-        const int triangles = shadow ? ctxOutputs.statsShadowTriangleCount : ctxOutputs.statsTriangleCount;
-        result.valid = result.valid && draws > 0 && triangles > 0 && (shadow || grass || ctxOutputs.statsTotalObjects == count);
+        const int draws = shadow ? ctxOutputs.stats.shadowDrawCalls : ctxOutputs.stats.drawCalls;
+        const int triangles = shadow ? ctxOutputs.stats.shadowTriangleCount : ctxOutputs.stats.triangleCount;
+        result.valid = result.valid && draws > 0 && triangles > 0 && (shadow || grass || ctxOutputs.stats.totalObjects == count);
         result.recorded += draws;
         result.candidates += triangles;
-        for (const int stat : {draws, triangles, ctxOutputs.statsTotalObjects, ctxOutputs.statsFrustumCulled, ctxOutputs.statsDistanceCulled})
+        for (const int stat : {draws, triangles, ctxOutputs.stats.totalObjects, ctxOutputs.stats.frustumCulled, ctxOutputs.stats.distanceCulled})
             hash(static_cast<uint32_t>(stat));
     }
     if (occlusion) {

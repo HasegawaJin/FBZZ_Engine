@@ -382,11 +382,11 @@ protected:
         device.SetRenderTarget(m_color, resources);
         device.Clear({0, 0, 0, 0});
         r::ExecuteFiberPass(r::GeometryDrawParts{r::PartReader{context}}, outputs);
-        result.draws = outputs.statsDrawCalls;
-        result.shadowDraws = outputs.statsShadowDrawCalls;
-        result.vertices = outputs.statsVertexCount;
-        result.triangles = outputs.statsTriangleCount;
-        result.shadowTriangles = outputs.statsShadowTriangleCount;
+        result.draws = outputs.stats.drawCalls;
+        result.shadowDraws = outputs.stats.shadowDrawCalls;
+        result.vertices = outputs.stats.vertexCount;
+        result.triangles = outputs.stats.triangleCount;
+        result.shadowTriangles = outputs.stats.shadowTriangleCount;
         if (duplicate && duplicateTarget) {
             context.outputRT = duplicateTarget;
             context.resourceRegistry.BindTarget(renderer::resname::HDR, duplicateTarget);
@@ -689,11 +689,11 @@ protected:
             if (measured) {
                 result.cpu.push_back(cpuMs);
                 result.wall.push_back(std::chrono::duration<double, std::milli>(Clock::now() - wallStart).count());
-                result.draws = outputs.statsDrawCalls;
-                result.shadowDraws = outputs.statsShadowDrawCalls;
-                result.submittedVertices = outputs.statsVertexCount;
-                result.shadowTriangles = outputs.statsShadowTriangleCount;
-                result.frustumCulled = outputs.statsFrustumCulled;
+                result.draws = outputs.stats.drawCalls;
+                result.shadowDraws = outputs.stats.shadowDrawCalls;
+                result.submittedVertices = outputs.stats.vertexCount;
+                result.shadowTriangles = outputs.stats.shadowTriangleCount;
+                result.frustumCulled = outputs.stats.frustumCulled;
             }
             collect();
         }

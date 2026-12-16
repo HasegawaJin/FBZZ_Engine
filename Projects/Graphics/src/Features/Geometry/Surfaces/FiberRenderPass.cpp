@@ -142,7 +142,7 @@ bool IsFiberCulled(const FiberPassScope& scope, const RenderFiberInput& surface)
     const bool countStats = scope.mode == FiberPassMode::COLOR;
     if (!IsWithinDrawDistance(MakeVisibilityQuery(visibility), {bounds.center, bounds.radius, visibility.culling.hasLayerCullDistances && visibility.culling.cullLayerDistances[surface.layer] > 0 ? visibility.culling.cullLayerDistances[surface.layer] : visibility.culling.cullMaxDistance})) {
         if (countStats) {
-            ++out.statsDistanceCulled;
+            ++out.stats.distanceCulled;
         }
         return true;
     }
@@ -150,7 +150,7 @@ bool IsFiberCulled(const FiberPassScope& scope, const RenderFiberInput& surface)
     if (visibility.culling.frustumCullingEnabled && cullingFrustum
         && !cullingFrustum->IntersectsSphere(bounds.center, bounds.radius)) {
         if (countStats) {
-            ++out.statsFrustumCulled;
+            ++out.stats.frustumCulled;
         }
         return true;
     }
@@ -158,7 +158,7 @@ bool IsFiberCulled(const FiberPassScope& scope, const RenderFiberInput& surface)
         && IsViewOccluded(visibility, bounds.center, bounds.radius > 0
             ? bounds.radius + std::max(visibility.culling.cullingBoundsPadding, 0.0f) : 0)) {
         if (countStats) {
-            ++out.statsOcclusionCulled;
+            ++out.stats.occlusionCulled;
         }
         return true;
     }
@@ -529,7 +529,7 @@ void DrawFiberSurface(const FiberPassScope& scope, const RenderFiberInput& surfa
     }
     // 統計用に、色パスのときだけ描画対象数を数える。他のモードで数えると同じ物を何度も数えてしまう。
     if (mode == FiberPassMode::COLOR) {
-        ++out.statsTotalObjects;
+        ++out.stats.totalObjects;
     }
     FiberFrameCB frame;
     if (IsFiberCulled(scope, surface) || !BuildFiberFrame(scope, surface, draw.drawBlades, frame)

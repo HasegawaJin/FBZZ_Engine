@@ -374,7 +374,7 @@ void UploadChangedRows(ResourceManager& resources,RenderPassOutputs& out,Instanc
             cache.ReleaseResidentGpu(resources,source);
             break;
         }
-        out.statsInstanceUploadBytes+=bytes;
+        out.stats.instanceUploadBytes+=bytes;
         i=end;
     }
 }

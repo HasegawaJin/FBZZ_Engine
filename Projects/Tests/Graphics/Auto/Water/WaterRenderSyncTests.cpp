@@ -321,7 +321,7 @@ protected:
         renderer::WaterRenderPass pass;
         auto passResources = context.Res();
         pass.Execute(passResources, context, outputs);
-        EXPECT_GT(outputs.statsDrawCalls, 0);
+        EXPECT_GT(outputs.stats.drawCalls, 0);
         device.SetRenderTarget({}, resources);
         device.EndFrame();
         std::vector<float> pixels;

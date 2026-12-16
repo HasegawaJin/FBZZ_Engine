@@ -84,7 +84,7 @@ void GatherForwardOpaque(const ViewVisibility& visibility, RenderPassOutputs& ou
             if (!skinned && !HasColorGeometry(input.items[object.firstItem])) {
                 continue;
             }
-            ++out.statsTotalObjects;
+            ++out.stats.totalObjects;
             std::chrono::steady_clock::time_point visibilityBegin;
             if constexpr (DETAILED) {
                 visibilityBegin = std::chrono::steady_clock::now();

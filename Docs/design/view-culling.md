@@ -18,7 +18,7 @@
 - 境界 (`ComputeWorldBounds`) は判定のたびに作り直している。`GetWorldMatrix` と sqrt 3 回。スキンは親をたどって `GetComponent<AnimatorComponent>` を引く
 - 判定の回数: Deferred で約 2 回 (GBuffer か半透明 + Velocity)、Forward + 前段 GBuffer (AO / SSR / 接触影が有効なとき) で 3 回
 - 境界の余白はどのパスも `ctx.cullingBoundsPadding` で同じ。Fiber だけ毛の長さぶん別の余白を足す
-- 統計 (`statsFrustumCulled` ほか) は Forward + 前段 GBuffer で**二重に数えている** (Velocity は退避・復元しているが前段 GBuffer はしていない)。Analysis パネルと AI バスの «描いた数» がずれる
+- 統計 (`stats.frustumCulled` ほか) は Forward + 前段 GBuffer で**二重に数えている** (Velocity は退避・復元しているが前段 GBuffer はしていない)。Analysis パネルと AI バスの «描いた数» がずれる
 
 ## 2. 先に測る (段 4-0)
 

@@ -163,8 +163,8 @@ std::shared_ptr<BoneBakeSkinPairAsset> GetBoneBakeSkinAsset(const RenderViewInpu
         return {};
     }
     owner.residentBytes += entry->gpu->residentBytes;
-    out.statsSkinningPaletteUploadBytes += entry->gpu->residentBytes;
-    out.statsSkinningPaletteUploads += 3;
+    out.stats.skinningPaletteUploadBytes += entry->gpu->residentBytes;
+    out.stats.skinningPaletteUploads += 3;
     owner.assets.emplace(key, entry);
     return entry;
 }
@@ -435,9 +435,9 @@ private:
                 MarkGroupFallback(*job.group, BoneBakeFallback::GPU_DISPATCH);
                 continue;
             }
-            m_out.statsSkinningPaletteUploadBytes += replay.rowUploadBytes;
-            ++m_out.statsSkinningPaletteUploads;
-            m_out.statsSkinningDispatchCount += replay.dispatchCount;
+            m_out.stats.skinningPaletteUploadBytes += replay.rowUploadBytes;
+            ++m_out.stats.skinningPaletteUploads;
+            m_out.stats.skinningDispatchCount += replay.dispatchCount;
             PublishJobResult(job);
         }
     }

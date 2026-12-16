@@ -100,7 +100,7 @@ std::vector<MeshEntry> CollectGBufferQueue(const GBufferPassState& s, bool skinn
                 != renderer::GeometryRoute::GBuffer) {
                 continue;
             }
-            ++out.statsTotalObjects;
+            ++out.stats.totalObjects;
         }
         // GPU インスタンシングか、遮蔽の GPU 判定が視錐台も見るときは、CPU は視錐台で落とさない。
         const bool gpuFrustum = CanCullFrustumOnGpu(visibility, object, skinned, s.arguments.IsValid()) || CullsFrustumOnGpu(visibility, object);

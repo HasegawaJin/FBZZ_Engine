@@ -1492,7 +1492,7 @@ TEST_F(MeshletGeometryShaderTest, PunctualStaticCachePreservesDepthWithMovingCas
             cache.reuseMask = result.readyMask;
         }
         if (triangles) {
-            *triangles = ctxOutputs.statsShadowTriangleCount;
+            *triangles = ctxOutputs.stats.shadowTriangleCount;
         }
         MeshletImage image;
         image.depth = ReadTexture(resources.RenderTargets().GetDepthTexture(m_shadow), true);

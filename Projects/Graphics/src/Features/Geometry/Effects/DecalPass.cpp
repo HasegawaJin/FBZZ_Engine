@@ -159,11 +159,11 @@ void ExecuteDecalPass(const GeometryDrawParts& parts, RenderPassOutputs& out) {
         if (!ContainsLayer(parts.visibility.core.CullingMask(), input.layer)) {
             continue;
         }
-        ++out.statsTotalObjects;
+        ++out.stats.totalObjects;
         // デカールの箱 (1 の立方体をデカールの行列で変換したもの) が、他の物体に完全に隠れているなら描かない。
         if (IsViewAabbOccluded(parts.visibility, math::Matrix4::Inverse(input.projection.invDecalWorld),
                 {-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f})) {
-            ++out.statsOcclusionCulled;
+            ++out.stats.occlusionCulled;
             continue;
         }
         // 受けるレイヤーを絞っているデカールがあれば、その印を付け、全デカールが受けるレイヤーを求める。

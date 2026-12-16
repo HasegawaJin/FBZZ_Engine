@@ -160,7 +160,7 @@ void AppendForwardObject(const ViewVisibility& visibility, RenderPassOutputs& ou
         return;
     }
     if (route == renderer::GeometryRoute::ForwardOpaque && object.skinned) {
-        ++out.statsTotalObjects;
+        ++out.stats.totalObjects;
     }
     const auto first = input.items.begin() + object.firstItem;
     const auto last = first + object.itemCount;
@@ -170,7 +170,7 @@ void AppendForwardObject(const ViewVisibility& visibility, RenderPassOutputs& ou
         return;
     }
     if (isDeferred && !object.skinned) {
-        ++out.statsTotalObjects;
+        ++out.stats.totalObjects;
     }
     if (!IsForwardObjectVisible(visibility, out, route, object)) {
         return;

@@ -475,7 +475,7 @@ bool BindMeshOcclusionArguments(const ViewVisibility& visibility, RenderPassOutp
     auto& counted = core.Res().Blackboard(bbkey::OCCLUSION_COUNTED);
     if (item.Geometry().objectIndex < counted.size() && !counted[item.Geometry().objectIndex]) {
         counted[item.Geometry().objectIndex] = true;
-        ++out.statsGpuVisibilityUnknownObjects;
+        ++out.stats.gpuVisibilityUnknownObjects;
     }
     return true;
 }

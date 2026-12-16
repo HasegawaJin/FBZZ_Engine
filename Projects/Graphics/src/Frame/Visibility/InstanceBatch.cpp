@@ -488,8 +488,8 @@ void InstanceBatcher::Flush()
     m_view.core.Commands().Submit(call, m_view.core.Resources());
     AccumulateDrawStats(m_out, m_shadow, call);
     if (!call.indirectArguments.IsValid()) {
-        ++m_out.statsInstancedBatches;
-        m_out.statsInstancedDrawsSaved += static_cast<int>(pending.size()) - 1;
+        ++m_out.stats.instancedBatches;
+        m_out.stats.instancedDrawsSaved += static_cast<int>(pending.size()) - 1;
     }
 }
 

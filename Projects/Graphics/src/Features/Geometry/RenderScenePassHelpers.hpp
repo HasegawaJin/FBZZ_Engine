@@ -129,26 +129,26 @@ inline bool IsRenderObjectVisible(const ViewVisibility& visibility, RenderPassOu
     if (gpuFrustum && view.frustum) {
         gpuEstimateOutside = !view.frustum->IntersectsSphere(bounds.center, bounds.radius);
         view.frustum = nullptr;
-        ++out.statsGpuVisibilityEstimatedObjects;
+        ++out.stats.gpuVisibilityEstimatedObjects;
     }
     switch (renderer::EvaluateVisibility(view,
         { bounds.center, bounds.radius, DrawDistance(visibility.culling, object) })) {
     case renderer::VisibilityResult::DISTANCE_CULLED:
-        ++out.statsDistanceCulled;
+        ++out.stats.distanceCulled;
         return false;
     case renderer::VisibilityResult::SMALL_OBJECT_CULLED:
-        ++out.statsSmallObjectCulled;
+        ++out.stats.smallObjectCulled;
         return false;
     case renderer::VisibilityResult::FRUSTUM_CULLED:
-        ++out.statsFrustumCulled;
+        ++out.stats.frustumCulled;
         return false;
     case renderer::VisibilityResult::VISIBLE:
         if (gpuEstimateOutside) {
-            ++out.statsFrustumCulled;
+            ++out.stats.frustumCulled;
         }
         if (IsViewOccluded(visibility, bounds.center, bounds.radius)) {
             if (!gpuEstimateOutside) {
-                ++out.statsOcclusionCulled;
+                ++out.stats.occlusionCulled;
             }
             return false;
         }

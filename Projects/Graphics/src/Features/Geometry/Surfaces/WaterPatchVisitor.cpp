@@ -185,7 +185,7 @@ bool WaterPatchVisitor::IsOccluded(const math::Vector3& low, const math::Vector3
         return false;
     }
     if (m_options.countStatistics && includedInStatistics) {
-        ++m_out.statsOcclusionCulled;
+        ++m_out.stats.occlusionCulled;
     }
     return true;
 }
@@ -221,12 +221,12 @@ void WaterPatchVisitor::SelectClusters(std::vector<const WaterSurfaceCluster*>& 
     for (size_t end = clusters.size(); end > 0;) {
         const auto& cluster = clusters[end - 1];
         if (countStatistics) {
-            ++out.statsTotalObjects;
+            ++out.stats.totalObjects;
         }
         if (frustumEnabled && !IsAabbVisible(*frustum, cb.worldMatrix,
                 cluster.boundsMin, cluster.boundsMax, input.margin)) {
             if (countStatistics) {
-                ++out.statsFrustumCulled;
+                ++out.stats.frustumCulled;
             }
         } else if (!IsOccluded(cluster.boundsMin, cluster.boundsMax, waveRadius)) {
             const bool leaf = cluster.firstDescendant == end - 1;
@@ -417,11 +417,11 @@ void WaterPatchVisitor::SubmitAdaptivePatches(const WaterPatchSink& submit, cons
             continue;
         }
         if (countStatistics && selected) {
-            ++out.statsTotalObjects;
+            ++out.stats.totalObjects;
         }
         if (frustumRejected) {
             if (countStatistics && selected) {
-                ++out.statsFrustumCulled;
+                ++out.stats.frustumCulled;
             }
             if (!gpuCulling) {
                 continue;
@@ -500,13 +500,13 @@ void WaterPatchVisitor::VisitChunks(const WaterPatchSink& submit)
     cb.patchCellSize = {};
     for (const auto& patch : input.patches) {
         if (countStatistics) {
-            ++out.statsTotalObjects;
+            ++out.stats.totalObjects;
         }
         auto low = patch.aabbMin, high = patch.aabbMax;
         FocusChunkBounds(input, focus, low, high);
         if (frustumEnabled && !IsAabbVisible(*frustum, cb.worldMatrix, low, high, input.margin)) {
             if (countStatistics) {
-                ++out.statsFrustumCulled;
+                ++out.stats.frustumCulled;
             }
             continue;
         }

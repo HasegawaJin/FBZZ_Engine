@@ -569,7 +569,7 @@ TEST_F(GpuGeometrySelectionTest, DepthPrepassFeedsRegularMeshIndirectDrawsThroug
     ASSERT_TRUE(pipeline.Execute(ctx, ctxOutputs));
     const auto arguments = pipeline.Blackboard().Value(r::bbkey::OCCLUSION_ARGUMENTS_BUFFER);
     ASSERT_TRUE(arguments.IsValid());
-    EXPECT_EQ(ctxOutputs.statsGpuVisibilityUnknownObjects, 4);
+    EXPECT_EQ(ctxOutputs.stats.gpuVisibilityUnknownObjects, 4);
 
     // 各引数を深度の初期描画がない別々のビューポートで描き、描画数0を観測できるようにする。
     device.SetRenderTarget(m_target, resources);

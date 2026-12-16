@@ -41,7 +41,7 @@ void RestoreCachedShadowDepth(const ViewCore& core, RenderPassOutputs& out, Reso
     restore.shader = core.Owner<CommonRenderResources>().depthCopyShader;
     restore.pipelineState = core.Owner<CommonRenderResources>().defaultPSO;
     restore.textures[srv::DEPTH] = depth;
-    // 描画命令を提出する。影の描画命令数の統計 (statsShadowDrawCalls) も増やす版の関数。
+    // 描画命令を提出する。影の描画命令数の統計 (stats.shadowDrawCalls) も増やす版の関数。
     SubmitCountedShadow(core, out, restore);
 }
 

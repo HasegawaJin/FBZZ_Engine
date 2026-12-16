@@ -350,8 +350,8 @@ struct WaterInputDrawer {
         if (!gpu.indirect.indirectArguments.IsValid()) {
             SubmitCounted(parts.visibility.core, out, call);
             if (instanceCount > 1u) {
-                ++out.statsInstancedBatches;
-                out.statsInstancedDrawsSaved += static_cast<int>(instanceCount) - 1;
+                ++out.stats.instancedBatches;
+                out.stats.instancedDrawsSaved += static_cast<int>(instanceCount) - 1;
             }
             return;
         }
@@ -362,9 +362,9 @@ struct WaterInputDrawer {
         call.indirectInstanceOffset = true;
         // 共有の定数・コンピュート・描画の順序を、ほかの透明な水面のグループとの間でも保つ。
         gpu_cull_detail::SubmitCullDraw(parts.visibility.core.Commands(), parts.visibility.core.Resources(), gpu.compute, call, fallback);
-        ++out.statsDrawCalls;
-        out.statsVertexCount += DrawCallVertexCount(call);
-        out.statsTriangleCount += static_cast<int>(static_cast<uint64_t>(indices.count / 3u) * gpu.visibleInstancesForStatistics);
+        ++out.stats.drawCalls;
+        out.stats.vertexCount += DrawCallVertexCount(call);
+        out.stats.triangleCount += static_cast<int>(static_cast<uint64_t>(indices.count / 3u) * gpu.visibleInstancesForStatistics);
     }
 };
 

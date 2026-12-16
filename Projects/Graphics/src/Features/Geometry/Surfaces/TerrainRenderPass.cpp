@@ -152,19 +152,19 @@ void DrawTerrainChunks(const GeometryDrawParts& parts, RenderPassOutputs& out, c
         const size_t currentPatch = patchIndex++;
         // 地形チャンクはそれぞれ独立にカリングされる描画候補なので、
         // メッシュと同じ粒度で統計に数える。
-        ++out.statsTotalObjects;
+        ++out.stats.totalObjects;
         // カメラの Frustum Culling を切っている間はチャンクも落とさない。
         // メッシュだけ全部出て地形だけ消えると、切り分けの道具として成立しない。
         if (visibility.culling.frustumCullingEnabled &&
             !IsTerrainChunkVisible(pass.frustum, world, chunk.aabbMin, chunk.aabbMax)) {
-            ++out.statsFrustumCulled;
+            ++out.stats.frustumCulled;
             if (!pass.gpu) {
                 continue;
             }
         }
 
         if (IsViewAabbOccluded(visibility, world, chunk.aabbMin, chunk.aabbMax)) {
-            ++out.statsOcclusionCulled;
+            ++out.stats.occlusionCulled;
             continue;
         }
 

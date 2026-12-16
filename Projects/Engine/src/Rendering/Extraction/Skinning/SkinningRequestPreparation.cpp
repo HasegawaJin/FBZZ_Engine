@@ -208,9 +208,9 @@ void ExecuteSkinningComputePass(RenderViewInputs& ctx, renderer::RenderPassOutpu
     skinning_preparation_detail::SkinningPreparationInputs inputs{ctx.scene, device, ctx.resources,
         ctx.resources.Lifetime().AcquireOwnedSystem<renderer::SkinningComputeResources>(),
         ctx.skinningRequests, ctx.skinningMatrices, out.skinningExecuted, out.skinningBatchReceipt,
-        out.statsSkinningDemandMode, out.statsSkinningDemandRequired, out.statsSkinningDemandCandidates,
-        out.statsSkinningDemandPrepared, out.statsSkinningDemandSkipped, out.statsSkinningPaletteUploads,
-        out.statsSkinningPaletteUploadBytes, ctx.frameCount, ctx, out};
+        out.stats.skinningDemandMode, out.stats.skinningDemandRequired, out.stats.skinningDemandCandidates,
+        out.stats.skinningDemandPrepared, out.stats.skinningDemandSkipped, out.stats.skinningPaletteUploads,
+        out.stats.skinningPaletteUploadBytes, ctx.frameCount, ctx, out};
     auto& resources = inputs.resources;
     const auto& skinning = inputs.skinning;
     renderer::buffer_state_detail::BufferStateReadScope bufferReads(resources, inputs.renderer);

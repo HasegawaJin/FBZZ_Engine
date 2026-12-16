@@ -420,23 +420,23 @@ protected:
                 device.SetRenderTarget(shadow, resources);
                 device.Clear({0, 0, 0, 0});
                 r::SubmitFiberShadowCasters(r::GeometryDrawParts{r::PartReader{context}}, outputs, lightFrame, lightFrustum);
-                EXPECT_GT(outputs.statsShadowDrawCalls, 0);
+                EXPECT_GT(outputs.stats.shadowDrawCalls, 0);
             }
             device.SetRenderTarget(color, resources);
             device.Clear({0, 0, 0, 0});
             r::ExecuteFiberPass(r::GeometryDrawParts{r::PartReader{context}}, outputs);
-            EXPECT_GT(outputs.statsDrawCalls, 0);
+            EXPECT_GT(outputs.stats.drawCalls, 0);
             if (otherPasses) {
-                const int colorDraws = outputs.statsDrawCalls;
+                const int colorDraws = outputs.stats.drawCalls;
                 device.SetRenderTarget(selection, resources);
                 device.Clear({0, 0, 0, 0});
                 r::ExecuteFiberSelectionMask(r::GeometryDrawParts{r::PartReader{context}}, outputs);
-                EXPECT_GT(outputs.statsDrawCalls, colorDraws);
-                const int selectionDraws = outputs.statsDrawCalls;
+                EXPECT_GT(outputs.stats.drawCalls, colorDraws);
+                const int selectionDraws = outputs.stats.drawCalls;
                 device.SetRenderTarget(velocity, resources);
                 device.Clear({0, 0, 0, 0});
                 r::ExecuteFiberVelocityPass(r::GeometryDrawParts{r::PartReader{context}}, outputs);
-                EXPECT_GT(outputs.statsDrawCalls, selectionDraws);
+                EXPECT_GT(outputs.stats.drawCalls, selectionDraws);
             }
             device.SetRenderTarget({}, resources);
             device.EndFrame();
@@ -742,7 +742,7 @@ protected:
             device.SetRenderTarget(shadow, resources);
             device.Clear({0, 0, 0, 0});
             r::SubmitFiberShadowCasters(r::GeometryDrawParts{r::PartReader{context}}, outputs, lightFrame, math::Frustum::FromViewProjection(lightFrame.viewProjection));
-            EXPECT_GT(outputs.statsShadowDrawCalls, 0);
+            EXPECT_GT(outputs.stats.shadowDrawCalls, 0);
             device.SetRenderTarget(gbuffer, resources);
             device.Clear({0, 0, 0, 0});
             r::ExecuteFiberGBufferPass(r::GeometryDrawParts{r::PartReader{context}}, outputs);
@@ -754,14 +754,14 @@ protected:
                 device.SetRenderTarget(color, resources);
                 device.Clear({0, 0, 0, 0});
             }
-            const int beforeColor = outputs.statsDrawCalls;
+            const int beforeColor = outputs.stats.drawCalls;
             const auto savedAppearance = input.appearance;
             if (builtinFinal) {
                 input.appearance.reset();
             }
             r::ExecuteFiberPass(r::GeometryDrawParts{r::PartReader{context}}, outputs);
             input.appearance = savedAppearance;
-            EXPECT_EQ(outputs.statsDrawCalls - beforeColor, hybrid && !finOnly ? 2 : 1);
+            EXPECT_EQ(outputs.stats.drawCalls - beforeColor, hybrid && !finOnly ? 2 : 1);
             device.SetRenderTarget(selection, resources);
             device.Clear({0, 0, 0, 0});
             r::ExecuteFiberSelectionMask(r::GeometryDrawParts{r::PartReader{context}}, outputs);

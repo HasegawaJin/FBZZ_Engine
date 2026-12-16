@@ -92,21 +92,21 @@ std::optional<InstanceCpuSelector::LodCounts> InstanceSetSubmitter::CountGpuSele
     RenderPassOutputs& out = m_out;
     if (!m_parts.visibility.culling.cullingStatsRequested) {
         const auto& candidates=selection.vegetation;
-        out.statsGpuVisibilityUnknownObjects+=static_cast<int>(candidates.partitioned ? candidates.active : source.activeCount);
-        out.statsFrustumCulled+=static_cast<int>(candidates.frustum);
-        out.statsDistanceCulled+=static_cast<int>(candidates.distance);
-        out.statsOcclusionCulled += static_cast<int>(candidates.occluded);
+        out.stats.gpuVisibilityUnknownObjects+=static_cast<int>(candidates.partitioned ? candidates.active : source.activeCount);
+        out.stats.frustumCulled+=static_cast<int>(candidates.frustum);
+        out.stats.distanceCulled+=static_cast<int>(candidates.distance);
+        out.stats.occlusionCulled += static_cast<int>(candidates.occluded);
         return std::nullopt;
     }
     // Stats を要求しているフレームは、描画の CPU 選別と同じ関数で数え直す。視錐台・距離・極小物・CPU 深度の遮蔽で外れた数が棄却数へ入る (区画や境界階層でまとめて外せる分はまとめて数える)。
     // 通常のメッシュの GPU 視錐台判定 (view-culling.md §10) と同じく、棄却数の欄には CPU の見積もりが入る。
     const InstanceCpuSelectorTarget target{input,source,view,m_frustum,occlusion,true,selection.occlusionOnGpuHiZ};
     const auto counts=InstanceCpuSelector(out,target).Count();
-    out.statsGpuVisibilityEstimatedObjects+=static_cast<int>(source.activeCount);
+    out.stats.gpuVisibilityEstimatedObjects+=static_cast<int>(source.activeCount);
     // Hi-Z の遮蔽は GPU の深度で決まり、CPU では見積もれない。視錐台などを通った数は、隠れているかが未確定のまま残す。
     if (selection.occlusionOnGpuHiZ) {
         for (const uint32_t count : counts) {
-            out.statsGpuVisibilityUnknownObjects+=static_cast<int>(count);
+            out.stats.gpuVisibilityUnknownObjects+=static_cast<int>(count);
         }
     }
     return counts;

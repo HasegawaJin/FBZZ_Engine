@@ -1253,8 +1253,8 @@ TEST_F(OwnedSkinningOperationTest, DefaultOwnedBatchCompletesDistinctGroupsAndLe
     EXPECT_EQ(m_probe.begin, 1u);
     EXPECT_EQ(m_probe.end, 1u);
     EXPECT_EQ(m_probe.attempts, 4u);
-    EXPECT_EQ(outputs.statsSkinningDispatchCount, 4u);
-    EXPECT_EQ(outputs.statsSkinningVertexCount, 12u);
+    EXPECT_EQ(outputs.stats.skinningDispatchCount, 4u);
+    EXPECT_EQ(outputs.stats.skinningVertexCount, 12u);
     ASSERT_TRUE(outputs.skinningBatchReceipt.ownedPath);
     ASSERT_EQ(outputs.skinningBatchReceipt.writes.size(), 4u);
     for (size_t index = 0; index < context.skinningRequests.size(); ++index) {
@@ -1286,8 +1286,8 @@ TEST_F(OwnedSkinningOperationTest, ExplicitControlPreservesMultipleGroupFailureF
     EXPECT_EQ(m_probe.begin, 1u);
     EXPECT_EQ(m_probe.end, 1u);
     EXPECT_FALSE(outputs.skinningBatchReceipt.ownedPath);
-    EXPECT_EQ(outputs.statsSkinningDispatchCount, 3u);
-    EXPECT_EQ(outputs.statsSkinningVertexCount, 9u);
+    EXPECT_EQ(outputs.stats.skinningDispatchCount, 3u);
+    EXPECT_EQ(outputs.stats.skinningVertexCount, 9u);
     for (const auto& request : context.skinningRequests) {
         ASSERT_NE(m_resources->Get(request.outputVertices), nullptr);
         EXPECT_EQ(m_resources->Get(request.outputVertices)->GetContentVersion(), 6u);
@@ -1311,8 +1311,8 @@ TEST_F(OwnedSkinningOperationTest, OwnedMultipleGroupFailureFallbacksRemainInsid
     EXPECT_EQ(m_probe.attempts, 6u);
     EXPECT_EQ(m_probe.begin, 1u);
     EXPECT_EQ(m_probe.end, 1u);
-    EXPECT_EQ(outputs.statsSkinningDispatchCount, 3u);
-    EXPECT_EQ(outputs.statsSkinningVertexCount, 9u);
+    EXPECT_EQ(outputs.stats.skinningDispatchCount, 3u);
+    EXPECT_EQ(outputs.stats.skinningVertexCount, 9u);
     ASSERT_EQ(outputs.skinningBatchReceipt.writes.size(), 3u);
     for (const auto& write : outputs.skinningBatchReceipt.writes) {
         EXPECT_TRUE(write.recorded);
@@ -1337,8 +1337,8 @@ TEST_F(OwnedSkinningOperationTest, OwnedBoundaryResetDoesNotPublishAnOldResource
     EXPECT_EQ(m_probe.attempts, 0u);
     EXPECT_EQ(m_probe.begin, 0u);
     EXPECT_EQ(m_probe.end, 0u);
-    EXPECT_EQ(outputs.statsSkinningDispatchCount, 0u);
-    EXPECT_EQ(outputs.statsSkinningVertexCount, 0u);
+    EXPECT_EQ(outputs.stats.skinningDispatchCount, 0u);
+    EXPECT_EQ(outputs.stats.skinningVertexCount, 0u);
     EXPECT_TRUE(outputs.skinningBatchReceipt.ownedPath);
     EXPECT_TRUE(outputs.skinningBatchReceipt.resourceEpoch == epoch);
     EXPECT_TRUE(outputs.skinningBatchReceipt.writes.empty());
@@ -1363,8 +1363,8 @@ TEST_F(OwnedSkinningOperationTest, ExplicitModesAndGpuDemandKeepTheirOriginalExe
         context.skinningMatrices = {math::Matrix4::Identity()};
         renderer::ExecuteSkinningRequests(renderer::ViewCore{context}, outputs);
         EXPECT_EQ(outputs.skinningBatchReceipt.ownedPath, mode.expectedOwned);
-        EXPECT_EQ(outputs.statsSkinningDispatchCount, 1u);
-        EXPECT_EQ(outputs.statsSkinningVertexCount, 3u);
+        EXPECT_EQ(outputs.stats.skinningDispatchCount, 1u);
+        EXPECT_EQ(outputs.stats.skinningVertexCount, 3u);
         ASSERT_NE(m_resources->Get(context.skinningRequests[0].outputVertices), nullptr);
         EXPECT_EQ(m_resources->Get(context.skinningRequests[0].outputVertices)->GetContentVersion(), 6u);
     }
@@ -1396,8 +1396,8 @@ TEST_F(OwnedSkinningOperationTest, OwnsRequestsAndMatricesWhileQueuedSourceBytes
     EXPECT_FLOAT_EQ(m_probe.sourceValue, 9);
     EXPECT_FLOAT_EQ(m_probe.paletteValue, 3);
     EXPECT_EQ(m_probe.constants, (std::array<uint32_t, 4>{3, 0, 0, 0}));
-    EXPECT_EQ(outputs.statsSkinningDispatchCount, 1u);
-    EXPECT_EQ(outputs.statsSkinningVertexCount, 3u);
+    EXPECT_EQ(outputs.stats.skinningDispatchCount, 1u);
+    EXPECT_EQ(outputs.stats.skinningVertexCount, 3u);
     if (OwnedRequested()) {
         ASSERT_EQ(outputs.skinningBatchReceipt.writes.size(), 1u);
         EXPECT_EQ(outputs.skinningBatchReceipt.writes[0].output, request.outputVertices);
@@ -1420,8 +1420,8 @@ TEST_F(OwnedSkinningOperationTest, RejectedDispatchClosesBatchWithoutPublishingA
     EXPECT_EQ(m_probe.attempts, 1u);
     EXPECT_EQ(m_probe.begin, 1u);
     EXPECT_EQ(m_probe.end, 1u);
-    EXPECT_EQ(outputs.statsSkinningDispatchCount, 0u);
-    EXPECT_EQ(outputs.statsSkinningVertexCount, 0u);
+    EXPECT_EQ(outputs.stats.skinningDispatchCount, 0u);
+    EXPECT_EQ(outputs.stats.skinningVertexCount, 0u);
     if (OwnedRequested()) {
         ASSERT_EQ(outputs.skinningBatchReceipt.writes.size(), 1u);
         EXPECT_EQ(outputs.skinningBatchReceipt.writes[0].previousVersion, 5u);
@@ -1446,8 +1446,8 @@ TEST_F(OwnedSkinningOperationTest, RejectedMeshGroupUsesWorkerFallbackAndConfirm
     EXPECT_EQ(m_probe.attempts, 3u);
     EXPECT_EQ(m_probe.begin, 1u);
     EXPECT_EQ(m_probe.end, 1u);
-    EXPECT_EQ(outputs.statsSkinningDispatchCount, 2u);
-    EXPECT_EQ(outputs.statsSkinningVertexCount, 6u);
+    EXPECT_EQ(outputs.stats.skinningDispatchCount, 2u);
+    EXPECT_EQ(outputs.stats.skinningVertexCount, 6u);
     if (OwnedRequested()) {
         ASSERT_EQ(outputs.skinningBatchReceipt.writes.size(), 2u);
         for (const auto& write : outputs.skinningBatchReceipt.writes) {

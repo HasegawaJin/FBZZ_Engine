@@ -54,14 +54,14 @@ void MeshTrailRenderPass::Run(PassResources&, const Inputs& in, RenderPassOutput
         if (input.layer >= 32 || (core.CullingMask() & (1u << input.layer)) == 0) {
             continue;
         }
-        ++out.statsTotalObjects;
+        ++out.stats.totalObjects;
 
         // 正の境界球がある残像だけにワールド空間のカリング余白を足す。
         const float paddedBoundsRadius = input.boundsRadius > 0.0f
             ? input.boundsRadius + std::max(in.culling.cullingBoundsPadding, 0.0f)
             : 0.0f;
         if (IsViewOccluded(visibility, input.boundsCenter, paddedBoundsRadius)) {
-            ++out.statsOcclusionCulled;
+            ++out.stats.occlusionCulled;
             continue;
         }
 

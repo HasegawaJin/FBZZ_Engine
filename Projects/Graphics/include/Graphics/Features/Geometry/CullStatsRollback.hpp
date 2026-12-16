@@ -9,22 +9,22 @@ class CullStatsRollback {
 public:
     explicit CullStatsRollback(RenderPassOutputs& out)
         : m_out(out)
-        , m_totalObjects(out.statsTotalObjects)
-        , m_frustumCulled(out.statsFrustumCulled)
-        , m_occlusionCulled(out.statsOcclusionCulled)
-        , m_distanceCulled(out.statsDistanceCulled)
-        , m_smallObjectCulled(out.statsSmallObjectCulled)
-        , m_gpuVisibilityUnknownObjects(out.statsGpuVisibilityUnknownObjects)
-        , m_gpuVisibilityEstimatedObjects(out.statsGpuVisibilityEstimatedObjects) {}
+        , m_totalObjects(out.stats.totalObjects)
+        , m_frustumCulled(out.stats.frustumCulled)
+        , m_occlusionCulled(out.stats.occlusionCulled)
+        , m_distanceCulled(out.stats.distanceCulled)
+        , m_smallObjectCulled(out.stats.smallObjectCulled)
+        , m_gpuVisibilityUnknownObjects(out.stats.gpuVisibilityUnknownObjects)
+        , m_gpuVisibilityEstimatedObjects(out.stats.gpuVisibilityEstimatedObjects) {}
     ~CullStatsRollback()
     {
-        m_out.statsTotalObjects      = m_totalObjects;
-        m_out.statsFrustumCulled     = m_frustumCulled;
-        m_out.statsOcclusionCulled   = m_occlusionCulled;
-        m_out.statsDistanceCulled    = m_distanceCulled;
-        m_out.statsSmallObjectCulled = m_smallObjectCulled;
-        m_out.statsGpuVisibilityUnknownObjects = m_gpuVisibilityUnknownObjects;
-        m_out.statsGpuVisibilityEstimatedObjects = m_gpuVisibilityEstimatedObjects;
+        m_out.stats.totalObjects      = m_totalObjects;
+        m_out.stats.frustumCulled     = m_frustumCulled;
+        m_out.stats.occlusionCulled   = m_occlusionCulled;
+        m_out.stats.distanceCulled    = m_distanceCulled;
+        m_out.stats.smallObjectCulled = m_smallObjectCulled;
+        m_out.stats.gpuVisibilityUnknownObjects = m_gpuVisibilityUnknownObjects;
+        m_out.stats.gpuVisibilityEstimatedObjects = m_gpuVisibilityEstimatedObjects;
     }
     CullStatsRollback(const CullStatsRollback&) = delete;
     CullStatsRollback& operator=(const CullStatsRollback&) = delete;

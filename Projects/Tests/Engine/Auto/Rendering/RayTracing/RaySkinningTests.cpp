@@ -334,9 +334,9 @@ protected:
         context.extensionDemands = renderer::RayTracingExtensionDemands(context.experimentalFeaturesEnabled, context.settings);
         context.width = context.height = 1;
         scene::ExecuteSkinningComputePass(context, outputs, *m_bundle.renderer);
-        m_lastDispatches = outputs.statsSkinningDispatchCount;
-        m_lastPaletteUploads = outputs.statsSkinningPaletteUploads;
-        m_lastPaletteBytes = outputs.statsSkinningPaletteUploadBytes;
+        m_lastDispatches = outputs.stats.skinningDispatchCount;
+        m_lastPaletteUploads = outputs.stats.skinningPaletteUploads;
+        m_lastPaletteBytes = outputs.stats.skinningPaletteUploadBytes;
         scene::PrepareViewRenderInputs(context, outputs, cache);
         m_snapshot = context.renderInputs;
         return context.skinningRequests.size();
@@ -351,7 +351,7 @@ protected:
             m_lastDemandObservation=scene::skinning_demand_detail::ObserveRendererDemand(context,Object(),Skinned(),m_lastDemandScene);
             scene::ExecuteSkinningComputePass(context, outputs, *m_bundle.renderer);
         }
-        m_lastDispatches=outputs.statsSkinningDispatchCount;
+        m_lastDispatches=outputs.stats.skinningDispatchCount;
         scene::PrepareViewRenderInputs(context, outputs);
         m_snapshot=context.renderInputs;
         return context.skinningRequests.size();
@@ -1265,7 +1265,7 @@ TEST_F(RaySkinningTest, DeformedMaskBatchMatchesIndependentDrawsAndDitherFallsBa
                 batch.Add(call, object);
             }
         }
-        EXPECT_EQ(ctxOutputs.statsDrawCalls, enable && !dither ? 1u : 3u);
+        EXPECT_EQ(ctxOutputs.stats.drawCalls, enable && !dither ? 1u : 3u);
         m_bundle.renderer->SetRenderTarget({}, *m_resources);
         EndFrameWithoutRead();
         std::vector<float> pixels;
@@ -1356,8 +1356,8 @@ TEST_F(RaySkinningTest, DeformedIndexedShadowAndAllGbufferTargetsMatchAfterFrust
                 batch.Add(call, object, {x,0,0.5f,0.4f});
             }
         }
-        EXPECT_EQ(shadow ? ctxOutputs.statsShadowDrawCalls : ctxOutputs.statsDrawCalls, enable ? 1u : 3u);
-        EXPECT_EQ(shadow ? ctxOutputs.statsShadowTriangleCount : ctxOutputs.statsTriangleCount, 3u);
+        EXPECT_EQ(shadow ? ctxOutputs.stats.shadowDrawCalls : ctxOutputs.stats.drawCalls, enable ? 1u : 3u);
+        EXPECT_EQ(shadow ? ctxOutputs.stats.shadowTriangleCount : ctxOutputs.stats.triangleCount, 3u);
         std::vector<renderer::ResourceHandle<renderer::RenderTargetTag>> captures;
         if (shadow) {
             captures.push_back(CopyToCapture(m_resources->RenderTargets().GetDepthTexture(target)));
@@ -2374,9 +2374,9 @@ TEST_F(RaySkinningTest, GpuDemandOffPreservesOriginalDispatchWithoutCapture)
     scene::skinning_demand_detail::GpuOutputDemandScope demand(context, outputs, *m_bundle.renderer);
     scene::ExecuteSkinningComputePass(context, outputs, *m_bundle.renderer);
     ASSERT_EQ(context.skinningRequests.size(), 1u);
-    EXPECT_EQ(outputs.statsSkinningDemandMode, 0u);
-    EXPECT_EQ(outputs.statsSkinningDemandPrepared, 0u);
-    EXPECT_EQ(outputs.statsSkinningDemandSkipped, 0u);
+    EXPECT_EQ(outputs.stats.skinningDemandMode, 0u);
+    EXPECT_EQ(outputs.stats.skinningDemandPrepared, 0u);
+    EXPECT_EQ(outputs.stats.skinningDemandSkipped, 0u);
     EXPECT_EQ(Skinned().preparedSkinning, nullptr);
     scene::PrepareViewRenderInputs(context, outputs);
     const auto original = context.renderInputs;
@@ -2418,8 +2418,8 @@ TEST_F(RaySkinningTest, GpuDemandMaskedOutputRemainsUnsubmittedAndLateConsumerKe
     ASSERT_EQ(ticket->Writes().size(), 1u);
     EXPECT_FALSE(ticket->Writes()[0].recorded);
     EXPECT_FALSE(Skinned().gpuSkinnedThisFrame);
-    EXPECT_EQ(outputs.statsSkinningDemandPrepared, 1u);
-    EXPECT_EQ(outputs.statsSkinningDemandSkipped, 1u);
+    EXPECT_EQ(outputs.stats.skinningDemandPrepared, 1u);
+    EXPECT_EQ(outputs.stats.skinningDemandSkipped, 1u);
     scene::PrepareViewRenderInputs(context, outputs);
     const auto original = context.renderInputs;
     ASSERT_NE(original, nullptr);
@@ -2440,8 +2440,8 @@ TEST_F(RaySkinningTest, GpuDemandMaskedOutputRemainsUnsubmittedAndLateConsumerKe
     EXPECT_EQ(context.renderInputs->items[0].Geometry().deformedVertexBuffer, output);
     EXPECT_EQ(std::memcmp(&context.renderInputs->Objects()[0].world, &original->Objects()[0].world,
         sizeof(math::Matrix4)), 0);
-    EXPECT_EQ(outputs.statsSkinningDemandSubmitted, 1u);
-    EXPECT_EQ(outputs.statsSkinningDemandSkipped, 0u);
+    EXPECT_EQ(outputs.stats.skinningDemandSubmitted, 1u);
+    EXPECT_EQ(outputs.stats.skinningDemandSkipped, 0u);
     EXPECT_TRUE(Skinned().gpuSkinnedThisFrame);
     const auto pixels = ReadOutputAndEndFrame(output);
     ASSERT_EQ(pixels.size(), 4u);
@@ -2498,9 +2498,9 @@ TEST_F(ThreadedRaySkinningTest, GpuDemandUnusedTicketSurvivesViewThenReappearsWi
     scene::ExecuteSkinningComputePass(visible, visibleOutputs, *m_bundle.renderer);
     EXPECT_TRUE(visible.skinningRequests.empty());
     EXPECT_EQ(Skinned().preparedSkinning, ticket);
-    EXPECT_EQ(visibleOutputs.statsSkinningDemandPrepared, 1u);
-    EXPECT_EQ(visibleOutputs.statsSkinningDemandSubmitted, 1u);
-    EXPECT_EQ(visibleOutputs.statsSkinningDemandSkipped, 0u);
+    EXPECT_EQ(visibleOutputs.stats.skinningDemandPrepared, 1u);
+    EXPECT_EQ(visibleOutputs.stats.skinningDemandSubmitted, 1u);
+    EXPECT_EQ(visibleOutputs.stats.skinningDemandSkipped, 0u);
     EXPECT_TRUE(ticket->Writes()[0].recorded);
     const auto pixels = ReadAndEndFrame();
     ASSERT_EQ(pixels.size(), 4u);
@@ -2535,7 +2535,7 @@ TEST_F(RaySkinningTest, GpuDemandFrustumAndDistanceExcludedRowsNeverSubmitAtView
             scene::skinning_demand_detail::GpuOutputDemandScope demand(context, outputs, *m_bundle.renderer);
             scene::ExecuteSkinningComputePass(context, outputs, *m_bundle.renderer);
             EXPECT_TRUE(context.skinningRequests.empty());
-            EXPECT_EQ(outputs.statsSkinningDemandSkipped, 1u);
+            EXPECT_EQ(outputs.stats.skinningDemandSkipped, 1u);
             ticket = Skinned().preparedSkinning;
             ASSERT_NE(ticket, nullptr);
             EXPECT_FALSE(ticket->Writes()[0].recorded);
@@ -2570,7 +2570,7 @@ TEST_F(RaySkinningTest, GpuDemandShadowOnlyCasterAndUnknownNativeKeepFullDispatc
         scene::skinning_demand_detail::GpuOutputDemandScope demand(context, outputs, *m_bundle.renderer);
         scene::ExecuteSkinningComputePass(context, outputs, *m_bundle.renderer);
         EXPECT_EQ(context.skinningRequests.size(), 1u);
-        EXPECT_EQ(outputs.statsSkinningDemandPrepared, 0u);
+        EXPECT_EQ(outputs.stats.skinningDemandPrepared, 0u);
         EXPECT_EQ(Skinned().preparedSkinning, nullptr);
     }
     EndFrameWithoutRead();
@@ -2588,7 +2588,7 @@ TEST_F(RaySkinningTest, GpuDemandShadowOnlyCasterAndUnknownNativeKeepFullDispatc
         scene::skinning_demand_detail::GpuOutputDemandScope demand(context, outputs, *m_bundle.renderer);
         scene::ExecuteSkinningComputePass(context, outputs, *m_bundle.renderer);
         EXPECT_EQ(context.skinningRequests.size(), 1u);
-        EXPECT_EQ(outputs.statsSkinningDemandPrepared, 0u);
+        EXPECT_EQ(outputs.stats.skinningDemandPrepared, 0u);
     }
     const auto pixels = ReadAndEndFrame();
     ASSERT_EQ(pixels.size(), 4u);
@@ -2621,7 +2621,7 @@ TEST_F(RaySkinningTest, GpuDemandPreparationCallbackAndNestedScopeRetainOriginal
         Animator().boneMatrices[0] = math::Matrix4::Translate({0, 0, 2});
         scene::ExecuteSkinningComputePass(context, outputs, *m_bundle.renderer);
         EXPECT_EQ(context.skinningRequests.size(), 1u);
-        EXPECT_EQ(outputs.statsSkinningDemandPrepared, 0u);
+        EXPECT_EQ(outputs.stats.skinningDemandPrepared, 0u);
     }
     const auto pixels = ReadAndEndFrame();
     ASSERT_EQ(pixels.size(), 4u);
@@ -2798,7 +2798,7 @@ TEST_F(ThreadedRaySkinningTest, GpuDemandWaitPumpCancelsPreparationBeforeSceneMu
         scene::ExecuteSkinningComputePass(context, outputs, *m_bundle.renderer);
         EXPECT_TRUE(pump.Invoked());
         EXPECT_EQ(context.skinningRequests.size(), 1u);
-        EXPECT_EQ(outputs.statsSkinningDemandPrepared, 0u);
+        EXPECT_EQ(outputs.stats.skinningDemandPrepared, 0u);
         EXPECT_EQ(Skinned().preparedSkinning, nullptr);
     }
     const auto pixels = ReadAndEndFrame();

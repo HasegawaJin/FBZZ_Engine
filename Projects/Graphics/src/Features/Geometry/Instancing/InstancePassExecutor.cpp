@@ -225,7 +225,7 @@ bool InstancePassExecutor::IsSourceCulled(const RenderInstanceInput& input, Inst
     if (view.culling.w>0 && source.hasBounds && source.finiteBounds && SameOcclusionPublication()
         && IsViewAabbOccluded(m_parts.visibility,math::Matrix4::Identity(),source.boundsMin,source.boundsMax)) {
         if (m_countStatistics) {
-            out.statsOcclusionCulled+=static_cast<int>(source.activeCount);
+            out.stats.occlusionCulled+=static_cast<int>(source.activeCount);
         }
         return true;
     }
@@ -308,7 +308,7 @@ bool InstancePassExecutor::ProcessInput(const RenderInstanceInput& input)
     }
     auto& source=*preparedSource;
     if (m_countStatistics) {
-        out.statsTotalObjects+=static_cast<int>(source.activeCount);
+        out.stats.totalObjects+=static_cast<int>(source.activeCount);
     }
     if (source.activeCount==0) {
         return true;

@@ -103,7 +103,7 @@ void InstanceCpuSelector::AcceptPlacement(uint32_t slot, uint32_t rank)
     // GPU の Hi-Z に遮蔽を任せたセットを数えるときは、ここで判定しない (Hi-Z の結果は CPU で見積もれない)。
     if (m_placementOcclusion && !m_placementOcclusion->TestAndRaster({sphere.x,sphere.y,sphere.z}, radius)) {
         if (m_countStatistics) {
-            ++m_out.statsOcclusionCulled;
+            ++m_out.stats.occlusionCulled;
         }
         return;
     }
@@ -131,7 +131,7 @@ void InstanceCpuSelector::SelectFromVegetationCells()
         }
         if (IsVegetationCellOccluded(cell, m_view.culling.x, m_occlusion)) {
             if (m_countStatistics) {
-                m_out.statsOcclusionCulled += static_cast<int>(cell.count);
+                m_out.stats.occlusionCulled += static_cast<int>(cell.count);
             }
             continue;
         }
@@ -163,7 +163,7 @@ void InstanceCpuSelector::SelectFromSpatialBounds()
         }
         if (m_placementOcclusion && !m_placementOcclusion->TestAabb(node.low - padding,node.high + padding)) {
             if (m_countStatistics) {
-                m_out.statsOcclusionCulled += int(node.count);
+                m_out.stats.occlusionCulled += int(node.count);
             }
             return;
         }

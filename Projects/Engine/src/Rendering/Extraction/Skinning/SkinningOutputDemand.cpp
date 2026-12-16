@@ -475,15 +475,15 @@ bool GpuOutputDemandState::SubmitTicket(const std::shared_ptr<renderer::Prepared
     const bool previouslyRecorded = !writes.empty() && writes.front().recorded;
     const bool submitted = renderer::SubmitPreparedSkinning(ticket);
     if (submitted && !previouslyRecorded) {
-        out.statsSkinningDemandSubmitted += writes.size();
-        out.statsSkinningDemandSkipped -= (std::min)(out.statsSkinningDemandSkipped, static_cast<uint64_t>(writes.size()));
+        out.stats.skinningDemandSubmitted += writes.size();
+        out.stats.skinningDemandSkipped -= (std::min)(out.stats.skinningDemandSkipped, static_cast<uint64_t>(writes.size()));
         uint64_t vertices = 0;
         for (const auto& write : writes) {
             vertices += write.vertexCount;
         }
         skinning_cache_detail::RecordDeferredSkinningDispatches(context.resources, static_cast<uint32_t>(writes.size()), vertices);
-        out.statsSkinningDispatchCount += static_cast<uint32_t>(writes.size());
-        out.statsSkinningVertexCount += vertices;
+        out.stats.skinningDispatchCount += static_cast<uint32_t>(writes.size());
+        out.stats.skinningVertexCount += vertices;
     }
     return submitted;
 }

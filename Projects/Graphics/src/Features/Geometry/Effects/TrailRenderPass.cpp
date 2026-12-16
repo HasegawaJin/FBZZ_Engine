@@ -301,9 +301,9 @@ void TrailRenderPass::Run(PassResources&, const Inputs& in, RenderPassOutputs& o
             low = {std::min(low.x, vertex.position.x), std::min(low.y, vertex.position.y), std::min(low.z, vertex.position.z)};
             high = {std::max(high.x, vertex.position.x), std::max(high.y, vertex.position.y), std::max(high.z, vertex.position.z)};
         }
-        ++out.statsTotalObjects;
+        ++out.stats.totalObjects;
         if (IsViewAabbOccluded(visibility, math::Matrix4::Identity(), low, high)) {
-            ++out.statsOcclusionCulled;
+            ++out.stats.occlusionCulled;
             continue;
         }
 

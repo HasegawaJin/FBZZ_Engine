@@ -170,8 +170,8 @@ protected:
                     }
                     EXPECT_LE(difference, 0.0001f);
                 }
-                EXPECT_EQ(ctxOutputs.statsDrawCalls, mode == 1 ? 1 : 2);
-                EXPECT_EQ(ctxOutputs.statsInstancedBatches, 0);
+                EXPECT_EQ(ctxOutputs.stats.drawCalls, mode == 1 ? 1 : 2);
+                EXPECT_EQ(ctxOutputs.stats.instancedBatches, 0);
             }
         }
     r::ReleaseInstanceBatchCaches(resources);

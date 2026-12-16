@@ -267,15 +267,15 @@ void RecordDeferredSkinningDispatches(renderer::ResourceManager& resources, uint
 void AccumulateSkinningFrameStats(const RenderViewInputs& context, renderer::RenderPassOutputs& out)
 {
     FrameSkinningStats& stats = System(context.resources).m_frameStats;
-    stats.dispatches += out.statsSkinningDispatchCount;
-    stats.vertices += out.statsSkinningVertexCount;
-    stats.uploads += out.statsSkinningPaletteUploads;
-    stats.bytes += out.statsSkinningPaletteUploadBytes;
+    stats.dispatches += out.stats.skinningDispatchCount;
+    stats.vertices += out.stats.skinningVertexCount;
+    stats.uploads += out.stats.skinningPaletteUploads;
+    stats.bytes += out.stats.skinningPaletteUploadBytes;
     // ビューごとに、先行するビューで準備して再利用した分も含め、エンジンの同一フレーム内の実処理を報告する。
-    out.statsSkinningDispatchCount = stats.dispatches;
-    out.statsSkinningVertexCount = stats.vertices;
-    out.statsSkinningPaletteUploads = stats.uploads;
-    out.statsSkinningPaletteUploadBytes = stats.bytes;
+    out.stats.skinningDispatchCount = stats.dispatches;
+    out.stats.skinningVertexCount = stats.vertices;
+    out.stats.skinningPaletteUploads = stats.uploads;
+    out.stats.skinningPaletteUploadBytes = stats.bytes;
 }
 
 }

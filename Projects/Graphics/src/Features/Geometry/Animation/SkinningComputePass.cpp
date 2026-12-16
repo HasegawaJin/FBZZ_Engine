@@ -145,8 +145,8 @@ void DispatchOne(const RenderSkinningInput& input, const SkinningComputePass::In
             ++trace->bonePaletteUploadCalls;
             trace->bonePaletteUploadBytes += input.boneCount * sizeof(math::Matrix4);
         }
-        out.statsSkinningPaletteUploadBytes += input.boneCount * sizeof(math::Matrix4);
-        ++out.statsSkinningPaletteUploads;
+        out.stats.skinningPaletteUploadBytes += input.boneCount * sizeof(math::Matrix4);
+        ++out.stats.skinningPaletteUploads;
     }
     // シェーダーの定数バッファへ頂点数とパレット先頭位置を書く。16 バイト (uint 4 つ) に揃えるのは定数バッファの最小単位に合わせるため。
     const uint32_t constants[4] = {input.vertexCount, input.gpuBonePalette ? input.boneOffset : 0u, 0, 0};
@@ -169,8 +169,8 @@ void DispatchOne(const RenderSkinningInput& input, const SkinningComputePass::In
             ++trace->backendDispatchSuccesses;
             trace->backendDispatchedVertexCount += input.vertexCount;
         }
-        ++out.statsSkinningDispatchCount;
-        out.statsSkinningVertexCount += input.vertexCount;
+        ++out.stats.skinningDispatchCount;
+        out.stats.skinningVertexCount += input.vertexCount;
     }
 }
 }
@@ -241,8 +241,8 @@ ResourceHandle<StructuredBufferTag> UploadControlPalette(const SkinningComputePa
         ++trace->bonePaletteUploadCalls;
         trace->bonePaletteUploadBytes += bytes;
     }
-    out.statsSkinningPaletteUploadBytes += bytes;
-    ++out.statsSkinningPaletteUploads;
+    out.stats.skinningPaletteUploadBytes += bytes;
+    ++out.stats.skinningPaletteUploads;
     return palette;
 }
 
@@ -313,9 +313,9 @@ void DispatchControlGroup(const ControlBatch& batch, const ControlGroup& group, 
         ++trace->backendDispatchSuccesses;
         trace->backendDispatchedVertexCount += static_cast<uint64_t>(count) * group[start]->vertexCount;
     }
-    ++out.statsSkinningDispatchCount;
+    ++out.stats.skinningDispatchCount;
     for (size_t i = start; i < start + count; ++i) {
-        out.statsSkinningVertexCount += group[i]->vertexCount;
+        out.stats.skinningVertexCount += group[i]->vertexCount;
     }
 }
 } // namespace
@@ -399,10 +399,10 @@ static void RunSkinningRequests(const SkinningComputePass::Inputs& in, RenderPas
     // ホストと窓口は、この同期的な作業の間だけ借りる。文脈・要素・行列の span・計測ポインターは取り込まない。
     in.core.ResourceOps().ExecuteResourceOperation([work, &facade, &resources] { RunOwnedSkinningWork(*work, facade, resources); });
     out.skinningBatchReceipt = std::move(work->receipt);
-    out.statsSkinningDispatchCount += work->dispatches;
-    out.statsSkinningVertexCount += work->vertices;
-    out.statsSkinningPaletteUploads += work->paletteUploads;
-    out.statsSkinningPaletteUploadBytes += work->paletteBytes;
+    out.stats.skinningDispatchCount += work->dispatches;
+    out.stats.skinningVertexCount += work->vertices;
+    out.stats.skinningPaletteUploads += work->paletteUploads;
+    out.stats.skinningPaletteUploadBytes += work->paletteBytes;
     if (work->traceEnabled && s_skinningWorkTrace) {
         AddOwnedSkinningCounters(*s_skinningWorkTrace, work->trace);
     }

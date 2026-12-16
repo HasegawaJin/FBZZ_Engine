@@ -92,7 +92,7 @@ bool UpdateParticleVisibility(ParticleEmitter& emitter, const Transform& transfo
         || coverage >= emitter.settings.culling.screenCoverageThreshold;
     emitter.runtime.isCulledThisFrame = emitter.settings.culling.cullingEnabled && (!frustumVisible || !coverageVisible);
     if (emitter.runtime.isCulledThisFrame) {
-        ++out.statsParticleCulled;
+        ++out.stats.particleCulled;
         emitter.runtime.visibleParticleCount = 0;
         return false;
     }
@@ -151,9 +151,9 @@ void ApplyParticleDrawBudget(ParticleEmitter& emitter, bool budgetLimited, int& 
         remainingBudget -= drawCount;
     }
     if (availableCount > static_cast<std::size_t>(drawCount)) {
-        ++out.statsParticleBudgetDropped;
+        ++out.stats.particleBudgetDropped;
     }
-    out.statsParticleVisible += drawCount;
+    out.stats.particleVisible += drawCount;
 }
 
 bool PrepareGpuParticleInput(GameObject& owner, ParticleEmitter& emitter, float deltaTime,
@@ -236,7 +236,7 @@ void CollectParticleInputs(const RenderViewInputs& context, renderer::RenderPass
         GameObject& ownerObject = *emitterObject;
         auto* emitter = ownerObject.GetComponent<ParticleEmitter>();
         const Transform& transform = ownerObject.transform;
-        ++out.statsParticleEmitters;
+        ++out.stats.particleEmitters;
 
         // VFX Editor のプレビュー速度 (一時停止 / スロー / 倍速)。ゲーム実行時は常に 1.0。
         const float emitterDeltaTime = deltaTime * emitter->GetEditorTimeScale(context.frameCount);

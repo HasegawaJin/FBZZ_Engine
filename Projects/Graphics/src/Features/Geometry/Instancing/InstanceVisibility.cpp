@@ -155,13 +155,13 @@ void CountRejected(RenderPassOutputs& out,VisibilityResult result,int count)
     // 除外された配置の数を、除外の理由に応じた統計へ足す。
     switch (result) {
     case VisibilityResult::FRUSTUM_CULLED:
-        out.statsFrustumCulled+=count;
+        out.stats.frustumCulled+=count;
         break;
     case VisibilityResult::DISTANCE_CULLED:
-        out.statsDistanceCulled+=count;
+        out.stats.distanceCulled+=count;
         break;
     case VisibilityResult::SMALL_OBJECT_CULLED:
-        out.statsSmallObjectCulled+=count;
+        out.stats.smallObjectCulled+=count;
         break;
     case VisibilityResult::VISIBLE:
         break;

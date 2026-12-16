@@ -534,9 +534,9 @@ TEST_F(GraphicsQualityShaderTest, GBufferGroupsEqualValuesWithoutMutatingInstanc
         context.passResources = &access;
         pass.Execute(access, context, outputs);
         context.passResources = nullptr;
-        EXPECT_EQ(outputs.statsDrawCalls, frame == 0 || frame == 2 ? 1 : 3);
-        EXPECT_EQ(outputs.statsInstancedDrawsSaved, frame == 0 || frame == 2 ? 2 : 0);
-        EXPECT_EQ(outputs.statsTriangleCount, 6);
+        EXPECT_EQ(outputs.stats.drawCalls, frame == 0 || frame == 2 ? 1 : 3);
+        EXPECT_EQ(outputs.stats.instancedDrawsSaved, frame == 0 || frame == 2 ? 2 : 0);
+        EXPECT_EQ(outputs.stats.triangleCount, 6);
         End();
         std::vector<float> pixels;
         uint32_t width = 0, height = 0;

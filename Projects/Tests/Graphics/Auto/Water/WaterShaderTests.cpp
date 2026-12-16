@@ -692,7 +692,7 @@ protected:
             device.SetRenderTarget(m_selectionTarget, resources);
             device.Clear({0.04f, 0.08f, 0.12f, 0});
             device.ClearDepth();
-            outputs.statsDrawCalls = outputs.statsTriangleCount = outputs.statsVertexCount = 0;
+            outputs.stats.drawCalls = outputs.stats.triangleCount = outputs.stats.vertexCount = 0;
             bool recording = false;
             if (profiling && frame >= WARMUP_FRAMES && frame < WARMUP_FRAMES + MEASURED_FRAMES) {
                 renderer::GpuProfilerViewMetadata metadata;
@@ -723,12 +723,12 @@ protected:
             device.EndFrame();
             collect();
         }
-        EXPECT_GT(outputs.statsDrawCalls, 0);
-        EXPECT_GT(outputs.statsTriangleCount, 0);
+        EXPECT_GT(outputs.stats.drawCalls, 0);
+        EXPECT_GT(outputs.stats.triangleCount, 0);
         if (measurement) {
-            measurement->indexEntries = outputs.statsVertexCount;
-            measurement->triangles = outputs.statsTriangleCount;
-            measurement->draws = outputs.statsDrawCalls;
+            measurement->indexEntries = outputs.stats.vertexCount;
+            measurement->triangles = outputs.stats.triangleCount;
+            measurement->draws = outputs.stats.drawCalls;
         }
         std::vector<float> pixels;
         uint32_t width = 0, height = 0;

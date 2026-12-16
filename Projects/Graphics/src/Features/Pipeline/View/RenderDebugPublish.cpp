@@ -62,35 +62,35 @@ void PublishRenderDebugView(const RenderViewInputs& context, const RenderPassOut
     }
 
     // 描画統計: オブジェクト数、カリング (見えないものを描かない処理) で除いた数、描画命令の数、頂点数・三角形数、スキニング (骨でメッシュを変形する処理) や影、インスタンシング (同じ物をまとめて描く) の統計をコピーする。
-    dbgSnap.renderStats.totalObjects    = out.statsTotalObjects;
-    dbgSnap.renderStats.frustumCulled   = out.statsFrustumCulled;
-    dbgSnap.renderStats.occlusionCulled = out.statsOcclusionCulled;
+    dbgSnap.renderStats.totalObjects    = out.stats.totalObjects;
+    dbgSnap.renderStats.frustumCulled   = out.stats.frustumCulled;
+    dbgSnap.renderStats.occlusionCulled = out.stats.occlusionCulled;
     dbgSnap.renderStats.frustumCullingEnabled = context.frustumCullingEnabled;
     dbgSnap.renderStats.occlusionCullingEnabled = context.occlusionCullingEnabled;
-    dbgSnap.renderStats.distanceCulled    = out.statsDistanceCulled;
-    dbgSnap.renderStats.smallObjectCulled = out.statsSmallObjectCulled;
-    dbgSnap.renderStats.gpuVisibilityUnknownObjects = out.statsGpuVisibilityUnknownObjects;
-    dbgSnap.renderStats.gpuVisibilityEstimatedObjects = out.statsGpuVisibilityEstimatedObjects;
-    dbgSnap.renderStats.drawCalls       = out.statsDrawCalls;
-    dbgSnap.renderStats.vertexCount     = out.statsVertexCount;
-    dbgSnap.renderStats.triangleCount   = out.statsTriangleCount;
-    dbgSnap.renderStats.gpuDeterminedDrawCalls = out.statsGpuDeterminedDrawCalls;
-    dbgSnap.renderStats.skinningVertexCount = out.statsSkinningVertexCount;
-    dbgSnap.renderStats.skinningDispatchCount = out.statsSkinningDispatchCount;
-    dbgSnap.renderStats.skinningPaletteUploadBytes = out.statsSkinningPaletteUploadBytes;
-    dbgSnap.renderStats.skinningPaletteUploads = out.statsSkinningPaletteUploads;
-    dbgSnap.renderStats.skinningDemandMode = out.statsSkinningDemandMode;
-    dbgSnap.renderStats.skinningDemandCandidates = out.statsSkinningDemandCandidates;
-    dbgSnap.renderStats.skinningDemandRequired = out.statsSkinningDemandRequired;
-    dbgSnap.renderStats.skinningDemandPrepared = out.statsSkinningDemandPrepared;
-    dbgSnap.renderStats.skinningDemandSubmitted = out.statsSkinningDemandSubmitted;
-    dbgSnap.renderStats.skinningDemandSkipped = out.statsSkinningDemandSkipped;
-    dbgSnap.renderStats.shadowDrawCalls     = out.statsShadowDrawCalls;
+    dbgSnap.renderStats.distanceCulled    = out.stats.distanceCulled;
+    dbgSnap.renderStats.smallObjectCulled = out.stats.smallObjectCulled;
+    dbgSnap.renderStats.gpuVisibilityUnknownObjects = out.stats.gpuVisibilityUnknownObjects;
+    dbgSnap.renderStats.gpuVisibilityEstimatedObjects = out.stats.gpuVisibilityEstimatedObjects;
+    dbgSnap.renderStats.drawCalls       = out.stats.drawCalls;
+    dbgSnap.renderStats.vertexCount     = out.stats.vertexCount;
+    dbgSnap.renderStats.triangleCount   = out.stats.triangleCount;
+    dbgSnap.renderStats.gpuDeterminedDrawCalls = out.stats.gpuDeterminedDrawCalls;
+    dbgSnap.renderStats.skinningVertexCount = out.stats.skinningVertexCount;
+    dbgSnap.renderStats.skinningDispatchCount = out.stats.skinningDispatchCount;
+    dbgSnap.renderStats.skinningPaletteUploadBytes = out.stats.skinningPaletteUploadBytes;
+    dbgSnap.renderStats.skinningPaletteUploads = out.stats.skinningPaletteUploads;
+    dbgSnap.renderStats.skinningDemandMode = out.stats.skinningDemandMode;
+    dbgSnap.renderStats.skinningDemandCandidates = out.stats.skinningDemandCandidates;
+    dbgSnap.renderStats.skinningDemandRequired = out.stats.skinningDemandRequired;
+    dbgSnap.renderStats.skinningDemandPrepared = out.stats.skinningDemandPrepared;
+    dbgSnap.renderStats.skinningDemandSubmitted = out.stats.skinningDemandSubmitted;
+    dbgSnap.renderStats.skinningDemandSkipped = out.stats.skinningDemandSkipped;
+    dbgSnap.renderStats.shadowDrawCalls     = out.stats.shadowDrawCalls;
     dbgSnap.renderStats.staticShadowUpdateMask = out.staticShadowCache.updateMask;
     dbgSnap.renderStats.staticShadowReadyMask = out.staticShadowCache.readyMask;
-    dbgSnap.renderStats.shadowTriangleCount = out.statsShadowTriangleCount;
-    dbgSnap.renderStats.instancedBatches    = out.statsInstancedBatches;
-    dbgSnap.renderStats.instancedDrawsSaved = out.statsInstancedDrawsSaved;
+    dbgSnap.renderStats.shadowTriangleCount = out.stats.shadowTriangleCount;
+    dbgSnap.renderStats.instancedBatches    = out.stats.instancedBatches;
+    dbgSnap.renderStats.instancedDrawsSaved = out.stats.instancedDrawsSaved;
 
     // 完成したスナップショットを、デバッグ表示へ渡す。パスビューアが有効かどうかも伝える。
     RenderDebugOverlay::UpdateSnapshot(dbgSnap, context.settings.graph.passViewerEnabled);

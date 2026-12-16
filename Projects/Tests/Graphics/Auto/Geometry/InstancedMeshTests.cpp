@@ -272,15 +272,15 @@ protected:
         } else {
             r::ExecuteInstanceGBuffer(r::GeometryDrawParts{r::PartReader{ctx}}, ctxOutputs);
         }
-        m_uploadBytes = ctxOutputs.statsInstanceUploadBytes;
-        m_draws = shadow ? ctxOutputs.statsShadowDrawCalls : ctxOutputs.statsDrawCalls;
+        m_uploadBytes = ctxOutputs.stats.instanceUploadBytes;
+        m_draws = shadow ? ctxOutputs.stats.shadowDrawCalls : ctxOutputs.stats.drawCalls;
         m_stats = {};
-        m_stats.totalObjects = ctxOutputs.statsTotalObjects;
-        m_stats.frustumCulled = ctxOutputs.statsFrustumCulled;
-        m_stats.distanceCulled = ctxOutputs.statsDistanceCulled;
-        m_stats.smallObjectCulled = ctxOutputs.statsSmallObjectCulled;
-        m_stats.gpuVisibilityUnknownObjects=ctxOutputs.statsGpuVisibilityUnknownObjects;
-        m_stats.occlusionCulled=ctxOutputs.statsOcclusionCulled;
+        m_stats.totalObjects = ctxOutputs.stats.totalObjects;
+        m_stats.frustumCulled = ctxOutputs.stats.frustumCulled;
+        m_stats.distanceCulled = ctxOutputs.stats.distanceCulled;
+        m_stats.smallObjectCulled = ctxOutputs.stats.smallObjectCulled;
+        m_stats.gpuVisibilityUnknownObjects=ctxOutputs.stats.gpuVisibilityUnknownObjects;
+        m_stats.occlusionCulled=ctxOutputs.stats.occlusionCulled;
     }
     std::vector<float> Read(bool shadow=false,bool depth=false)
     {
@@ -724,7 +724,7 @@ TEST_F(InstancedMeshTest, DirectionalCascadeBatchMatchesFourIndependentMaskedWin
         Begin();
         r::ShadowPass shadowPass;
         renderer_test::ExecutePassOutsideGraph(shadowPass, ctx, ctxOutputs);
-        m_draws = ctxOutputs.statsShadowDrawCalls;
+        m_draws = ctxOutputs.stats.shadowDrawCalls;
         End();
         return Read(true, true);
     };
@@ -886,7 +886,7 @@ TEST_F(InstancedMeshTest, CachedCascadeReusesOpaquePlacementsAndRefreshesAfterMo
         r::ShadowPass pass;
         renderer_test::ExecutePassOutsideGraph(pass, ctx, outputs);
         End();
-        triangles = outputs.statsShadowTriangleCount;
+        triangles = outputs.stats.shadowTriangleCount;
         if (cached) {
             EXPECT_EQ(outputs.staticShadowCache.updateMask, expectedUpdates);
             cache.contentKeys = outputs.staticShadowCache.contentKeys;
@@ -1408,11 +1408,11 @@ TEST_F(InstancedMeshTest, GpuVisibilityCandidatesStayUnknownAndPrepassRollbackRe
     {
         const r::CullStatsRollback rollback(ctxOutputs);
         r::ExecuteInstanceGBuffer(r::GeometryDrawParts{r::PartReader{ctx}}, ctxOutputs);
-        EXPECT_EQ(ctxOutputs.statsGpuVisibilityUnknownObjects,130);
-        EXPECT_EQ(ctxOutputs.statsTotalObjects,130);
+        EXPECT_EQ(ctxOutputs.stats.gpuVisibilityUnknownObjects,130);
+        EXPECT_EQ(ctxOutputs.stats.totalObjects,130);
     }
-    EXPECT_EQ(ctxOutputs.statsGpuVisibilityUnknownObjects,0);
-    EXPECT_EQ(ctxOutputs.statsTotalObjects,0);
+    EXPECT_EQ(ctxOutputs.stats.gpuVisibilityUnknownObjects,0);
+    EXPECT_EQ(ctxOutputs.stats.totalObjects,0);
     End();
 }
 

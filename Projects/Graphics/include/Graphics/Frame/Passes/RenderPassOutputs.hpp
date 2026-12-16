@@ -61,10 +61,11 @@ struct RenderOcclusionOutput {
 /// @note 撮影用の別ビュー (反射プローブなど) は、撮影ごとに新しく作って捨てる。本体の統計には加算されない。
 /// @see Docs/design/graphics-library.md
 struct RenderPassOutputs :
-    RenderFrameStats,
     RenderSkinningOutput,
     RenderShadowOutputs,
-    RenderOcclusionOutput {};
+    RenderOcclusionOutput {
+    RenderFrameStats stats; ///< このビューの描画統計。加算するだけで、後段のパスは読まない。
+};
 
 /// @brief 実行の前に、静的影キャッシュの内容キーを入力 (前フレームの値) から出力へ写す。
 /// @note パスは作り直したタイルのキーだけを上書きする。更新しないタイルが前のキーを保つには、この写しが要る。
@@ -117,13 +118,13 @@ inline void SeedStaticShadowKeys(const RenderViewInputs& in, RenderPassOutputs& 
 inline void AccumulateDrawStats(RenderPassOutputs& out, bool shadow, const renderer::DrawCall& call)
 {
     if (shadow) {
-        ++out.statsShadowDrawCalls;
-        out.statsShadowTriangleCount += DrawCallTriangleCount(call);
+        ++out.stats.shadowDrawCalls;
+        out.stats.shadowTriangleCount += DrawCallTriangleCount(call);
         return;
     }
-    ++out.statsDrawCalls;
-    out.statsVertexCount += DrawCallVertexCount(call);
-    out.statsTriangleCount += DrawCallTriangleCount(call);
+    ++out.stats.drawCalls;
+    out.stats.vertexCount += DrawCallVertexCount(call);
+    out.stats.triangleCount += DrawCallTriangleCount(call);
 }
 
 /// @brief インスタンス数を GPU が決める間接描画 1 件ぶんの統計を加算する。送信はしない。
@@ -131,7 +132,7 @@ inline void AccumulateDrawStats(RenderPassOutputs& out, bool shadow, const rende
 /// @param[in] shadow 影の描画なら true。
 /// @param[in] call 送った間接描画。call.instanceCount は GPU が書く個数の上限 (配置の総数) なので、三角形数・頂点数には使わない。
 /// @param[in] knownInstances CPU で同じ規則で数えた、この描画のインスタンス数。nullopt なら三角形数・頂点数へ足さない。
-/// @note CPU は可視数を GPU から読み戻さない。見積もりの無いカメラ視点の描画は statsGpuDeterminedDrawCalls で数え、三角形数が一部の描画を含まないことを示す。
+/// @note CPU は可視数を GPU から読み戻さない。見積もりの無いカメラ視点の描画は stats.gpuDeterminedDrawCalls で数え、三角形数が一部の描画を含まないことを示す。
 /// @see Docs/design/instanced-mesh.md
 inline void AccumulateGpuSizedDrawStats(RenderPassOutputs& out, bool shadow, const renderer::DrawCall& call,
     std::optional<uint32_t> knownInstances)
@@ -140,22 +141,22 @@ inline void AccumulateGpuSizedDrawStats(RenderPassOutputs& out, bool shadow, con
     if (knownInstances) {
         const uint32_t triangles = DrawCallTrianglesPerInstance(call) * *knownInstances;
         if (shadow) {
-            ++out.statsShadowDrawCalls;
-            out.statsShadowTriangleCount += static_cast<int>(triangles);
+            ++out.stats.shadowDrawCalls;
+            out.stats.shadowTriangleCount += static_cast<int>(triangles);
             return;
         }
-        ++out.statsDrawCalls;
-        out.statsVertexCount += static_cast<int>(DrawCallVerticesPerInstance(call) * *knownInstances);
-        out.statsTriangleCount += static_cast<int>(triangles);
+        ++out.stats.drawCalls;
+        out.stats.vertexCount += static_cast<int>(DrawCallVerticesPerInstance(call) * *knownInstances);
+        out.stats.triangleCount += static_cast<int>(triangles);
         return;
     }
     // 個数が分からない描画は、描画数だけを数える。
     if (shadow) {
-        ++out.statsShadowDrawCalls;
+        ++out.stats.shadowDrawCalls;
         return;
     }
-    ++out.statsDrawCalls;
-    ++out.statsGpuDeterminedDrawCalls;
+    ++out.stats.drawCalls;
+    ++out.stats.gpuDeterminedDrawCalls;
 }
 
 /// @note ジオメトリ系パス共通の Submit ラッパー。カメラ視点の描画統計を同時に加算する。

@@ -250,9 +250,9 @@ TEST_F(ParticleGpuOwnershipTest, DrawBudgetExhaustionDoesNotReopenBudgetOrSkipGp
             context.deltaTime = m_delta;
             auto frame = std::make_shared<renderer::RenderInputs>();
             scene::CollectParticleInputs(context, outputs, frame->EditView());
-            EXPECT_EQ(outputs.statsParticleEmitters, 3);
-            EXPECT_EQ(outputs.statsParticleVisible, 4 + test.cpuDraw + test.gpuDraw);
-            EXPECT_EQ(outputs.statsParticleBudgetDropped, test.dropped);
+            EXPECT_EQ(outputs.stats.particleEmitters, 3);
+            EXPECT_EQ(outputs.stats.particleVisible, 4 + test.cpuDraw + test.gpuDraw);
+            EXPECT_EQ(outputs.stats.particleBudgetDropped, test.dropped);
             EXPECT_EQ(m_emitter->runtime.visibleParticleCount, 4);
             EXPECT_EQ(cpu.runtime.visibleParticleCount, test.cpuDraw);
             EXPECT_EQ(gpu.runtime.visibleParticleCount, test.gpuDraw);

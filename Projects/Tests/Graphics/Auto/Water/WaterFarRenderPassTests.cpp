@@ -2168,7 +2168,7 @@ TEST_F(WaterFarRenderPassTest, OccludedRiverPatchesSkipSubmissionAndKeepDisplace
     backend.draws.clear();
     pass.Execute(passResources, context, outputs);
     EXPECT_TRUE(backend.draws.empty());
-    EXPECT_EQ(outputs.statsOcclusionCulled, 1);
+    EXPECT_EQ(outputs.stats.occlusionCulled, 1);
     scene->EditView().water.front().margin.vertical = 20;
     pass.Execute(passResources, context, outputs);
     EXPECT_FALSE(backend.draws.empty());
@@ -2239,7 +2239,7 @@ TEST_F(WaterFarRenderPassTest, AdaptiveOceanAndHorizonPatchesUseOcclusionAndReap
         backend.draws.clear();
         backend.drawSnapshots.clear();
         pass.Execute(passResources,context, outputs);
-        const auto candidates = outputs.statsTotalObjects;
+        const auto candidates = outputs.stats.totalObjects;
         ASSERT_GT(candidates,0);
         if (farOcean) {
             ASSERT_TRUE(std::any_of(backend.draws.begin(), backend.draws.end(), [](const auto& cb) { return cb.farOceanParams.y > 0.5f; }));
@@ -2249,19 +2249,19 @@ TEST_F(WaterFarRenderPassTest, AdaptiveOceanAndHorizonPatchesUseOcclusionAndReap
         context.cullingView.frustum.reset(); // このテストは視錐台で落とさない。判定ビューは遮蔽を準備するカメラだけに使う。
         renderer::PrepareViewOcclusion(renderer::ViewVisibility{context}, context);
         culler.RasterQuad({-10000,-10000,2},{-10000,10000,2},{10000,10000,2},{10000,-10000,2});
-        outputs.statsTotalObjects = outputs.statsOcclusionCulled = 0;
+        outputs.stats.totalObjects = outputs.stats.occlusionCulled = 0;
         backend.draws.clear();
         pass.Execute(passResources, context, outputs);
-        EXPECT_GT(outputs.statsOcclusionCulled, 0);
+        EXPECT_GT(outputs.stats.occlusionCulled, 0);
         if (!farOcean) {
             EXPECT_TRUE(backend.draws.empty());
         }
         culler.Reset(camera);
-        outputs.statsTotalObjects = outputs.statsOcclusionCulled = 0;
+        outputs.stats.totalObjects = outputs.stats.occlusionCulled = 0;
         pass.Execute(passResources,context, outputs);
-        EXPECT_EQ(outputs.statsOcclusionCulled,0);
-        EXPECT_EQ(outputs.statsTotalObjects,candidates);
-        outputs.statsTotalObjects = 0;
+        EXPECT_EQ(outputs.stats.occlusionCulled,0);
+        EXPECT_EQ(outputs.stats.totalObjects,candidates);
+        outputs.stats.totalObjects = 0;
     }
 }
 
@@ -2324,9 +2324,9 @@ TEST_F(WaterFarRenderPassTest, GpuCandidatesOutsideTheCpuViewDoNotIncreaseOcclus
     context.passResources=&passResources;
     pass.Execute(passResources,context, outputs);
     EXPECT_TRUE(backend.draws.empty());
-    EXPECT_EQ(outputs.statsTotalObjects,0);
-    EXPECT_EQ(outputs.statsFrustumCulled,0);
-    EXPECT_EQ(outputs.statsOcclusionCulled,0);
+    EXPECT_EQ(outputs.stats.totalObjects,0);
+    EXPECT_EQ(outputs.stats.frustumCulled,0);
+    EXPECT_EQ(outputs.stats.occlusionCulled,0);
 }
 
 /// @brief Rejected water cull draw keeps the original draw and following group constants.
@@ -2569,7 +2569,7 @@ TEST_F(WaterFarRenderPassTest, AVisibleFarOceanIsSubmittedWhenTheFiniteWaterBody
     size_t farTriangles = 0;
     for (const auto& draw : backend.drawSnapshots)
         farTriangles += static_cast<size_t>(draw.indexCount) * draw.instanceCount / 3u;
-    EXPECT_EQ(outputs.statsTriangleCount, farTriangles);
+    EXPECT_EQ(outputs.stats.triangleCount, farTriangles);
     // Four equal-LOD patches share one batch and each view retains its own instance buffer.
     scene->EditView().water.front().shader = {};
     scene->EditView().water.front().patchLod.maxDepth = 1;
@@ -2577,7 +2577,7 @@ TEST_F(WaterFarRenderPassTest, AVisibleFarOceanIsSubmittedWhenTheFiniteWaterBody
     context.frustumCullingEnabled = false;
     backend.draws.clear();
     backend.drawSnapshots.clear();
-    outputs.statsTriangleCount = 0;
+    outputs.stats.triangleCount = 0;
     pass.Execute(passResources, context, outputs);
     std::vector<renderer::ResourceHandle<renderer::StructuredBufferTag>> firstViewBuffers;
     size_t triangles = 0;
@@ -2591,7 +2591,7 @@ TEST_F(WaterFarRenderPassTest, AVisibleFarOceanIsSubmittedWhenTheFiniteWaterBody
     ASSERT_FALSE(firstViewBuffers.empty());
     ASSERT_EQ(backend.draws.size(), 1u);
     EXPECT_FLOAT_EQ(backend.draws[0].farOceanParams.y, 1.0f);
-    EXPECT_EQ(outputs.statsTriangleCount, triangles);
+    EXPECT_EQ(outputs.stats.triangleCount, triangles);
     backend.drawSnapshots.clear();
     pass.Execute(passResources, context, outputs);
     size_t secondViewBatches = 0;
@@ -2618,7 +2618,7 @@ TEST_F(WaterFarRenderPassTest, AVisibleFarOceanIsSubmittedWhenTheFiniteWaterBody
         settings.geometry.drawMode = mode;
         backend.draws.clear();
         backend.drawSnapshots.clear();
-        outputs.statsTriangleCount = 0;
+        outputs.stats.triangleCount = 0;
         pass.Execute(passResources, context, outputs);
         ASSERT_EQ(backend.draws.size(), 1u);
         size_t projectDraws = 0;
@@ -2634,7 +2634,7 @@ TEST_F(WaterFarRenderPassTest, AVisibleFarOceanIsSubmittedWhenTheFiniteWaterBody
         }
         EXPECT_EQ(projectDraws, 1u);
         EXPECT_FLOAT_EQ(backend.draws[0].farOceanParams.y, 1.0f);
-        EXPECT_EQ(outputs.statsTriangleCount, triangles);
+        EXPECT_EQ(outputs.stats.triangleCount, triangles);
         for (const auto& draw : backend.drawSnapshots) {
             EXPECT_FALSE(draw.indirectArguments.IsValid());
             EXPECT_EQ(draw.meshGroupCountX, 0u);
@@ -2650,7 +2650,7 @@ TEST_F(WaterFarRenderPassTest, AVisibleFarOceanIsSubmittedWhenTheFiniteWaterBody
         scene->EditView().water.front().shader = unsupported;
         backend.draws.clear();
         backend.drawSnapshots.clear();
-        outputs.statsTriangleCount = 0;
+        outputs.stats.triangleCount = 0;
         pass.Execute(passResources, context, outputs);
         ASSERT_EQ(backend.draws.size(), 1u);
         size_t fallbackDraws = 0;
@@ -2666,7 +2666,7 @@ TEST_F(WaterFarRenderPassTest, AVisibleFarOceanIsSubmittedWhenTheFiniteWaterBody
             EXPECT_EQ(draw.meshGroupCountX, 0u);
         }
         EXPECT_EQ(fallbackDraws, 1u);
-        EXPECT_EQ(outputs.statsTriangleCount, triangles);
+        EXPECT_EQ(outputs.stats.triangleCount, triangles);
     }
     colorCopy.Release(resources);
     depthCopy.Release(resources);

@@ -163,18 +163,18 @@ TEST_F(InstanceCullStatsTest, SceneReleaseDropsResidentAndPreviewWithoutEvicting
     preview->sceneGeneration = PLAY_GENERATION;
     play->EditView().instances[0].identity[0] = PLAY_GENERATION;
     preview->EditView().instances[0].identity[0] = PLAY_GENERATION ^ (1ull << 63);
-    ASSERT_GT(Draw(edit, {}).outputs.statsInstanceUploadBytes, 0u);
-    ASSERT_GT(Draw(play, {}).outputs.statsInstanceUploadBytes, 0u);
-    ASSERT_GT(Draw(preview, {}).outputs.statsInstanceUploadBytes, 0u);
+    ASSERT_GT(Draw(edit, {}).outputs.stats.instanceUploadBytes, 0u);
+    ASSERT_GT(Draw(play, {}).outputs.stats.instanceUploadBytes, 0u);
+    ASSERT_GT(Draw(preview, {}).outputs.stats.instanceUploadBytes, 0u);
 
     const auto before = m_device.m_structuredAlive;
     r::ReleaseInstanceSceneResources(m_resources, PLAY_GENERATION);
     EXPECT_EQ(m_device.m_structuredAlive + 2u, before);
     r::ReleaseInstanceSceneResources(m_resources, PLAY_GENERATION);
     EXPECT_EQ(m_device.m_structuredAlive + 2u, before);
-    EXPECT_EQ(Draw(edit, {}).outputs.statsInstanceUploadBytes, 0u);
-    EXPECT_GT(Draw(play, {}).outputs.statsInstanceUploadBytes, 0u);
-    EXPECT_GT(Draw(preview, {}).outputs.statsInstanceUploadBytes, 0u);
+    EXPECT_EQ(Draw(edit, {}).outputs.stats.instanceUploadBytes, 0u);
+    EXPECT_GT(Draw(play, {}).outputs.stats.instanceUploadBytes, 0u);
+    EXPECT_GT(Draw(preview, {}).outputs.stats.instanceUploadBytes, 0u);
 }
 
 /// @brief GPU で判定したセットは、Stats を要求すると、錐台の外の個体を CPU で同じ規則で数えて Frustum の欄に入れる。三角形数は見えた個数だけで数える。
@@ -187,14 +187,14 @@ TEST_F(InstanceCullStatsTest, StatsRequestCountsGpuCulledPlacementsOutsideTheFru
     // GPU カリングの経路に入ったこと (Dispatch が記録された) を先に確かめる。
     ASSERT_GT(result.dispatches, 0u);
     const auto& outputs = result.outputs;
-    EXPECT_EQ(outputs.statsTotalObjects, 100);
-    EXPECT_EQ(outputs.statsFrustumCulled, 40);
-    EXPECT_EQ(outputs.statsGpuVisibilityEstimatedObjects, 100);
-    EXPECT_EQ(outputs.statsGpuVisibilityUnknownObjects, 0);
-    EXPECT_EQ(outputs.statsDrawCalls, 1);
-    EXPECT_EQ(outputs.statsGpuDeterminedDrawCalls, 0);
-    EXPECT_EQ(outputs.statsTriangleCount, 60 * QUAD_TRIANGLES);
-    EXPECT_EQ(outputs.statsVertexCount, 60 * QUAD_VERTICES);
+    EXPECT_EQ(outputs.stats.totalObjects, 100);
+    EXPECT_EQ(outputs.stats.frustumCulled, 40);
+    EXPECT_EQ(outputs.stats.gpuVisibilityEstimatedObjects, 100);
+    EXPECT_EQ(outputs.stats.gpuVisibilityUnknownObjects, 0);
+    EXPECT_EQ(outputs.stats.drawCalls, 1);
+    EXPECT_EQ(outputs.stats.gpuDeterminedDrawCalls, 0);
+    EXPECT_EQ(outputs.stats.triangleCount, 60 * QUAD_TRIANGLES);
+    EXPECT_EQ(outputs.stats.vertexCount, 60 * QUAD_VERTICES);
 }
 
 /// @brief Stats を要求しないフレームは CPU で数え直さない (見積もった候補が 0)。候補は未確定のまま残り、間接描画の三角形数は足さない。
@@ -206,15 +206,15 @@ TEST_F(InstanceCullStatsTest, WithoutStatsRequestGpuSetsStayUnknownAndAreNotCoun
 
     ASSERT_GT(result.dispatches, 0u);
     const auto& outputs = result.outputs;
-    EXPECT_EQ(outputs.statsGpuVisibilityEstimatedObjects, 0);
-    EXPECT_EQ(outputs.statsTotalObjects, 100);
-    EXPECT_EQ(outputs.statsFrustumCulled, 0);
-    EXPECT_EQ(outputs.statsGpuVisibilityUnknownObjects, 100);
-    EXPECT_EQ(outputs.statsDrawCalls, 1);
-    EXPECT_EQ(outputs.statsGpuDeterminedDrawCalls, 1);
+    EXPECT_EQ(outputs.stats.gpuVisibilityEstimatedObjects, 0);
+    EXPECT_EQ(outputs.stats.totalObjects, 100);
+    EXPECT_EQ(outputs.stats.frustumCulled, 0);
+    EXPECT_EQ(outputs.stats.gpuVisibilityUnknownObjects, 100);
+    EXPECT_EQ(outputs.stats.drawCalls, 1);
+    EXPECT_EQ(outputs.stats.gpuDeterminedDrawCalls, 1);
     // 以前は配置の総数 (100) × 2 = 200 を足していた。個数を CPU が知らないので足さない。
-    EXPECT_EQ(outputs.statsTriangleCount, 0);
-    EXPECT_EQ(outputs.statsVertexCount, 0);
+    EXPECT_EQ(outputs.stats.triangleCount, 0);
+    EXPECT_EQ(outputs.stats.vertexCount, 0);
 }
 
 /// @brief 512 個以上のセットは、境界階層の枝で錐台の外をまとめて数えても、1 個ずつ数えたときと同じ数になる。
@@ -226,11 +226,11 @@ TEST_F(InstanceCullStatsTest, LargeGpuSetsCountRejectedBranchesAtOnceWithTheSame
 
     ASSERT_GT(result.dispatches, 0u);
     const auto& outputs = result.outputs;
-    EXPECT_EQ(outputs.statsTotalObjects, 656);
-    EXPECT_EQ(outputs.statsFrustumCulled, 400);
-    EXPECT_EQ(outputs.statsGpuVisibilityEstimatedObjects, 656);
-    EXPECT_EQ(outputs.statsTriangleCount, 256 * QUAD_TRIANGLES);
-    EXPECT_EQ(outputs.statsVertexCount, 256 * QUAD_VERTICES);
+    EXPECT_EQ(outputs.stats.totalObjects, 656);
+    EXPECT_EQ(outputs.stats.frustumCulled, 400);
+    EXPECT_EQ(outputs.stats.gpuVisibilityEstimatedObjects, 656);
+    EXPECT_EQ(outputs.stats.triangleCount, 256 * QUAD_TRIANGLES);
+    EXPECT_EQ(outputs.stats.vertexCount, 256 * QUAD_VERTICES);
 }
 
 /// @brief CPU で判定するセットの統計は、Stats の要求の有無で変わらない (CPU の選別がそのまま統計になる)。
@@ -244,14 +244,14 @@ TEST_F(InstanceCullStatsTest, CpuSelectedSetStatisticsDoNotDependOnStatsRequest)
 
         EXPECT_EQ(result.dispatches, 0u);
         const auto& outputs = result.outputs;
-        EXPECT_EQ(outputs.statsTotalObjects, 100);
-        EXPECT_EQ(outputs.statsFrustumCulled, 40);
-        EXPECT_EQ(outputs.statsGpuVisibilityEstimatedObjects, 0);
-        EXPECT_EQ(outputs.statsGpuVisibilityUnknownObjects, 0);
-        EXPECT_EQ(outputs.statsDrawCalls, 1);
-        EXPECT_EQ(outputs.statsGpuDeterminedDrawCalls, 0);
-        EXPECT_EQ(outputs.statsTriangleCount, 60 * QUAD_TRIANGLES);
-        EXPECT_EQ(outputs.statsVertexCount, 60 * QUAD_VERTICES);
+        EXPECT_EQ(outputs.stats.totalObjects, 100);
+        EXPECT_EQ(outputs.stats.frustumCulled, 40);
+        EXPECT_EQ(outputs.stats.gpuVisibilityEstimatedObjects, 0);
+        EXPECT_EQ(outputs.stats.gpuVisibilityUnknownObjects, 0);
+        EXPECT_EQ(outputs.stats.drawCalls, 1);
+        EXPECT_EQ(outputs.stats.gpuDeterminedDrawCalls, 0);
+        EXPECT_EQ(outputs.stats.triangleCount, 60 * QUAD_TRIANGLES);
+        EXPECT_EQ(outputs.stats.vertexCount, 60 * QUAD_VERTICES);
     }
 }
 
@@ -265,9 +265,9 @@ TEST_F(InstanceCullStatsTest, MissingCullingFrustumDoesNotFrustumCullPlacements)
         const auto result = Draw(scene, {.gpu = gpu, .statsRequested = true, .frustum = false});
 
         const auto& outputs = result.outputs;
-        EXPECT_EQ(outputs.statsTotalObjects, 100);
-        EXPECT_EQ(outputs.statsFrustumCulled, 0);
-        EXPECT_EQ(outputs.statsTriangleCount, 100 * QUAD_TRIANGLES);
+        EXPECT_EQ(outputs.stats.totalObjects, 100);
+        EXPECT_EQ(outputs.stats.frustumCulled, 0);
+        EXPECT_EQ(outputs.stats.triangleCount, 100 * QUAD_TRIANGLES);
     }
 }
 
@@ -315,18 +315,18 @@ TEST_F(InstanceCullStatsTest, GpuStaticMeshBatchCountsTrianglesFromTheEstimate)
         }
         batcher.Flush();
 
-        // CPU で錐台の外を外してから束ねる経路 (statsInstancedBatches が増える) ではなく、GPU の選別の経路に入ったこと。
-        EXPECT_EQ(outputs.statsInstancedBatches, 0);
-        EXPECT_EQ(outputs.statsDrawCalls, 1);
+        // CPU で錐台の外を外してから束ねる経路 (stats.instancedBatches が増える) ではなく、GPU の選別の経路に入ったこと。
+        EXPECT_EQ(outputs.stats.instancedBatches, 0);
+        EXPECT_EQ(outputs.stats.drawCalls, 1);
         if (requested) {
-            EXPECT_EQ(outputs.statsGpuDeterminedDrawCalls, 0);
-            EXPECT_EQ(outputs.statsTriangleCount, static_cast<int>(INSIDE) * QUAD_TRIANGLES);
-            EXPECT_EQ(outputs.statsVertexCount, static_cast<int>(INSIDE) * QUAD_VERTICES);
+            EXPECT_EQ(outputs.stats.gpuDeterminedDrawCalls, 0);
+            EXPECT_EQ(outputs.stats.triangleCount, static_cast<int>(INSIDE) * QUAD_TRIANGLES);
+            EXPECT_EQ(outputs.stats.vertexCount, static_cast<int>(INSIDE) * QUAD_VERTICES);
         } else {
             // 以前は束の候補の数 (100) × 2 = 200 を足していた。個数を CPU が知らないので足さない。
-            EXPECT_EQ(outputs.statsGpuDeterminedDrawCalls, 1);
-            EXPECT_EQ(outputs.statsTriangleCount, 0);
-            EXPECT_EQ(outputs.statsVertexCount, 0);
+            EXPECT_EQ(outputs.stats.gpuDeterminedDrawCalls, 1);
+            EXPECT_EQ(outputs.stats.triangleCount, 0);
+            EXPECT_EQ(outputs.stats.vertexCount, 0);
         }
     }
 }
