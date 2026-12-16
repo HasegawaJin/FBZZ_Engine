@@ -619,7 +619,7 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
         const auto cbA = viewA.advancedGraphicsCB;
         viewA.taa.valid = true;
         viewA.taaFrameIndex = 5;
-        viewA.exposureResetGeneration = 7;
+        viewA.exposureAdapted = true;
         viewA.prevViewProjection.m[0][0] = 2.0f;
         renderer::RayTracingView(viewA).reflection.gpu.ready = true;
         renderer::RayTracingView(viewA).reflectionCovered = true;
@@ -636,7 +636,7 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
         EXPECT_EQ(viewB.gbuffer, gbufferB);
         EXPECT_EQ(viewA.exposureResult, exposureA);
         EXPECT_EQ(viewA.advancedGraphicsCB, cbA);
-        EXPECT_EQ(viewA.exposureResetGeneration, 7u);
+        EXPECT_TRUE(viewA.exposureAdapted);
         EXPECT_EQ(viewA.taaFrameIndex, 5u);
         EXPECT_FALSE(viewA.taa.valid);
         EXPECT_FLOAT_EQ(viewA.prevViewProjection.m[0][0], 2.0f);

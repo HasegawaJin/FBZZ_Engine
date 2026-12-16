@@ -17,23 +17,6 @@
 
 namespace fbzz::renderer {
 
-namespace {
-/// @brief リセット要求の世代。各ビューが `RenderViewResources::exposureResetGeneration` へ写し、食い違う
-/// @note フレームで 1 度だけ順応を捨てて合わせる。
-/// @note bool でなく世代にするのは、順応の状態がビュー単位 (SceneView/GameView) のため。
-/// @note 1 本の bool だと先に走ったビューが消費し、もう片方が古い順応を引きずる。初期値 0 は
-/// @note 世代 1 と食い違うので初回フレームは必ずリセットになる。
-/// 現在のリセット世代の数。RequestAutoExposureReset が増やす。
-uint32_t s_resetGeneration = 1u;
-} // namespace
-
-void RequestAutoExposureReset()
-{
-    // 自動露出の順応状態を破棄するよう要求する。カット切り替えやシーン読み込みの直後など、前の明るさへ引きずられたくないときに呼ぶ。
-    // 世代の数を 1 つ増やすだけで、各ビューは次の実行で食い違いに気づいて順応を捨てる。
-    ++s_resetGeneration;
-}
-
 void AutoExposurePass::Run(PassResources& res, const Inputs& in, RenderPassOutputs&)
 {
     // 自動露出 (画面全体の明るさに合わせて明るさの基準を自動調整する、カメラの機能) パスの本体。
@@ -52,7 +35,7 @@ void AutoExposurePass::Run(PassResources& res, const Inputs& in, RenderPassOutpu
     if (!ae.enabled) {
         // 無効な間は順応の状態を捨てる。次に有効化したとき、前回の値から
         // ゆっくり動き出すのではなく、その場の明るさへ即座に合う。
-        view.exposureResetGeneration = 0u;
+        view.exposureAdapted = false;
         return;
     }
     // 必要なシェーダー、バッファ、HDR の入力のどれかが無ければ何もしない。
@@ -79,8 +62,8 @@ void AutoExposurePass::Run(PassResources& res, const Inputs& in, RenderPassOutpu
     data.compensation = ae.compensation;
     data.minEVClamp   = ae.minExposureEV;
     data.maxEVClamp   = (std::max)(ae.maxExposureEV, ae.minExposureEV);
-    // 世代が食い違っていれば 1 を渡し、シェーダーが過去の順応を捨ててその場の明るさへ合わせる。
-    data.reset        = (view.exposureResetGeneration != s_resetGeneration) ? 1u : 0u;
+    // 順応の値がまだ無ければ 1 を渡し、シェーダーがその場の明るさへ直ちに合わせる。
+    data.reset        = view.exposureAdapted ? 0u : 1u;
     // 設定を定数バッファへ書き込む (CPU から GPU へ値を渡す)。
     resources.Update(post.exposureCB, &data, sizeof(AutoExposureCB));
 
@@ -117,8 +100,8 @@ void AutoExposurePass::Run(PassResources& res, const Inputs& in, RenderPassOutpu
     average.dispatchZ          = 1;
     renderer.Dispatch(average, resources);
 
-    // このビューが最新のリセット世代を受け取ったと記録する。次のフレームからはリセットされない。
-    view.exposureResetGeneration = s_resetGeneration;
+    // 順応の値ができたと記録する。次のフレームからは、この値を起点に少しずつ目標へ近づける。
+    view.exposureAdapted = true;
 }
 
 

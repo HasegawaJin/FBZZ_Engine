@@ -43,8 +43,6 @@ struct RenderEnvironmentState;
 /// @note Shadow より後、Composite より前に走らせること (シャドウマップを読む)。
 /// @note 自動露出 (眼の順応)。HDR が出揃ってから Composite より前に走らせること。
 /// @note 結果は RenderViewResources::exposureResult に残り、Composite が t29 で読む。
-/// @note 次のフレームで順応を飛ばして即座に露出を合わせる。シーン切り替えやカット割りで呼ぶ。
-FBZZ_GRAPHICS_API void RequestAutoExposureReset();
 
 /// @note Volumetric Cloud — 深度で遮蔽しながら雲層をレイマーチし、HDR へ合成する。
 

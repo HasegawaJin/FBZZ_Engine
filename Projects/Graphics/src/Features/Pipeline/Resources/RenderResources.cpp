@@ -72,7 +72,7 @@ struct ResizeSurvivors {
     decltype(RenderViewResources::froxelState) froxelState;                    ///< フロクセル霧のフレーム間の状態。
     decltype(RenderViewResources::exposureHistogram) exposureHistogram;        ///< 露出の明るさ分布表。捨てると画面が一瞬白飛び / 黒潰れする。
     decltype(RenderViewResources::exposureResult) exposureResult;              ///< 露出の順応結果。
-    uint32_t exposureResetGeneration;                                          ///< 露出の順応を捨てた回数。
+    bool exposureAdapted;                                                      ///< 露出の順応結果が有効な値を持つか。
     decltype(RenderViewResources::nativeWidth) nativeWidth;                    ///< 出力先の実寸の幅。
     decltype(RenderViewResources::nativeHeight) nativeHeight;                  ///< 出力先の実寸の高さ。
     decltype(RenderViewResources::output) output;                              ///< 出力先ハンドル。
@@ -84,7 +84,7 @@ struct ResizeSurvivors {
             targets.invPrevViewProjection, targets.taaFrameIndex, targets.previousNearZ, targets.previousFarZ,
             targets.previousOrthographic, targets.froxelScatter, targets.froxelScatterHistory, targets.froxelIntegrated,
             {targets.froxelGrid[0], targets.froxelGrid[1], targets.froxelGrid[2]}, targets.froxelState,
-            targets.exposureHistogram, targets.exposureResult, targets.exposureResetGeneration,
+            targets.exposureHistogram, targets.exposureResult, targets.exposureAdapted,
             targets.nativeWidth, targets.nativeHeight, targets.output};
     }
 
@@ -96,7 +96,7 @@ struct ResizeSurvivors {
         targets.output = output;
         targets.exposureHistogram       = exposureHistogram;
         targets.exposureResult          = exposureResult;
-        targets.exposureResetGeneration = exposureResetGeneration;
+        targets.exposureAdapted         = exposureAdapted;
         targets.froxelScatter        = froxelScatter;
         targets.froxelScatterHistory = froxelScatterHistory;
         targets.froxelIntegrated     = froxelIntegrated;
@@ -371,7 +371,7 @@ bool RenderResources::PrepareView(RenderViewResources& view, const IRendererInfo
     // 無効なパスの Execute は呼ばれないため、準備側で順応の失効を確定する。
     // 自動露出が無効な間は、露出の順応状態を捨てる (再び有効にしたとき、その場の明るさに合わせ直せるように)。
     if (!settings.autoExposure.enabled || !settings.IsPassEnabled("AutoExposure")) {
-        view.exposureResetGeneration = 0;
+        view.exposureAdapted = false;
     }
     auto& resources = Manager();
     EnsureViewBuffers(view, resources);

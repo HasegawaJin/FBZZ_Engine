@@ -162,7 +162,7 @@ struct RenderViewResources {
     /// @note SceneView と GameView が交互に順応を進め、互いの明るさへ引きずられて露出が振れる。
     renderer::ResourceHandle<renderer::StructuredBufferTag> exposureHistogram;
     renderer::ResourceHandle<renderer::StructuredBufferTag> exposureResult;  ///< 自動露出の結果 (順応済みの平均輝度)。
-    uint32_t exposureResetGeneration = 0;  ///< 自動露出をリセットした世代。
+    bool exposureAdapted = false;  ///< exposureResult が順応済みの値を持つか。false の間は、次の自動露出がその場の明るさへ直ちに合わせる。
     /// @note 体積雲の作業 RT (ビュー単位・解像度依存)
     renderer::SizedRenderTarget cloudRT; ///< 雲の体積散乱の評価に使う描画ターゲットとその寸法。
     renderer::SizedRenderTarget cloudDepthRT; ///< 雲の描画で参照する深度の記録に使う描画ターゲットとその寸法。
