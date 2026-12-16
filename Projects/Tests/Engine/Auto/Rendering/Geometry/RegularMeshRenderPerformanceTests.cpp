@@ -38,7 +38,7 @@
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
-#include <Graphics/RHI/Diagnostics/RenderDebugOverlay.hpp>
+#include <Graphics/Frame/Diagnostics/RenderDebugSnapshot.hpp>
 #include <Graphics/RHI/RendererFactory.hpp>
 #include <Graphics/Frame/View/RenderSettings.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
@@ -182,8 +182,8 @@ struct RegularMeshFrame {
     double endMs = 0;
     bool profilerComplete = false;
     uint32_t droppedSamples = 0;
-    renderer::RenderDebugOverlay::RenderStats stats;
-    renderer::RenderDebugOverlay::RenderStats firstViewStats;
+    renderer::RenderDebugStats stats;
+    renderer::RenderDebugStats firstViewStats;
     std::map<std::string, ScopeTotal> scopes;
     std::vector<std::pair<std::string, double>> passes;
 };
@@ -1102,9 +1102,9 @@ protected:
                 .frameGeometry = m_useFrameCache ? &geometry : nullptr, .debugView = &m_debugView });
         const double firstViewEnd = profiler::ProfileRecorder::NowMs();
         if (measured && m_churnPercent != 0)
-            m_measuredViews[resources.Lifetime().FrameStamp()].push_back(renderer::RenderDebugOverlay::GetLastSnapshot().gpuCurrentView);
+            m_measuredViews[resources.Lifetime().FrameStamp()].push_back(renderer::LastRenderDebugSnapshot().gpuCurrentView);
         if (m_twoViews) {
-            const auto& firstDebug = renderer::RenderDebugOverlay::GetLastSnapshot();
+            const auto& firstDebug = renderer::LastRenderDebugSnapshot();
             result.firstViewStats = firstDebug.renderStats;
             m_firstView = firstDebug.gpuCurrentView;
             scene::RenderSystemUIOptions secondUi;
@@ -1112,7 +1112,7 @@ protected:
             scene::RenderSystem(m_scene, device, resources, m_secondCamera, { m_secondTarget, &m_settings, Layer::Everything },
                 { .ui = &secondUi, .culling = &m_culling,
                     .frameGeometry = m_useFrameCache ? &geometry : nullptr, .debugView = &m_debugView });
-            m_secondView = renderer::RenderDebugOverlay::GetLastSnapshot().gpuCurrentView;
+            m_secondView = renderer::LastRenderDebugSnapshot().gpuCurrentView;
             if (measured && m_churnPercent != 0) {
                 m_measuredViews[resources.Lifetime().FrameStamp()].push_back(m_secondView);
             }
@@ -1161,7 +1161,7 @@ protected:
             result.firstViewRenderMs = firstViewEnd - renderStart;
             result.secondViewRenderMs = m_twoViews ? endStart - firstViewEnd : 0;
             result.endMs = frameEnd - endStart;
-            const auto& debug = renderer::RenderDebugOverlay::GetLastSnapshot();
+            const auto& debug = renderer::LastRenderDebugSnapshot();
             result.stats = debug.renderStats;
             result.passes = debug.passTimings;
             const auto& snapshot = profiler::Profiler::GetSnapshot();
@@ -1178,7 +1178,7 @@ protected:
             }
         }
         const auto& gpu = device.GpuProfGetSnapshot();
-        const auto& currentView = renderer::RenderDebugOverlay::GetLastSnapshot().gpuCurrentView;
+        const auto& currentView = renderer::LastRenderDebugSnapshot().gpuCurrentView;
         if (gpu.available && gpu.complete && gpu.physicalFrameSerial != m_lastGpuPhysical) {
             m_lastGpuPhysical = gpu.physicalFrameSerial;
             renderer::GpuProfilerSnapshot accepted = gpu;

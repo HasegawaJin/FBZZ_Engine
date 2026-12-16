@@ -134,7 +134,7 @@ OpResult PerformanceQuery(ProfilerHistoryStore& store, const OpArgs& args)
         return OpResult::Err("NOT_FOUND", "The requested frame is no longer retained.");
     }
     const auto& snapshot = requested != nullptr ? static_cast<const profiler::PerformanceSnapshot&>(*requested) : profiler::Profiler::GetSnapshot();
-    const auto& rendering = requested != nullptr ? requested->rendering : renderer::RenderDebugOverlay::GetLastSnapshot();
+    const auto& rendering = requested != nullptr ? requested->rendering : renderer::LastRenderDebugSnapshot();
     auto result = Common(snapshot, history.historyEvictedFrameCount);
     result.Set("retainedFrameCount", OpData(static_cast<int>(history.frames.size())));
     result.Set("captureFilter", CaptureFilter(snapshot.captureFilter));

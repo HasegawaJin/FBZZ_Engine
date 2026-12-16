@@ -12,7 +12,6 @@
 #include <Engine/Rendering/RenderSceneSync.hpp>
 #include "../Scene/Systems/Water/WaterfallFluidRuntime.hpp"
 #include <Engine/Rendering/Extraction/Lighting/RenderLightExtractor.hpp>
-#include "Graphics/RHI/Diagnostics/RenderDebugOverlay.hpp"
 #include "Graphics/RHI/Diagnostics/DebugDraw.hpp"
 #include <Physics/World/World.hpp>
 #include "Passes/Geometry/SceneGeometryPasses.hpp"

@@ -24,7 +24,7 @@
 #include <Engine/Core/Concurrency/TaskSystem.hpp>
 #include <Core/Profiler/Profiler.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
-#include <Graphics/RHI/Diagnostics/RenderDebugOverlay.hpp>
+#include <Graphics/Frame/Diagnostics/RenderDebugSnapshot.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Engine/Scene/Systems/UI/UIInteraction.hpp>
 #include <Core/Util/StringUtils.hpp>
@@ -150,7 +150,7 @@ const char* RenderStatsViewName(std::uint64_t viewId)
 
 /// @brief DrawCall / ポリゴン / カリングの統計を表示する。
 /// @note 左右 2 列: 縦 1 列だとスクロールが要り、下の GPU パス表が押し出されていた。
-void DrawAnalysisRenderStats(const renderer::RenderDebugOverlay::RenderStats& stats)
+void DrawAnalysisRenderStats(const renderer::RenderDebugStats& stats)
 {
     struct Item {
         const char*   label; ///< 項目の表示名。
@@ -311,7 +311,7 @@ void DrawBarrierCounts(const renderer::GpuBarrierStats& barriers)
 }
 
 /// @note CPU パスにはビュー出自がないため、遅延 GPU 区間とは別表で表示する。
-void DrawAnalysisGpuPasses(ProfilerViewState& st, const renderer::RenderDebugOverlay::Snapshot& snap, uint64_t cpuSerial)
+void DrawAnalysisGpuPasses(ProfilerViewState& st, const renderer::RenderDebugSnapshot& snap, uint64_t cpuSerial)
 {
     const auto& gpu = snap.gpuProfiler;
     const auto summary = detail::SummarizeGpuDisplay(gpu, cpuSerial);

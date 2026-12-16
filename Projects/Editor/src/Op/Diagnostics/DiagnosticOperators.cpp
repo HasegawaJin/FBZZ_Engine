@@ -9,7 +9,7 @@
 #include <Editor/Project/StandaloneLauncher.hpp>
 #include <Editor/Profiler/ProfilerHistory.hpp>
 #include <Editor/Diagnostics/Performance/MemoryLeakDiff.hpp>
-#include <Graphics/RHI/Diagnostics/RenderDebugOverlay.hpp>
+#include <Graphics/Frame/Diagnostics/RenderDebugSnapshot.hpp>
 #include <Core/Util/DirectoryUtil.hpp>
 #include <Core/Util/FileIO.hpp>
 #include <Core/Util/PathUtil.hpp>
@@ -149,7 +149,7 @@ void RegisterDiagnosticOperators(OperatorRegistry& registry)
             op.params.push_back(p);
         }
         op.exec = [save](OpContext& context, const OpArgs& args) {
-            std::string text = renderer::RenderDebugOverlay::GetLastSnapshot().planDescription;
+            std::string text = renderer::LastRenderDebugSnapshot().planDescription;
             if (args.Has("captureSessionId") || args.Has("applicationFrameSerial")) {
                 const auto sessionText = args.GetString("captureSessionId"), serialText = args.GetString("applicationFrameSerial");
                 std::uint64_t session = 0, serial = 0;

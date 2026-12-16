@@ -164,7 +164,6 @@ TEST(RenderSettingsSectionsTest, CopySettingsOwnedByCopiesOnlyAssetFields)
     source.particles.overdrawView = true;
     source.graph.schedulePolicy = r::RenderGraphSchedulePolicy::MinimizeLifetimes;
     source.graph.passOverrides = {{"Bloom", false, true, {}}};
-    source.graph.passViewerEnabled = true;
     source.selection.selectedObjects.push_back({3u, 4u});
     source.selection.outlineWidth = 0.5f;
     source.display.renderScale = 0.7f;
@@ -184,7 +183,6 @@ TEST(RenderSettingsSectionsTest, CopySettingsOwnedByCopiesOnlyAssetFields)
     EXPECT_EQ(target.plan.viewMode, r::ViewMode::Lit);
     EXPECT_EQ(target.geometry.rasterMode, r::RasterGeometryMode::TRIANGLE_LIST);
     EXPECT_FALSE(target.particles.overdrawView);
-    EXPECT_FALSE(target.graph.passViewerEnabled);
     EXPECT_TRUE(target.selection.selectedObjects.empty());
     EXPECT_FLOAT_EQ(target.selection.outlineWidth, 0.045f);
     EXPECT_FLOAT_EQ(target.display.renderScale, 1.0f);

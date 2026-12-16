@@ -122,7 +122,6 @@ void TransientResources::PlanItems(ResourceManager& resources, const RenderGraph
         item.offset = lifetime.heapOffset;
         item.placedBytes = lifetime.placedBytes;
         item.sharesMemory = lifetime.sharesMemory;
-        item.sharedHeap = report.heaps[lifetime.heapIndex].shared;
         // 最初に触るのが「読むだけ」の資源は、前の中身 (未定義) を読む疑いがある。計画が変わったときだけ警告する。
         if (lifetime.firstTouchReads) {
             FBZZ_LOG_WARN("RenderGraph: transient '%s' is read before any pass writes it (contents are undefined)", item.name.c_str());
@@ -258,12 +257,6 @@ ResourceHandle<RenderTargetTag> TransientResources::FindTarget(GraphTargetId id)
 {
     const auto found = std::find_if(m_items.begin(), m_items.end(), [id](const Item& item) { return item.name == id.Name(); });
     return found == m_items.end() ? ResourceHandle<RenderTargetTag>{} : found->target;
-}
-
-ResourceHandle<RenderTargetTag> TransientResources::FindPersistentTarget(GraphTargetId id) const
-{
-    const auto found = std::find_if(m_items.begin(), m_items.end(), [id](const Item& item) { return item.name == id.Name(); });
-    return (found == m_items.end() || found->sharedHeap) ? ResourceHandle<RenderTargetTag>{} : found->target;
 }
 
 ResourceHandle<TextureTag> TransientResources::FindTexture(GraphTextureId id) const

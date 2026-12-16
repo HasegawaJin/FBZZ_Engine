@@ -15,7 +15,7 @@
 #include <Editor/Diagnostics/Logging/BuildConsole.hpp>
 #include <Editor/Asset/Authoring/SpriteSlicer.hpp>
 #include <Editor/Scene/Editing/Selection.hpp>
-#include <Graphics/RHI/Diagnostics/RenderDebugOverlay.hpp>
+#include <Graphics/Frame/Diagnostics/RenderDebugSnapshot.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/RHI/Shaders/IShader.hpp>
 #include <Graphics/RHI/Shaders/ShaderCompileDiagnostics.hpp>
@@ -453,7 +453,7 @@ OpResult DoProfilerSnapshot(editor::EditorContext& ctx, const JsonValue& payload
         sample.Set("depth", JsonValue(static_cast<int>(sorted[index]->depth)));
         samples.Push(std::move(sample));
     }
-    const auto& rendering = renderer::RenderDebugOverlay::GetLastSnapshot();
+    const auto& rendering = renderer::LastRenderDebugSnapshot();
     JsonValue result = JsonValue::MakeObject();
     result.Set("profilerEnabled", JsonValue(profiler::Profiler::IsEnabled()));
     const auto& cpu = profiler::Profiler::GetSnapshot();

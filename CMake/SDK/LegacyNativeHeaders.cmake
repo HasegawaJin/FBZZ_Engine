@@ -104,7 +104,7 @@ fbzz_install_legacy_headers(Graphics/Renderer Graphics/RHI/Commands
     ComputeCall.hpp DrawCall.hpp RenderBindingGuard.hpp RenderThread.hpp)
 
 fbzz_install_legacy_headers(Graphics/Renderer Graphics/RHI/Diagnostics
-    DebugDraw.hpp DebugDrawBatch.hpp Gizmo.hpp GpuProfiler.hpp GpuProfilerLedger.hpp RenderBvhDebug.hpp RenderCpuTrace.hpp RenderDebugOverlay.hpp)
+    DebugDraw.hpp DebugDrawBatch.hpp GpuProfiler.hpp GpuProfilerLedger.hpp RenderBvhDebug.hpp RenderCpuTrace.hpp)
 
 fbzz_install_legacy_headers(Graphics/Renderer Graphics/Frame/Diagnostics
     PipelineDiagnostics.hpp)

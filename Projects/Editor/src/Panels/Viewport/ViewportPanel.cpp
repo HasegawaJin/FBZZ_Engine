@@ -1028,7 +1028,7 @@ void ViewportPanel::OnAfterBegin(EditorContext& ctx)
 
 void ViewportPanel::CaptureStats()
 {
-    const auto& snapshot = renderer::RenderDebugOverlay::GetLastSnapshot();
+    const auto& snapshot = renderer::LastRenderDebugSnapshot();
     const auto& view = snapshot.gpuCurrentView;
     if (!resources || !hdrRT.IsValid() || view.outputId != hdrRT.id || view.outputGeneration != hdrRT.gen
         || view.applicationFrameSerial != resources->Lifetime().FrameStamp()) {

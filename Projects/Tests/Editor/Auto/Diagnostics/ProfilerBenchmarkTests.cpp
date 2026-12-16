@@ -101,9 +101,9 @@ protected:
         return snapshot;
     }
 
-    static renderer::RenderDebugOverlay::Snapshot Rendering(uint64_t serial)
+    static renderer::RenderDebugSnapshot Rendering(uint64_t serial)
     {
-        renderer::RenderDebugOverlay::Snapshot rendering;
+        renderer::RenderDebugSnapshot rendering;
         rendering.gpuCurrentView.applicationFrameSerial = serial;
         rendering.renderStats.drawCalls = 23;
         rendering.renderStats.triangleCount = 450;
@@ -911,9 +911,9 @@ profiler::detail::ApplicationFrameElapsedSnapshot PassiveFrame(uint64_t serial, 
     frame.wallFrameIntervalMs = wall;
     return frame;
 }
-renderer::RenderDebugOverlay::Snapshot PassiveRendering(uint64_t serial)
+renderer::RenderDebugSnapshot PassiveRendering(uint64_t serial)
 {
-    renderer::RenderDebugOverlay::Snapshot rendering;
+    renderer::RenderDebugSnapshot rendering;
     rendering.gpuCurrentView = {serial, 2, 4, 3, 6, 1904, 871, 10, 1};
     rendering.renderStats.drawCalls = 23;
     rendering.renderStats.triangleCount = 450;

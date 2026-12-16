@@ -66,10 +66,6 @@ public:
     /// @brief 描画先の実体を返す。無ければ無効なハンドル。
     /// @param[in] id 資源の ID。
     [[nodiscard]] FBZZ_GRAPHICS_API ResourceHandle<RenderTargetTag> FindTarget(GraphTargetId id) const;
-    /// @brief グラフの後も中身が保たれる描画先 (専用ヒープの資源) を返す。共有ヒープの資源・無い資源は無効なハンドル。
-    /// @note グラフの後に読む側 (デバッグ表示) は、共有ヒープの資源を読んではならない。次のビューが同じ領域を使う。
-    /// @param[in] id 資源の ID。
-    [[nodiscard]] FBZZ_GRAPHICS_API ResourceHandle<RenderTargetTag> FindPersistentTarget(GraphTargetId id) const;
     /// @brief テクスチャの実体を返す。無ければ無効なハンドル。
     /// @param[in] id 資源の ID。
     [[nodiscard]] FBZZ_GRAPHICS_API ResourceHandle<TextureTag> FindTexture(GraphTextureId id) const;
@@ -85,7 +81,6 @@ private:
         uint64_t offset = 0; ///< ヒープ先頭からの位置 [byte]。
         uint64_t placedBytes = 0; ///< 置いた大きさ [byte]。
         bool sharesMemory = false; ///< 領域を同じビューの別の資源と共有するか。
-        bool sharedHeap = false; ///< 置き先がビューをまたぐ共有ヒープか。
         bool created = false; ///< 実体を作ったか (作れなかった資源を毎フレーム作り直さないための印)。
         ResourceHandle<RenderTargetTag> target; ///< RenderTarget 種別の実体。
         ResourceHandle<TextureTag> texture; ///< Texture 種別の実体。

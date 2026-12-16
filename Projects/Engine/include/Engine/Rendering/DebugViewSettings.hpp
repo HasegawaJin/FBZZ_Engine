@@ -5,7 +5,7 @@
 
 /// @note 診断表示の描画は Engine の Debug パスが担当し、Graphics は値を一切読まない。
 /// @note そのため RenderSettings (Graphics) ではなく、パスを持つ Engine 側が設定の所有者になる。
-/// @note Graphics が読む診断系の設定 (plan.viewMode / graph.passViewerEnabled / shadow.debugVisualizeCascades 等) は
+/// @note Graphics が読む診断系の設定 (plan.viewMode / shadow.debugVisualizeCascades 等) は
 /// @note       引き続き RenderSettings に置く。線の描画自体は Graphics の DebugDraw 契約が受け持つ。
 /// @warning 値は POD のまま保つこと。ビューごとに値で渡すので、動的確保を持つ型は足さない。
 #pragma once

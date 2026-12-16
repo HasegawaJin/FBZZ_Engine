@@ -21,7 +21,7 @@
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
 #include <Core/Profiler/Profiler.hpp>
-#include <Graphics/RHI/Diagnostics/RenderDebugOverlay.hpp>
+#include <Graphics/Frame/Diagnostics/RenderDebugSnapshot.hpp>
 #include <Engine/Scene/Components/Lighting/LightComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Core/Util/FileIO.hpp>
@@ -1945,8 +1945,8 @@ protected:
     void SetUp() override
     {
         EditorFixture::SetUp();
-        m_previousRendering=renderer::RenderDebugOverlay::GetLastSnapshot();
-        renderer::RenderDebugOverlay::UpdateSnapshot({},false);
+        m_previousRendering=renderer::LastRenderDebugSnapshot();
+        renderer::StoreRenderDebugSnapshot({});
         m_wasEnabled = profiler::Profiler::IsEnabled();
         m_previousFilter = profiler::Profiler::GetRequestedCaptureFilter();
         ASSERT_TRUE(profiler::Profiler::RequestCaptureFilter({}));
@@ -1958,7 +1958,7 @@ protected:
     void TearDown() override
     {
         m_dispatcher.reset();
-        renderer::RenderDebugOverlay::UpdateSnapshot(m_previousRendering,false);
+        renderer::StoreRenderDebugSnapshot(m_previousRendering);
         profiler::Profiler::RequestCaptureFilter(m_previousFilter);
         profiler::Profiler::SetEnabled(false);
         profiler::Profiler::SetEnabled(m_wasEnabled);
@@ -1979,19 +1979,19 @@ private:
     bool                                m_wasEnabled = true;
     profiler::PerformanceCaptureFilter m_previousFilter;
     std::unique_ptr<EditorBusDispatcher> m_dispatcher;
-    renderer::RenderDebugOverlay::Snapshot m_previousRendering;
+    renderer::RenderDebugSnapshot m_previousRendering;
 };
 
 /// @brief Visible object count includes distance and small object rejections.
 TEST_F(EditorBusProfilerSnapshotTest, VisibleObjectCountIncludesDistanceAndSmallObjectRejections)
 {
-    renderer::RenderDebugOverlay::Snapshot rendering;
+    renderer::RenderDebugSnapshot rendering;
     rendering.renderStats.totalObjects=100;
     rendering.renderStats.frustumCulled=10;
     rendering.renderStats.occlusionCulled=5;
     rendering.renderStats.distanceCulled=20;
     rendering.renderStats.smallObjectCulled=15;
-    renderer::RenderDebugOverlay::UpdateSnapshot(rendering,false);
+    renderer::StoreRenderDebugSnapshot(rendering);
     const auto response=Snapshot();
     ASSERT_TRUE(IsOk(response)) << SerializeJson(response);
     const auto* result = response.Find("result");
@@ -2011,11 +2011,11 @@ TEST_F(EditorBusProfilerSnapshotTest, VisibleObjectCountIncludesDistanceAndSmall
 /// @brief GPU visibility is unknown instead of reporting candidates as visible.
 TEST_F(EditorBusProfilerSnapshotTest, GpuVisibilityIsUnknownInsteadOfReportingCandidatesAsVisible)
 {
-    renderer::RenderDebugOverlay::Snapshot rendering;
+    renderer::RenderDebugSnapshot rendering;
     rendering.renderStats.totalObjects=130;
     rendering.renderStats.frustumCulled=10;
     rendering.renderStats.gpuVisibilityUnknownObjects=100;
-    renderer::RenderDebugOverlay::UpdateSnapshot(rendering,false);
+    renderer::StoreRenderDebugSnapshot(rendering);
     const auto response=Snapshot();
     ASSERT_TRUE(IsOk(response)) << SerializeJson(response);
     const auto* result = response.Find("result");
@@ -2033,12 +2033,12 @@ TEST_F(EditorBusProfilerSnapshotTest, GpuVisibilityIsUnknownInsteadOfReportingCa
 /// @brief GPU で判定した候補の見積もり数と、三角形数へ足さなかった間接描画の数をそのまま返す。
 TEST_F(EditorBusProfilerSnapshotTest, ReturnsEstimatedGpuCandidatesAndGpuDeterminedDraws)
 {
-    renderer::RenderDebugOverlay::Snapshot rendering;
+    renderer::RenderDebugSnapshot rendering;
     rendering.renderStats.totalObjects=130;
     rendering.renderStats.frustumCulled=40;
     rendering.renderStats.gpuVisibilityEstimatedObjects=100;
     rendering.renderStats.gpuDeterminedDrawCalls=3;
-    renderer::RenderDebugOverlay::UpdateSnapshot(rendering,false);
+    renderer::StoreRenderDebugSnapshot(rendering);
     const auto response=Snapshot();
     ASSERT_TRUE(IsOk(response)) << SerializeJson(response);
     const auto* result = response.Find("result");

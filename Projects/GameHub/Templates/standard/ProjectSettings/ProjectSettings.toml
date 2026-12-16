@@ -95,7 +95,6 @@ pcssLightRadius      = 3.0
 showColliders        = false
 showDecalBounds      = false
 showSelectionOutline = false
-passViewerEnabled    = false
 
 particleBudget        = 20000
 particleBudgetEnabled = true

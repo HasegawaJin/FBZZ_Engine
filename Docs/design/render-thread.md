@@ -36,7 +36,7 @@ Win32 の入力と OS ウィンドウ操作はメインスレッドで行う。R
 
 現在の Core Profiler はプロセス内で 1 個の recorder と descriptor 表を共有するため、そのまま Render Thread から記録しない。スレッドごとに recorder を所有し、完了済みの snapshot を application frame serial とともに公開する。Main/Render/GPU の値を単純加算してフレーム時間と表示しない。
 
-既存の `RenderDebugOverlay`、Render Pass Viewer、MCP、Playtest は完了済みフレームの serial/scene generation/device epoch を保持する。読み戻しや画像比較は要求されたフレームの完了を待ち、最新のゲーム状態と旧描画結果を取り違えない。
+既存の `RenderDebugSnapshot`、Render Pass Viewer、MCP、Playtest は完了済みフレームの serial/scene generation/device epoch を保持する。読み戻しや画像比較は要求されたフレームの完了を待ち、最新のゲーム状態と旧描画結果を取り違えない。
 
 ## 実装と検証の順序
 

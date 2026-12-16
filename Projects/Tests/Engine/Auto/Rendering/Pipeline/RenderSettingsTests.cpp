@@ -27,7 +27,6 @@ RenderSettings MakeEveryDiagnosticOn()
 {
     RenderSettings settings;
     settings.plan.viewMode                      = ViewMode::WireframeUnlit;
-    settings.graph.passViewerEnabled             = true;
     settings.particles.overdrawView          = true;
     settings.particles.overdrawReadback      = true;
     settings.shadow.debugVisualizeCascades = true;
@@ -75,7 +74,6 @@ TEST_F(RenderSettingsTest, StripDebugVisualizationTurnsOffEveryDiagnosticView)
     settings.StripDebugVisualization();
 
     EXPECT_TRUE(settings.plan.viewMode == ViewMode::Lit);
-    EXPECT_FALSE(settings.graph.passViewerEnabled);
     EXPECT_FALSE(settings.particles.overdrawView);
     EXPECT_FALSE(settings.particles.overdrawReadback);
     EXPECT_FALSE(settings.shadow.debugVisualizeCascades);

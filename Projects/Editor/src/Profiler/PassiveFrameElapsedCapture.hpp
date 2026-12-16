@@ -74,7 +74,7 @@ public:
     /// @param[in] playing Play 中か。false なら PLAY_CHANGED で失敗する。
     /// @note 計測モードの変化、セッションの変化、フレーム順序の乱れを検出すると FAILED になる。採取中でなければ何もしない。
     void Feed(const profiler::detail::ApplicationFrameElapsedSnapshot& elapsed,
-        const renderer::RenderDebugOverlay::Snapshot& rendering, bool playing = true);
+        const renderer::RenderDebugSnapshot& rendering, bool playing = true);
     /// @brief 採取を中止する。
     /// @return 採取中だったら true。
     bool Cancel();

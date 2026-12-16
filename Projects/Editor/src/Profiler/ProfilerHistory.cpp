@@ -349,7 +349,7 @@ bool PerformanceBenchmarkCapture::Start(std::string label, size_t warmupFrames, 
     return true;
 }
 void PerformanceBenchmarkCapture::Feed(const profiler::PerformanceSnapshot& snapshot,
-    const renderer::RenderDebugOverlay::Snapshot& rendering, bool recordingRequested)
+    const renderer::RenderDebugSnapshot& rendering, bool recordingRequested)
 {
     if (!IsActive()) {
         return;
@@ -598,7 +598,7 @@ void ProfilerHistoryStore::Tick(EditorContext& ctx)
 {
     if (m_passive->capture.IsActive()) {
         const auto elapsed = profiler::detail::ReadApplicationFrameElapsedObserver();
-        m_passive->capture.Feed(elapsed, renderer::RenderDebugOverlay::GetLastSnapshot(),
+        m_passive->capture.Feed(elapsed, renderer::LastRenderDebugSnapshot(),
             ctx.playMode != nullptr && ctx.playMode->IsPlaying());
         if (!m_passive->capture.IsActive()) {
             profiler::detail::RequestStopApplicationFrameElapsedObserver();
@@ -610,7 +610,7 @@ void ProfilerHistoryStore::Tick(EditorContext& ctx)
     const auto& performance = profiler::Profiler::GetSnapshot();
     const bool benchmarking = m_benchmark.IsActive();
     if (benchmarking) {
-        m_benchmark.Feed(performance, renderer::RenderDebugOverlay::GetLastSnapshot(), profiler::Profiler::IsRecordingRequested());
+        m_benchmark.Feed(performance, renderer::LastRenderDebugSnapshot(), profiler::Profiler::IsRecordingRequested());
         if (!m_benchmark.IsActive()) {
             RestoreBenchmarkRecording();
         }
@@ -622,7 +622,7 @@ void ProfilerHistoryStore::Tick(EditorContext& ctx)
         (performance.captureSessionId != m_performance.lastSession || performance.applicationFrameSerial != m_performance.lastSerial)) {
         PerformanceCapture capture;
         static_cast<profiler::PerformanceSnapshot&>(capture) = performance;
-        capture.rendering = renderer::RenderDebugOverlay::GetLastSnapshot();
+        capture.rendering = renderer::LastRenderDebugSnapshot();
         Capture(m_performance, std::move(capture));
     }
     // scalar benchmark中もCPU画面は最新の確定frameを採る。Script/Memoryの複製は抑える。
@@ -856,7 +856,7 @@ void PassiveFrameElapsedCapture::Fail(PassiveFrameElapsedFailure failure,
     m_report.failureFrame.wallFrameIntervalAvailable = frame.wallFrameIntervalAvailable && std::isfinite(frame.wallFrameIntervalMs) && frame.wallFrameIntervalMs >= 0.0;
 }
 void PassiveFrameElapsedCapture::Feed(const profiler::detail::ApplicationFrameElapsedSnapshot& elapsed,
-    const renderer::RenderDebugOverlay::Snapshot& rendering, bool playing)
+    const renderer::RenderDebugSnapshot& rendering, bool playing)
 {
     if (!IsActive()) {
         return;

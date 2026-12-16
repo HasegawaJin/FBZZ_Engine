@@ -95,7 +95,7 @@ void CullBar(const int* culled, int count, int total, float height)
 } // namespace
 
 void DrawStatsOverlay(EditorContext& ctx, const char* windowId,
-    const renderer::RenderDebugOverlay::RenderStats& stats, const renderer::GpuProfilerSnapshot& gpu,
+    const renderer::RenderDebugStats& stats, const renderer::GpuProfilerSnapshot& gpu,
     uint64_t frame)
 {
     // 目標フレーム時間を「予算」として扱う。色分けもグラフの基準線もこれ 1 本に揃える。

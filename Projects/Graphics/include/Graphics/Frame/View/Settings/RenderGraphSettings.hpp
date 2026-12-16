@@ -67,9 +67,6 @@ struct RenderGraphSettings {
     /// @note StripDebugVisualization では消さない。診断表示ではなく «この構成で描く»
     /// @note       という指定なので、Game View でも同じ絵が出なければ確かめる意味が無い。
     std::vector<RenderPassOverride> passOverrides;
-    /// @note 各パスの RT サムネイルと CPU タイミングを ImGui で出す。
-    /// @pre RenderSystem を ImGuiNewFrame〜Render の間で呼ぶこと。
-    bool passViewerEnabled = false;
 
     /// @brief パス名のパスが、上書き (passOverrides) で無効にされていないか。判定の唯一の定義。RenderSettings::IsPassEnabled と描画パスの両方がここを呼ぶ。
     /// @param[in] name 調べるパスの名前。
@@ -88,13 +85,11 @@ struct RenderGraphSettings {
 /// @brief RenderGraphSettings の項目一覧。並びがアセット (.fzdata) の `[graph]` 節の項目の並びになる。
 /// @note passOverrides は要素の追加・削除・並べ替えを持つリストで、ファイルの形が保存先ごとに違うため、
 /// @note       コピーだけをこの一覧で行い、Reflect への宣言は保存先ごとに手で書く (Reflect の一覧処理は読み飛ばす)。
-/// @note passViewerEnabled は診断表示で、ProjectSettings.toml だけが保存する。
 /// @note `InProject` の綴りは ProjectSettings.toml の `[render]` の旧来のキー。
 inline constexpr auto RENDER_GRAPH_SETTINGS_FIELDS = std::tuple{
     AssetField("schedulePolicy", &RenderGraphSettings::schedulePolicy)
         .Named(SCHEDULE_POLICY_NAMES, std::size(SCHEDULE_POLICY_NAMES)).InProject("schedulePolicy"),
     AssetField("passOverrides", &RenderGraphSettings::passOverrides),
-    RuntimeField("passViewerEnabled", &RenderGraphSettings::passViewerEnabled).InProject("passViewerEnabled"),
 };
 static_assert(IsCompleteSettingFieldList<RenderGraphSettings>(RENDER_GRAPH_SETTINGS_FIELDS),
     "RenderGraphSettings にメンバーを足したら RENDER_GRAPH_SETTINGS_FIELDS へも 1 行足すこと。");

@@ -84,7 +84,6 @@ ProjectSettings MakeAllNonDefaultProjectSettings()
     render = MakeAllNonDefaultRenderSettings();
     render.plan.viewMode = renderer::ViewMode::WireframeLit;
     render.selection.showOutline = false;
-    render.graph.passViewerEnabled = true;
     render.selection.outlineWidth = 0.125f;
     render.selection.outlineColor[0] = 0.25f;
     render.selection.outlineColor[1] = 0.5f;
@@ -464,7 +463,6 @@ const std::vector<std::string> PROJECT_RENDER_DEFAULT_SORTED = {
     "  particleBudget: int = 20000",
     "  particleBudgetEnabled: bool = true",
     "  passOverride: list[0] {",
-    "  passViewerEnabled: bool = false",
     "  pathProfile: string = \"Reference\"",
     "  pcssEnabled: bool = false",
     "  pcssLightRadius: float = 3",
@@ -517,7 +515,6 @@ const std::vector<std::string> PROJECT_RENDER_DISTINCT_SORTED = {
     "  particleBudget: int = 1500",
     "  particleBudgetEnabled: bool = false",
     "  passOverride: list[2] {",
-    "  passViewerEnabled: bool = true",
     "  pathProfile: string = \"Game\"",
     "  pcssEnabled: bool = true",
     "  pcssLightRadius: float = 4.5",

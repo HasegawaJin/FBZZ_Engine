@@ -28,7 +28,7 @@
 #include <Graphics/Features/RayTracing/RayTracingExtensionState.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
-#include <Graphics/RHI/Diagnostics/RenderDebugOverlay.hpp>
+#include <Graphics/Frame/Diagnostics/RenderDebugSnapshot.hpp>
 #include "SequenceMovieEncoder.hpp"
 #include <chrono>
 #include <format>
@@ -351,7 +351,7 @@ void SequenceMoviePanel::RecordFrame(EditorContext& ctx)
         return;
     }
     job.failure = "The Reference Path Tracer could not accumulate this view.";
-    job.failure += " " + renderer::RenderDebugOverlay::GetLastSnapshot().planDescription;
+    job.failure += " " + renderer::LastRenderDebugSnapshot().planDescription;
     const auto describeObject = [&job](const renderer::RayObjectId& id) -> std::string {
         if (id.sceneGeneration != job.scene->GetRenderSceneGeneration()) {
             return {};

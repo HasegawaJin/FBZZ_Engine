@@ -5,7 +5,7 @@
 #pragma once
 #include <Core/Profiler/Profiler.hpp>
 #include <Engine/Profiler/ScriptProfiler.hpp>
-#include <Graphics/RHI/Diagnostics/RenderDebugOverlay.hpp>
+#include <Graphics/Frame/Diagnostics/RenderDebugSnapshot.hpp>
 #include <Core/Memory/Diagnostics/MemoryTracker.hpp>
 #include <array>
 #include <deque>
@@ -20,7 +20,7 @@ struct PassiveFrameElapsedState;
 struct PassiveFrameElapsedConditions;
 struct PassiveFrameElapsedReport;
 struct PerformanceCapture : profiler::PerformanceSnapshot {
-    renderer::RenderDebugOverlay::Snapshot rendering; ///< 同フレームの描画デバッグ統計。
+    renderer::RenderDebugSnapshot rendering; ///< 同フレームの描画デバッグ統計。
 };
 template<class Snapshot> struct ProfilerCaptureHistory {
     std::deque<std::shared_ptr<const Snapshot>> frames; ///< 保持中の snapshot。古い順で先頭が最古。
@@ -156,7 +156,7 @@ public:
     /// @brief 現在までの採取結果を report として返す。
     /// @return 採取中でも途中経過を返す。
     [[nodiscard]] PerformanceBenchmarkReport Report() const;
-    void Feed(const profiler::PerformanceSnapshot& snapshot, const renderer::RenderDebugOverlay::Snapshot& rendering,
+    void Feed(const profiler::PerformanceSnapshot& snapshot, const renderer::RenderDebugSnapshot& rendering,
         bool recordingRequested = true);
     /// @brief 採取を中止して状態を CANCELLED にする。
     /// @return 採取中だった場合のみ true。

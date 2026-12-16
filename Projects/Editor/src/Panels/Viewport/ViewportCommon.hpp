@@ -17,7 +17,7 @@
 #include <Graphics/RHI/UI/IImGuiRenderer.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
-#include <Graphics/RHI/Diagnostics/RenderDebugOverlay.hpp>
+#include <Graphics/Frame/Diagnostics/RenderDebugSnapshot.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/Frame/View/RenderSettings.hpp>
 #include <Engine/Scene/Components/Camera/CameraComponent.hpp>
@@ -119,7 +119,7 @@ bool DrawWaterHeadingEditor(EditorContext& ctx, WaterHeadingDrag& drag, const Im
 /// @brief ビューポート左下のフレーム / 描画統計 HUD。
 /// @pre 対象ビューポートの Begin/End スコープ内から呼ぶ (位置は呼び出し元ウィンドウの左下基準)。
 void DrawStatsOverlay(EditorContext& ctx, const char* windowId,
-    const renderer::RenderDebugOverlay::RenderStats& stats, const renderer::GpuProfilerSnapshot& gpu,
+    const renderer::RenderDebugStats& stats, const renderer::GpuProfilerSnapshot& gpu,
     uint64_t frame);
 /// @brief 右上のナビゲーションギズモ。
 void DrawOrientationGizmo(EditorContext& ctx, const ImVec2& viewportMin, const ImVec2& viewportSize);

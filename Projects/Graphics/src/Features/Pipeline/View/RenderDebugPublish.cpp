@@ -1,18 +1,18 @@
 /// @file    RenderDebugPublish.cpp
-/// @brief   ビューのパス計測と描画統計を、デバッグオーバーレイのスナップショットへ詰めて公開する。
+/// @brief   ビューのパス計測と描画統計を、診断値のスナップショットへ詰めて公開する。
 /// @author  Hasegawa Jin
 /// @date    2026-12-08
-/// @note 描画状態 (RenderViewResources) を読むので Features に置く。表示側 (RenderDebugOverlay) は RHI で、この型を知らない。
+/// @note 描画状態 (RenderViewResources) を読むので Features に置く。値の置き場所 (RenderDebugSnapshot) は Frame で、この型を知らない。
 #include <Graphics/Features/Pipeline/View/RenderDebugPublish.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
-#include <Graphics/Frame/Resources/ResourceNames.hpp>
+#include <Graphics/Frame/Diagnostics/RenderDebugSnapshot.hpp>
 #include <Graphics/Frame/Culling/GpuHiZ.hpp>
-#include <Graphics/RHI/Diagnostics/RenderDebugOverlay.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <algorithm>
 #include <cmath>
+#include <utility>
 #include <vector>
 
 namespace fbzz::renderer {
@@ -20,19 +20,13 @@ namespace fbzz::renderer {
 void PublishRenderDebugView(const RenderViewInputs& context, const RenderPassOutputs& out, const IGpuProfiler& profiler,
     const RenderViewResources& view, bool graphExecuted)
 {
-    // このビューの描画結果の統計 (パスごとの時間・描画数・カリング数など) をまとめて、デバッグ表示 (オーバーレイ) へ渡す。
+    // このビューの描画結果の統計 (パスごとの時間・描画数・カリング数など) をまとめて、Editor の統計表示が読む場所へ置く。
     // 画面にどう効くか: 開発中にフレームの負荷や、どのパスに時間がかかっているかを画面上で見られる。ゲームの絵には影響しない。
     // 呼ばれる時期: ビューの描画が終わった後、1 ビューにつき 1 回。graphExecuted は描画グラフが実際に実行されたかどうか。
     const auto& pipeline = view.pipeline;
     FBZZ_PROFILE_SCOPE("RenderSystem::DebugSnapshot");
-    // スナップショット (ある瞬間の状態の写し) を作り、描画先テクスチャ・画面サイズ・描画計画の説明を入れる。
-    RenderDebugOverlay::Snapshot dbgSnap;
-    // HDR・LDR はグラフが所有する一時資源。グラフの後に ImGui が読むので、他のビューと領域を共有しない専用ヒープの資源だけを渡す。
-    // (パスビューアが有効なとき ViewTransients が共有から外す。共有ヒープの資源は次のビューに上書きされるので、渡さない。)
-    const auto& transients = pipeline.Transients();
-    dbgSnap.hdrRT           = transients.FindPersistentTarget(resname::HDR);
-    dbgSnap.ldrRT           = transients.FindPersistentTarget(resname::LDR);
-    dbgSnap.gbufferRT       = view.gbuffer;
+    // スナップショット (ある瞬間の状態の写し) を作り、画面サイズ・描画計画の説明を入れる。
+    RenderDebugSnapshot dbgSnap;
     dbgSnap.width           = view.width;
     dbgSnap.height          = view.height;
     dbgSnap.planDescription = pipeline.LastPlanDescription();
@@ -61,39 +55,15 @@ void PublishRenderDebugView(const RenderViewInputs& context, const RenderPassOut
         dbgSnap.gpuPassTimings.push_back({ gp.name, gp.gpuMs });
     }
 
-    // 描画統計: オブジェクト数、カリング (見えないものを描かない処理) で除いた数、描画命令の数、頂点数・三角形数、スキニング (骨でメッシュを変形する処理) や影、インスタンシング (同じ物をまとめて描く) の統計をコピーする。
-    dbgSnap.renderStats.totalObjects    = out.stats.totalObjects;
-    dbgSnap.renderStats.frustumCulled   = out.stats.frustumCulled;
-    dbgSnap.renderStats.occlusionCulled = out.stats.occlusionCulled;
+    // 描画統計: パスが数えた値をそのまま写し、公開時に分かる値 (カリングの有無・静的影のタイル) を足す。
+    static_cast<RenderFrameStats&>(dbgSnap.renderStats) = out.stats;
     dbgSnap.renderStats.frustumCullingEnabled = context.frustumCullingEnabled;
     dbgSnap.renderStats.occlusionCullingEnabled = context.occlusionCullingEnabled;
-    dbgSnap.renderStats.distanceCulled    = out.stats.distanceCulled;
-    dbgSnap.renderStats.smallObjectCulled = out.stats.smallObjectCulled;
-    dbgSnap.renderStats.gpuVisibilityUnknownObjects = out.stats.gpuVisibilityUnknownObjects;
-    dbgSnap.renderStats.gpuVisibilityEstimatedObjects = out.stats.gpuVisibilityEstimatedObjects;
-    dbgSnap.renderStats.drawCalls       = out.stats.drawCalls;
-    dbgSnap.renderStats.vertexCount     = out.stats.vertexCount;
-    dbgSnap.renderStats.triangleCount   = out.stats.triangleCount;
-    dbgSnap.renderStats.gpuDeterminedDrawCalls = out.stats.gpuDeterminedDrawCalls;
-    dbgSnap.renderStats.skinningVertexCount = out.stats.skinningVertexCount;
-    dbgSnap.renderStats.skinningDispatchCount = out.stats.skinningDispatchCount;
-    dbgSnap.renderStats.skinningPaletteUploadBytes = out.stats.skinningPaletteUploadBytes;
-    dbgSnap.renderStats.skinningPaletteUploads = out.stats.skinningPaletteUploads;
-    dbgSnap.renderStats.skinningDemandMode = out.stats.skinningDemandMode;
-    dbgSnap.renderStats.skinningDemandCandidates = out.stats.skinningDemandCandidates;
-    dbgSnap.renderStats.skinningDemandRequired = out.stats.skinningDemandRequired;
-    dbgSnap.renderStats.skinningDemandPrepared = out.stats.skinningDemandPrepared;
-    dbgSnap.renderStats.skinningDemandSubmitted = out.stats.skinningDemandSubmitted;
-    dbgSnap.renderStats.skinningDemandSkipped = out.stats.skinningDemandSkipped;
-    dbgSnap.renderStats.shadowDrawCalls     = out.stats.shadowDrawCalls;
     dbgSnap.renderStats.staticShadowUpdateMask = out.staticShadowCache.updateMask;
     dbgSnap.renderStats.staticShadowReadyMask = out.staticShadowCache.readyMask;
-    dbgSnap.renderStats.shadowTriangleCount = out.stats.shadowTriangleCount;
-    dbgSnap.renderStats.instancedBatches    = out.stats.instancedBatches;
-    dbgSnap.renderStats.instancedDrawsSaved = out.stats.instancedDrawsSaved;
 
-    // 完成したスナップショットを、デバッグ表示へ渡す。パスビューアが有効かどうかも伝える。
-    RenderDebugOverlay::UpdateSnapshot(dbgSnap, context.settings.graph.passViewerEnabled);
+    // 完成したスナップショットを、表示側が読む場所へ置く。
+    StoreRenderDebugSnapshot(std::move(dbgSnap));
 }
 
 } // namespace fbzz::renderer

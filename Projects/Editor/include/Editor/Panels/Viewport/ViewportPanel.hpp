@@ -9,7 +9,7 @@
 #include <Editor/Tools/ControlPointEditing.hpp>
 #include <optional>
 #include <string>
-#include <Graphics/RHI/Diagnostics/RenderDebugOverlay.hpp>
+#include <Graphics/Frame/Diagnostics/RenderDebugSnapshot.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Engine/Reflection/References/Entity.hpp>
 
@@ -81,7 +81,7 @@ private:
     Kind m_kind = Kind::Scene; ///< このパネルが表示する Scene、Game、UI のビュー種別。
     std::string m_windowName; ///< ビュー種別に対応する ImGui ウィンドウ名。
     std::optional<uint64_t> m_statsFrame; ///< 保持している描画統計に対応する Application フレーム番号。
-    renderer::RenderDebugOverlay::RenderStats m_renderStats; ///< このビューに対応する CPU 側の描画統計の控え。
+    renderer::RenderDebugStats m_renderStats; ///< このビューに対応する CPU 側の描画統計の控え。
     renderer::GpuProfilerSnapshot m_gpuStats; ///< このビューに対応する GPU 計測結果の控え。
 
     /// @note ゲームがカーソルを取り上げている間だけ立つ。OnBeforeBegin が更新し、

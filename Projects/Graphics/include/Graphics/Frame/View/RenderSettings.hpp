@@ -74,7 +74,6 @@ struct RenderSettings {
     void StripDebugVisualization()
     {
         plan.viewMode                 = ViewMode::Lit;
-        graph.passViewerEnabled       = false;
         particles.overdrawView        = false;
         particles.overdrawReadback    = false;
         shadow.debugVisualizeCascades = false;
@@ -90,7 +89,6 @@ struct RenderSettings {
         for (int i = 0; i < 4; ++i) {
             selection.outlineColor[i] = source.selection.outlineColor[i];
         }
-        graph.passViewerEnabled       = source.graph.passViewerEnabled;
         particles.overdrawView        = source.particles.overdrawView;
         particles.overdrawIncludeModels = source.particles.overdrawIncludeModels;
         particles.overdrawReadback    = source.particles.overdrawReadback;

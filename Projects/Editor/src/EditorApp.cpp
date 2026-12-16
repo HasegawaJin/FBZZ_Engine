@@ -102,7 +102,7 @@
 #include <Engine/Scene/Scripting/ScriptRuntime.hpp>
 #include <Engine/Scene/Hierarchy/SceneUtils.hpp>
 #include <Engine/Rendering/RenderSystem.hpp>
-#include <Graphics/RHI/Diagnostics/RenderDebugOverlay.hpp>
+#include <Graphics/Frame/Diagnostics/RenderDebugSnapshot.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Core/Timing/Time.hpp>
@@ -2132,7 +2132,7 @@ RenderCaptureFrame BeginCaptureFrame(const EditorContext& ctx, scene::Scene& sce
 
 void PublishCaptureFrame(EditorContext& ctx, RenderCaptureFrame capture)
 {
-    const auto& snapshot = renderer::RenderDebugOverlay::GetLastSnapshot();
+    const auto& snapshot = renderer::LastRenderDebugSnapshot();
     const auto& source = snapshot.gpuCurrentView;
     auto& destination = ctx.viewportCaptureFrames[capture.gameView ? 1 : 0];
     if (source.applicationFrameSerial != ctx.resources->Lifetime().FrameStamp() ||

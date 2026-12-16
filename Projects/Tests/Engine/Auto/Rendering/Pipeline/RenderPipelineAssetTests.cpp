@@ -421,7 +421,6 @@ TEST_F(RenderPipelineAssetTest, CopyingEditorDiagnosticsPreservesRuntimeOwnedAnd
     using FlagAccessor = bool& (*)(Settings&);
     static constexpr FlagAccessor FLAGS[] = {
         [](Settings& s) -> bool& { return s.selection.showOutline; },
-        [](Settings& s) -> bool& { return s.graph.passViewerEnabled; },
         [](Settings& s) -> bool& { return s.particles.overdrawView; },
         [](Settings& s) -> bool& { return s.particles.overdrawIncludeModels; },
         [](Settings& s) -> bool& { return s.particles.overdrawReadback; },

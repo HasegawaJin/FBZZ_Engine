@@ -22,7 +22,7 @@
 #include <Graphics/RHI/Shaders/ShaderPathResolver.hpp>
 #include <Graphics/RHI/Diagnostics/GpuProfiler.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
-#include <Graphics/RHI/Diagnostics/RenderDebugOverlay.hpp>
+#include <Graphics/Frame/Diagnostics/RenderDebugSnapshot.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Graphics/RHI/Geometry/MeshletGeometry.hpp>
 #include <Graphics/Frame/View/Camera.hpp>
@@ -348,7 +348,7 @@ protected:
     float m_time=0;
     float m_jitterX=0,m_jitterY=0;
     bool m_frustumCulling=true;
-    r::RenderDebugOverlay::RenderStats m_stats;
+    r::RenderDebugStats m_stats;
     r::OcclusionCuller* m_occlusion=nullptr;
     std::function<void(r::OcclusionCuller&)> m_occlusionSetup;
 };
