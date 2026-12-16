@@ -63,6 +63,11 @@ struct RenderScreenSpaceState {
     /// @note isDeferred (RenderViewLayout) は「不透明を GBuffer でライティングするか」でこちらとは別。同一視すると
     /// @note 接触影が hdrRT のまだ書かれていない深度を読む。
     bool gbufferDepthReady = false; ///< この時点で GBuffer の深度書き込みが完了しているかどうか。
+    /// @note GBuffer に入らない不透明物 (クリアコート・独自シェーダー) を照明より先に描き、GBuffer と合わせた深度を resname::OPAQUE_DEPTH へ写す構成か。
+    /// @note 接触影・照明・屈折はこの深度を読む。GBuffer の深度だけでは、手前の Forward の物を通り抜けて奥の物が写る。
+    /// @note ビューを組む側 (BuildViewPipeline → PlanWaterAndScreenSpace) だけが書く。パスの並び (BuildGeometryPipeline) と同じ条件で決める。
+    /// @note SSR を反射の解決より先に走らせる構成 (IsScreenFirstReflectionPlanned) では、従来どおり照明の後に描くので false。
+    bool forwardOpaqueFirst = false; ///< Forward の不透明物を照明より先に描き、OPAQUE_DEPTH を用意する構成かどうか。
     /// @note 前方描画のマテリアルへ渡す画面空間の遮蔽。無効ハンドルなら束縛しない。
     /// @note AO は GTAO / SSAO のうち実際に走った方が入る (シェーダーからは区別しない)。
     renderer::ResourceHandle<renderer::TextureTag> screenAoTexture; ///< 前方描画に渡す SSAO または GTAO の出力。無効なら束縛しない。

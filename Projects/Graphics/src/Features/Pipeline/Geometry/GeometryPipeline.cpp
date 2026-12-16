@@ -17,6 +17,7 @@
 #include <Graphics/Features/Geometry/DeferredDepthCopyPass.hpp>
 #include <Graphics/Features/Geometry/DeferredForwardOpaquePass.hpp>
 #include <Graphics/Features/Geometry/DeferredLightingPass.hpp>
+#include <Graphics/Features/Geometry/DeferredOpaqueDepthPass.hpp>
 #include <Graphics/Features/Geometry/ForwardOpaquePass.hpp>
 #include <Graphics/Features/Geometry/ForwardTransparentPass.hpp>
 #include <Graphics/Features/Geometry/GBufferPass.hpp>
@@ -200,11 +201,18 @@ void BuildDeferredOpaque(RenderPipeline& pipeline, const std::function<void()>& 
     bool hybridScreenFirst)
 {
     // ディファード方式 (まず法線・色などを GBuffer に書き、あとで画面単位でまとめてライティングする方式) の不透明物パスを登録する。
-    // 流れ: GBuffer 描画 -> 深度コピー -> 画面空間の遮蔽 -> ライティング -> 空と雲 -> フォワードで描く不透明物 -> 反射 (SSR)。
+    // 流れ: GBuffer 描画 -> 深度コピー -> フォワードで描く不透明物 -> 全不透明物の深度コピー -> 画面空間の遮蔽 -> ライティング -> 空と雲 -> 反射 (SSR)。
     // hybridScreenFirst が true のときは、レイトレーシング併用のため、先に基準の照明と SSR を済ませてから最終のライティングを行う。
     pipeline.AddPass<GBufferPass>();
     pipeline.AddPass<TerrainGBufferPass>();
     pipeline.AddPass<DeferredDepthCopyPass>();
+    if (!hybridScreenFirst) {
+        // GBuffer に入らない不透明物も、接触影を落とし、屈折や水面の反射に当たる。深度が要るので照明より先に描く。
+        // ライティングは、この深度が GBuffer より手前の画素を飛ばす。描画を 2 回に分けないので、描画命令は増えない。
+        /// @see Docs/design/graphics-library.md 5.4 深度・法線の契約
+        pipeline.AddPass<DeferredForwardOpaquePass>();
+        pipeline.AddPass<DeferredOpaqueDepthPass>();
+    }
     BuildScreenSpaceOcclusion(pipeline);
     if (hybridScreenFirst) {
         // SSR の入力は baseline の一度目の照明。最終 resolve の RT/SSR を循環参照しない。
@@ -219,11 +227,11 @@ void BuildDeferredOpaque(RenderPipeline& pipeline, const std::function<void()>& 
     // 雲は前景にも合成するため baseline へ入れず、最終照明後に一度だけ重ねる。
     if (hybridScreenFirst) {
         pipeline.AddPass<VolumetricCloudPass>();
+        pipeline.AddPass<DeferredForwardOpaquePass>();
     }
     else {
         BuildSkyComposition(pipeline);
     }
-    pipeline.AddPass<DeferredForwardOpaquePass>();
     pipeline.AddPass<FiberRenderPass>();
     // SSR は不透明 HDR から解決し、透明色を反射元や反射の受け手へ混入させない。
     if (!hybridScreenFirst) {

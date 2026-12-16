@@ -36,6 +36,7 @@ inline constexpr GraphTargetId OBJECT_MASK{"ObjectMask"}; ///< オブジェク�
 /// @brief カスタムポストプロセスが交互に使う中間ターゲット。グラフが所有する一時資源。
 inline constexpr std::array<GraphTargetId, 2> CUSTOM_POST_TARGETS{GraphTargetId{"CustomPostProcess0"}, GraphTargetId{"CustomPostProcess1"}};
 inline constexpr GraphTargetId DECAL_DEPTH{"DecalDepth"}; ///< デカールが参照する深度のコピー。
+inline constexpr GraphTargetId OPAQUE_DEPTH{"OpaqueDepth"}; ///< GBuffer と Forward の不透明物を合わせた深度のコピー (Deferred で Forward の不透明物を照明より先に描く構成だけ)。
 inline constexpr GraphTargetId DECAL_MASK{"DecalMask"}; ///< デカールのマスク。
 inline constexpr GraphTextureId SSAO_RAW{"SSAORaw"}; ///< SSAO のぼかし前の遮蔽率。
 inline constexpr GraphTextureId GTAO_RAW{"GTAORaw"}; ///< GTAO のぼかし前の遮蔽率。

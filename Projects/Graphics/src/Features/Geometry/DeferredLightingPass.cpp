@@ -248,6 +248,10 @@ void BindLightingTextures(const DeferredLightingInputs& in, const LightingAmbien
     dc.textures[srv::GBUFFER1]        = targets.GetColorTexture(gbuffer, 1);
     // Deferred の t3 は材質の emissive texture ではなく、GBuffer に保持した線形 HDR emission。
     dc.textures[srv::EMISSIVE]        = targets.GetColorTexture(gbuffer, 2);
+    // TEX_SCENE_DEPTH: 先に描いた Forward の不透明物を含む深度。束縛したときだけ、GBuffer より手前の画素を飛ばす。
+    if (in.screenSpace.forwardOpaqueFirst) {
+        dc.textures[srv::SCENE_DEPTH] = targets.GetDepthTexture(res.Target(resname::OPAQUE_DEPTH));
+    }
     dc.textures[srv::DEPTH]        = targets.GetDepthTexture(gbuffer);
     dc.textures[srv::SHADOW]        = targets.GetDepthTexture(res.Target(resname::SHADOW_MAP));
     // TEX_SSAO スロット: GTAO(優先) or SSAO の AO テクスチャ

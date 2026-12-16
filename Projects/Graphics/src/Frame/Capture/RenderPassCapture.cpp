@@ -41,7 +41,7 @@ bool IsCameraDepthTarget(const std::string& name)
 {
     // 名前の RT の深度が「カメラの深度」か (遠クリップで正規化した線形深度として見せてよいか) を返す。
     // 撮影は名前で資源を扱う (パスビューアが選んだ名前) ので、ID から名前を取り出して比べる。
-    for (const GraphTargetId cameraDepth : {resname::HDR, resname::GBUFFER, resname::DECAL_DEPTH, resname::VELOCITY,
+    for (const GraphTargetId cameraDepth : {resname::HDR, resname::GBUFFER, resname::DECAL_DEPTH, resname::OPAQUE_DEPTH, resname::VELOCITY,
              resname::SELECTION_MASK, resname::OBJECT_MASK}) {
         if (name == cameraDepth.Name()) {
             return true;

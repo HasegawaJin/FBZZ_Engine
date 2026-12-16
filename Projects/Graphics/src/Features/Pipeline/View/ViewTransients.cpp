@@ -58,6 +58,8 @@ void DeclareFullResolutionTargets(RenderPipeline& pipeline, const RenderViewReso
     }
     // デカールは深度のコピー (色面なし) と、1 枚のマスクを使う。マスクは深度を持つが Reversed-Z ではない。
     pipeline.DeclareTransientTarget(resname::DECAL_DEPTH, cameraDepth(0));
+    // 接触影・照明・屈折が読む、不透明物すべての深度のコピー (色面なし)。書くパスが載らない構成では確保されない。
+    pipeline.DeclareTransientTarget(resname::OPAQUE_DEPTH, cameraDepth(0));
     RenderTargetDesc decalMask;
     decalMask.colorCount = 1;
     pipeline.DeclareTransientTarget(resname::DECAL_MASK, TransientTargetDesc(width, height, decalMask));

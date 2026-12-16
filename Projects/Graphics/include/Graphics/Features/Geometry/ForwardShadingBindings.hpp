@@ -38,7 +38,8 @@ inline void BindForwardShadingResources(renderer::DrawCall& drawCall, const Geom
     }
 
     // t23 / t24: 画面空間 AO と接触影。Deferred は DeferredLighting が全画面でまとめて適用できるが Forward には合流点が無いため、各マテリアルが自分の画素で引く。
-    // Deferred の中の Forward 描画 (半透明・エフェクト・スキンド) は DeferredLighting を通らないためここでも同じ遮蔽が要る。DeferredLighting 本体は自前で t9/t24 を宣言し共有ヘッダーをコンパイル時に外しているため二重適用にはならない。
+    // Deferred の中の半透明・エフェクトは DeferredLighting を通らないためここでも同じ遮蔽が要る。DeferredLighting 本体は自前で t9/t24 を宣言し共有ヘッダーをコンパイル時に外しているため二重適用にはならない。
+    // Deferred の不透明の Forward は自分の深度が遮蔽の入力に無いので、RecordDeferredForwardOpaque が白 (遮蔽なし) を入れて渡す。
     if (screenSpace.screenAoTexture.IsValid()) {
         drawCall.textures[srv::SCREEN_AO] = screenSpace.screenAoTexture;
     }

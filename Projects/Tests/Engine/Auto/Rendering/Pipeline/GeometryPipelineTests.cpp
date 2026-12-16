@@ -153,6 +153,7 @@ TEST_F(GeometryPipelineTest, WireframeUsesForwardColorWithoutAnOpaquePrepass)
 TEST_F(GeometryPipelineTest, RegistrationPreservesTheExistingPassOrderForEveryPath)
 {
     // 媒体 atlas は照明前、界面は体積光前、SSR の解決は透明描画前に登録する。
+    // GBuffer に入らない不透明物は、接触影と照明がその深度を読めるよう両方より前に登録する。
     /// @see Docs/design/water-gameplay-visuals.md
     /// @see Docs/design/graphics-quality.md
     /// @see Docs/design/waterfall-authoring.md 受水面を描画してから WaterfallSurfaces を描画する。
@@ -167,9 +168,9 @@ TEST_F(GeometryPipelineTest, RegistrationPreservesTheExistingPassOrderForEveryPa
     };
     const std::vector<std::string> deferred{
         "DepthPrePass", "BuildOcclusionHiZ", "CullOccludedMeshes",
-        "DeferredGBuffer", "TerrainGBuffer", "DeferredDepthCopy", "GTAO", "ContactShadows",
-        "SSAO", "DeferredLighting", "Sky", "SunMoon", "VolumetricCloud",
-        "DeferredForwardOpaque", "FiberForward", "SSR", "SSRResolve",
+        "DeferredGBuffer", "TerrainGBuffer", "DeferredDepthCopy", "DeferredForwardOpaque", "DeferredOpaqueDepth",
+        "GTAO", "ContactShadows", "SSAO", "DeferredLighting", "Sky", "SunMoon", "VolumetricCloud",
+        "FiberForward", "SSR", "SSRResolve",
     };
 
     for (const auto path : { OpaqueRenderPath::FORWARD, OpaqueRenderPath::FORWARD_DEPTH_NORMAL,

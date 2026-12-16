@@ -181,7 +181,7 @@ CPU 記録終了と GPU 資源の寿命を別に扱う。入力をフレーム�
 |---|---|---|
 | 共通準備 | RenderScene、View、ライト | スキニング結果、影、Cookie、ライトリスト |
 | ForwardOpaque | 不透明候補、共通照明、必要なら画面空間入力 | 材質のシェーダーで直接 HDR を生成。必要なときだけ DepthNormalPrepass と AO / 接触影を先に登録 |
-| DeferredOpaque | GBuffer 対応の不透明候補、共通照明 | GBuffer → AO / 接触影 → DeferredLighting。Forward 専用の不透明材質も共有 ForwardOpaque パスで合成 |
+| DeferredOpaque | GBuffer 対応の不透明候補、共通照明 | GBuffer → Forward 専用の不透明材質 → AO / 接触影 → DeferredLighting。反射の解決より先に SSR を走らせる構成だけ、Forward 専用の不透明材質を照明の後に描く |
 | 共通後段 | 不透明の HDR・深度・画面空間入力 | 空、反射・雲・水・半透明・VFX、ポスト処理、UI・デバッグ表示を明示した段へ登録 |
 
 構成関数の返り値 `OpaqueOutputs` は、HDR、シーン深度、画面空間入力の利用可否・被覆情報を持つ。Deferred 専用の GBuffer は内部に閉じる。後段は「Deferred か」ではなく「必要な入力があるか」で動く。
@@ -212,6 +212,14 @@ Forward の DepthNormalPrepass は画面空間効果の入力を作る。Deferre
 画面空間入力は深度・法線・必要なら roughness、被覆の有効性を表す。カメラ深度は現行の Reversed-Z 契約を維持する。プリパスと本描画では同一の変形・ジッター・alpha clip を使い、別の形の深度を残さない。
 
 Deferred 内の ForwardOpaque も最終シーン深度へ反映する。GBuffer 内の深度だけを最終深度とみなすと、独自材質の手前に奥の SSR / AO が出る。深度・法線に対応する variant が無い画素は有効な入力として扱わない。
+
+2026-12-16 から、`DeferredForwardOpaque` を照明より先に描き、`DeferredOpaqueDepth` が GBuffer と合わせた深度を `resname::OPAQUE_DEPTH` へ写す (`RenderScreenSpaceState::forwardOpaqueFirst`)。
+
+- 接触影はこの深度をたどる。独自材質の物も、GBuffer の面へ接触影を落とす。
+- `DeferredLighting` と `DirectLightmap` は、この深度が GBuffer より手前の画素を飛ばす。描画命令は増えない (深度の複写が 1 回増える)。
+- 屈折 (`surfaceRefractionPixels`) の材質には、GBuffer の代わりにこの深度を渡す。
+- 独自材質そのものは画面空間の AO と接触影を受けない。入力の深度に自分が無く、掛けると奥の物の形が写るため、遮蔽なし (白) を束縛する。
+- SSAO / GTAO は法線も使うので、従来どおり GBuffer だけを読む。
 
 被覆マスク等が未実装の移行段階では、未対応材質が見えるビューについて影響する画面空間効果を無効化し、理由を診断へ返す。標準材質で代用して誤った遮蔽を作らない。これは配置変更と分けて検証する機能変更である。
 

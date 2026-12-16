@@ -746,6 +746,7 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Geometry/SurfacePatchLodTests.cpp
         Graphics/Auto/Geometry/SurfacePatchMorphTests.cpp
         Graphics/Auto/Geometry/TerrainChunkSelectionTests.cpp
+        Graphics/Auto/Pipeline/ForwardOpaqueDepthTests.cpp
         Graphics/Auto/Lighting/ProbeCaptureBudgetTests.cpp
         Graphics/Auto/Lighting/ShadowCasterKeysTests.cpp
         Graphics/Auto/Pipeline/ConstantBufferLayoutTests.cpp

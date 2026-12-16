@@ -97,12 +97,13 @@ public:
     /// @brief 計画 (IsEnabled・Setup) が読む部品。中身が前回と同じなら計画を省ける。
     struct Plan {
         const ContactShadowSettings& contactShadow; ///< 接触影の設定 (有効かどうか)。
+        const RenderScreenSpaceState& screenSpace; ///< たどる深度の選択 (forwardOpaqueFirst)。
     };
     /// @brief 記録 (Run) が読む部品。
     struct Inputs {
         const ViewCore& core; ///< 描画の記録・資源の更新・申告した資源の取得。
         const RenderViewLayout& layout; ///< ビューの解像度。
-        const RenderScreenSpaceState& screenSpace; ///< GBuffer の深度が書き終わっているか (gbufferDepthReady)。
+        const RenderScreenSpaceState& screenSpace; ///< GBuffer の深度が書き終わっているか (gbufferDepthReady) と、たどる深度の選択 (forwardOpaqueFirst)。
         const ContactShadowSettings& contactShadow; ///< 接触影の設定。
         const CommonRenderResources& common; ///< フレーム・ライトの定数バッファ。
         const PostProcessResources& postProcessResources; ///< 接触影のコンピュートシェーダー。

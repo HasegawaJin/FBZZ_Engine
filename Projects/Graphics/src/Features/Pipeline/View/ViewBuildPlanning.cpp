@@ -105,6 +105,7 @@ bool IsSsrPlanned(const RenderViewInputs& context, const RenderViewResources& vi
 }
 
 } // namespace
+    context.forwardOpaqueFirst = false;
 
 void ResetPerBuildPassFlags(RenderViewInputs& context, const RenderExtensionList& renderExtensions)
 {
@@ -154,6 +155,9 @@ void PrepareViewPlan(RenderViewInputs& context, RenderViewResources& view, Commo
 
 void PlanWaterAndScreenSpace(RenderViewInputs& context, RenderViewResources& view, const OpaqueRenderPlan& opaquePlan)
 {
+    // Forward の不透明物を照明より先に描くか。反射の解決より先に SSR を走らせる構成は、パスの並びが違うので対象外。
+    context.forwardOpaqueFirst = opaquePlan.UsesDeferredLighting() && !context.IsScreenFirstReflectionPlanned()
+        && context.settings.IsPassEnabled(passname::DEFERRED_OPAQUE_DEPTH);
     // 水の媒質の資源を準備し、設定でパスが無効にされていれば使わない予定に倒す。
     PrepareWaterMediumResources(ViewCore{context}, context, context, view);
     ApplyWaterPassOverrides(context, view);

@@ -30,6 +30,7 @@
 #include <Graphics/Features/Geometry/DeferredDepthCopyPass.hpp>
 #include <Graphics/Features/Geometry/DeferredForwardOpaquePass.hpp>
 #include <Graphics/Features/Geometry/DeferredLightingPass.hpp>
+#include <Graphics/Features/Geometry/DeferredOpaqueDepthPass.hpp>
 #include <Graphics/Features/Geometry/Effects/ParticlePass.hpp>
 #include <Graphics/Features/Geometry/ForwardOpaquePass.hpp>
 #include <Graphics/Features/Geometry/ForwardTransparentPass.hpp>
@@ -256,6 +257,150 @@ TEST_F(DeferredEmissionTest, StencilVolumeMovesAcrossReceiverWhenPointLightMoves
         EXPECT_GT(shaded, .04f);
         EXPECT_GT(clearAtShadow, shaded + .08f);
         EXPECT_NEAR(lit, clearAtLit, .005f);
+    }
+    resources.Lifetime().Reset();
+}
+
+/// @brief 照明より先に描いた Forward の不透明物の画素を、照明が上書きしない。
+TEST_F(DeferredEmissionTest, LightingKeepsForwardOpaqueDrawnBeforeIt)
+{
+    namespace r = renderer;
+    constexpr uint32_t EXTENT = 32;
+    auto bundle = r::CreateRenderer(r::RendererBackend::DX12, m_window, EXTENT, EXTENT);
+    ASSERT_NE(bundle.renderer, nullptr);
+    auto& device = *bundle.renderer;
+    ASSERT_TRUE(device.GetCapabilities().bindless);
+    device.SetRenderWhenOccluded(true);
+    r::ResourceManager resources(device);
+
+    // 奥の GBuffer の板 (発光だけで明るさが決まる) と、手前の左半分を覆う Forward の板を用意する。
+    const auto root = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
+    auto& common = renderer_test::AcquireEmptyOwner<r::CommonRenderResources>(resources);
+    r::RenderViewResources viewRes;
+    common.depthCopyShader = resources.Shaders().Load((root / "Pipeline/Deferred/DepthCopy.hlsl").generic_string());
+    resources.Lifetime().AcquireOwnedSystem<r::DeferredResources>().deferredLightingShader = resources.Shaders().Load((root / "Pipeline/Deferred/DeferredLighting.hlsl").generic_string());
+    const auto geometryShader = resources.Shaders().Load((root / "Pipeline/Deferred/GBuffer.hlsl").generic_string());
+    const auto forwardShader = resources.Shaders().Load((root / "Material/Surface/Unlit.hlsl").generic_string());
+    common.defaultPSO = resources.Pipelines().Create({.rasterizer = r::RasterizerMode::SOLID_NOCULL});
+    common.postprocPSO = resources.Pipelines().Create({.rasterizer = r::RasterizerMode::SOLID_NOCULL, .depth = r::DepthMode::DEPTH_OFF});
+    const auto hdr = resources.RenderTargets().Create(EXTENT, EXTENT, r::CameraDepthTargetDesc(1));
+    const auto gbuffer = resources.RenderTargets().Create(EXTENT, EXTENT, r::CameraDepthTargetDesc(r::GBUFFER_COLOR_COUNT));
+    const auto opaqueDepth = resources.RenderTargets().Create(EXTENT, EXTENT, r::CameraDepthTargetDesc(0));
+    const auto quad = [&](float left, float right, float depth) {
+        const r::Vertex vertices[] = {
+            {{left,-1,depth}, {0,0,-1}, {1,0,0}, {0,1}}, {{left,1,depth}, {0,0,-1}, {1,0,0}, {0,0}},
+            {{right,1,depth}, {0,0,-1}, {1,0,0}, {1,0}}, {{right,-1,depth}, {0,0,-1}, {1,0,0}, {1,1}}};
+        return resources.Buffers().CreateVertex(vertices, sizeof(vertices), sizeof(r::Vertex));
+    };
+    const auto background = quad(-1, 1, 4);
+    const auto foreground = quad(-1, 0, 2);
+    const uint32_t indices[]{0,1,2,0,2,3};
+    const auto indexBuffer = resources.Buffers().CreateIndex(indices, static_cast<uint32_t>(std::size(indices)));
+    struct alignas(16) UnlitConstants {
+        math::Vector4 albedo;
+        uint32_t textureMask = 0, albedoIndex = 0, receiveLighting = 0, padding = 0;
+    };
+    common.frameCB = resources.Buffers().CreateConstant(sizeof(r::PerFrameCB));
+    common.objectCB = resources.Buffers().CreateConstant(sizeof(r::PerObjectCB));
+    common.lightCB = resources.Buffers().CreateConstant(sizeof(r::LightConstantsCB));
+    resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
+    resources.Lifetime().AcquireOwnedSystem<r::PostProcessResources>().postprocCB = resources.Buffers().CreateConstant(sizeof(r::PostProcCB));
+    viewRes.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
+    const auto surfaceCB = resources.Buffers().CreateConstant(sizeof(GBufferMaterialCB));
+    const auto forwardCB = resources.Buffers().CreateConstant(sizeof(UnlitConstants));
+    ASSERT_TRUE(geometryShader && forwardShader && hdr && gbuffer && opaqueDepth && background && foreground
+        && indexBuffer && surfaceCB && forwardCB);
+
+    r::Camera camera;
+    camera.m_position = {};
+    camera.LookAt({0,0,1});
+    camera.m_projection = r::ProjectionMode::Orthographic;
+    camera.m_orthoHeight = 2;
+    camera.m_aspect = 1;
+    camera.m_far = 12;
+    r::PerFrameCB frame{};
+    frame.view = camera.GetViewMatrix();
+    frame.projection = camera.GetGpuProjectionMatrix();
+    frame.viewProjection = frame.projection * frame.view;
+    frame.invViewProjection = math::Matrix4::Inverse(frame.viewProjection);
+    frame.nearZ = camera.m_near;
+    frame.farZ = camera.m_far;
+    frame.isOrthographic = 1;
+    r::PerObjectCB object{};
+    object.world = object.worldInvTranspose = math::Matrix4::Identity();
+    GBufferMaterialCB surface;
+    surface.albedo = {0,0,0,1};
+    surface.emissiveColor = {1,0,0};
+    surface.emissiveScale = 1;
+    r::LightConstantsCB lights{};
+    lights.lightIntensity = 0;
+    const r::ShadowConstantsCB shadow{};
+    const r::AdvancedGraphicsCB advanced{};
+    const UnlitConstants forward{{0, 0, 1, 1}};
+    r::RenderSettings settings;
+    r::RenderViewInputs context{{}, {device, resources, camera, settings, hdr, ~0u}};
+    context.viewResources = &viewRes;
+    context.width = context.height = EXTENT;
+    context.isDeferred = true;
+    context.gbufferDepthReady = true;
+    context.resourceRegistry.BindTarget(r::resname::HDR, hdr);
+    context.resourceRegistry.BindTarget(r::resname::GBUFFER, gbuffer);
+    context.resourceRegistry.BindTarget(r::resname::OPAQUE_DEPTH, opaqueDepth);
+
+    const auto drawQuad = [&](r::ResourceHandle<r::ShaderTag> shader, r::ResourceHandle<r::BufferTag> vertices,
+        r::ResourceHandle<r::ConstantBufferTag> material) {
+        r::DrawCall draw;
+        draw.shader = shader;
+        draw.pipelineState = common.defaultPSO;
+        draw.vertexBuffer = vertices;
+        draw.indexBuffer = indexBuffer;
+        draw.indexCount = 6;
+        draw.vertexCount = 4;
+        draw.constantBuffers[r::cb::CAMERA] = common.frameCB;
+        draw.constantBuffers[r::cb::OBJECT] = common.objectCB;
+        draw.constantBuffers[r::cb::LIGHT] = common.lightCB;
+        draw.constantBuffers[r::cb::MATERIAL] = material;
+        draw.constantBuffers[r::cb::ADVANCED_GRAPHICS] = viewRes.advancedGraphicsCB;
+        device.Submit(draw, resources);
+    };
+
+    for (const bool forwardOpaqueFirst : {false, true}) {
+        SCOPED_TRACE("forwardOpaqueFirst=" + std::to_string(forwardOpaqueFirst));
+        context.forwardOpaqueFirst = forwardOpaqueFirst;
+        resources.Lifetime().AdvanceFrame();
+        device.BeginFrame();
+        resources.Update(common.frameCB, &frame, sizeof(frame));
+        resources.Update(common.objectCB, &object, sizeof(object));
+        resources.Update(common.lightCB, &lights, sizeof(lights));
+        resources.Update(resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB, &shadow, sizeof(shadow));
+        resources.Update(viewRes.advancedGraphicsCB, &advanced, sizeof(advanced));
+        resources.Update(surfaceCB, &surface, sizeof(surface));
+        resources.Update(forwardCB, &forward, sizeof(forward));
+        device.SetRenderTarget(gbuffer, resources);
+        device.Clear({});
+        drawQuad(geometryShader, background, surfaceCB);
+        r::ExecuteDeferredDepthCopyPass(r::ViewCore{context}, r::ReadPart<r::CommonRenderResources>(context));
+        drawQuad(forwardShader, foreground, forwardCB);
+        r::RenderPassOutputs outputs;
+        r::DeferredOpaqueDepthPass depthPass;
+        renderer_test::ExecutePassOutsideGraph(depthPass, context, outputs);
+        r::DeferredLightingPass lightingPass;
+        renderer_test::ExecutePassOutsideGraph(lightingPass, context, outputs);
+        device.SetRenderTarget({}, resources);
+        device.EndFrame();
+
+        uint32_t width = 0, height = 0;
+        std::vector<float> pixels;
+        ASSERT_TRUE(device.CaptureRenderTargetToLinearRGBA(hdr, resources, pixels, width, height));
+        ASSERT_EQ(pixels.size(), EXTENT * EXTENT * 4u);
+        const float* covered = &pixels[(EXTENT / 2 * EXTENT + EXTENT / 4) * 4u];
+        const float* open = &pixels[(EXTENT / 2 * EXTENT + EXTENT * 3 / 4) * 4u];
+        // 覆われていない右半分は、どちらの構成でも照明の結果になる。
+        EXPECT_GT(open[0], 0.5f);
+        EXPECT_NEAR(open[2], 0.0f, 0.01f);
+        // 左半分は、先に描く構成なら青い板が残り、そうでなければ奥の板の照明で上書きされる。
+        EXPECT_NEAR(covered[2], forwardOpaqueFirst ? 1.0f : 0.0f, 0.01f);
+        EXPECT_NEAR(covered[0], forwardOpaqueFirst ? 0.0f : open[0], 0.01f);
     }
     resources.Lifetime().Reset();
 }

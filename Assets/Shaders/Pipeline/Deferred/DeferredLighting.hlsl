@@ -22,6 +22,8 @@ FBZZ_TEX2D(texGBuffer1, TEX_GBUFFER1_SLOT);   ///< @note normal(RGB, [0,1] 符�
 /// @note t3 はこのパスでは emission の MRT。材質テクスチャと異なり、既に線形 HDR。
 FBZZ_TEX2D(texGBufferEmission, TEX_EMISSIVE_SLOT);
 FBZZ_TEX2D(texDepth, TEX_DEPTH_SLOT);
+/// @note t25: 先に描いた Forward の不透明物を含む深度。照明より後に描く構成では束縛しない。
+FBZZ_TEX2D_T(float, texOpaqueDepth, TEX_SCENE_DEPTH_SLOT);
 FBZZ_TEX2D_T(float, texShadow, TEX_SHADOW_SLOT);
 FBZZ_TEX2D(texSSAO, TEX_SSAO_SLOT);
 FBZZ_TEX2D_T(float, texContactShadow, TEX_CONTACT_SHADOW_SLOT); ///< @note t24: 接触影マスク (1=非遮蔽, 0=遮蔽)
@@ -64,6 +66,10 @@ float4 PSMain(FBZZFullscreenVertex p) : SV_Target0
         worldPositionDy = float3(0.0f, 0.0f, 0.0f);
     }
     if (IsFarDepth(ndcDepth)) discard;
+    /// @note 先に描いた Forward の不透明物が手前にある画素は、最終色が入っているので上書きしない。
+    /// @note 深度は GBuffer の写しに重ねて描いたもので、覆われていない画素は元と完全に一致する。カメラ深度は Reversed-Z なので手前ほど大きい。
+    if (IsBindlessValid(FbzzPixelSlot(TEX_SCENE_DEPTH_SLOT))
+        && texOpaqueDepth.Load(int3((int2)p.svPosition.xy, 0)) > ndcDepth) discard;
 
     float4 gb0    = texGBuffer0.Sample(sampGBuffer, uv);
     float4 gb1    = texGBuffer1.Sample(sampGBuffer, uv);

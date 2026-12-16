@@ -99,7 +99,7 @@ public:
     /// @param[in,out] draw 対応材質なら POST_COLOR と利用可能なシーン深度を更新するドロー。
     void Bind(const ViewCore& core, const RenderScreenSpaceState& screenSpace, DrawCall& draw)
     {
-        // 屈折を使うシェーダー (surfaceRefractionPixels という変数を持つもの) の描画コールに、複写した色と GBuffer の深度を渡す。
+        // 屈折を使うシェーダー (surfaceRefractionPixels という変数を持つもの) の描画コールに、複写した色と不透明物の深度を渡す。
         const auto* shader = core.Resources().Get(draw.shader);
         if (!shader) {
             return;
@@ -114,7 +114,9 @@ public:
             m_captureAttempted = true;
             m_color = m_view ? CaptureForwardRefractionSource(core, *m_view) : ResourceHandle<TextureTag>{};
             if (screenSpace.gbufferDepthReady) {
-                m_depth = core.Resources().RenderTargets().GetDepthTexture(core.Res().Target(resname::GBUFFER));
+                // GBuffer の深度だけを渡すと、Forward で描いた物を通り抜けて、その奥の物に当たる。
+                const auto depthSource = screenSpace.forwardOpaqueFirst ? resname::OPAQUE_DEPTH : resname::GBUFFER;
+                m_depth = core.Resources().RenderTargets().GetDepthTexture(core.Res().Target(depthSource));
             }
         }
         draw.textures[srv::POST_COLOR] = m_color;
@@ -124,7 +126,7 @@ public:
 private:
     RenderViewResources* m_view; ///< 退避先を持つビューの資源。屈折を使わない経路では null。
     ResourceHandle<TextureTag> m_color; ///< 遅延で退避したビューの HDR 色。寿命はビューが管理する。
-    ResourceHandle<TextureTag> m_depth; ///< このビューの GBuffer 深度。輪郭をまたぐ屈折を判定する。
+    ResourceHandle<TextureTag> m_depth; ///< このビューの不透明物の深度。輪郭をまたぐ屈折や、水面の反射の当たりを判定する。
     bool m_captureAttempted = false; ///< 退避失敗時もこのパスの残りの面では取り直さない。
 };
 
@@ -290,12 +292,20 @@ void SubmitForwardRoute(const GeometryDrawParts& parts, RenderPassOutputs& out, 
 
 void RecordDeferredForwardOpaque(const GeometryDrawParts& parts, RenderPassOutputs& out)
 {
-    // Deferred の流れの中で、GBuffer では描けない不透明物を HDR へ Forward 描画する。ライティング後に実行され、インスタンシングの物もここで描く。
+    // Deferred の流れの中で、GBuffer では描けない不透明物を HDR へ Forward 描画する。インスタンシングの物もここで描く。
     const ViewCore& core = parts.visibility.core;
+
+    // 画面空間の AO と接触影は、これから描く物が入っていない深度から作られる。掛けると、奥の物の影と輪郭が表面に写る。
+    // 材質のシェーダーは b8 の強さが正なら必ず読むので、遮蔽なし (白) を渡して効果だけを消す。
+    RenderScreenSpaceState unoccluded = parts.screenSpace;
+    unoccluded.screenAoTexture = core.Resources().Textures().GetWhite();
+    unoccluded.screenContactShadowTexture = unoccluded.screenAoTexture;
+    const GeometryDrawParts opaqueParts{core, parts.view, parts.environment, parts.access, unoccluded};
+
     core.Commands().SetRenderTarget(core.Res().Target(resname::HDR), core.Resources());
     ForwardRefractionSource noRefraction{nullptr};
-    SubmitForwardRoute(parts, out, {renderer::GeometryRoute::ForwardOpaque, false}, noRefraction);
-    ExecuteInstanceForward(parts, out);
+    SubmitForwardRoute(opaqueParts, out, {renderer::GeometryRoute::ForwardOpaque, false}, noRefraction);
+    ExecuteInstanceForward(opaqueParts, out);
 }
 
 void RecordForwardTransparency(const ForwardTransparentInputs& in, RenderPassOutputs& out, bool waterfalls)

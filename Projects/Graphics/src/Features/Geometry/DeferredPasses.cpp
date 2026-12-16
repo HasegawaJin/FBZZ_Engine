@@ -28,6 +28,7 @@
 #include <Graphics/Features/Geometry/CullStatsRollback.hpp>
 #include <Graphics/Features/Geometry/DeferredDepthCopyPass.hpp>
 #include <Graphics/Features/Geometry/DeferredForwardOpaquePass.hpp>
+#include <Graphics/Features/Geometry/DeferredOpaqueDepthPass.hpp>
 #include <Graphics/Features/Geometry/DeferredLightingPass.hpp>
 #include <Graphics/Features/Geometry/ForwardTransparentPass.hpp>
 #include <Graphics/Features/Geometry/GBufferPass.hpp>
@@ -50,15 +51,17 @@ namespace {
 /// @brief 透明パスの Setup の共通部分。
 /// @param[in,out] builder 資源の読み書きの申告先。
 /// @param[in] plan 透明パス 3 種が計画で読む部品。
-/// @param[in] readsGBuffer GBuffer を SHADER_READ で読むか (滝は屈折しないので読まない)。
-void DeclareTransparentReads(PassBuilder& builder, const ForwardTransparentPlan& plan, bool readsGBuffer)
+/// @param[in] readsOpaqueDepth 屈折が、背後の不透明物の深度を SHADER_READ で読むか (滝は屈折しないので読まない)。
+void DeclareTransparentReads(PassBuilder& builder, const ForwardTransparentPlan& plan, bool readsOpaqueDepth)
 {
     // 影・ライトクッキーを読み、HDR を読み書きすることを宣言する。GBuffer の深度が使えるときは、屈折や画面空間の遮蔽の読み取りも宣言する。
     DeclareLightAtlasReads(builder);
     builder.ReadWrite(resname::HDR);
     if (plan.screenSpace.gbufferDepthReady) {
-        if (readsGBuffer) {
-            builder.Read(resname::GBUFFER, PassBuilder::Purpose::SHADER_READ);
+        if (readsOpaqueDepth) {
+            // Forward の不透明物を先に描いた構成では、それも含む深度を読む。
+            builder.Read(plan.screenSpace.forwardOpaqueFirst ? resname::OPAQUE_DEPTH : resname::GBUFFER,
+                PassBuilder::Purpose::SHADER_READ);
         }
         DeclareScreenSpaceOcclusionReads(builder, plan.screenSpace, plan.contactShadow);
     }
@@ -73,6 +76,10 @@ void DeclareTransparentReads(PassBuilder& builder, const ForwardTransparentPlan&
 void DeclareLightingReads(PassBuilder& builder, const DeferredLightingPlan& plan)
 {
     // GBuffer・影・ライトクッキーを読み、HDR を読み書きすることを宣言する。
+    if (plan.screenSpace.forwardOpaqueFirst) {
+        // 先に描いた Forward の不透明物の画素を飛ばすため、その深度を読む。
+        builder.Read(resname::OPAQUE_DEPTH);
+    }
     builder.Read(resname::GBUFFER).ReadWrite(resname::HDR);
     DeclareLightAtlasReads(builder);
     if (plan.water.waterMediumPlanned) {
@@ -144,6 +151,32 @@ void DeferredDepthCopyPass::Run(PassResources&, const Inputs& in, RenderPassOutp
     // 深度の複写を実行する。
     ExecuteDeferredDepthCopyPass(in.core, in.common);
 }
+void DeferredOpaqueDepthPass::Setup(PassBuilder& builder) const
+{
+    // HDR の深度の面だけを読み、読み取り用の深度へ書くことを宣言する。
+    builder.Read(resname::HDR, PassBuilder::Purpose::DEPTH_READ).Write(resname::OPAQUE_DEPTH);
+}
+
+void DeferredOpaqueDepthPass::Run(PassResources& resources, const Inputs& in, RenderPassOutputs&)
+{
+    // 前フレームや別の資源の内容が残らないよう、深度を最遠で初期化する。
+    auto& commands = in.core.Commands();
+    auto& gpu = in.core.Resources();
+    commands.SetRenderTarget(resources.Target(resname::OPAQUE_DEPTH), gpu);
+    commands.ClearDepth();
+    if (!in.common.depthCopyShader.IsValid()) {
+        return;
+    }
+
+    // 全画面の三角形で、GBuffer の写しに Forward の不透明物を重ねた深度を、そのまま書き写す。
+    DrawCall copy;
+    copy.shader = in.common.depthCopyShader;
+    copy.pipelineState = in.common.defaultPSO;
+    copy.vertexCount = 3;
+    copy.textures[srv::DEPTH] = gpu.RenderTargets().GetDepthTexture(resources.Target(resname::HDR));
+    commands.Submit(copy, gpu);
+}
+
 
 void DeferredForwardOpaquePass::Setup(PassBuilder& builder, const Plan& plan) const
 {
@@ -240,6 +273,7 @@ void ReflectionSourceLightingPass::Run(PassResources&, const Inputs& in, RenderP
 
 FBZZ_DEFINE_PASS_WITH(GBufferPass, FBZZ_GRAPHICS_API);
 FBZZ_DEFINE_PASS_WITH(DepthNormalPrepassPass, FBZZ_GRAPHICS_API);
+FBZZ_DEFINE_PASS_WITH(DeferredOpaqueDepthPass, FBZZ_GRAPHICS_API);
 FBZZ_DEFINE_PASS_WITH(DeferredDepthCopyPass, FBZZ_GRAPHICS_API);
 FBZZ_DEFINE_PASS_WITH(DeferredForwardOpaquePass, FBZZ_GRAPHICS_API);
 FBZZ_DEFINE_PASS_WITH(ForwardTransparentPass, FBZZ_GRAPHICS_API);

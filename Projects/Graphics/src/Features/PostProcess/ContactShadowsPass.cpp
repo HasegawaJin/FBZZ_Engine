@@ -17,6 +17,18 @@
 
 namespace fbzz::renderer {
 
+namespace {
+
+/// @brief 接触影がたどる深度の資源を選ぶ。
+/// @param[in] screenSpace ビューを組む側が決めた画面空間の計画。
+/// @return Forward の不透明物を先に描いた構成では、それも含む深度。それ以外は GBuffer。
+GraphTargetId PlannedDepthSource(const RenderScreenSpaceState& screenSpace)
+{
+    return screenSpace.forwardOpaqueFirst ? resname::OPAQUE_DEPTH : resname::GBUFFER;
+}
+
+} // namespace
+
 void ContactShadowsPass::Run(PassResources&, const Inputs& in, RenderPassOutputs&)
 {
     // 接触影 (コンタクトシャドウ) パスの本体。シャドウマップでは出せない、物が地面や壁に触れる付近の細かい影を足す。
@@ -40,7 +52,9 @@ void ContactShadowsPass::Run(PassResources&, const Inputs& in, RenderPassOutputs
 
     // 深度を読む元を選ぶ。
     // Forward でもプリパス後は GBuffer に深度がある。描画方式だけで選ぶと未描画の HDR 深度を読む。
-    const auto depthTarget = in.screenSpace.gbufferDepthReady ? res.Target(resname::GBUFFER) : res.Target(resname::HDR);
+    // GBuffer の深度だけをたどると、Forward で描く物が影を落とさない。
+    const auto depthTarget = in.screenSpace.gbufferDepthReady
+        ? res.Target(PlannedDepthSource(in.screenSpace)) : res.Target(resname::HDR);
     // Compute Shader 呼び出しの設定をまとめる。定数バッファ (b)・読み取りテクスチャ (SRV)・書き込みテクスチャ (UAV) の順に結び付ける。UAV は GPU から書き込めるテクスチャのこと。
     ComputeCall csDC;
     csDC.shader = post.contactShadowShader;
@@ -59,14 +73,14 @@ void ContactShadowsPass::Run(PassResources&, const Inputs& in, RenderPassOutputs
 }
 
 
-void ContactShadowsPass::Setup(PassBuilder& builder, const Plan&) const
+void ContactShadowsPass::Setup(PassBuilder& builder, const Plan& plan) const
 {
     // レンダーグラフへ「このパスは何を読み、何を書くか」を申告する。申告をもとに実行順やリソースの寿命が決まる。
     // HDR は申告しない。本体は gbufferDepthReady が false のときだけ HDR の
     // 深度へ落ちるが、このパスが載るのは «GBuffer が揃う» 経路だけ。申告すると
     // 本描画前の HDR へ偽の依存が張られる。
-    // GBuffer の深度の面だけを読み、接触影の結果を書く、と申告する。
-    builder.Read(resname::GBUFFER, PassBuilder::Purpose::DEPTH_READ).Write(resname::CONTACT_SHADOW_RESULT);
+    // 不透明物の深度の面だけを読み、接触影の結果を書く、と申告する。
+    builder.Read(PlannedDepthSource(plan.screenSpace), PassBuilder::Purpose::DEPTH_READ).Write(resname::CONTACT_SHADOW_RESULT);
 }
 
 bool ContactShadowsPass::IsEnabled(const Plan& plan) const

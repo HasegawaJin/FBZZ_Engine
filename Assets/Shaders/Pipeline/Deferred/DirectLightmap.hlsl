@@ -14,6 +14,7 @@ FBZZ_TEX2D(texAtlas, TEX_ALBEDO_SLOT);
 FBZZ_TEX2D(texGBuffer0, TEX_GBUFFER0_SLOT);
 FBZZ_TEX2D(texGBuffer1, TEX_GBUFFER1_SLOT);
 FBZZ_TEX2D(texDepth, TEX_DEPTH_SLOT);
+FBZZ_TEX2D_T(float, texOpaqueDepth, TEX_SCENE_DEPTH_SLOT); // 先に描いた Forward の不透明物を含む深度。
 FBZZ_VS_SBUFFER(float2, lightmapUvs, 1);
 SamplerState lightmapSampler : register(SAMPLER_LINEAR_CLAMP);
 
@@ -45,6 +46,9 @@ float4 PSMain(LightmapPixel pixel, bool frontFace : SV_IsFrontFace) : SV_Target0
     const float depth = texDepth.Load(pixelCoord).r;
     const float depthTolerance = max(abs(depth) * 4.0e-7f, 1.0e-10f);
     if (!frontFace || abs(depth - pixel.position.z) > depthTolerance || IsFarDepth(depth) || clusterDebugMode != 0)
+        discard;
+    // GBuffer に入らない不透明物が手前にある画素へも足さない。
+    if (IsBindlessValid(FbzzPixelSlot(TEX_SCENE_DEPTH_SLOT)) && texOpaqueDepth.Load(pixelCoord) > depth)
         discard;
 
     uint width, height;

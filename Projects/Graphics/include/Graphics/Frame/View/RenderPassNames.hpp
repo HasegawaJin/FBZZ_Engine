@@ -17,6 +17,7 @@ inline constexpr std::string_view DEFERRED_SKINNED_FORWARD = "DeferredSkinnedFor
 inline constexpr std::string_view TERRAIN_GBUFFER = "TerrainGBuffer"; ///< ディファード経路の地形 GBuffer 描画。
 inline constexpr std::string_view TERRAIN_FORWARD = "TerrainForward"; ///< フォワード経路の地形描画。
 inline constexpr std::string_view DEFERRED_DEPTH_COPY = "DeferredDepthCopy"; ///< ディファード経路の深度コピー。
+inline constexpr std::string_view DEFERRED_OPAQUE_DEPTH = "DeferredOpaqueDepth"; ///< ディファード経路で、GBuffer と Forward の不透明物を合わせた深度のコピー。
 inline constexpr std::string_view COMPOSITE = "Composite"; ///< トーンマップを含む合成。
 inline constexpr std::string_view RAY_REFLECTION = "RayReflection"; ///< レイ反射のレイ追跡。
 inline constexpr std::string_view RAY_REFLECTION_TEMPORAL = "RayReflectionTemporal"; ///< レイ反射の時間方向の再構成。
