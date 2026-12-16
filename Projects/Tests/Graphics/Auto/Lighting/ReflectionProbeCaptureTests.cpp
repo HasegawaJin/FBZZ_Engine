@@ -709,6 +709,69 @@ TEST_F(ReflectionProbeCaptureTest, SurfaceViewShadesWithMainViewIblWhileCubeCapt
     EXPECT_NEAR(CubeColor().x, 0.0f, 0.001f);
 }
 
+/// @brief 鏡の面撮影では、配置物 (樹木など) も通常のメッシュと同じ b8 と IBL で照らす。
+/// @note 主ビューの b8 のまま描くと、天候の濡れと IBL の有無が食い違い、同じ材質でも通常のメッシュと色が変わる。
+TEST_F(ReflectionProbeCaptureTest, SurfaceViewShadesResidentInstancesLikeOrdinaryMeshes)
+{
+    const auto iblCube = m_resources->RenderTargets().CreateCubemap(8);
+    ASSERT_TRUE(iblCube);
+    m_environment.iblIrradiance = m_resources->RenderTargets().GetCubemapTexture(iblCube);
+    m_environment.iblPrefilter = m_environment.iblIrradiance;
+    m_resources->Lifetime().AcquireOwnedSystem<r::SkyResources>().iblBrdfLut = m_screen;
+    auto context = Context();
+
+    // 面撮影の b8 だけに強い濡れを持たせ、どちらの b8 で描いたかが色に出るようにする。
+    r::AdvancedGraphicsCB mainView{};
+    mainView.iblIntensity = 0.75f;
+    mainView.weatherWetness = 0.9f;
+    ProbeMaterialConstants material;
+    r::Camera camera;
+    camera.m_aspect = 4.0f;
+    camera.m_fovY = 20.0f;
+    camera.LookAt({0, 0, 1});
+    r::RenderReflectionProbeInput input{};
+    input.target = m_resources->RenderTargets().Create(64, 16, 1);
+    input.sourceIndex = 99;
+    input.resolution = 16;
+    const auto captureCenter = [&]() -> math::Vector3 {
+        Begin();
+        m_resources->Update(m_material, &material, sizeof(material));
+        EXPECT_TRUE(r::PrepareSurfaceCaptureShading(r::ViewCore{context}, context, &mainView));
+        EXPECT_TRUE(r::CaptureSurfaceView(r::GeometryDrawParts{r::PartReader{context}}, r::ReadPart<r::ShadowSettings>(context), input, camera, {}));
+        End();
+        std::vector<float> pixels;
+        uint32_t width = 0, height = 0;
+        if (!m_bundle.renderer->CaptureRenderTargetToLinearRGBA(input.target, *m_resources, pixels, width, height) || width != 64 || height != 16) {
+            ADD_FAILURE() << "Surface readback failed";
+            return {};
+        }
+        const size_t center = ((height / 2) * width + width / 2) * 4;
+        return {pixels[center], pixels[center + 1], pixels[center + 2]};
+    };
+
+    const auto reference = captureCenter();
+    ASSERT_GT(reference.x, 0.01f);
+
+    // 同じメッシュと材質を、1 個の配置物として描き直す。
+    auto mesh = m_scene->items[0];
+    mesh.material.shaderCapabilities = {r::ShaderVertexContract::STANDARD_SURFACE, r::ShaderSurfaceContract::STANDARD_PBR,
+        r::ShaderOpacityContract::ALPHA_CLIP, r::ShaderVariantSet::STANDARD_SURFACE};
+    std::memcpy(mesh.material.gbufferParams.data(), &material, mesh.material.gbufferParams.size());
+    auto data = std::make_shared<r::InstanceSetData>();
+    data->placements.push_back({1, {}, {}, {1, 1, 1}, true});
+    r::RenderInstanceInput instance;
+    instance.identity = {1, (uint64_t{3} << 32) | 7};
+    instance.data = data;
+    instance.localBoundsCenter = {0, 0, 2};
+    instance.localBoundsRadius = 1.5f;
+    instance.lodCount = 1;
+    instance.parts.push_back({mesh, 0});
+    m_scene->geometry.EditObjects().clear();
+    m_scene->items.clear();
+    m_scene->EditView().instances.push_back(instance);
+    EXPECT_VEC3_NEAR(captureCenter(), reference, 0.003f);
+}
+
 /// @brief ひとつのパスへ登録した補助ビューが、別々の視点・サイズ・除外条件で HDR を書く。
 TEST_F(ReflectionProbeCaptureTest, AuxiliaryViewsShareOnePassWithIndependentTargets)
 {

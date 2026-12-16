@@ -59,7 +59,9 @@ void ExecuteInstanceCapture(const ViewCore& core,const Camera& camera,uint32_t r
                             uint32_t excludedGeneration, std::span<const uint32_t> excludedIndices)
 {
     // キューブマップなどの撮影のために、指定カメラの視点で配置物を描く。撮影用に、画面の大きさを撮影の解像度に合わせた入れ子のビュー (撮影の入力) を作る。撮影したプローブ自身の配置物 (excludedOwner) などは除く。
-    CaptureView capture = core.Capture(camera, {.inheritTargets = true});
+    // 鏡などの面撮影では、その b8 も引き継ぐ。引き継がないと、主ビューの b8 (IBL あり) のまま IBL のキューブだけが外れ、
+    // 木などの配置物の環境光が 0 になって、鏡の中で真っ黒に写る。キューブ撮影の b8 は空なので、従来どおり IBL を使わない。
+    CaptureView capture = core.Capture(camera, {.inheritTargets = true, .inheritSurfaceCaptureCB = true});
     capture.SetExtent(static_cast<uint32_t>(std::max(1.0f, std::round(camera.m_aspect * static_cast<float>(resolution)))), resolution);
     const auto owner = (static_cast<uint64_t>(excludedGeneration) << 32) | excludedIndex;
     // 撮影の統計は本描画の統計へ足さないので、撮影ごとの使い捨ての出力へ書く。
