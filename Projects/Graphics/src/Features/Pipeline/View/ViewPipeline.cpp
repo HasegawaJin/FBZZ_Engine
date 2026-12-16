@@ -68,20 +68,11 @@ void BuildViewPipeline(RenderPipeline& pipeline, RenderViewInputs& passCtx,
 
     // 環境光の反射に使う、BRDF の積分表 (LUT) を作るパス。内容はシーンにも設定にも依存しないので、実際の計算は最初の 1 回だけで、あとは何もしない。
     pipeline.AddPass<IBLBrdfBakePass>();
-    if (extensions.begin) {
-        extensions.begin();
-    }
 
-    // 不透明 -> 半透明 -> シーン HDR の段を、ユーザーの挿入点を挟みながら登録する。
+    // 不透明 -> 半透明 -> シーン HDR の段を登録する。
     AddOpaquePasses(pipeline, passCtx, viewTargets, shared, options, extensions);
     AddTransparentPasses(pipeline, opaquePlan);
-    if (extensions.userPasses) {
-        extensions.userPasses(UserRenderPassInjectionPoint::AfterTransparent);
-    }
     AddSceneHdrPasses(pipeline, options.customSceneHdrIndices, extensions);
-    if (extensions.userPasses) {
-        extensions.userPasses(UserRenderPassInjectionPoint::BeforePostProcess);
-    }
 
     // ポストプロセスと提示の段。アップスケールが必要なら、ポストプロセスの出力は内部解像度の中継先に書き、あとで拡大する。
     const GraphTargetId chainOutput = upscaleActive ? resname::UPSCALE_SRC : resname::OUTPUT;

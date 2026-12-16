@@ -30,14 +30,6 @@ void AddOpaquePasses(RenderPipeline& pipeline, RenderViewInputs& context, Render
         }
     }, context.IsScreenFirstReflectionPlanned());
 
-    // ホストの設定と、ユーザーが不透明の直後に挿入するパスを登録する。
-    if (extensions.setup) {
-        extensions.setup();
-    }
-    if (extensions.userPasses) {
-        extensions.userPasses(UserRenderPassInjectionPoint::AfterOpaque);
-    }
-
     // 物体マスクを作る。描くのは形なので、不透明が出そろったここで行う。
     // 半透明より前でよい: マスクの中身は «不透明の形と、その時点の深度» で決まり、深度を書かない半透明を待っても結果は変わらない。
     // ここより後ろへ置くと、AfterOpaque 段のカスタムパスがマスクを読めなくなる (順序が閉じない)。

@@ -29,7 +29,6 @@
 #include <Graphics/RHI/Resources/AccelerationStructure.hpp>
 #include <Graphics/RHI/RendererFactory.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
-#include <Graphics/Frame/Passes/RenderPassInjectionPoint.hpp>
 #include <Graphics/Frame/Constants/AdvancedGraphicsConstantsCB.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Core/Logger/ILogSink.hpp>
@@ -718,9 +717,6 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
         }
         std::vector<std::string> stages;
         auto extensions = WithRayTracing();
-        extensions.begin = [&]() { stages.push_back("begin"); };
-        extensions.setup = [&]() { stages.push_back("setup"); };
-        extensions.userPasses = [&](renderer::UserRenderPassInjectionPoint) { stages.push_back("user"); };
         extensions.depthDebug = [&]() { stages.push_back("depth"); };
         extensions.overlayDebug = [&](renderer::GraphTargetId) { stages.push_back("overlay"); };
         extensions.ui = [&]() { stages.push_back("ui"); };
@@ -787,7 +783,7 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
             ASSERT_TRUE(initialPathPlan.IsValid());
             renderer::BuildViewPipeline(viewA.pipeline, context, viewA, shared, {}, extensions);
             ASSERT_EQ(viewA.renderPlan.effectiveMode, renderer::RenderMode::PATH_TRACING);
-            EXPECT_EQ(stages, (std::vector<std::string>{"begin", "overlay", "ui"}));
+            EXPECT_EQ(stages, (std::vector<std::string>{"overlay", "ui"}));
             const auto pathNames = viewA.pipeline.RegisteredPassNames();
             for (const char* name : {"RayPathTrace", "RayPathColor", "RayPathResolve", "Composite"})
                 EXPECT_NE(std::find(pathNames.begin(), pathNames.end(), name), pathNames.end());

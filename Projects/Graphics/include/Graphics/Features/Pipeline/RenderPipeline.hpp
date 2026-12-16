@@ -69,11 +69,15 @@ public:
         return names;
     }
 
-    /// @note 型付きパスを末尾に追加する。コンストラクタ引数を渡せる。
+    /// @brief 型付きパスを末尾に追加する。コンストラクタ引数を渡せる。
+    /// @return 追加したパス。次の BeginBuild で破棄されるまで有効。
     template<typename T, typename... Args>
-    void AddPass(Args&&... args)
+    T& AddPass(Args&&... args)
     {
-        m_passes.push_back(std::make_unique<T>(std::forward<Args>(args)...));
+        auto pass = std::make_unique<T>(std::forward<Args>(args)...);
+        T& added = *pass;
+        m_passes.push_back(std::move(pass));
+        return added;
     }
 
     /// @brief ラムダ式のパスを末尾に追加する。使い手はテストの観測用のパスだけ (LambdaPass の注記)。

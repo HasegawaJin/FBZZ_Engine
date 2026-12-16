@@ -28,7 +28,6 @@
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/Frame/Passes/Blackboard/PostProcessBlackboardKeys.hpp>
 #include <Graphics/Frame/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp>
-#include <Graphics/Frame/Passes/RenderPassInjectionPoint.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Core/Logger/Logger.hpp>
 #include "../../PostProcess/PostProcessGraphPasses.hpp"

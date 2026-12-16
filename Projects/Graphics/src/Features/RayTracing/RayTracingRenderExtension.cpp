@@ -99,7 +99,7 @@ public:
         if (m_build.pathReady && view.renderPlan.effectiveMode == RenderMode::PATH_TRACING) {
             // パストレースの専用ビューを組む。中間資源 (HDR・ブルームなど) の申告は、通常経路と同じ関数を使う。
             const RayViewParts parts{PartReader{context}};
-            const bool upscale = BeginRayPathView(pipeline, parts, context, context, view, extensions);
+            const bool upscale = BeginRayPathView(pipeline, parts, context, context, view);
             view_pipeline_detail::DeclareViewTransients(pipeline, context, view, false);
             BuildRayPathViewPipeline(pipeline, parts, view, shared, extensions, upscale);
             return true;

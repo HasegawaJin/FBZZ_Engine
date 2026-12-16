@@ -28,11 +28,10 @@ struct ViewPipelineExtensions;
 /// @param[in,out] layout ビューの配置。専用ビューであること・ジッター 0・チェーンの出力先を書く。
 /// @param[in,out] screenSpace 画面空間の計画値。外部の反射と SSR を切る。
 /// @param[in,out] view このビューの資源。TAA の履歴を無効にし、アップスケール元を読む。
-/// @param[in] extensions ホストのフック。begin (パスの登録の開始) を呼ぶ。
 /// @return 内部解像度から出力解像度へ拡大するか。BuildRayPathViewPipeline へ渡す。
 /// @pre PrepareRayPathView が成功済み。この後で中間資源を申告し (DeclareViewTransients)、BuildRayPathViewPipeline を呼ぶ。
 FBZZ_GRAPHICS_API bool BeginRayPathView(RenderPipeline& pipeline, const RayViewParts& parts, RenderViewLayout& layout,
-    RenderScreenSpaceState& screenSpace, RenderViewResources& view, const ViewPipelineExtensions& extensions);
+    RenderScreenSpaceState& screenSpace, RenderViewResources& view);
 /// @brief パストレースの資源をグラフへ宣言し、トレース・HDR への書き出し・ポストのパスを登録する。
 /// @param[in,out] pipeline 登録先のグラフ。
 /// @param[in] parts 効果の計画が読む部品 (資源・解像度・ブルームの設定)。

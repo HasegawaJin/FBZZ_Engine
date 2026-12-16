@@ -1,64 +1,71 @@
 /// @file    IRenderPass.hpp
-/// @brief   レンダーパスの基底インターフェース。
+/// @brief   Scene の入力を読む Engine のパスの基底。
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
 ///
-/// RenderPipeline::AddPass<T>() で登録し、Execute 時に RenderGraph へ自動組み込みされる。
-///
-/// 契約は 4 つ。
-///   Name      … グラフ上の名前。プロファイラーと構成テキストにも出る
-///   Setup     … 読む / 書くものを申告する «唯一の» 場所
-///   IsEnabled … このフレームに載せるか。Execute 冒頭の早期 return は書かない
-///   Execute   … 申告した名前からだけ実体を引いて描く
+/// Name・AllowCulling・HasPlanSnapshot と、各関数の約束は Graphics の renderer::IRenderPass のまま。ここは入力の型だけを Scene 側へ広げる。
+/// 具体的なパスは scene::RenderPassWith で書き、scene::RenderPipeline::AddPass<T>() で登録する。
 #pragma once
-#include "Graphics/Frame/Resources/PassResources.hpp"
+#include <Engine/Rendering/Passes/RenderViewInputs.hpp>
+#include <Graphics/Frame/Passes/IRenderPass.hpp>
 
+#include <cassert>
 #include <cstddef>
 #include <span>
-#include <string_view>
 
 namespace fbzz::renderer { struct RenderPassOutputs; }
 
 namespace fbzz::scene {
 
-struct RenderViewInputs;
-
-class IRenderPass {
+/// @brief Scene の入力 (scene::RenderViewInputs) を受け取るパスの基底。
+/// @note 描画グラフが渡す入力は Graphics の型なので、登録時に結び付けた Scene の入力へ差し替えて呼ぶ。Graphics は Engine を知らないまま。
+/// @note 計画のバイト列も結び付けた入力から作るので、Plan を書いたパスは Graphics の計画の省略に参加する。
+class IRenderPass : public renderer::IRenderPass {
 public:
-    virtual ~IRenderPass() = default;
+    /// @brief このパスが読む Scene の入力を結び付ける。登録時に 1 回呼ぶ。
+    /// @param[in] inputs ビューの実行が終わるまで有効な Scene の入力。
+    void BindScene(const RenderViewInputs& inputs) { m_scene = &inputs; }
 
-    /// @brief グラフ上の名前を返す。プロファイラーと構成テキストにも出る。
-    /// @return パス名。
-    virtual std::string_view Name() const = 0;
-
-    /// 読み書きするリソースを申告する。RenderGraph の依存解析はここだけを見る。
+    /// @brief 読み書きする資源を申告する。
     /// @param[in,out] builder 読み書きの申告先。
-    /// @param[in] ctx このビューの実行文脈。
+    /// @param[in] ctx このビューの Scene の入力。
     virtual void Setup(renderer::PassBuilder& builder, const RenderViewInputs& ctx) const = 0;
-
-    /// false を返すとこのフレームはグラフに載らない。
-    /// @note Execute 冒頭の早期 return と分けない理由: 早期 return だとパスはグラフに載ったまま
-    ///       依存の鎖を伸ばし続け、デッドパスカリングも効かない。
-    virtual bool IsEnabled(const RenderViewInputs& /*ctx*/) const { return true; }
-
-    /// false のとき、出力から到達できなくてもカリングされない (外部副作用が目的のパス)。
-    virtual bool AllowCulling() const { return true; }
-
-    /// @brief 計画 (IsEnabled と Setup) が読む入力の中身を、比較できるバイト列で保存できるパスかどうか。
-    /// @return 既定は false (毎フレーム IsEnabled と Setup を呼ぶ)。scene::RenderPassWith で Plan を持つパスだけ true。
-    virtual bool HasPlanSnapshot() const { return false; }
-
-    /// @brief Plan が指す各部品の中身を、順にバイト列へ写す。HasPlanSnapshot が true のパスだけ実装する。
-    /// @param[in] ctx このビューの実行文脈。
+    /// @brief このフレームのグラフに載せるか。
+    /// @param[in] ctx このビューの Scene の入力。
+    virtual bool IsEnabled(const RenderViewInputs& ctx) const = 0;
+    /// @brief Plan が指す各部品の中身を、順にバイト列へ写す。
+    /// @param[in] ctx このビューの Scene の入力。
     /// @param[out] out 書き込み先。足りなければ書ける所までを書く。
-    /// @return 全部を書くのに必要なバイト数 (snprintf と同じ約束。Graphics の IRenderPass::WritePlanSnapshot と同じ)。
-    virtual size_t WritePlanSnapshot(const RenderViewInputs& /*ctx*/, std::span<std::byte> /*out*/) const { return 0; }
-
-    /// @brief Setup で申告した名前からだけ資源を引いて描画を記録する。
+    /// @return 全部を書くのに必要なバイト数。
+    virtual size_t WritePlanSnapshot(const RenderViewInputs& ctx, std::span<std::byte> out) const = 0;
+    /// @brief 申告した名前からだけ資源を引いて、描画を記録する。
     /// @param[in,out] resources 申告済みの資源の窓口。
-    /// @param[in,out] ctx このビューの入力。
-    /// @param[in,out] out 描画統計・スキニングの受領票・静的影キャッシュの結果の書き込み先。
+    /// @param[in] ctx このビューの Scene の入力。
+    /// @param[in,out] out パスの出力の書き込み先。
     virtual void Execute(renderer::PassResources& resources, const RenderViewInputs& ctx, renderer::RenderPassOutputs& out) = 0;
+
+    /// @name 描画グラフから呼ばれる入口。結び付けた Scene の入力で、同じ名前の上の関数を呼ぶ。
+    /// @{
+    void Setup(renderer::PassBuilder& builder, const renderer::RenderViewInputs&) const final { Setup(builder, BoundScene()); }
+    bool IsEnabled(const renderer::RenderViewInputs&) const final { return IsEnabled(BoundScene()); }
+    size_t WritePlanSnapshot(const renderer::RenderViewInputs&, std::span<std::byte> out) const final
+    {
+        return WritePlanSnapshot(BoundScene(), out);
+    }
+    void Execute(renderer::PassResources& resources, const renderer::RenderViewInputs&, renderer::RenderPassOutputs& out) final
+    {
+        Execute(resources, BoundScene(), out);
+    }
+    /// @}
+
+private:
+    const RenderViewInputs& BoundScene() const
+    {
+        assert(m_scene && "Engine のパスは scene::RenderPipeline::AddPass で登録する");
+        return *m_scene;
+    }
+
+    const RenderViewInputs* m_scene = nullptr; ///< 登録から実行完了まで有効な Scene の入力。
 };
 
 } // namespace fbzz::scene

@@ -1143,19 +1143,6 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
         }
         std::vector<std::string> stages;
         renderer::ViewPipelineExtensions extensions;
-        extensions.begin = [&]() { stages.push_back("begin"); };
-        extensions.setup = [&]() { stages.push_back("setup"); };
-        extensions.userPasses = [&](renderer::UserRenderPassInjectionPoint point) {
-            stages.push_back("user");
-            if (point == renderer::UserRenderPassInjectionPoint::AfterOpaque)
-                viewA.pipeline.AddRawPass("UserAfterOpaque", [](renderer::PassBuilder& builder) {
-                    builder.Read(renderer::resname::HDR).Write(renderer::resname::HDR);
-                }, []() {});
-            if (point == renderer::UserRenderPassInjectionPoint::AfterTransparent)
-                viewA.pipeline.AddRawPass("UserAfterTransparent", [](renderer::PassBuilder& builder) {
-                    builder.Read(renderer::resname::HDR).Write(renderer::resname::HDR);
-                }, []() {});
-        };
         extensions.depthDebug = [&]() { stages.push_back("depth"); };
         extensions.overlayDebug = [&](renderer::GraphTargetId) { stages.push_back("overlay"); };
         extensions.ui = [&]() { stages.push_back("ui"); };
@@ -1163,17 +1150,14 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
             resources, device, settings, viewA, {shared});
         ASSERT_TRUE(preparedPlan.IsValid());
         renderer::BuildViewPipeline(viewA.pipeline, context, viewA, shared, {}, extensions);
-        EXPECT_EQ(stages, (std::vector<std::string>{"begin", "setup", "user", "user", "depth", "user", "overlay", "ui"}));
+        EXPECT_EQ(stages, (std::vector<std::string>{"depth", "overlay", "ui"}));
         const auto names = viewA.pipeline.RegisteredPassNames();
         const auto position = [&](const char* name) { return std::find(names.begin(), names.end(), name); };
         const char* transparent = preparedPlan.rasterPlan.UsesDeferredLighting() ? "DeferredForwardTransparent" : "ForwardTransparent";
-        EXPECT_NE(position("UserAfterOpaque"), names.end());
         EXPECT_NE(position(transparent), names.end());
         EXPECT_NE(position("WaterForward"), names.end());
-        EXPECT_LT(position("UserAfterOpaque"), position(transparent));
         EXPECT_LT(position(transparent), position("WaterForward"));
-        EXPECT_LT(position("WaterForward"), position("UserAfterTransparent"));
-        EXPECT_LT(position("UserAfterTransparent"), position("Composite"));
+        EXPECT_LT(position("WaterForward"), position("Composite"));
         EXPECT_LT(position("AutoExposure"), position("Bloom"));
         EXPECT_LT(position("Bloom"), position("Composite"));
         viewA.pipeline.BeginBuild();

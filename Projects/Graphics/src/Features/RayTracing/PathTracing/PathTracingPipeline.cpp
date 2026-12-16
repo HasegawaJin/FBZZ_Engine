@@ -495,10 +495,10 @@ bool PrepareRayPathView(const RayViewParts& parts, RayTracingScene& rayScene, Re
 }
 
 bool BeginRayPathView(RenderPipeline& pipeline, const RayViewParts& parts, RenderViewLayout& layout,
-    RenderScreenSpaceState& screenSpace, RenderViewResources& view, const ViewPipelineExtensions& extensions)
+    RenderScreenSpaceState& screenSpace, RenderViewResources& view)
 {
     // パストレースが描く専用ビューの始まり。通常経路の効果 (外部の反射・SSR・TAA のジッター) を切り、
-    // ホストのパスの登録を始め、チェーンの出力先 (アップスケール元か最終出力) を決めて宣言する。
+    // チェーンの出力先 (アップスケール元か最終出力) を決めて宣言する。
     pipeline.SetPassOverrides(parts.graph.passOverrides);
     pipeline.SetSchedulePolicy(parts.graph.schedulePolicy);
     screenSpace.specularProvider = SpecularProvider::RASTER;
@@ -508,9 +508,6 @@ bool BeginRayPathView(RenderPipeline& pipeline, const RayViewParts& parts, Rende
     layout.taaJitterNdcY = 0;
     view.taa.valid = false;
     view.taaFrameIndex = 0;
-    if (extensions.begin) {
-        extensions.begin();
-    }
     const bool upscale = view.needsUpscale && view.upscaleSrc.IsValid();
     layout.chainOutputRT = upscale ? view.upscaleSrc : parts.core.OutputRT();
     DeclarePathOutputTargets(pipeline, parts.core, view, upscale);

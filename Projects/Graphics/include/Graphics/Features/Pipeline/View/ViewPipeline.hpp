@@ -8,7 +8,6 @@
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Features/Pipeline/View/CustomPostProcessPreparation.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
-#include <Graphics/Frame/Passes/RenderPassInjectionPoint.hpp>
 #include <Graphics/Features/Pipeline/View/IRenderExtension.hpp>
 #include <functional>
 #include <vector>
@@ -16,11 +15,7 @@
 namespace fbzz::renderer {
 
 /// @note 登録中だけ同期的に呼ぶ。ホストは Scene の参照を自身のパスに閉じ込める。
-/// @note AfterOpaque は不透明合成後・半透明と水の前、AfterTransparent は VFX の合成後。
 struct ViewPipelineExtensions {
-    std::function<void()> begin; ///< ビューの描画パスの登録を開始するときに呼ぶフック。
-    std::function<void()> setup; ///< 描画パス構築時にホスト側の設定を登録するフック。
-    std::function<void(UserRenderPassInjectionPoint)> userPasses; ///< 指定した挿入位置にユーザーパスを登録するフック。
     std::function<void()> depthDebug; ///< 深度診断表示のパスを登録するフック。
     std::function<void()> selectionMask; ///< 選択された物体のマスク描画を登録するフック。無ければ選択マスクも輪郭 (SelectionOutlinePass) も描かない。
     std::function<void(GraphTargetId)> overlayDebug; ///< 指定した描画先 (LDR チェーンの終端) に重ねる診断表示のフック。

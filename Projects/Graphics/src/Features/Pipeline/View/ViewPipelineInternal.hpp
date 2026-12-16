@@ -57,7 +57,7 @@ void ResolveScreenSpaceTextures(RenderViewInputs& context);
 bool DeclareRasterViewResources(RenderPipeline& pipeline, const RenderViewInputs& context,
     RenderViewResources& view, bool screenSpaceReady, bool upscaleActive);
 
-/// @brief ジオメトリの準備 (影・クラスター) と不透明物の描画、拡張とユーザーの AfterOpaque、オブジェクトマスク、
+/// @brief ジオメトリの準備 (影・クラスター) と不透明物の描画、拡張が GBuffer の後に足すパス、オブジェクトマスク、
 /// @brief 不透明の直後のカスタム効果を登録する。
 void AddOpaquePasses(RenderPipeline& pipeline, RenderViewInputs& context, RenderViewResources& view,
     CommonRenderResources& shared, const ViewPipelineOptions& options, const ViewPipelineExtensions& extensions);

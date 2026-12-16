@@ -10,7 +10,7 @@
 /// @note   Inputs … Run (描画の記録) が読むもの。
 /// @note Plan を持たないパスは `Setup(PassBuilder&)` と、`IsEnabled()` か `IsEnabled(const Inputs&)` を書ける。計画は省かず毎フレーム呼ばれる。
 /// @note 部品の型は完全な定義を include すること (パスのクラスを書くヘッダーで)。
-/// @note 登録は scene::RenderPipeline::AddPass<T> が行う。Graphics の IRenderPass へ結び付ける HostPass が、結び付けた scene::RenderViewInputs を渡す。
+/// @note 登録は scene::RenderPipeline::AddPass<T> が行い、そのビューの scene::RenderViewInputs を結び付ける (scene::IRenderPass)。
 #pragma once
 #include <Engine/Rendering/Passes/IRenderPass.hpp>
 #include <Engine/Rendering/Passes/RenderViewInputs.hpp>

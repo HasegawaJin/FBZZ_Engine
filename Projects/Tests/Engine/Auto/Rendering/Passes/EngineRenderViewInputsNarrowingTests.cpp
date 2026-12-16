@@ -136,6 +136,25 @@ TEST(EngineRenderViewInputsNarrowing, ScenePassPlanSnapshotIsWrittenFromTheScene
     EXPECT_NE(std::memcmp(before.data(), after.data(), needed), 0) << "部品の値が変われば計画のバイト列も変わる";
 }
 
+TEST(EngineRenderViewInputsNarrowing, GraphEntryUsesTheSceneInputsBoundAtRegistration) {
+    tk::ResourceTrackingRenderer device;
+    r::ResourceManager resources(device);
+    sc::Scene scene;
+    r::Camera camera;
+    r::RenderSettings settings;
+    sc::RenderViewInputs bound(scene, {device, resources, camera, settings, {}, ~0u});
+    bound.debugView.showGrid = true;
+    const r::RenderViewInputs graphInputs{{}, {device, resources, camera, settings, {}, ~0u}};
+    SceneProbePass pass;
+    static_cast<sc::IRenderPass&>(pass).BindScene(bound);
+    r::IRenderPass& graphPass = pass;
+    r::PassResources access = bound.Res();
+    r::RenderPassOutputs outputs;
+    EXPECT_TRUE(graphPass.IsEnabled(graphInputs)) << "描画グラフが渡す入力ではなく、結び付けた Scene の入力で決まる";
+    graphPass.Execute(access, graphInputs, outputs);
+    EXPECT_EQ(pass.m_viewSeen, &static_cast<const sc::SceneViewState&>(bound));
+}
+
 TEST(EngineRenderViewInputsNarrowing, NarrowHandlesPointAtTheConstructedDevice) {
     tk::ResourceTrackingRenderer device;
     r::ResourceManager resources(device);

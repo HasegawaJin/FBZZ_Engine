@@ -32,7 +32,7 @@ const VIEW_INPUTS_INCLUDE_ALLOWED = [
  */
 const DIRECT_IRENDERPASS_ALLOWED = [
     { name: 'RenderPassWith', reason: 'RenderPassWith<Self> 自身 (Graphics 版と Engine 版)。IRenderPass の契約を Plan / Inputs へ橋渡しする基底クラスで、新しいパスはこれを継承する。' },
-    { name: 'HostPass', reason: 'Engine のパス列 (scene::RenderPipeline) を 1 つのパスとして Graphics のグラフへ載せる橋。読む部品を持たない。' },
+    { name: 'IRenderPass', reason: 'Engine の scene::IRenderPass。Graphics の契約の入力を Scene の入力へ差し替える基底で、読む部品を持たない。Engine のパスは scene::RenderPassWith で書く。' },
     { name: 'LambdaPass', reason: 'ラムダを渡して作る登録用の汎用パス。読む部品を持たない。' },
 ];
 
