@@ -17,21 +17,13 @@ void DX12FrameDiagnostics::Configure()
 {
     // 環境変数から、リソース束縛 (シェーダーへ渡す資源の設定) の診断オプションを読む。
     // 開発中に性能や挙動を調べるためのスイッチで、通常は何も設定しなくてよい。
-    // 既定では束縛の走査をまとめる最適化 (fusion) を有効、診断出力を無効にする。
-    bindingFusionEnabled = true;
+    // 既定では診断出力を無効にする。
     bindingDiagnostics = false;
-    if (const char* mode = std::getenv("FBZZ_DX12_BINDING_SCAN_FUSION")) {
-        bindingFusionEnabled = std::strcmp(mode, "1") == 0;
-    }
     if (const char* diagnostic = std::getenv("FBZZ_DX12_BINDLESS_INDICES_DIAGNOSTICS")) {
         bindingDiagnostics = std::strcmp(diagnostic, "1") == 0;
     }
     if (const char* barriers = std::getenv("FBZZ_DX12_BARRIER_DIAGNOSTICS")) {
         barrierDiagnostics = std::strcmp(barriers, "1") == 0;
-    }
-    if (std::getenv("FBZZ_DX12_BINDING_SCAN_FUSION") || bindingDiagnostics) {
-        std::fprintf(stderr, "DX12_BINDING_SCAN_CONFIG fused=%u diagnostic=%u\n",
-            static_cast<unsigned>(bindingFusionEnabled), static_cast<unsigned>(bindingDiagnostics));
     }
 }
 void DX12FrameDiagnostics::ResetFrame()
@@ -73,14 +65,14 @@ void DX12FrameDiagnostics::Report(const DX12UploadArena& uploadArena, uint32_t f
 
     // 計測ツールが追跡するフレーム番号と、束縛の訪問・再利用・転送量を一行に出す。
     std::fprintf(stderr, "DX12_BINDING_SCAN_JSON {\"frame\":%llu,\"resourceOwner\":%llu,"
-        "\"observedResourceFrame\":%llu,\"resourceCoherent\":%s,\"fused\":%s,\"visits\":%llu,"
+        "\"observedResourceFrame\":%llu,\"resourceCoherent\":%s,\"visits\":%llu,"
         "\"uploads\":%llu,\"emptyReuses\":%llu,\"failures\":%llu,\"bindingSectionMs\":%.9f,"
         "\"uploadPagesUsed\":%zu,\"uploadResidentPages\":%zu,\"uploadUsedBytes\":%zu,"
         "\"uploadCommittedBytes\":%zu,\"failedAllocations\":%zu,\"failedRequestBytes\":%zu,"
         "\"recordedDraws\":%llu,\"recordedDispatches\":%llu,\"rejectedDraws\":%llu,\"rejectedDispatches\":%llu}\n",
         static_cast<unsigned long long>(physicalFrameSerial), static_cast<unsigned long long>(bindingResourceOwner),
         static_cast<unsigned long long>(bindingResourceFrame), bindingResourceCoherent ? "true" : "false",
-        bindingFusionEnabled ? "true" : "false", static_cast<unsigned long long>(bindingDraws),
+        static_cast<unsigned long long>(bindingDraws),
         static_cast<unsigned long long>(bindingUploads), static_cast<unsigned long long>(emptyBindingReuses),
         static_cast<unsigned long long>(bindingFailures), bindingSectionMs, usage.pagesUsed, usage.residentPages,
         usage.usedBytes, usage.committedBytes, usage.failedAllocations, usage.failedRequestBytes,

@@ -145,17 +145,6 @@ uint64_t DX12PsoCache::GetLateBuildCount() const
     return m_lateBuildTotal;
 }
 
-const std::map<std::string, uint32_t>& DX12PsoCache::GetLateBuildsByPass() const
-{
-    return m_lateBuildsByPass;
-}
-
-void DX12PsoCache::ResetLateBuildStats()
-{
-    m_lateBuildTotal = 0;
-    m_lateBuildsByPass.clear();
-}
-
 /// 描画スレッドで PSO を引く。完成済みは描画スレッドの写しから錠なしで引き、無ければ表を引く (作成中なら待ち、誰も作っていなければその場で作る)。
 /// @note 使った印は、その場で作ったときと待ったときだけ付ける。毎描画で記録の錠を取らないため。
 /// @note 先回りの経路を通る描画は Precompile で印が付くので、ここで漏れるのは経路の外の描画が先に作られた PSO を引いた場合だけ。
@@ -202,7 +191,6 @@ void DX12PsoCache::ReportLateBuild(const GraphicsPipelineInputs& inputs, double 
         return;
     }
     ++m_lateBuildTotal;
-    ++m_lateBuildsByPass[m_diagnosticPassName];
 
     // 鍵の中身をパスと鍵の組ごとに 1 回だけ出す。先回りの経路 (ThreadedRenderer::Submit) を通らない描画を探す手がかりにする。
     const std::string shaderPath = inputs.shader->GetPath();

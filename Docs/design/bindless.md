@@ -308,7 +308,7 @@ IblBaker の一時枠はスコープガードで返す。失敗経路が 3 つ�
 
 ## Graphicsのピクセル参照解決を一つのSubmit内でまとめる
 
-DX12のgraphics Submitは、texture、PS StructuredBuffer、auxiliary PS bufferの状態遷移とb14添字取得で、同じResourceManager照会を共有する。空のスロットは先に除き、非空のハンドルは現在の所有元と世代を照合する。`FBZZ_DX12_BINDING_SCAN_FUSION=0` で比較用の従来経路を選べる。
+DX12のgraphics Submitは、texture、PS StructuredBuffer、auxiliary PS bufferの状態遷移とb14添字取得で、同じResourceManager照会を共有する。空のスロットは先に除き、非空のハンドルは現在の所有元と世代を照合する。
 
 ネイティブの記録スレッドが、毎SubmitでINVALIDから添字を構築する。texture、PS、auxiliaryの順でdescriptorを取得し、同じ添字枠への上書きもこの順に行う。全遷移を終えてから描画を記録する。raw SRVの遅延生成は `GetSrvResource` より先の `GetBindlessSrvIndex` で行い、indirect依存には状態遷移を発行する。
 

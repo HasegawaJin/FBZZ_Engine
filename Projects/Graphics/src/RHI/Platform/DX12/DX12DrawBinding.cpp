@@ -41,16 +41,15 @@ namespace fbzz::renderer {
 using dx12_renderer_detail::ContainsBinding;
 
 namespace {
-/// @brief スロット順に SRV の読み取り遷移を積む。走査を統合する経路では同時に添字も記録する。
+/// @brief スロット順に SRV の読み取り遷移を積み、同じ走査で b14 の添字も記録する。
 /// @tparam NativeResource ハンドルに対応する DirectX 12 の資源型。
-/// @tparam GATHER_INDICES 遷移と同じ走査で b14 の添字を集める場合は true。
 /// @param[in] handles 連続したスロットに束縛する資源のハンドル。
 /// @param[in,out] resources ハンドルを解決し、必要に応じて SRV の添字を取得する管理元。
 /// @param[in,out] stateTracker 読み取りへの状態遷移を積む追跡表。
 /// @param[in] shaderReadState シェーダーステージに応じた SRV 用の状態。
 /// @param[in] firstSlot handles の先頭が対応する b14 のピクセル用添字スロット。
 /// @param[in,out] indices 描画用の b14。対象資源から取得した添字で対応スロットを更新する。
-template<class NativeResource, bool GATHER_INDICES>
+template<class NativeResource>
 void PrepareDrawPixelBindings(const auto& handles, ResourceManager& resources, DX12StateTracker& stateTracker,
     D3D12_RESOURCE_STATES shaderReadState, uint32_t firstSlot, BindlessIndicesConstants& indices)
 {
@@ -59,7 +58,7 @@ void PrepareDrawPixelBindings(const auto& handles, ResourceManager& resources, D
     // bindless では添字が変わらなくても、間に挟まった別パスで状態が変わるため、描画のたびに確認が要る。
     for (uint32_t index = 0; index < handles.size(); ++index) {
         const auto handle = handles[index];
-        if (GATHER_INDICES && !handle.IsValid()) {
+        if (!handle.IsValid()) {
             continue;
         }
         auto* resource = resources.Get(handle);
@@ -68,17 +67,14 @@ void PrepareDrawPixelBindings(const auto& handles, ResourceManager& resources, D
         }
 
         stateTracker.QueueTransition(static_cast<NativeResource*>(resource)->GetResource(), shaderReadState);
-        if constexpr (GATHER_INDICES) {
-            indices.pixel[firstSlot + index] = resource->GetBindlessIndex();
-        }
+        indices.pixel[firstSlot + index] = resource->GetBindlessIndex();
     }
 }
-template<bool GATHER_INDICES>
 void PrepareDrawPixelReads(const DrawCall& call, ResourceManager& resources, DX12StateTracker& stateTracker,
                            D3D12_RESOURCE_STATES shaderReadState, BindlessIndicesConstants& indices)
 {
-    // ピクセルシェーダーが読むテクスチャ (スロット 0 から) の読み取り遷移と、必要なら添字の収集を行う。
-    PrepareDrawPixelBindings<DX12Texture, GATHER_INDICES>(call.textures, resources, stateTracker,
+    // ピクセルシェーダーが読むテクスチャ (スロット 0 から) の読み取り遷移の予約と、添字の収集を行う。
+    PrepareDrawPixelBindings<DX12Texture>(call.textures, resources, stateTracker,
         shaderReadState, /*firstSlot=*/0, indices);
 
     // シェーダーが添字を別途受け取るテクスチャは、読み取りに必要な状態だけを準備する。
@@ -89,30 +85,10 @@ void PrepareDrawPixelReads(const DrawCall& call, ResourceManager& resources, DX1
     }
 
     // ライト一覧などの構造化バッファは、直前に Compute の UAV として使われたことがある。
-    PrepareDrawPixelBindings<DX12StructuredBuffer, GATHER_INDICES>(call.psBuffers, resources, stateTracker,
+    PrepareDrawPixelBindings<DX12StructuredBuffer>(call.psBuffers, resources, stateTracker,
         shaderReadState, kPsBufferBaseSlot, indices);
-    PrepareDrawPixelBindings<DX12StructuredBuffer, GATHER_INDICES>(call.auxiliaryPsBuffers, resources, stateTracker,
+    PrepareDrawPixelBindings<DX12StructuredBuffer>(call.auxiliaryPsBuffers, resources, stateTracker,
         shaderReadState, kAuxiliaryPsBufferBaseSlot, indices);
-}
-void CollectDrawPixelIndices(const DrawCall& call, ResourceManager& resources, BindlessIndicesConstants& indices)
-{
-    // ピクセルシェーダーが読むテクスチャとバッファの bindless 添字を b14 (添字を渡す定数バッファ) へ集める。遷移は行わない。
-    // bindless 添字はディスクリプターヒープ内の位置で、シェーダーはこの番号で資源を直接引く。
-    for (uint32_t slot = 0; slot < call.textures.size(); ++slot) {
-        if (auto* texture = resources.Get(call.textures[slot])) {
-            indices.pixel[slot] = texture->GetBindlessIndex();
-        }
-    }
-    for (uint32_t index = 0; index < call.psBuffers.size(); ++index) {
-        if (auto* buffer = resources.Get(call.psBuffers[index])) {
-            indices.pixel[kPsBufferBaseSlot + index] = buffer->GetBindlessIndex();
-        }
-    }
-    for (uint32_t index = 0; index < call.auxiliaryPsBuffers.size(); ++index) {
-        if (auto* buffer = resources.Get(call.auxiliaryPsBuffers[index])) {
-            indices.pixel[kAuxiliaryPsBufferBaseSlot + index] = buffer->GetBindlessIndex();
-        }
-    }
 }
 } // namespace
 
@@ -181,14 +157,8 @@ bool DX12DrawRecorder::BindDrawResources(ID3D12GraphicsCommandList& commands, co
         ++m_diagnostics.bindingDraws;
     }
 
-    // 遷移と添字取得をまとめる設定でも、間接参照は状態だけを追跡する。
-    // 遷移の予約と添字の収集を 1 回の走査にまとめる設定なら一緒に行う。そうでなければ別々に走査する。
-    if (m_diagnostics.bindingFusionEnabled) {
-        PrepareDrawPixelReads<true>(call, resources, m_stateTracker, graphicsShaderResourceState, indices);
-    } else {
-        PrepareDrawPixelReads<false>(call, resources, m_stateTracker, graphicsShaderResourceState, indices);
-        CollectDrawPixelIndices(call, resources, indices);
-    }
+    // ピクセルシェーダー側は、遷移の予約と添字の収集を 1 回の走査で行う。間接参照の資源は状態だけを追跡する。
+    PrepareDrawPixelReads(call, resources, m_stateTracker, graphicsShaderResourceState, indices);
     // 頂点シェーダー側の添字も集める。
     CollectDrawVertexIndices(call, resources, skinning, indices);
     // 集めた添字をアップロードメモリへ書き、シェーダーへ渡す。

@@ -22,23 +22,17 @@ public:
     /// @brief 照会結果を未対応の状態へ戻す。
     void Reset() { *this = DX12DeviceFeatures{}; }
 
-    D3D_SHADER_MODEL GetHighestShaderModel() const { return m_highestShaderModel; }
-    D3D12_RAYTRACING_TIER GetRaytracingTier() const { return m_raytracingTier; }
     D3D12_VIEW_INSTANCING_TIER GetViewInstancingTier() const { return m_viewInstancingTier; }
-    /// @brief DXGI Options7 で取得した Mesh Shader Tier。
-    D3D12_MESH_SHADER_TIER GetMeshShaderTier() const { return m_meshShaderTier; }
     /// @brief リソースヒープの機能レベル。Tier 2 なら描画先・深度・バッファを 1 つのヒープへ混在して置ける (Tier 1 は種類ごとにヒープを分ける)。
     /// @note 一時資源を 1 つの大きなヒープへ置いて使い回す設計 (Design-TransientBarriers.md §1-2) の分岐に使う。今は照会してログに残すだけで、振る舞いは変えない。
     /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_resource_heap_tier D3D12_RESOURCE_HEAP_TIER
     D3D12_RESOURCE_HEAP_TIER GetResourceHeapTier() const { return m_resourceHeapTier; }
-    /// @brief Enhanced Barriers (レイアウト・同期範囲・アクセス範囲を明示するバリア) が使えるか。
-    /// @see https://microsoft.github.io/DirectX-Specs/d3d/D3D12EnhancedBarriers.html D3D12 Enhanced Barriers
-    bool SupportsEnhancedBarriers() const { return m_enhancedBarriersSupported; }
     /// @brief 初期データのある大きな頂点・索引バッファを CPU から直接 GPU メモリーへ書けるか。
     /// @note FBZZ_DX12_GPU_UPLOAD=0 の場合は対応機でも従来の UPLOAD を使う。
     [[nodiscard]] bool UsesGpuUploadHeaps() const { return m_useGpuUploadHeaps; }
     /// @brief 描画グラフのバリアを Enhanced Barriers で出すか。対応していても、環境変数 FBZZ_DX12_LEGACY_BARRIERS=1 なら従来の ResourceBarrier に落とす。
     /// @note 対応している機械で、従来のバリアへの落とし先を確かめるための切り替え。
+    /// @see https://microsoft.github.io/DirectX-Specs/d3d/D3D12EnhancedBarriers.html D3D12 Enhanced Barriers
     bool UsesEnhancedBarriers() const { return m_enhancedBarriersSupported && !m_legacyBarriersForced; }
     /// @brief Mesh Shader pipeline と bindless geometry bindings を使えるか。
     /// @note ジオメトリを ResourceDescriptorHeap 経由で読むため、Shader Model 6.6 とリソースバインディング Tier 3 が必要。

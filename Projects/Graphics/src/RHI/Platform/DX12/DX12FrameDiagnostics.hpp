@@ -14,7 +14,6 @@ class DX12UploadArena;
 /// @brief フレームごとの記録件数と b14 束縛の計測値を持ち、フレーム終了時に警告・JSON として出す。
 /// @note 描画スレッドだけが読み書きする。描画・Compute の記録部品が数え、DX12Renderer が Reset と Report を呼ぶ。
 struct DX12FrameDiagnostics {
-    bool bindingFusionEnabled = false; ///< 一度の走査で描画用資源の遷移と添字取得を行うか。
     bool bindingDiagnostics = false; ///< 描画用ディスクリプタ束縛の計測とログ出力を有効にするか。
     bool barrierDiagnostics = false; ///< フレームごとのバリアの数を 1 行の JSON で出すか (環境変数 FBZZ_DX12_BARRIER_DIAGNOSTICS=1)。
     uint64_t bindingDraws = 0; ///< 今フレームで描画用 b14 の準備に入った回数。

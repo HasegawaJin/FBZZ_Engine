@@ -28,7 +28,7 @@ namespace fbzz::renderer {
 class DX12Shader;
 
 /// @note 流れ: 生産側が描画を積んだ時点で Precompile (ワーカーで並列に作成) → 描画スレッドが記録時に GetOrCreate で引く。
-/// @note GetOrCreate は作成中なら待ち、誰も作っていなければその場で作る。その場で作った件数はパス名別に数える (GetLateBuildsByPass)。
+/// @note GetOrCreate は作成中なら待ち、誰も作っていなければその場で作る。その場で作った件数を数え (GetLateBuildCount)、パス名を添えて警告する。
 /// @note 作った PSO の作り方はファイル (SetPersistentFile) へ残し、次の起動で読み戻してワーカーで先に作る。
 /// @note Precompile・SetPersistentFile・SavePersistentFile は任意のスレッドから、それ以外は描画スレッドから呼ぶ。流れは Docs/design/graphics-library.md 6.1.2。
 class DX12PsoCache final {
@@ -64,14 +64,10 @@ public:
     /// @param[in] inputs 作る PSO の入力。シェーダーのバイトコードはここで複製するので、呼び出しが戻れば解放してよい。
     /// @note 任意のスレッドから呼べる。生産側の ThreadedRenderer が描画を積むたびに、初めて見る組み合わせで呼ぶ。
     FBZZ_GRAPHICS_API void Precompile(const GraphicsPipelineInputs& inputs);
-    /// @brief 以降の、描画スレッドでその場で作った件数を数えるパス名を設定する。空文字はパス外。
+    /// @brief 以降の、描画スレッドでその場で作ったときの警告に添えるパス名を設定する。空文字はパス外。
     FBZZ_GRAPHICS_API void SetDiagnosticPassName(std::string_view name);
     /// @return 先回りの作成が間に合わず、描画スレッドでその場で作った累計件数。
     [[nodiscard]] FBZZ_GRAPHICS_API uint64_t GetLateBuildCount() const;
-    /// @return その場で作った件数のパス名別の内訳。
-    [[nodiscard]] FBZZ_GRAPHICS_API const std::map<std::string, uint32_t>& GetLateBuildsByPass() const;
-    /// @brief その場で作った件数を 0 に戻す。
-    FBZZ_GRAPHICS_API void ResetLateBuildStats();
     /// @brief 作成済みの PSO を引く。作成中なら終わるまで待ち、誰も作っていなければその場で作る。描画スレッドから呼ぶ。
     /// @param[in] inputs 作る PSO の入力。reversedZ は束縛中の RT の深度が Reversed-Z か (深度比較の向き GREATER / LESS を決める)。meshShader でメッシュシェーダー用か通常用かを選ぶ。
     /// @return PSO。作成に失敗した鍵では nullptr (失敗は作成時に 1 回だけログへ出し、再試行しない)。
@@ -163,7 +159,6 @@ private:
     std::string m_diagnosticPassName; ///< その場での作成を数えるパス名。描画スレッドで設定する。
     core::LogOnceFilter m_lateBuildWarnings; ///< その場での作成を警告済みの「パス名と鍵」。描画スレッドだけが触る。
     uint64_t m_lateBuildTotal = 0; ///< その場で作った累計件数。描画スレッドだけが触る。
-    std::map<std::string, uint32_t> m_lateBuildsByPass; ///< その場で作った件数のパス名別の内訳。描画スレッドだけが触る。
     /// @note m_readyGraphics / m_readyMesh は描画ごとに表の錠と参照数の操作を払わないための写し。指す PSO は表が参照を持ち続けるので、ClearPipelines (写しも空にする) まで有効。
     std::unordered_map<Key, ID3D12PipelineState*, KeyHash> m_readyGraphics; ///< 完成した PSO の、描画スレッドだけが触る写し。
     std::unordered_map<Key, ID3D12PipelineState*, KeyHash> m_readyMesh; ///< m_readyGraphics のメッシュシェーダー版。
