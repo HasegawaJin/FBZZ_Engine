@@ -10,10 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <cstdio>
-#include <cstdlib>
 #include <memory>
-#include <string_view>
 #include <vector>
 
 namespace fbzz::scene {
@@ -27,42 +24,6 @@ namespace {
 /// 用語: データ競合は、複数のスレッドが同期なしに同じメモリを触り、1 つ以上が書くこと。atomic の操作はこれにならない。
 /// @see https://en.cppreference.com/w/cpp/atomic/memory_order std::memory_order
 std::atomic<uint64_t> shadowBindingRevision{0};
-
-/// 候補の再利用の方式。LEGACY: 毎回 ID 列と所有順を照合。REVISION: 構造の版が同じなら照合を省く。VALIDATE: 版で省いた結果が、毎回照合した結果と同じかを確かめる (不一致なら LEGACY へ戻る)。
-enum class RendererWorksetMode { LEGACY, REVISION, VALIDATE };
-
-const char* RendererWorksetModeName(RendererWorksetMode mode)
-{
-    // モードの名前 (ログ表示用)。
-    switch (mode) {
-    case RendererWorksetMode::LEGACY:
-        return "legacy";
-    case RendererWorksetMode::REVISION:
-        return "revision";
-    case RendererWorksetMode::VALIDATE:
-        return "validate";
-    }
-    return "legacy";
-}
-
-RendererWorksetMode RendererWorksetModeForProcess()
-{
-    // 環境変数から方式をプロセスで 1 度だけ決める。呼ばれるスレッド: 任意 (最初に呼んだスレッドが初期化し、同時に来た他のスレッドは完了を待つ。C++11 以降の関数内 static の保証)。
-    // 初期化のあとは読み取り専用の const なので、以後はロックなしで全スレッドが読める。指定が無ければ REVISION が既定。
-    static const RendererWorksetMode mode = [] {
-        const char* value = std::getenv("FBZZ_RENDERER_WORKSET_MODE");
-        const std::string_view requested = value ? value : "";
-        RendererWorksetMode selected = RendererWorksetMode::LEGACY;
-        if (requested.empty() || requested == "revision") {
-            selected = RendererWorksetMode::REVISION;
-        } else if (requested == "validate") {
-            selected = RendererWorksetMode::VALIDATE;
-        }
-        std::fprintf(stderr, "RENDERER_WORKSET_CONFIG mode=%s\n", RendererWorksetModeName(selected));
-        return selected;
-    }();
-    return mode;
-}
 
 /// 候補を集める元のコンポーネントの種類。配列の添字にも使う。
 enum RendererSource : size_t { STATIC_MESH, SKINNED_MESH, TERRAIN, RENDERER_SOURCE_COUNT };
@@ -106,7 +67,6 @@ struct RendererEntityIndex {
     std::array<uint64_t, 2> m_meshStructure{}; ///< 静的メッシュとスキン付きメッシュの格納位置を照合する版。
     std::shared_ptr<const std::vector<Scene::RegisteredMeshRenderer>> m_meshRegistrations; ///< 現在の描画登録。
     bool m_revisionRejected = false; ///< この Scene 世代で版の照合に失敗したか。
-    std::unique_ptr<RendererEntityIndex> m_legacyOracle; ///< 比較モード専用の現在値から作る候補索引。
 
     void Reset(const Scene& scene)
     {
@@ -123,7 +83,6 @@ struct RendererEntityIndex {
         m_meshRegistrations.reset();
         m_ready.fill(false);
         m_revisionRejected = false;
-        m_legacyOracle.reset();
     }
 
     void InvalidateSetsUsing(size_t sourceIndex)
@@ -139,12 +98,11 @@ struct RendererEntityIndex {
         m_ready[GEOMETRY_AND_TERRAIN_SET] = false;
     }
 
-    void RejectStructureRevisions(const char* reason)
+    void RejectStructureRevisions()
     {
-        // 版による再利用を、この Scene の世代では諦める (版が信用できないため)。以後は毎回照合する。理由を標準エラーへ 1 回出す。
+        // 版による再利用を、この Scene の世代では諦める (版が信用できないため)。以後は毎回照合する。
         m_revisionRejected = true;
         m_ready.fill(false);
-        std::fprintf(stderr, "RENDERER_WORKSET_FALLBACK reason=%s\n", reason);
     }
 };
 
@@ -306,22 +264,6 @@ void PublishRendererCandidatesIfNeeded(const Scene& scene, RendererEntityIndex& 
     PublishOrderedRendererCandidates(scene, index, inputs, setIndex);
 }
 
-bool RendererCandidateListsMatch(const RendererEntityIndex& index, const RendererEntityIndex& oracle,
-    const RendererMembershipInputs& inputs, size_t setIndex)
-{
-    // VALIDATE モードの照合: 版で再利用した結果 (index) が、毎回現在値から作った結果 (oracle) と、候補も所属の並びも同じか。
-    if (*index.m_ordered[setIndex] != *oracle.m_ordered[setIndex]) {
-        return false;
-    }
-    for (size_t sourceIndex = 0; sourceIndex < inputs.size(); ++sourceIndex) {
-        if (inputs[sourceIndex].m_requested
-            && index.m_memberships[sourceIndex].m_order != oracle.m_memberships[sourceIndex].m_order) {
-            return false;
-        }
-    }
-    return true;
-}
-
 }
 
 uint64_t MeshRenderer::ShadowBindingRevision()
@@ -360,39 +302,21 @@ std::shared_ptr<const std::vector<EntityID>> Scene::AcquireRendererCandidates(Re
     };
 
     // 候補の構造が同じなら既存の公開版を使う。版が不明な Scene では ID 列と所有順を現在値で照合する。
-    const auto mode = RendererWorksetModeForProcess();
     auto* retained = FindRendererCandidateIndex(*this);
     auto& index = retained ? *retained : ClaimRendererCandidateIndex(*this);
     ResetRendererCandidateIndexIfStale(index, *this);
-    // 版を使うか: LEGACY 以外で、この Scene の世代で版を拒否していないとき。
-    bool useRevision = mode != RendererWorksetMode::LEGACY && !index.m_revisionRejected;
+    // 版を使うか: この Scene の世代で版を拒否していないとき。
+    bool useRevision = !index.m_revisionRejected;
     if (useRevision && !HasRendererStructureRevisions(inputs, m_rendererOwnerRevision)) {
-        index.RejectStructureRevisions("unknown_structure_token");
+        index.RejectStructureRevisions();
         useRevision = false;
     }
     const bool checked = CheckRendererCandidateMemberships(index, inputs, m_rendererOwnerRevision, useRevision, resolveOwnerIndex);
     PublishRendererCandidatesIfNeeded(*this, index, inputs, setIndex);
 
-    // 比較モードは構造の版に依存せず候補を毎回照合し、差があれば現在値の経路へ戻す。
-    if (mode == RendererWorksetMode::VALIDATE && useRevision) {
-        if (!index.m_legacyOracle) {
-            index.m_legacyOracle = std::make_unique<RendererEntityIndex>();
-            index.m_legacyOracle->Reset(*this);
-        }
-        auto& oracle = *index.m_legacyOracle;
-        CheckRendererCandidateMemberships(oracle, inputs, m_rendererOwnerRevision, false, resolveOwnerIndex);
-        PublishOrderedRendererCandidates(*this, oracle, inputs, setIndex);
-        if (!RendererCandidateListsMatch(index, oracle, inputs, setIndex)) {
-            index.RejectStructureRevisions("validation_mismatch");
-            useRevision = false;
-            CheckRendererCandidateMemberships(index, inputs, m_rendererOwnerRevision, false, resolveOwnerIndex);
-            PublishRendererCandidatesIfNeeded(*this, index, inputs, setIndex);
-        }
-    }
-
     // どの経路を通ったかをプロファイラーへ記録する (照合した・版で更新した・版で再利用した)。
     if (!useRevision) {
-        FBZZ_PROFILE_MARKER("Scene::RendererIndexLegacy");
+        FBZZ_PROFILE_MARKER("Scene::RendererIndexFullCheck");
     } else if (checked) {
         FBZZ_PROFILE_MARKER("Scene::RendererIndexRevisionRefresh");
     } else {

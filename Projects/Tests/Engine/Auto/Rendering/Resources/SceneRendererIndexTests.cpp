@@ -94,7 +94,7 @@ protected:
         std::array<size_t, 3> counts{};
         for (const auto& record : profiler::Profiler::GetLastFrameRecords()) {
             const std::string_view name = record.name;
-            if (name == "Scene::RendererIndexLegacy") {
+            if (name == "Scene::RendererIndexFullCheck") {
                 ++counts[0];
             } else if (name == "Scene::RendererIndexRevisionRefresh") {
                 ++counts[1];
@@ -263,12 +263,7 @@ TEST_F(SceneRendererIndexTest, ProfileRecordsOneSelectedPathAndSkipsUnchangedStr
         Ids(m_scene);
     });
 
-    EXPECT_EQ(paths[0] + paths[1] + paths[2], 3u);
-    if (paths[0] != 0) {
-        EXPECT_EQ(paths, (std::array<size_t, 3>{3, 0, 0}));
-    } else {
-        EXPECT_EQ(paths, (std::array<size_t, 3>{0, 1, 2}));
-    }
+    EXPECT_EQ(paths, (std::array<size_t, 3>{0, 1, 2}));
     ExpectCurrent(m_scene);
 }
 
