@@ -37,19 +37,6 @@ struct VolumeSettings {
     /// @note 個々の XxxSettings の既定値は他の経路 (旧シーン・単体テスト) が期待しているので触らない。
     /// @note 全効果 OFF にするのは、項目一覧で EnablesEffect を付けた項目 (効果の ON/OFF) をすべて false にすることで行う。定義は下の ForEachVolumeSettingField の後ろ。
     VolumeSettings();
-
-    /// @note 排他的な論理スロット (AA: FXAA/TAA, AO: SSAO/GTAO) を正規化する。
-    /// @note 両方をリストへ入れることは操作として可能なので、履歴バッファを必要としない
-    /// @note 既存パス (FXAA / SSAO) を優先する。
-    void NormalizeExclusiveSlots()
-    {
-        if (taa.enabled && post.fxaaEnabled) {
-            taa.enabled  = false;
-        }
-        if (gtao.enabled && post.ambientOcclusion.enabled) {
-            gtao.enabled = false;
-        }
-    }
 };
 
 /// @brief VolumeSettings の節 (直下のメンバー) を 1 つずつ並べた一覧。メンバーポインターのタプル。

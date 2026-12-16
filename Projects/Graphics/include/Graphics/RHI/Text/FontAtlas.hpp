@@ -112,12 +112,6 @@ public:
     /// @brief ページ数 (1 以上)。
     [[nodiscard]] std::size_t GetPageCount() const { return m_pages.size(); }
 
-    /// @brief 焼いたページ (テクスチャ) を ResourceManager へ返す。
-    /// @note «まだ生きているアトラスを捨てる» (フォント差し替え・アセットリロード) では破棄を
-    /// @note       待たずにその場で返したい。動的モードの SDF ページは 1 枚 MB 級で、キャッシュを
-    /// @note       捨てるたびに残ると効いてくる。
-    FBZZ_GRAPHICS_API void ReleaseGpuResources(ResourceManager& resources);
-
     /// @note GPU を作らず配置用の送り幅・行高を読む。描画用 Atlas とは別のインスタンスで使う。
     FBZZ_GRAPHICS_API bool LoadMetrics(const std::string& path, float rasterPixelHeight);
     FBZZ_GRAPHICS_API void PrepareTextMetrics(std::string_view utf8Text);

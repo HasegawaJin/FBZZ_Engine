@@ -11,14 +11,6 @@
 #include <span>
 #include <vector>
 
-#if defined(_WIN32) && defined(FBZZGraphics_EXPORTS)
-#define FBZZ_MATERIAL_TRANSFER_API __declspec(dllexport)
-#elif defined(_WIN32)
-#define FBZZ_MATERIAL_TRANSFER_API __declspec(dllimport)
-#else
-#define FBZZ_MATERIAL_TRANSFER_API
-#endif
-
 namespace fbzz::renderer {
 class IRenderer;
 class Material;

@@ -102,21 +102,6 @@ public:
     template<typename Fn>
     void ForEachTexture(Fn&& fn) const { Each(m_textures, fn); }
 
-    /// @brief 束縛済みのバッファを (名前, ハンドル) の組で走査する。
-    /// @tparam Fn (名前, ハンドル) を受ける呼び出し可能オブジェクト。
-    template<typename Fn>
-    void ForEachBuffer(Fn&& fn) const { Each(m_buffers, fn); }
-
-    /// @brief 束縛済みの構造化バッファを (名前, ハンドル) の組で走査する。
-    /// @tparam Fn (名前, ハンドル) を受ける呼び出し可能オブジェクト。
-    template<typename Fn>
-    void ForEachStructuredBuffer(Fn&& fn) const { Each(m_structuredBuffers, fn); }
-
-    /// @brief 束縛済みの加速構造を (名前, ハンドル) の組で走査する。
-    /// @tparam Fn (名前, ハンドル) を受ける呼び出し可能オブジェクト。
-    template<typename Fn>
-    void ForEachAccelerationStructure(Fn&& fn) const { Each(m_accelerationStructures, fn); }
-
 private:
     /// @brief 名前で表を引く。未束縛なら無効なハンドル。
     template<typename Map>

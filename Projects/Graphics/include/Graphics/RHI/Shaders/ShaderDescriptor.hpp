@@ -113,17 +113,6 @@ struct ShaderDescriptor {
         }
         return nullptr;
     }
-
-    /// @note PostProcConstants のカスタムエフェクト用変数を名前で検索する。
-    const ShaderVarDesc* FindPostProcessVar(std::string_view name) const
-    {
-        for (const auto& v : postProcessVars) {
-            if (v.name == name) {
-                return &v;
-            }
-        }
-        return nullptr;
-    }
 };
 
 } // namespace fbzz::renderer

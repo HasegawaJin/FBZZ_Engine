@@ -210,12 +210,6 @@ FontAtlas& FontAtlas::operator=(FontAtlas&& other) noexcept
     return *this;
 }
 
-// GPU 上のページ (テクスチャ) だけを解放する。グリフの情報などは残す。
-void FontAtlas::ReleaseGpuResources(ResourceManager&)
-{
-    ReleaseAtlasPages(m_pages);
-}
-
 // パスの拡張子が .ttf / .ttc / .otf (フォントそのもの) か。大文字小文字は区別しない。
 bool FontAtlas::IsDynamicFontPath(const std::string& path)
 {
