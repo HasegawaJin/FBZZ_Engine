@@ -250,6 +250,22 @@ protected:
     }
 };
 
+/// @brief sRGB の判定は .meta の設定に従い、設定が無ければファイル名からの推定に従う。
+TEST_F(TextureMipmapTest, SrgbFollowsImportSettingsThenFileName)
+{
+    const uint8_t bytes[] = {0};
+    const auto color = WriteImage("Stone.png", bytes);
+    const auto data = WriteImage("Stone_roughness.png", bytes);
+    EXPECT_FALSE(asset::IsTextureSrgb("")) << "指定が無ければ白で代用され、変換は要らない";
+    EXPECT_TRUE(asset::IsTextureSrgb(color));
+    EXPECT_FALSE(asset::IsTextureSrgb(data)) << "データ用の接尾辞は線形と推定する";
+    SaveSettings(color, true, false);
+    EXPECT_FALSE(asset::IsTextureSrgb(color)) << "保存した設定がすぐに効く";
+    EXPECT_FALSE(asset::IsTextureSrgb(asset::MakeSpriteReference(color, "front"))) << "Sprite 参照でも同じ画像の設定を読む";
+    SaveSettings(color, true, true);
+    EXPECT_TRUE(asset::IsTextureSrgb(color));
+}
+
 /// @brief 通常の描画要求で距離に相当する投影サイズを切り替え、転送するミップと常駐バイトが減ることを確認する。
 TEST_F(TextureMipmapTest, StreamsFewerMipsForSmallProjectedSizeAndRestoresNearbyQuality)
 {

@@ -1418,7 +1418,7 @@ bool RenderParticle(renderer::IRenderer& renderer,
             settings.sixWayEmissionColor.z, (std::max)(settings.sixWayEmissionScale, 0.0f)};
         if (auto it = desc.material->textures.find("albedo");
             it != desc.material->textures.end() && !it->second.empty() &&
-            scene::IsEffectTextureSrgb(it->second)) {
+            asset::IsTextureSrgb(it->second)) {
             particleData.effectsFlags |= renderer::kParticleFxSrgbTexture;
         }
         particleData.tintColor = AlbedoColor(*desc.material);
@@ -1545,7 +1545,7 @@ bool RenderTrail(renderer::IRenderer& renderer,
     if (desc.material) {
         if (auto it = desc.material->textures.find("albedo");
             it != desc.material->textures.end() && !it->second.empty() &&
-            scene::IsEffectTextureSrgb(it->second)) {
+            asset::IsTextureSrgb(it->second)) {
             trailData.flags |= renderer::kTrailFlagSrgbTexture;
         }
     }

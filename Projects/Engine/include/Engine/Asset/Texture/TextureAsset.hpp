@@ -262,6 +262,12 @@ struct ResolvedSprite {
 [[nodiscard]] FBZZ_ENGINE_API bool GetCachedTextureImportSettings(
     std::string_view texturePathOrRef, TextureImportSettings& outSettings);
 
+/// @brief テクスチャの色が sRGB で符号化されているか。シェーダーが線形へ直すかどうかを決めるのに使う。
+/// @param[in] texturePathOrRef 元画像パス。GUID 参照や Sprite 参照も渡せる。
+/// @return .meta のインポート設定の srgb。.meta に設定が無ければ、ファイル名から推定した種類の既定値。空のパスは false。
+/// @note GetCachedTextureImportSettings と同じ共有キャッシュを読み、設定の複製は作らない。
+[[nodiscard]] FBZZ_ENGINE_API bool IsTextureSrgb(std::string_view texturePathOrRef);
+
 /// @note .meta を書き換えた側が呼ぶ。次の解決で読み直させる。
 /// @note 書き込み時刻でも気付けるが、同一秒内の連続 Apply を取りこぼさないために明示で潰す。
 FBZZ_ENGINE_API void InvalidateTextureImportSettings(std::string_view texturePathOrRef);

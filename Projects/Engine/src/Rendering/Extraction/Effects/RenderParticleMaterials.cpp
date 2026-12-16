@@ -10,7 +10,7 @@
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Systems/VFX/ParticleSimulationRuntime.hpp>
-#include <Engine/Asset/VFX/Particles/ParticleColorSpace.hpp>
+#include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
@@ -194,7 +194,7 @@ void ApplyParticleMaterialTextures(ParticleEmitter& emitter, renderer::ResourceM
     const std::string& albedoPath = ParticleMaterialTexture(authoring, "albedo");
     emitter.runtime.texture = LoadParticleTextureOrWhite(resources, albedoPath);
     emitter.runtime.loadedTexturePath = albedoPath;
-    emitter.runtime.textureIsSrgb = IsEffectTextureSrgb(albedoPath);
+    emitter.runtime.textureIsSrgb = asset::IsTextureSrgb(albedoPath);
     // 歪みベクトル専用マップ (normal)。未設定なら無効ハンドルのままにして、
     // シェーダー側は effectsFlags を見て albedo の RG へ縮退する。
     AssignOptionalParticleTexture(resources, ParticleMaterialTexture(authoring, "normal"),

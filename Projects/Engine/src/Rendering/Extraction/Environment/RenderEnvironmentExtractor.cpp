@@ -11,7 +11,6 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Environment/SkyRenderer.hpp>
 #include <Engine/Scene/Components/Environment/SunMoonRenderer.hpp>
-#include <Engine/Asset/VFX/Particles/ParticleColorSpace.hpp>
 #include <Engine/Scene/Systems/Water/WaterSystem.hpp>
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
@@ -56,7 +55,7 @@ void ResolveLightCookieTextures(RenderViewInputs& context)
     for (int cookieIndex = 0; cookieIndex < context.Lighting().lightCookieViewCount; ++cookieIndex) {
         auto& cookie = context.Lighting().lightCookieViews[cookieIndex];
         cookie.sourceTexture = asset::StreamedTextureResolver::Engine().ResolveGpu(context.resources, cookie.sourcePath);
-        cookie.srgb = IsEffectTextureSrgb(cookie.sourcePath);
+        cookie.srgb = asset::IsTextureSrgb(cookie.sourcePath);
     }
 }
 

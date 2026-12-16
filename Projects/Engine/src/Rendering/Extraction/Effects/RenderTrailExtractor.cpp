@@ -10,7 +10,7 @@
 #include <Engine/Rendering/Passes/RenderViewInputs.hpp>
 #include "EffectMaterialBinding.hpp"
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Asset/VFX/Particles/ParticleColorSpace.hpp>
+#include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
@@ -64,7 +64,7 @@ renderer::RenderTrailInput BuildTrailInput(const GameObject& owner, const TrailC
     input.uvTiling = trail.uvTiling;
     input.texture = trail.texture;
     input.trailCB = trail.trailCB;
-    input.srgbTexture = IsEffectTextureSrgb(trail.loadedTexturePath);
+    input.srgbTexture = asset::IsTextureSrgb(trail.loadedTexturePath);
     input.points.reserve(static_cast<size_t>(trail.ringCount));
     for (int pointIndex = 0; pointIndex < trail.ringCount; ++pointIndex) {
         input.points.push_back(trail_extraction_detail::ReadTrailPoint(trail, pointIndex));

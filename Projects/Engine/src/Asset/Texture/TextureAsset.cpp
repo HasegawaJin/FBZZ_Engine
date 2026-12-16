@@ -306,6 +306,29 @@ bool GetCachedTextureImportSettings(
     return true;
 }
 
+bool IsTextureSrgb(std::string_view texturePathOrRef)
+{
+    // テクスチャの指定が無ければ白 1 枚で代用される。白はどちらの符号化でも同じ値なので、変換しない。
+    if (texturePathOrRef.empty()) {
+        return false;
+    }
+    const std::string metaPath = TextureMetaPathFromAnyRef(texturePathOrRef);
+    if (metaPath.empty()) {
+        return true;
+    }
+    {
+        // srgb の値を写し終えるまでロックを持つ。meta はキャッシュの要素を指すので、ロックの外へ持ち出さない。
+        const std::lock_guard lock(MetaCacheMutex());
+        const CachedMeta* meta = AcquireMeta(metaPath);
+        if (meta != nullptr && meta->valid) {
+            return meta->settings.srgb;
+        }
+    }
+    // .meta に設定が無い素材は、インポーターと同じ推定に従う (色テクスチャなら sRGB)。
+    const std::string sourcePath = metaPath.substr(0, metaPath.size() - std::string_view(META_EXTENSION).size());
+    return DefaultSettingsForType(GuessTextureType(util::path_util::GetFilename(sourcePath))).srgb;
+}
+
 void InvalidateTextureImportSettings(std::string_view texturePathOrRef)
 {
     // キャッシュと報告済み集合を一度に空にする。.meta を書き換えた直後など、キャッシュを捨てたいときに呼ばれる。
