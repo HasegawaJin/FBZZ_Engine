@@ -141,6 +141,8 @@ protected:
         m_lightCB = m_resources->Buffers().CreateConstant(sizeof(renderer::LightConstantsCB));
         m_shadowCB = m_resources->Buffers().CreateConstant(sizeof(renderer::ShadowConstantsCB));
         m_advancedCB = m_resources->Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
+        // 水のパスは局所光源の影の定数も束縛する。値を書く本番の準備を通さないので、持ち主を空にして束縛させない。
+        (void)renderer_test::AcquireEmptyOwner<renderer::ShadowResources>(*m_resources);
         m_rasterOptionsCB = m_resources->Buffers().CreateConstant(sizeof(math::Vector4));
         ASSERT_TRUE(m_probeShader && m_rasterShader && m_probeTarget && m_rasterTarget && m_shadowTarget
             && m_state && m_frameCB && m_waterCB && m_lightCB && m_shadowCB && m_advancedCB && m_rasterOptionsCB);

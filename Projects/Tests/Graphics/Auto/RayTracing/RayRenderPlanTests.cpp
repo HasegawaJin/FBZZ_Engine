@@ -322,9 +322,7 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
         auto& rendering = resources.Lifetime().AcquireOwnedSystem<renderer::RenderResources>();
         rendering.SetExperimentalFeaturesEnabled(true);
         auto& gameView = rendering.View(10);
-        renderer::RegisterRayTracingView(gameView);
         auto& sceneView = rendering.View(11);
-        renderer::RegisterRayTracingView(sceneView);
         const auto gameOutput = resources.RenderTargets().Create(8, 8);
         const auto sceneOutput = resources.RenderTargets().Create(8, 8);
         const auto probeCube = resources.RenderTargets().CreateCubemap(1);
@@ -344,6 +342,9 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
         sceneSettings.modeRequest.mode = renderer::RenderMode::RASTER;
         ASSERT_TRUE(rendering.PrepareView(gameView, device, gameOutput, settings));
         ASSERT_TRUE(rendering.PrepareView(sceneView, device, sceneOutput, sceneSettings));
+        // ビューの大きさが決まると、拡張の状態も含めて作り直される。登録は大きさが決まった後に行う (本番ではビューの組み立てが毎回登録する)。
+        renderer::RegisterRayTracingView(gameView);
+        renderer::RegisterRayTracingView(sceneView);
         auto& shared = fbzz::renderer_test::AcquireEmptyOwner<renderer::CommonRenderResources>(resources);
         renderer::RegisterRayTracingShared(shared);
         auto& postProcessRes = fbzz::renderer_test::AcquireEmptyOwner<renderer::PostProcessResources>(resources);
@@ -575,13 +576,14 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
         const auto outputB = resources.RenderTargets().Create(640, 360);
         auto& rendering = resources.Lifetime().AcquireOwnedSystem<renderer::RenderResources>();
         auto& viewA = rendering.View(1);
-        renderer::RegisterRayTracingView(viewA);
         auto& viewB = rendering.View(2);
-        renderer::RegisterRayTracingView(viewB);
         renderer::RenderSettings settings;
         settings.display.renderScale = 1.0f;
         ASSERT_TRUE(rendering.PrepareView(viewA, device, outputA, settings));
         ASSERT_TRUE(rendering.PrepareView(viewB, device, outputB, settings));
+        // ビューの大きさが決まると、拡張の状態も含めて作り直される。登録は大きさが決まった後に行う (本番ではビューの組み立てが毎回登録する)。
+        renderer::RegisterRayTracingView(viewA);
+        renderer::RegisterRayTracingView(viewB);
         ASSERT_NE(resources.Get(viewA.gbuffer), nullptr);
         EXPECT_EQ(resources.Get(viewA.gbuffer)->GetColorCount(), renderer::GBUFFER_COLOR_COUNT);
         EXPECT_TRUE(resources.RenderTargets().GetColorTexture(viewA.gbuffer, 2).IsValid());
@@ -626,6 +628,7 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
         // 停止時の露出履歴失効を避け、稼働中のビューをリサイズした場合の保持だけを検証する。
         resizeSettings.autoExposure.enabled = true;
         ASSERT_TRUE(rendering.PrepareView(viewA, device, outputB, resizeSettings));
+        renderer::RegisterRayTracingView(viewA);
         EXPECT_FALSE(viewA.renderPlan.IsValid());
         EXPECT_FALSE(renderer::RayTracingView(viewA).reflection.gpu.ready);
         EXPECT_FALSE(renderer::RayTracingView(viewA).reflectionCovered);

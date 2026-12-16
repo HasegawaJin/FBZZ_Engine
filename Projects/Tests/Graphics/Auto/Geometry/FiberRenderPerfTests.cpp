@@ -130,7 +130,7 @@ protected:
         m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().frameCB = resources.Buffers().CreateConstant(sizeof(r::PerFrameCB));
         m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().objectCB = resources.Buffers().CreateConstant(sizeof(r::PerObjectCB));
         m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().lightCB = resources.Buffers().CreateConstant(sizeof(r::LightConstantsCB));
-        resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
+        renderer_test::AcquireEmptyOwner<r::ShadowResources>(resources).shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
         m_viewRes.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
         r::LightConstantsCB light{};
         light.lightDir = {0.3f, -1.0f, 0.2f};

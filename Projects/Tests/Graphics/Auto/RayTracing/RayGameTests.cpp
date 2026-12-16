@@ -78,6 +78,11 @@ protected:
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
         m_cb = m_resources->Buffers().CreateConstant(sizeof(renderer::RayReconstructionConstants));
         ASSERT_TRUE(m_shader && m_reader && m_copy && m_output && m_target && m_pipeline && m_cb);
+        // RenderScene はフレームをまたいで持ち主を使い回し、m_pipeline も貸す。持ち主を空にするのはここの 1 回だけ。
+        (void)renderer_test::AcquireEmptyOwner<renderer::CommonRenderResources>(*m_resources);
+        (void)renderer_test::AcquireEmptyOwner<renderer::PostProcessResources>(*m_resources);
+        (void)renderer_test::AcquireEmptyOwner<renderer::ShadowResources>(*m_resources);
+        (void)renderer_test::AcquireEmptyOwner<renderer::DeferredResources>(*m_resources);
         core::Logger::AddSink(this);
     }
     void TearDown() override
@@ -267,11 +272,11 @@ protected:
         if (!rendering.PrepareView(view, device, m_target, settings)) {
             return nullptr;
         }
-        auto& shared = fbzz::renderer_test::AcquireEmptyOwner<renderer::CommonRenderResources>(*m_resources);
+        auto& shared = m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>();
         renderer::RegisterRayTracingShared(shared);
-        auto& postProcessRes = fbzz::renderer_test::AcquireEmptyOwner<renderer::PostProcessResources>(*m_resources);
-        auto& shadowRes = fbzz::renderer_test::AcquireEmptyOwner<renderer::ShadowResources>(*m_resources);
-        auto& deferredRes = fbzz::renderer_test::AcquireEmptyOwner<renderer::DeferredResources>(*m_resources);
+        auto& postProcessRes = m_resources->Lifetime().AcquireOwnedSystem<renderer::PostProcessResources>();
+        auto& shadowRes = m_resources->Lifetime().AcquireOwnedSystem<renderer::ShadowResources>();
+        auto& deferredRes = m_resources->Lifetime().AcquireOwnedSystem<renderer::DeferredResources>();
         if (!m_resources->Get(shared.frameCB)) {
             shared.frameCB = m_resources->Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
         }

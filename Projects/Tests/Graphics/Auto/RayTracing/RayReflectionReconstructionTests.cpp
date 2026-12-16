@@ -698,7 +698,8 @@ TEST_F(RayReflectionReconstructionTest, HybridGlassSubsetPreparesTypedGraphAndRe
     renderer::BuildRayReflectionPipeline(pipeline, renderer::RayViewParts{renderer::PartReader{context}}, context, view, shared);
     pipeline.SetOutputs(renderer::resname::EXTERNAL_REFLECTION_RESULT);
     ASSERT_TRUE(pipeline.Execute(context, outputs));
-    EXPECT_EQ(pipeline.LastReport().profiles.size(), 3u);
+    // BLAS と TLAS の構築、反射のトレース、時間と空間の再構成で 5 つ。
+    EXPECT_EQ(pipeline.LastReport().profiles.size(), 5u);
     // 記録しなかったフレームは、後段が結果を読まずに従来の反射へ戻す。
     EXPECT_EQ(pipeline.Blackboard().Value(fbzz::renderer::bbkey::EXTERNAL_REFLECTION_OUTCOME), fbzz::renderer::ExternalReflectionOutcome::NOT_RECORDED);
     EXPECT_FALSE(renderer::RayTracingView(view).reflection.reconstruction.historyValid);
@@ -728,6 +729,8 @@ TEST_F(RayReflectionReconstructionTest, HybridGlassSubsetPreparesTypedGraphAndRe
         surface.dielectric.attenuationColor = unsupported == 2 ? math::Vector3{0.5f, 1, 1} : math::Vector3{1, 1, 1};
         renderer::RayTracingView(view).reflection.reconstruction.historyValid = true;
         context.specularProvider = renderer::SpecularProvider::RAY_TRACED;
+        // レイの対象集合はフレームごとに 1 回だけ集めるので、材質を変えたらフレーム番号を進める。
+        ++context.frameStamp;
         EXPECT_FALSE(renderer::PrepareRayReflectionView(renderer::RayViewParts{renderer::PartReader{context}}, renderer_test::RayTracingSceneFor(context), context, view, shared, deferred));
         EXPECT_FALSE(renderer::RayTracingView(view).reflectionCovered);
         EXPECT_FALSE(context.specularProvider == renderer::SpecularProvider::RAY_TRACED);

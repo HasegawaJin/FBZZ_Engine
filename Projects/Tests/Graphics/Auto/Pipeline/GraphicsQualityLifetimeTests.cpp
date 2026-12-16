@@ -8,6 +8,7 @@
 #include "../../Fixtures/EmptyOwnerFixture.hpp"
 #include "../../Fixtures/PassRunFixture.hpp"
 #include <Graphics/Features/Geometry/VelocityResources.hpp>
+#include <Graphics/Features/Geometry/Lighting/ClusterLightResources.hpp>
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 #include <Graphics/Features/PostProcess/PostProcessResources.hpp>
 #include <Graphics/Features/Geometry/DeferredResources.hpp>
@@ -336,23 +337,29 @@ TEST_F(GBufferParameterReuseTest, MissingViewBufferRetainsCreationFailureAndNext
     r::RenderViewResources view;
     r::RenderViewInputs context{{}, {renderer, resources, camera, settings, {}, ~0u}};
     r::RenderPassOutputs outputs;
-    context.viewResources = &view;
     context.renderInputs = std::make_shared<const r::RenderInputs>();
-    trace.failCreation = true;
     r::GBufferPass gbufferPass;
+    // 資源の持ち主は、パスが最初に引いた時点で自分の定数を作る。別のビューで先に作らせ、このビューの定数の作成だけを数える。
+    r::RenderViewResources warmupView;
+    context.viewResources = &warmupView;
+    renderer_test::ExecutePassOutsideGraph(gbufferPass, context, outputs);
+    ASSERT_TRUE(resources.Get(warmupView.gbufferMaterialCB));
+    const auto attempted = trace.attempted, created = trace.created;
+    context.viewResources = &view;
+    trace.failCreation = true;
     renderer_test::ExecutePassOutsideGraph(gbufferPass, context, outputs);
     EXPECT_FALSE(view.gbufferMaterialCB.IsValid());
     EXPECT_TRUE(trace.draws.empty());
-    EXPECT_EQ(trace.attempted, 1u);
-    EXPECT_EQ(trace.created, 0u);
+    EXPECT_EQ(trace.attempted, attempted + 1u);
+    EXPECT_EQ(trace.created, created);
     trace.failCreation = false;
     renderer_test::ExecutePassOutsideGraph(gbufferPass, context, outputs);
     EXPECT_TRUE(resources.Get(view.gbufferMaterialCB));
-    EXPECT_EQ(trace.attempted, 2u);
-    EXPECT_EQ(trace.created, 1u);
+    EXPECT_EQ(trace.attempted, attempted + 2u);
+    EXPECT_EQ(trace.created, created + 1u);
     renderer_test::ExecutePassOutsideGraph(gbufferPass, context, outputs);
-    EXPECT_EQ(trace.attempted, 2u);
-    EXPECT_EQ(trace.created, 1u);
+    EXPECT_EQ(trace.attempted, attempted + 2u);
+    EXPECT_EQ(trace.created, created + 1u);
 }
 
 /// @brief 準備済み材質がインスタンスごとの上書きを保持し、古い資源世代を拒否する。
@@ -711,7 +718,7 @@ TEST_F(GraphicsQualityShaderTest, TerrainRendersWhenManagersAlternateAndOneReset
         auto& common = renderer_test::AcquireEmptyOwner<r::CommonRenderResources>(resources);
         r::RenderViewResources viewRes;
         viewRes.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
-        resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
+        renderer_test::AcquireEmptyOwner<r::ShadowResources>(resources).shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
         common.lightCB = resources.Buffers().CreateConstant(sizeof(r::LightConstantsCB));
         r::RenderSettings settings;
         r::RenderViewInputs context{{}, {*m_bundle.renderer, resources, m_camera, settings, output, ~0u}};
@@ -844,7 +851,8 @@ TEST_F(GraphicsQualityShaderTest, TaaIgnoresOldVelocityUntilTheCurrentViewWrites
     common.frameCB = m_frame;
     viewRes.advancedGraphicsCB = m_advanced;
     // TAA の資源は、持ち主 (共通・ポスト) とビューごとの履歴へ分けて用意する。
-    fbzz::renderer_test::AcquireEmptyOwner<r::CommonRenderResources>(*m_resources).frameCB = m_frame;
+    // TAA はクラスター照明の定数も束縛する。値を書くビューの準備を通さないので、束縛させない。
+    (void)renderer_test::AcquireEmptyOwner<r::ClusterLightResources>(*m_resources);
     auto& postProcessRes = fbzz::renderer_test::AcquireEmptyOwner<r::PostProcessResources>(*m_resources);
     postProcessRes.postprocCB = m_post;
     postProcessRes.taaShader = m_taa;
@@ -1011,7 +1019,6 @@ TEST_F(GraphicsQualityShaderTest, MotionBlurRemovesRasterJitterAndPreservesCamer
     r::RenderViewResources viewRes;
     common.frameCB = m_frame;
     viewRes.advancedGraphicsCB = m_advanced;
-    fbzz::renderer_test::AcquireEmptyOwner<r::CommonRenderResources>(*m_resources).frameCB = m_frame;
     auto& postProcessRes = fbzz::renderer_test::AcquireEmptyOwner<r::PostProcessResources>(*m_resources);
     postProcessRes.motionBlurShader = m_resources->Shaders().Load("Assets/Shaders/PostProcess/Motion/MotionBlur.cs.hlsl");
     r::RenderViewResources view;
@@ -1089,7 +1096,6 @@ TEST_F(GraphicsQualityShaderTest, MotionBlurIgnoresOldVelocityUntilTheCurrentVie
     r::RenderViewResources viewRes;
     common.frameCB = m_frame;
     viewRes.advancedGraphicsCB = m_advanced;
-    fbzz::renderer_test::AcquireEmptyOwner<r::CommonRenderResources>(*m_resources).frameCB = m_frame;
     fbzz::renderer_test::AcquireEmptyOwner<r::PostProcessResources>(*m_resources).motionBlurShader
         = m_resources->Shaders().Load("Assets/Shaders/PostProcess/Motion/MotionBlur.cs.hlsl");
     r::RenderViewResources view;

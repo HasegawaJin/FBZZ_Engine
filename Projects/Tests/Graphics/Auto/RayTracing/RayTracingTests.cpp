@@ -254,7 +254,9 @@ TEST_F(RayTracingTest, TracesSubmeshesTransformedInstancesAndPurposeMasksAfterRe
     EXPECT_EQ(resources.Get(topLevel)->GetBindlessIndex(), UINT32_MAX);
     BeginFrame();
     ASSERT_TRUE(device.BuildAccelerationStructure(bottomLevel, resources));
+    renderer_test::SyncAccelerationStructureBuilds(device, resources);
     ASSERT_TRUE(device.BuildAccelerationStructure(topLevel, resources));
+    renderer_test::SyncAccelerationStructureBuilds(device, resources);
     std::vector<RayInput> rays = {{{-2, 0, 0}, 1}, {{2, 0, 0}, 1}, {{6, 0, 0}, 2},
         {{14, 0, 0}, 2}, {{-8, 0, 0}, 4}, {{-12, 0, 0}, 4}, {{-2, 0, 0}, 2},
         {{100, 0, 0}, 7}, {{-8, 0, 0}, 4}};
@@ -285,7 +287,9 @@ TEST_F(RayTracingTest, BuildsFromTheLatestUpdatedVertexDataAndRejectsRepeatedBui
     const auto originalTop = CreateTopLevel(originalBottom);
     BeginFrame();
     ASSERT_TRUE(device.BuildAccelerationStructure(originalBottom, resources));
+    renderer_test::SyncAccelerationStructureBuilds(device, resources);
     ASSERT_TRUE(device.BuildAccelerationStructure(originalTop, resources));
+    renderer_test::SyncAccelerationStructureBuilds(device, resources);
     const auto before = Trace(originalTop, {{{0, 0, 0}}});
     ASSERT_EQ(before.size(), 1u);
     EXPECT_NEAR(before[0].w, 3, 0.001f);
@@ -297,7 +301,9 @@ TEST_F(RayTracingTest, BuildsFromTheLatestUpdatedVertexDataAndRejectsRepeatedBui
     // この拒否は immutable AS 契約の検証であり、診断ログが出ても想定内。
     EXPECT_FALSE(device.BuildAccelerationStructure(originalBottom, resources));
     ASSERT_TRUE(device.BuildAccelerationStructure(updatedBottom, resources));
+    renderer_test::SyncAccelerationStructureBuilds(device, resources);
     ASSERT_TRUE(device.BuildAccelerationStructure(updatedTop, resources));
+    renderer_test::SyncAccelerationStructureBuilds(device, resources);
     const auto after = Trace(updatedTop, {{{0, 0, 0}}});
     ASSERT_EQ(after.size(), 1u);
     EXPECT_NEAR(after[0].w, 7, 0.001f);
@@ -813,6 +819,8 @@ TEST_F(RayTracingTest, DisplaysCameraIntersectionsAndReadsActualTransformedTrian
     context.frameStamp = 1;
     const auto render = [&]() {
         BeginFrame();
+        // レイの対象集合はフレームごとに 1 回だけ集めるので、シーンの変更は次のフレーム番号で反映される。
+        ++context.frameStamp;
         EXPECT_TRUE(renderer::PrepareRayDebugView(renderer::ViewCore{context}, context.settings.plan, renderer_test::RayTracingSceneFor(context), view, shared));
         renderer::RenderPipeline pipeline;
         renderer::RenderGraphResourceDesc output;
@@ -998,10 +1006,13 @@ TEST_F(RayTracingTest, ReflectionPreparationRejectsIncompleteSurfaceLightingAndR
     const auto originalTop = renderer::RayTracingView(view).reflection.gpu.topLevel;
     renderer::EditRayMaterial(item.material).surface.standardSurfaceSupported = false;
     renderer::EditRayMaterial(item.material).surface.issue = renderer::SurfaceMaterialIssue::TEXTURE_UNSUPPORTED;
+    // レイの対象集合はフレームごとに 1 回だけ集めるので、材質を変えたらフレーム番号を進める。
+    ++context.frameStamp;
     EXPECT_FALSE(prepare());
     EXPECT_FALSE(context.specularProvider == renderer::SpecularProvider::RAY_TRACED || renderer::RayTracingView(view).reflectionCovered);
     renderer::EditRayMaterial(item.material).surface.standardSurfaceSupported = true;
     renderer::EditRayMaterial(item.material).surface.issue = renderer::SurfaceMaterialIssue::NONE;
+    ++context.frameStamp;
     context.weatherAltersSurfaces = true;
     EXPECT_FALSE(prepare());
     context.weatherAltersSurfaces = false;

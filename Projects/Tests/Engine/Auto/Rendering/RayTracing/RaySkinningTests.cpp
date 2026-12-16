@@ -70,6 +70,7 @@
 #include <Graphics/Features/Geometry/DeferredResources.hpp>
 #include <Graphics/Features/Geometry/Lighting/ProbeCaptureResources.hpp>
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
+#include <Graphics/Frame/Constants/AdvancedGraphicsConstantsCB.hpp>
 
 namespace fbzz::tests {
 namespace {
@@ -1124,7 +1125,8 @@ TEST_F(RaySkinningTest, DeformedMaskBatchMatchesIndependentDrawsAndDitherFallsBa
         go.AddComponent<scene::AnimatorComponent>().boneMatrices = {math::Matrix4::Translate({0, static_cast<float>(i) * 0.12f, 0})};
     }
     const auto root = std::filesystem::path(FBZZ_ENGINE_SHADER_ROOT);
-    const auto objectMaskShader = m_resources->Shaders().Load((root / "Pipeline/Mask/ObjectMask.hlsl").generic_string());
+    // 束ねる前のシェーダーは、本番のパスと同じパスの文字列で読む。変形メッシュの束ねは、このハンドルの一致で対象を見分ける。
+    const auto objectMaskShader = m_resources->Shaders().Load(renderer::OBJECT_MASK_SHADER_PATH);
     const auto instanced = m_resources->Shaders().Load((root / "Pipeline/Mask/ObjectMaskInstanced.hlsl").generic_string());
     ASSERT_TRUE(objectMaskShader.IsValid() && instanced.IsValid());
     m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().frameCB = m_resources->Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
@@ -1194,8 +1196,7 @@ TEST_F(RaySkinningTest, DeformedIndexedShadowAndAllGbufferTargetsMatchAfterFrust
         go.AddComponent<scene::AnimatorComponent>().boneMatrices = {math::Matrix4::Translate({0, static_cast<float>(i) * 0.12f, 0})};
     }
     const auto root = std::filesystem::path(FBZZ_ENGINE_SHADER_ROOT);
-    m_resources->Lifetime().AcquireOwnedSystem<renderer::ShadowResources>().shadowShader = m_resources->Shaders().Load((root / "Pipeline/Shadow/ShadowMap.hlsl").generic_string());
-    m_resources->Lifetime().AcquireOwnedSystem<renderer::DeferredResources>().gbufferShader = m_resources->Shaders().Load((root / "Pipeline/Deferred/GBuffer.hlsl").generic_string());
+    // 影と GBuffer の束ねる前のシェーダーは、持ち主が本番のパスで読んだ物を使う。変形メッシュの束ねは、このハンドルの一致で対象を見分ける。
     const auto shadowInstanced = m_resources->Shaders().Load((root / "Pipeline/Shadow/ShadowMapInstanced.hlsl").generic_string());
     const auto gbufferInstanced = m_resources->Shaders().Load((root / "Pipeline/Deferred/GBufferInstanced.hlsl").generic_string());
     ASSERT_TRUE(m_resources->Lifetime().AcquireOwnedSystem<renderer::ShadowResources>().shadowShader.IsValid() && m_resources->Lifetime().AcquireOwnedSystem<renderer::DeferredResources>().gbufferShader.IsValid()
@@ -1403,7 +1404,8 @@ TEST_F(RaySkinningTest, RayInputsAreExtractedOnlyWhileTheRayTracingExtensionIsRe
         EXPECT_FALSE(Skinned().gpuSkinnedThisFrame);
         ASSERT_NE(m_snapshot, nullptr);
         EXPECT_TRUE(renderer::RayLodDiagnosticsOf(m_snapshot->View()).empty());
-        (void)ReadAndEndFrame();
+        // 変形していないので、読み戻す頂点は無い。
+        EndFrameWithoutRead();
     }
     const scene::ScopedRenderExtensions rayTracing{std::vector<scene::RenderExtensionSet>{scene::MakeRayTracingExtensionSet()}};
     BeginFrame();
@@ -1595,6 +1597,8 @@ TEST_F(RaySkinningTest, CanonicalSkinnedMaterialRequiresVerifiedCurrentDeformati
     const auto path = m_temp.File("skinned.mat").generic_string();
     ASSERT_TRUE(asset::SaveMaterialAssetToFile(path, material));
     Object().AddComponent<scene::MaterialComponent>().SetMaterialPath(path);
+    // 材質の資産は、本番と同じく抽出の前の同期の段で読み込む。
+    scene::SyncRenderSceneState(m_scene, scene::DebugViewSettings{});
     Skinned().lodVisible = false;
     m_settings.modeRequest.mode = renderer::RenderMode::RASTER;
     BeginFrame();

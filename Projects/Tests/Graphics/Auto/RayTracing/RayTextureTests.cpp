@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-01
 #include <TestKit/TestKit.hpp>
+#include "../../Fixtures/RaySceneDeviceFixture.hpp"
 #include <Graphics/RHI/RendererFactory.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
@@ -200,7 +201,9 @@ protected:
         result.top = m_resources->Buffers().CreateAccelerationStructure(top);
         Begin();
         for (auto bottom : bottoms) EXPECT_TRUE(m_bundle.renderer->BuildAccelerationStructure(bottom, *m_resources));
+        renderer_test::SyncAccelerationStructureBuilds(*m_bundle.renderer, *m_resources);
         EXPECT_TRUE(m_bundle.renderer->BuildAccelerationStructure(result.top, *m_resources));
+        renderer_test::SyncAccelerationStructureBuilds(*m_bundle.renderer, *m_resources);
         return result;
     }
     renderer::RendererBundle m_bundle;

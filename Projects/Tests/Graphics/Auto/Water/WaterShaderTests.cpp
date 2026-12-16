@@ -578,7 +578,7 @@ protected:
         if (measurement) {
             settings.geometry.rasterMode = measurement->mode;
         }
-        auto& common = renderer_test::AcquireEmptyOwner<renderer::CommonRenderResources>(resources);
+        auto& common = resources.Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>();
         renderer::RenderViewResources viewRes;
         renderer::RenderViewResources viewTargets;
         auto& sceneColor = viewTargets.waterSceneColorRT;
@@ -1307,6 +1307,11 @@ protected:
         };
         renderer::SetAssetPathService(service);
         WaterShaderTest::SetUp();
+        // RenderProductionWater はフィクスチャの定数と PSO を持ち主へ貸す。呼ぶたびに空にすると貸した物まで返されるので、ここで 1 回だけ空にする。
+        if (m_resources) {
+            (void)renderer_test::AcquireEmptyOwner<renderer::CommonRenderResources>(*m_resources);
+            (void)renderer_test::AcquireEmptyOwner<renderer::ShadowResources>(*m_resources);
+        }
     }
 
     void TearDown() override

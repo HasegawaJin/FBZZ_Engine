@@ -5,6 +5,7 @@
 #include "Graphics/Frame/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp"
 #include "Graphics/Frame/Passes/Blackboard/RayTracingBlackboardKeys.hpp"
 #include <TestKit/TestKit.hpp>
+#include "../../Fixtures/RaySceneDeviceFixture.hpp"
 #include <Graphics/Features/RayTracing/RayRenderPayloads.hpp>
 #include <Graphics/Features/RayTracing/RayTracingExtensionState.hpp>
 #include <Graphics/Features/RayTracing/Reflection/RayReflectionPipeline.hpp>
@@ -518,7 +519,9 @@ protected:
         device.BeginFrame();
         m_frameOpen = true;
         for (const auto bottom : bottomLevels) EXPECT_TRUE(device.BuildAccelerationStructure(bottom, resources));
+        renderer_test::SyncAccelerationStructureBuilds(device, resources);
         EXPECT_TRUE(device.BuildAccelerationStructure(gpu.topLevel, resources));
+        renderer_test::SyncAccelerationStructureBuilds(device, resources);
         if (viewRes.advancedGraphicsCB) {
             resources.Update(viewRes.advancedGraphicsCB, &advanced, sizeof(advanced));
         }
@@ -687,6 +690,8 @@ struct Surface {
                 .probeVisibility = {context.lightProbeVisibility[0].IsValid(), context.lightProbeVisibility[1].IsValid()}});
             renderer::PassBuilder builder;
             static_cast<const renderer::IRenderPass&>(trace).Setup(builder, context);
+            // グラフの外で実行するので、SSR が記録されたかの値も、グラフの外のブラックボードへ直接置く。
+            context.Res().Blackboard(renderer::bbkey::SSR_DISPATCH_RECORDED) = testCase.reflectionSsrEnabled;
             renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), trace.Name(), context.outsideGraphBlackboard.get());
             context.passResources = &passResources;
             trace.Execute(passResources, context, outputs);

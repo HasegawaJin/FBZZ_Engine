@@ -357,7 +357,7 @@ protected:
         common.frameCB = resources.Buffers().CreateConstant(sizeof(r::PerFrameCB));
         common.objectCB = resources.Buffers().CreateConstant(sizeof(r::PerObjectCB));
         common.lightCB = resources.Buffers().CreateConstant(sizeof(r::LightConstantsCB));
-        resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
+        renderer_test::AcquireEmptyOwner<r::ShadowResources>(resources).shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
         viewRes.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
         r::LightConstantsCB light{};
         light.lightDir = {0.3f, -1, 0.2f};
@@ -393,6 +393,7 @@ protected:
             m_frameOpen = true;
             scene::RenderViewInputs context(m_scene, {device, resources, camera, m_settings, color, Layer::Everything});
             renderer::RenderPassOutputs outputs;
+            context.viewResources = &viewRes;
             context.frameCount = m_serial;
             context.renderInputs = inputs;
             context.width = width;
@@ -612,7 +613,7 @@ protected:
         common.frameCB = resources.Buffers().CreateConstant(sizeof(r::PerFrameCB));
         common.objectCB = resources.Buffers().CreateConstant(sizeof(r::PerObjectCB));
         common.lightCB = resources.Buffers().CreateConstant(sizeof(r::LightConstantsCB));
-        resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
+        renderer_test::AcquireEmptyOwner<r::ShadowResources>(resources).shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
         viewRes.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
         resources.Lifetime().AcquireOwnedSystem<r::PostProcessResources>().postprocCB = resources.Buffers().CreateConstant(sizeof(r::PostProcCB));
         common.defaultPSO = resources.Pipelines().Create({r::RasterizerMode::SOLID_NOCULL, r::BlendMode::OPAQUE_BLEND, r::DepthMode::DEPTH_ON});

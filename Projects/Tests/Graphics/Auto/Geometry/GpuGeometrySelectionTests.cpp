@@ -10,6 +10,7 @@
 #include <Graphics/Frame/Passes/Blackboard/OcclusionBlackboardKeys.hpp>
 #include <Graphics/Features/Pipeline/Geometry/GeometryPipeline.hpp>
 #include <Graphics/Features/Pipeline/RenderPipeline.hpp>
+#include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Passes/RenderViewInputs.hpp>
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
@@ -540,8 +541,10 @@ TEST_F(GpuGeometrySelectionTest, DepthPrepassFeedsRegularMeshIndirectDrawsThroug
     settings.plan.pipeline = r::RenderingPipeline::Deferred;
     settings.geometry.drawMode = r::GeometryDrawMode::GPU_INDIRECT;
     r::OcclusionCuller culler;
+    r::RenderViewResources view; // GBuffer のパスが、ビューごとの材質定数をここへ作って書く。
     r::RenderViewInputs ctx{{}, {device, resources, camera, settings, m_target, UINT32_MAX}};
     r::RenderPassOutputs ctxOutputs;
+    ctx.viewResources = &view;
     ctx.renderInputs = scene;
     ctx.isDeferred = true;
     ctx.width = kExtent;

@@ -303,7 +303,7 @@ TEST_F(DeferredEmissionTest, LightingKeepsForwardOpaqueDrawnBeforeIt)
     common.frameCB = resources.Buffers().CreateConstant(sizeof(r::PerFrameCB));
     common.objectCB = resources.Buffers().CreateConstant(sizeof(r::PerObjectCB));
     common.lightCB = resources.Buffers().CreateConstant(sizeof(r::LightConstantsCB));
-    resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
+    renderer_test::AcquireEmptyOwner<r::ShadowResources>(resources).shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
     resources.Lifetime().AcquireOwnedSystem<r::PostProcessResources>().postprocCB = resources.Buffers().CreateConstant(sizeof(r::PostProcCB));
     viewRes.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
     const auto surfaceCB = resources.Buffers().CreateConstant(sizeof(GBufferMaterialCB));
@@ -573,7 +573,7 @@ TEST_F(DeferredEmissionTest, WaterParticleOutputGainKeepsLightingAndEmissionInde
             renderer::BlendMode::ALPHA_BLEND, renderer::DepthMode::DEPTH_READ});
         common.frameCB = resources.Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
         common.lightCB = resources.Buffers().CreateConstant(sizeof(renderer::LightConstantsCB));
-        resources.Lifetime().AcquireOwnedSystem<renderer::ShadowResources>().shadowCB = resources.Buffers().CreateConstant(sizeof(renderer::ShadowConstantsCB));
+        renderer_test::AcquireEmptyOwner<renderer::ShadowResources>(resources).shadowCB = resources.Buffers().CreateConstant(sizeof(renderer::ShadowConstantsCB));
         viewRes.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
         const auto particleCB = resources.Buffers().CreateConstant(sizeof(renderer::ParticleRenderCB));
         const auto hdr = resources.RenderTargets().Create(extent, extent,

@@ -535,13 +535,15 @@ protected:
     {
         auto& resources = *m_resources;
         auto& common = renderer_test::AcquireEmptyOwner<r::CommonRenderResources>(resources);
-        common.frameCB = m_frameCB;
-        common.objectCB = m_objectCB;
-        resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowShader = m_shadowShader;
+        // 呼ぶたびに持ち主を空にするので、フィクスチャの定数は貸さず、持ち主の物として作る (値はパスが書く)。
+        common.frameCB = resources.Buffers().CreateConstant(sizeof(r::PerFrameCB));
+        common.objectCB = resources.Buffers().CreateConstant(sizeof(r::PerObjectCB));
+        auto& shadow = renderer_test::AcquireEmptyOwner<r::ShadowResources>(resources);
+        shadow.shadowShader = m_shadowShader;
         common.defaultPSO = resources.Pipelines().Create({r::RasterizerMode::SOLID,
             r::BlendMode::OPAQUE_BLEND, r::DepthMode::DEPTH_ON});
         view.advancedGraphicsCB = m_advancedCB;
-        resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
+        shadow.shadowCB = resources.Buffers().CreateConstant(sizeof(r::ShadowConstantsCB));
         common.lightCB = resources.Buffers().CreateConstant(sizeof(r::LightConstantsCB));
     }
 

@@ -17,6 +17,7 @@
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Frame/Constants/AdvancedGraphicsConstantsCB.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
+#include <Graphics/Features/Geometry/Lighting/ClusterLightResources.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #define WIN32_LEAN_AND_MEAN
@@ -83,6 +84,10 @@ protected:
         m_postCB = resources.Buffers().CreateConstant(sizeof(post));
         resources.Update(m_postCB, &post, sizeof(post));
         ASSERT_TRUE(m_current && m_previous && m_source && m_before && m_depth && m_frameCB && m_postCB);
+        // 持ち主を空にするのは 1 回だけ。ビューごとに空にすると、貸した m_frameCB まで返されて 2 回目以降の描画が捨てられる。
+        renderer_test::AcquireEmptyOwner<renderer::CommonRenderResources>(resources).frameCB = m_frameCB;
+        // TAA はクラスター照明の定数も束縛する。値を書くビューの準備を通さないので、束縛させない。
+        (void)renderer_test::AcquireEmptyOwner<renderer::ClusterLightResources>(resources);
     }
 
     void TearDown() override
@@ -128,18 +133,12 @@ protected:
         const auto cameraFrame = renderer::MakeCameraFrameCB(camera, 0, 0);
         view.prevViewProjection = cameraFrame.viewProjection;
         view.invPrevViewProjection = cameraFrame.invViewProjection;
-        auto& common = renderer_test::AcquireEmptyOwner<renderer::CommonRenderResources>(resources);
-        renderer::RenderViewResources viewRes;
-        common.frameCB = m_frameCB;
-        viewRes.advancedGraphicsCB = view.advancedGraphicsCB;
-        // TAA が読む資源は、持ち主 (共通・ポスト) とビューの履歴 (view.taa) に分かれている。
-        m_resources->Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>().frameCB = m_frameCB;
+        // TAA が読む資源は、持ち主 (共通・ポスト) とビューの履歴 (view.taa) に分かれている。共通の持ち主は SetUp で用意済み。
         auto& postProcessRes = m_resources->Lifetime().AcquireOwnedSystem<renderer::PostProcessResources>();
         postProcessRes.postprocCB = m_postCB;
         postProcessRes.taaShader = m_taaShader;
         postProcessRes.taaPSO = m_state;
         renderer::RenderViewInputs context{{}, {device, resources, camera, settings, {}, ~0u}};
-        context.viewResources = &viewRes;
         context.experimentalFeaturesEnabled = true;
         context.viewResources = &view;
         context.frameStamp = frameStamp;
