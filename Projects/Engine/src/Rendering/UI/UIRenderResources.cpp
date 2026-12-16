@@ -52,12 +52,7 @@ void SyncResourceGenerations(UISystemContext& context, renderer::ResourceManager
     // 登録先の Manager が変わると、前の Manager 側で ReleaseResources が呼ばれて GPU 資源が返る。
     // デバイスのリセットも持ち主のフックが扱うので、世代の比較は要らない。
     context.gpuBinding.Bind(resources, context);
-    const std::uint64_t shaderVersion   = resources.Shaders().Version();
-    const int           assetGeneration = asset::AssetManager::GetAssetGeneration();
-
-    if (context.cachedAssetGeneration != assetGeneration || context.cachedShaderVersion != shaderVersion) {
-        context.cachedAssetGeneration = assetGeneration;
-        context.cachedShaderVersion = shaderVersion;
+    if (context.materialStamp.Advance(asset::AssetCacheStamp::Current(resources))) {
         // マテリアルだけを捨てる。フォントアトラスは .ttf / .fnt を直接読んでおり
         // AssetManager のストアに載っていない。どのアセットが変わっても版数は動くので、
         // アトラスまで捨てると «無関係な .png を保存しただけ» で動的 SDF の焼き直しが

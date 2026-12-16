@@ -506,7 +506,6 @@ struct FluidGpuLiquidSolver::Impl {
     bool needsClear = true; ///< true なら次のステップの前に状態を初期化する。
     bool ready = false; ///< 初期化済みで進められるか。
     renderer::ResourceEpoch epoch; ///< 資源を作成した時点の ResourceManager の世代。
-    std::uint64_t resourceOwner = 0; ///< 資源の所有者を識別する ResourceManager の ID。
 
     bool LoadKernels(renderer::ResourceManager& resources, std::string& outError);
     bool CreateParticleBuffers(renderer::ResourceManager& resources, const fluid::FluidRecipe& recipe, std::string& outError);
@@ -514,7 +513,7 @@ struct FluidGpuLiquidSolver::Impl {
 
     [[nodiscard]] bool Owned(const renderer::ResourceManager& resources) const
     {
-        return resourceOwner == resources.GetInstanceId() && epoch.IsCurrent(resources);
+        return epoch.IsCurrent(resources);
     }
 
     /// @note 各所有資源を作成元へ返し、借用カーネルも次の初期化で解決し直す。
@@ -861,7 +860,6 @@ bool FluidGpuLiquidSolver::Initialize(renderer::ResourceManager& resources, cons
     if (!s.Owned(resources)) {
         s.ReleaseOwnedHandles();
         s.epoch = resources.Lifetime().CurrentEpoch();
-        s.resourceOwner = resources.GetInstanceId();
     }
     if (!s.LoadKernels(resources, outError)) {
         return false;

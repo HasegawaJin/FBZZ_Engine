@@ -36,12 +36,8 @@ static asset::MaterialAsset::AuthoringSnapshotPtr ReadTerrainMaterial(TerrainRen
     if (path.empty()) {
         return {};
     }
-    const auto revision = asset::AssetDatabase::Revision();
-    const auto generation = asset::AssetManager::GetAssetGeneration();
-    if (cache.materialIndexRevision != revision || cache.materialAssetGeneration != generation) {
+    if (cache.materialStamp.Advance(asset::AssetCacheStamp::Current())) {
         cache.materials.clear();
-        cache.materialIndexRevision = revision;
-        cache.materialAssetGeneration = generation;
     }
     if (const auto found = cache.materials.find(path); found != cache.materials.end()) {
         if (const auto* material = asset::AssetManager::Get(found->second)) {

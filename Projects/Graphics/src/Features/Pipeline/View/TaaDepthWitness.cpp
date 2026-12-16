@@ -21,6 +21,7 @@
 #include <Graphics/Features/Geometry/Effects/MeshTrailRenderPass.hpp>
 #include <Graphics/Features/Geometry/Effects/TrailRenderPass.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
+#include <Graphics/RHI/Resources/ShaderEpoch.hpp>
 #include <Graphics/RHI/Resources/Textures/IRenderTarget.hpp>
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
@@ -261,12 +262,10 @@ bool BuildDepthWitness(const DepthWitnessInputs& in, std::vector<uint64_t>& witn
     // 描画結果に影響する世代 (資源・シェーダー・シーン) と、ビューの設定を、列へ記録する。
     // 描画結果に影響する管理世代とビュー設定を履歴の照合キーへ記録する。
     auto& resources = in.core.Resources();
-    const auto owner = resources.GetInstanceId();
-    const ResourceEpoch epoch = resources.Lifetime().CurrentEpoch();
-    const auto shaders = resources.Shaders().Version();
-    witness.push_back(owner);
-    witness.push_back(epoch.GetGeneration());
-    witness.push_back(shaders);
+    const auto epoch = ShaderEpoch::Current(resources);
+    witness.push_back(epoch.resources.GetInstanceId());
+    witness.push_back(epoch.resources.GetGeneration());
+    witness.push_back(epoch.shaderVersion);
     witness.push_back(input->sceneGeneration);
     witness.push_back(in.core.CullingMask());
     witness.push_back(in.layout.width);
@@ -301,8 +300,7 @@ bool BuildDepthWitness(const DepthWitnessInputs& in, std::vector<uint64_t>& witn
         }
     }
     // 記録している間に入力や世代が変わっていないかを最後に確かめる。
-    return input == in.passInputs.renderInputs && owner == resources.GetInstanceId()
-        && epoch.IsCurrent(resources) && shaders == resources.Shaders().Version();
+    return input == in.passInputs.renderInputs && epoch.IsCurrent(resources);
 }
 
 }

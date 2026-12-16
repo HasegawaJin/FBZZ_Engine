@@ -5,6 +5,7 @@
 #include <Engine/Scene/Geometry/MeshResolver.hpp>
 #include "../../Asset/AssetDatabaseState.hpp"
 
+#include <Engine/Asset/AssetCacheStamp.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
@@ -14,7 +15,6 @@
 #include <Core/Profiler/ProfileScope.hpp>
 
 #include <cctype>
-#include <cstdlib>
 #include <string_view>
 
 namespace fbzz::scene {
@@ -25,28 +25,8 @@ struct MeshResolutionCache {
         asset::AssetHandle<asset::Model> model; ///< 現在値を読み出すモデルの非所有ハンドル。
         int meshIndex = 0; ///< モデル内のメッシュ添字。
     };
-    uint64_t resourceOwner = 0; ///< このキャッシュを作成した資源管理者の識別子。
-    renderer::ResourceEpoch resourceEpoch; ///< このキャッシュを作成した時点の資源の世代。
-    uint64_t indexRevision = 0; ///< パスの解決に使ったアセット索引の版。
-    int assetGeneration = -1; ///< アセットストアの世代。負値は未初期化。
+    asset::AssetCacheStamp stamp; ///< entries を作った時点の版。indexRevision には、参照の種類に合う索引の版を入れる。
     std::unordered_map<std::string, Entry> entries; ///< 参照文字列ごとの解決結果。失敗は格納しない。
-    bool Matches(const renderer::ResourceManager& resources, uint64_t revision) const
-    {
-        return resourceOwner == resources.GetInstanceId() && resourceEpoch.IsCurrent(resources)
-            && assetGeneration == asset::AssetManager::GetAssetGeneration()
-            && indexRevision == revision;
-    }
-    void Refresh(const renderer::ResourceManager& resources, uint64_t revision)
-    {
-        if (Matches(resources, revision)) {
-            return;
-        }
-        entries.clear();
-        resourceOwner = resources.GetInstanceId();
-        resourceEpoch = resources.Lifetime().CurrentEpoch();
-        assetGeneration = asset::AssetManager::GetAssetGeneration();
-        indexRevision = revision;
-    }
 };
 /// @note GUID の移動追従と直接パスの探索先では索引の有効期間が異なる。
 thread_local MeshResolutionCache s_guidMeshCache;
@@ -84,17 +64,6 @@ renderer::Mesh* ResolvePrimitiveMesh(const std::string& path, renderer::Resource
         return renderer::PrimitiveMesh::Capsule(resources);
     }
     return nullptr;
-}
-
-/// @brief 直接 .mesh を指すパスのキャッシュを使うか。環境変数 FBZZ_MESH_PATH_CACHE=0 で無効にできる。
-bool IsDirectMeshCacheEnabled()
-{
-    // 配置セットは .mesh を通常のプロジェクト相対パスで参照する。初回だけ正規のローダーで解決する。
-    static const bool DIRECT_MESH_CACHE_ENABLED = [] {
-        const char* mode = std::getenv("FBZZ_MESH_PATH_CACHE");
-        return !mode || std::string_view{mode} != "0";
-    }();
-    return DIRECT_MESH_CACHE_ENABLED;
 }
 
 /// @brief キャッシュから、まだ有効なメッシュを引く。モデルが失効していたらそのエントリーを消す。
@@ -163,14 +132,20 @@ renderer::Mesh* ResolveMeshPath(const std::string& path, renderer::ResourceManag
     }
 
     const bool directProjectMesh = path.starts_with("Assets/") && path.ends_with(".mesh");
-    const bool cacheReference = asset::AssetDatabase::IsGuidRef(path)
-        || (IsDirectMeshCacheEnabled() && directProjectMesh);
+    // 配置セットは .mesh を通常のプロジェクト相対パスで参照する。GUID 参照と同じように、解決結果を再利用する。
+    const bool cacheReference = directProjectMesh || asset::AssetDatabase::IsGuidRef(path);
     auto& cache = directProjectMesh ? s_directMeshCache : s_guidMeshCache;
-    const auto revision = [directProjectMesh] {
-        return directProjectMesh ? asset::detail::DirectMeshPathRevision() : asset::AssetDatabase::Revision();
+    const auto currentStamp = [&resources, directProjectMesh] {
+        auto stamp = asset::AssetCacheStamp::Current(resources);
+        if (directProjectMesh) {
+            stamp.indexRevision = asset::detail::DirectMeshPathRevision();
+        }
+        return stamp;
     };
     if (cacheReference) {
-        cache.Refresh(resources, revision());
+        if (cache.stamp.Advance(currentStamp())) {
+            cache.entries.clear();
+        }
         if (auto* cached = FindCachedMesh(cache, path)) {
             return cached;
         }
@@ -190,7 +165,7 @@ renderer::Mesh* ResolveMeshPath(const std::string& path, renderer::ResourceManag
     }
     // 保持するキー数には上限を設ける。Load 中の資源コールバックで検索世代が変わる可能性がある。
     constexpr size_t MAX_CACHED_REFERENCES = 4096;
-    if (cacheReference && cache.Matches(resources, revision()) && cache.entries.size() < MAX_CACHED_REFERENCES) {
+    if (cacheReference && cache.stamp == currentStamp() && cache.entries.size() < MAX_CACHED_REFERENCES) {
         cache.entries.insert_or_assign(path, MeshResolutionCache::Entry{handle, meshIndex});
     }
     return model->meshes[meshIndex].get();

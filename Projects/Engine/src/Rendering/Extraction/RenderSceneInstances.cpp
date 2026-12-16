@@ -10,6 +10,7 @@
 
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
+#include <Engine/Asset/AssetCacheStamp.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Instances/InstanceSetAsset.hpp>
 #include <Engine/Asset/Instances/MeshInstancesAsset.hpp>
@@ -72,20 +73,11 @@ using InstanceMaterialMap = std::unordered_map<std::string, MaterialComponent>;
 /// @brief 描画資源・アセット・参照先の索引が有効な間だけ、配置パーツの材質を共有する。
 InstanceMaterialMap& InstanceMaterialCache(const RenderViewInputs& context)
 {
-    static renderer::ResourceEpoch instanceResourceEpoch;
-    static int assetGeneration = -1;
-    static uint64_t databaseRevision = UINT64_MAX;
+    static asset::AssetCacheStamp stamp;
     static InstanceMaterialMap instanceMaterials;
-
     // Play 停止時には描画デバイスが残っていても、Play 中だけに読み込んだ材質が解放される。
-    const auto currentGeneration = asset::AssetManager::GetAssetGeneration();
-    const auto currentRevision = asset::AssetDatabase::Revision();
-    if (!instanceResourceEpoch.IsCurrent(context.resources)
-        || assetGeneration != currentGeneration || databaseRevision != currentRevision) {
+    if (stamp.Advance(asset::AssetCacheStamp::Current(context.resources))) {
         instanceMaterials.clear();
-        instanceResourceEpoch = context.resources.Lifetime().CurrentEpoch();
-        assetGeneration = currentGeneration;
-        databaseRevision = currentRevision;
     }
     return instanceMaterials;
 }

@@ -4,6 +4,7 @@
 /// @date    2026-11-05
 #include <Engine/Asset/Instances/MeshInstancesAsset.hpp>
 #include <Engine/Asset/Terrain/TerrainPaintAsset.hpp>
+#include <Engine/Asset/AssetCacheStamp.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
@@ -29,14 +30,9 @@ auto& LoadedPlacementReferences()
 {
     // ハンドルはホットリロードと Unload に追従する。索引が変わると解決済みのプロジェクトパスは無効になる。
     static std::unordered_map<std::string, LoadedPlacementReference> loaded;
-    static uint64_t revision = UINT64_MAX;
-    static int assetGeneration = -1;
-    const auto currentRevision = AssetDatabase::Revision();
-    const auto currentGeneration = AssetManager::GetAssetGeneration();
-    if (revision != currentRevision || assetGeneration != currentGeneration) {
+    static AssetCacheStamp stamp;
+    if (stamp.Advance(AssetCacheStamp::Current())) {
         loaded.clear();
-        revision = currentRevision;
-        assetGeneration = currentGeneration;
     }
     return loaded;
 }

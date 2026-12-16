@@ -536,7 +536,6 @@ private:
     std::uint32_t m_volumeResolution = 0; ///< 現在確保しているボリュームの一辺のセル数。
     std::uint32_t m_tileSize = 0; ///< 現在確保している撮影ターゲットでのコマの一辺 [px]。
     renderer::ResourceEpoch m_epoch; ///< 確保済み GPU 資源を作成したときの ResourceManager の世代。
-    std::uint64_t m_resourceOwner = 0; ///< 確保済み GPU 資源を作成した ResourceManager の識別子。
 
     VolumeFlipbookBakeState m_state = VolumeFlipbookBakeState::Idle; ///< ベイク処理の進行段階。
     VolumeFlipbookBakeSettings m_settings; ///< 進行中のベイクに用いる設定の写し。

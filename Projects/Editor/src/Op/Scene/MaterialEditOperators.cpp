@@ -179,12 +179,10 @@ void RegisterMaterialSetOverride(OperatorRegistry& registry)
         if (!resources) {
             return OpResult::Err("REFLECTION_UNAVAILABLE", "Material and Shader must be loaded");
         }
-        const uint64_t resourceInstance = resources->GetInstanceId();
         const renderer::ResourceEpoch resourceEpoch = resources->Lifetime().CurrentEpoch();
         const auto resolveSource = [&]() -> scene::MaterialComponent* {
             if (ctx.activeScene != scene || scene->GetRenderSceneGeneration() != sourceGeneration
-                || ctx.resources != resources || resources->GetInstanceId() != resourceInstance
-                || !resourceEpoch.IsCurrent(*resources)) {
+                || ctx.resources != resources || !resourceEpoch.IsCurrent(*resources)) {
                 return nullptr;
             }
             auto* owner = scene->FindByGuid(id);

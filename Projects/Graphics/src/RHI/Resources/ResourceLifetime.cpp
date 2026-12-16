@@ -4,6 +4,7 @@
 /// @date    2026-12-07
 /// @note 持ち主 (IGpuResourceOwner) への通知は「逆順で解放 → 全資源の破棄と世代の更新 → 登録順で作成」。
 /// @see Docs/design/graphics-library.md 6.1.1 GPU 資源の寿命（持ち主が作成と解放を持つ）
+#include <Graphics/RHI/Resources/ShaderEpoch.hpp>
 #include <Graphics/RHI/Resources/ResourceLifetime.hpp>
 #include "../Geometry/PreparedSkinningBackend.hpp"
 #include <Core/Logger/Logger.hpp>
@@ -73,6 +74,12 @@ bool ResourceEpoch::IsCurrent(const ResourceManager& resources) const
 {
     return *this == resources.Lifetime().CurrentEpoch();
 }
+ShaderEpoch ShaderEpoch::Current(const ResourceManager& manager)
+{
+    // 資源の世代とシェーダーの版を、同じ時点の値でひと組にする。
+    return {manager.Lifetime().CurrentEpoch(), manager.Shaders().Version()};
+}
+
 
 // 描画器が切り離され、GPU を触れない状態かを返す。終了処理が済んだ後に true になる。
 bool ResourceLifetime::IsRendererDetached() const

@@ -7,6 +7,7 @@
 /// @note WorldSpace UI には viewProjection を渡して座標変換する。
 #pragma once
 #include <Engine/Api.hpp>
+#include <Engine/Asset/AssetCacheStamp.hpp>
 #include <Engine/Scene/Systems/UI/UIInteraction.hpp>
 #include <Graphics/RHI/Resources/Buffers/DynamicBufferPool.hpp>
 #include <Graphics/RHI/Text/FontAtlas.hpp>
@@ -165,9 +166,7 @@ struct UISystemContext : UIInteractionContext, renderer::IGpuResourceOwner {
     /// @note 呼び出し側に任せない理由: デバイスロストとアセット再取り込みのどちらも UI の
     /// @note 呼び出し側 (Editor/Runtime) が知らされる仕組みが無く、«忘れずに呼ぶ» を期待した
     /// @note 結果 .mat を編集しても再起動まで反映されない状態が長く残った。
-    /// @note 初期値が 0 / -1 の理由: «1 度も同期していない» を表せる。初回は空キャッシュを捨てるだけで無害。
-    std::uint64_t cachedShaderVersion   = 0;
-    int           cachedAssetGeneration = -1;
+    asset::AssetCacheStamp materialStamp; ///< materialCache を作った時点の版。
 
     std::vector<std::vector<UIVertex2D>>                  textPageScratch; ///< グリフ頂点をアトラスのページごとに溜める領域。ページ数はフォント依存。
 

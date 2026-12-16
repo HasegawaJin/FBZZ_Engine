@@ -6,6 +6,7 @@
 #include <Engine/Reflection/References/Entity.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Rendering/SceneReleaseNotifier.hpp>
+#include <Engine/Asset/AssetCacheStamp.hpp>
 #include <Engine/Asset/AssetHandle.hpp>
 #include <Engine/Rendering/Extraction/Terrain/RenderTerrainMaterials.hpp>
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
@@ -85,8 +86,7 @@ struct TerrainRenderCache {
     bool fallbackCreated = false; ///< fallback を作成済みか。作成に失敗しても毎回作り直さない。
     TerrainFallbackTextures fallback; ///< 材質が無いときに使う代替テクスチャ。
     std::unordered_map<uint32_t, TerrainGpuState> entities; ///< 地形 Entity の index ごとの GPU 状態。
-    uint64_t materialIndexRevision = UINT64_MAX; ///< materials を作った時点の材質索引のリビジョン。UINT64_MAX は未構築。
-    int materialAssetGeneration = -1; ///< materials を作った時点の材質アセットの世代。-1 は未構築。
+    asset::AssetCacheStamp materialStamp; ///< materials を作った時点のアセットの版。
     std::unordered_map<std::string, asset::AssetHandle<asset::MaterialAsset>> materials; ///< 材質パスごとの読み込み済み材質アセット。
 
     /// @brief 全 Entity の GPU 資源と代替テクスチャを返す。
