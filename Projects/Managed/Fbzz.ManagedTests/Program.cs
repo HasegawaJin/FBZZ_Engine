@@ -27,6 +27,9 @@ static class Program
         [
             ("PublicAndPrivateSettings", PublicAndPrivateSettings),
             ("StartupMethodsDoNotRunUserCode", StartupMethodsDoNotRunUserCode),
+            ("StartupMethodsPrepareEverything", StartupMethodsPrepareEverything),
+            ("StartupMethodsPrepareLongLists", StartupMethodsPrepareLongLists),
+            ("StartupWarmupEndsWithItsGeneration", StartupWarmupEndsWithItsGeneration),
             ("OverriddenLifecycleAndScope", OverriddenLifecycleAndScope),
             ("InheritedLifecycleAndConstructor", InheritedLifecycleAndConstructor),
             ("CatalogRejectsInvalidContracts", CatalogRejectsInvalidContracts),
@@ -104,6 +107,11 @@ static class Program
         static StartupFixture() { s_warmupInvoked = true; }
         internal static void Step() { s_warmupInvoked = true; }
         internal static void Unknown<T>() { s_warmupInvoked = true; }
+        internal static class Nested
+        {
+            static Nested() { s_warmupInvoked = true; }
+            internal static void Step() { s_warmupInvoked = true; }
+        }
     }
 
     static void StartupMethodsDoNotRunUserCode()
@@ -113,6 +121,57 @@ static class Program
         int prepared = StartupMethods.Prepare(typeof(Program).Assembly, methods);
         Check(prepared == 1, "Warmup must prepare each matching non-generic method once.");
         Check(!s_warmupInvoked, "Warmup invoked the initializer or the method.");
+    }
+
+    /// @brief 「*」の行は、残りの型を入れ子と初期化子まで含めて準備し、そのどれも実行しない。並べたメソッドは二度数えず、中止の合図の後は何も準備しない。
+    static void StartupMethodsPrepareEverything()
+    {
+        string step = typeof(StartupFixture).FullName + "::Step";
+        Assembly assembly = typeof(Program).Assembly;
+        int everything = StartupMethods.Prepare(assembly, ["*"]);
+        Check(everything > 500, $"Everything must include methods that no line names (prepared={everything}).");
+        Check(StartupMethods.Prepare(assembly, ["*", step]) == everything, "A listed method must not be prepared a second time.");
+        Check(!s_warmupInvoked, "Preparing everything invoked an initializer or a method.");
+        Check(StartupMethods.Prepare(assembly, ["*", step], new CancellationToken(canceled: true)) == 0, "A stopped warmup must not prepare more methods.");
+    }
+
+    /// @brief 1 レースで使うメソッドを全部並べた長さの一覧でも、最後の行まで準備する。
+    static void StartupMethodsPrepareLongLists()
+    {
+        string name = typeof(StartupFixture).FullName!;
+        IEnumerable<string> methods = Enumerable.Range(0, 2000).Select((int index) => $"Missing::Method{index}").Append(name + "::Step");
+        Check(StartupMethods.Prepare(typeof(Program).Assembly, methods) == 1, "Warmup must reach the last entry of a long list.");
+    }
+
+    /// @brief 一覧を持つゲームは世代ごとに準備を始め、世代を手放すとスレッドごと終わって解放できる。
+    static void StartupWarmupEndsWithItsGeneration()
+    {
+        // 配布版と同じ配置を作る。
+        string root = Directory.CreateTempSubdirectory("fbzz-startup-test-").FullName;
+        string assembly = GeneratorAndSourceDiscoveryTests.PublishFixture(Path.Combine(root, "Managed"), out _);
+        Directory.CreateDirectory(Path.Combine(root, "Assets"));
+        File.WriteAllText(Path.Combine(root, "Assets", "StartupMethods.txt"), "*\n");
+        using ManagedScriptRuntime runtime = new(new RecordingBridge());
+        WeakReference first = LoadWarmAndRetire(runtime, assembly, 1);
+        WeakReference second = LoadWarmAndRetire(runtime, assembly, 2);
+        for (int attempt = 0; attempt < 10 && (first.IsAlive || second.IsAlive); attempt++)
+        {
+            GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+        }
+        Check(!first.IsAlive && !second.IsAlive, "A warmup thread must not pin a retired generation.");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static WeakReference LoadWarmAndRetire(ManagedScriptRuntime runtime, string path, ulong generation)
+    {
+        ManagedRuntimeResult loaded = runtime.LoadCandidate(path, generation);
+        Check(loaded.Success, $"A published fixture must load. {loaded.Message}");
+        Assembly game = runtime.GetCatalog(generation)!.Types[0].Type.Assembly;
+        StartupWarmup warmup = StartupMethods.PrepareGame(game) ?? throw new InvalidOperationException("The list next to the game must start a warmup.");
+        Check(warmup.Wait() > 0, "The warmup must prepare the methods of the game.");
+        WeakReference context = new(AssemblyLoadContext.GetLoadContext(game), trackResurrection: true);
+        Check(runtime.RetireGeneration(generation).Success, "A generation with a warmup must retire.");
+        return context;
     }
 
     static void PublicAndPrivateSettings()

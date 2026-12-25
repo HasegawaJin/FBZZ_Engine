@@ -86,10 +86,10 @@ public sealed partial class ManagedScriptRuntime : IDisposable, IScriptComponent
                 foreach (ScriptFieldDescriptor field in type.Fields.Where(field => field.IsSetting))
                     _ = ManagedFieldSchema.Build(field.ValueType);
             string diagnostics = string.Join("\n", result.Diagnostics.Select((ScriptDiagnostic value) => $"{value.Code} {value.TypeName}.{value.MemberName}: {value.Message}"));
-            // 設定があるゲームの初回準備に限定し、ホットリロードとエンジン内部の候補には負担を加えない。
-            if (!internalMode && m_generations.Count == 0)
+            // 設定があるゲームだけ、よく使うメソッドを裏のスレッドで準備する。機械語は世代ごとに別なので、エディターの Play 用の世代にも行う。
+            if (!internalMode)
             {
-                StartupMethods.PrepareGame(assembly);
+                context.Warmup = StartupMethods.PrepareGame(assembly);
             }
             m_generations.Add(generation, new(context, catalog, diagnostics, internalMode));
             return new(BridgeStatus.OK);
@@ -471,7 +471,14 @@ public sealed partial class ManagedScriptRuntime : IDisposable, IScriptComponent
     ManagedRuntimeResult Reject(GameLoadContext context, string message) { RetireContext(context); return new(BridgeStatus.LOAD_FAILED, message); }
     /// @note finalization 前の weak 消失を解放完了と扱わず、復活追跡付き weak reference で監視する。
     /// @see https://learn.microsoft.com/en-us/dotnet/standard/assembly/unloadability Use a custom collectible AssemblyLoadContext。
-    void RetireContext(GameLoadContext context) { m_pending.Add(new WeakReference(context, trackResurrection: true)); context.Unload(); }
+    void RetireContext(GameLoadContext context)
+    {
+        // 準備のスレッドはアセンブリを参照しているので、先に終わらせないと解放が始まらない。
+        context.Warmup?.Stop();
+        context.Warmup = null;
+        m_pending.Add(new WeakReference(context, trackResurrection: true));
+        context.Unload();
+    }
     static string? ValidateSettings(ScriptTypeDescriptor type, Script instance)
     {
         foreach (ScriptFieldDescriptor field in type.Fields)
@@ -520,6 +527,7 @@ public sealed partial class ManagedScriptRuntime : IDisposable, IScriptComponent
     {
         internal GameLoadContext(string path) : base(isCollectible: true) { m_resolver = new AssemblyDependencyResolver(path); }
         readonly AssemblyDependencyResolver m_resolver;
+        internal StartupWarmup? Warmup { get; set; }
         /// @see https://learn.microsoft.com/en-us/dotnet/core/dependency-loading/understanding-assemblyloadcontext shared assembly identity。
         protected override Assembly? Load(AssemblyName name)
         {

@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-22
 #include <Engine/Project/StandaloneProjectModule.hpp>
+#include <Engine/Project/RuntimeWarmup.hpp>
 #include "../Rendering/Extraction/StandaloneShaders.hpp"
 #include "../Scene/Prefab/PrefabWarmup.hpp"
 #include <Engine/Asset/RenderSettings/RenderPipelineAsset.hpp>
@@ -28,6 +29,7 @@
 #include <Physics/Collision/Filtering/Layer.hpp>
 
 #include <toml++/toml.hpp>
+#include <optional>
 #include <string_view>
 #include <utility>
 
@@ -53,7 +55,8 @@ void WarmProjectShader(renderer::ResourceManager& resources, const std::string& 
         FBZZ_LOG_WARN("Ignoring invalid shader warmup path: %s", path.c_str());
         return;
     }
-    if (!resources.Shaders().Load(path).IsValid()) {
+    // Editor 内の再生では、終わったときに解放させる。それ以外では Load と同じく残る。
+    if (!resources.Shaders().LoadForScene(path).IsValid()) {
         FBZZ_LOG_WARN("Shader warmup failed, retrying on demand: %s", path.c_str());
     }
 }
@@ -69,38 +72,63 @@ void WarmProjectPrefabs(renderer::ResourceManager& resources, const toml::array&
     }
 }
 
-} // namespace
-
-void PrepareStandaloneShaders(renderer::ResourceManager& resources, const std::filesystem::path& manifest)
+/// @brief 先読みの設定を読む。
+/// @return 設定が無いか、読めなければ空。読めなかった理由は警告に残す。
+std::optional<toml::table> ReadRuntimeWarmup(const std::filesystem::path& manifest)
 {
-    ReleaseStandaloneShaders(resources);
     if (!util::file_io::Exists(manifest)) {
-        return;
+        return std::nullopt;
     }
-
-    FBZZ_PROFILE_SCOPE("Standalone::PrepareShaders");
     std::string text;
     if (!util::file_io::ReadText(manifest, text)) {
         FBZZ_LOG_WARN("Could not read shader warmup settings: %s", util::path_util::ToUtf8(manifest).c_str());
-        return;
+        return std::nullopt;
     }
-    const auto parsed = toml::parse(text);
+    auto parsed = toml::parse(text);
     if (!parsed) {
         FBZZ_LOG_WARN("Invalid shader warmup settings: %s", util::path_util::ToUtf8(manifest).c_str());
-        return;
+        return std::nullopt;
     }
-    if (parsed.table()["static_shader_metadata"].value_or(false)) {
-        render_extraction_detail::EnableStaticShaderMetadata(resources);
-    }
-    if (const auto* prefabs = parsed.table()["prefabs"].as_array()) {
+    return std::move(parsed).table();
+}
+
+/// @brief 設定が挙げるプレハブとシェーダーを読み込む。
+void WarmListedAssets(renderer::ResourceManager& resources, const toml::table& settings)
+{
+    if (const auto* prefabs = settings["prefabs"].as_array()) {
         WarmProjectPrefabs(resources, *prefabs);
     }
-    const auto* shaders = parsed.table()["shaders"].as_array();
+    const auto* shaders = settings["shaders"].as_array();
     if (!shaders) {
         return;
     }
     for (const auto& node : *shaders) {
         WarmProjectShader(resources, node.value_or(std::string{}));
+    }
+}
+
+} // namespace
+
+void PrepareStandaloneShaders(renderer::ResourceManager& resources, const std::filesystem::path& manifest)
+{
+    ReleaseStandaloneShaders(resources);
+    FBZZ_PROFILE_SCOPE("Standalone::PrepareShaders");
+    const auto settings = ReadRuntimeWarmup(manifest);
+    if (!settings) {
+        return;
+    }
+    if ((*settings)["static_shader_metadata"].value_or(false)) {
+        render_extraction_detail::EnableStaticShaderMetadata(resources);
+    }
+    WarmListedAssets(resources, *settings);
+}
+
+void WarmRuntimeAssets(renderer::ResourceManager& resources, const std::filesystem::path& manifest)
+{
+    FBZZ_PROFILE_SCOPE("Runtime::WarmAssets");
+    const auto settings = ReadRuntimeWarmup(manifest);
+    if (settings) {
+        WarmListedAssets(resources, *settings);
     }
 }
 
@@ -146,7 +174,7 @@ bool StandaloneProjectModule::OnInit()
     }
     m_runtime.ApplySettings(m_settings);
     startup.Report(L"Preparing shaders", 0.55f);
-    PrepareStandaloneShaders(m_resources, m_projectRoot / "Assets/Shaders/RuntimeWarmup.toml");
+    PrepareStandaloneShaders(m_resources, m_projectRoot / RUNTIME_WARMUP_FILE);
     m_runtime.RegisterScenes(m_projectRoot, m_resources);
     if (m_exactStartScene) {
         // 同じ拡張子なしファイル名のシーンが複数ある場合も、選択された正確なパスを優先するため最後に登録する。

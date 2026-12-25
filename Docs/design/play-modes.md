@@ -28,6 +28,16 @@ Play / Pause 中の Inspector では、Transform、エンジンのコンポー�
 - 地形の編集は、停止してから行う。材質の値は共有の `.mat` が持ち、停止しても戻らないので、カードには混ぜずアセットの Inspector で編集する。
 - 残したい値は「Keep Play Changes」で取り込み、停止後に確認して編集 Scene へ適用する。対象は Transform、名前・タグ・レイヤー・有効、Camera、Target Point、Transform Constraint。それ以外の値は停止前に控える。
 
+## 始めに読み込む素材
+
+ゲームの途中で初めて使うプレハブやシェーダーは、その瞬間に読み込むと画面が止まる。`Assets/Shaders/RuntimeWarmup.toml` に挙げておくと、Standalone は起動時に、Editor 内 Play は開始時に読み込む。Editor 内で読んだものは、ほかの Play の素材と一緒に Stop で解放する。
+
+| キー | 内容 |
+|---|---|
+| `prefabs` | `Assets/` から始まる `.prefab` の一覧。メッシュと材質を読む |
+| `shaders` | `Assets/` から始まる `.hlsl` の一覧 |
+| `static_shader_metadata` | `true` なら、シェーダーの宣言が実行中に変わらないものとして扱う。Standalone だけに効く |
+
 ## ゲーム起動時のスプラッシュ画面
 
 **Project Settings > Player > Splash Screen** で Standalone の起動画面を設定する。**Preview Splash Screen** は保存前の設定でも約 3 秒間表示し、画面をクリックすると閉じる。ゲームは起動しない。

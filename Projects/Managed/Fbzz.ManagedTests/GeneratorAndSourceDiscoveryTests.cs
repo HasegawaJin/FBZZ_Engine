@@ -37,21 +37,7 @@ internal static class GeneratorAndSourceDiscoveryTests
         Program.Check(sources.Any((ScriptSourceEntry entry) => entry.ClrName == "ManagedFixtures.UppercaseSourceComponent"
             && entry.Sources.Any((ScriptSourceInfo source) => source.Path.EndsWith(".CS", StringComparison.Ordinal))),
             "A compiler-generated source attribute with uppercase .CS must pass the same Host validation as Windows source import.");
-        string directory = Directory.CreateTempSubdirectory("fbzz-manifest-test-").FullName;
-        Directory.CreateDirectory(directory);
-        string path = Path.Combine(directory, "Fbzz.ManagedFixtures.dll");
-        File.Copy(Program.FixturePath("V1"), path, overwrite: true);
-        string pdb = Path.ChangeExtension(Program.FixturePath("V1"), ".pdb");
-        if (File.Exists(pdb)) File.Copy(pdb, Path.ChangeExtension(path, ".pdb"), overwrite: true);
-        object[] types = sources.Select((ScriptSourceEntry entry, int index) => (object)new
-        {
-            id = "cs:" + (index + 1).ToString("x32", CultureInfo.InvariantCulture),
-            clrName = entry.ClrName,
-            primarySource = entry.Sources[0].Path,
-            sources = entry.Sources.Select((ScriptSourceInfo source) => new { path = source.Path, line = source.Line, contentHash = source.ContentHash })
-        }).ToArray();
-        string manifest = JsonSerializer.Serialize(new { schemaVersion = 1, assemblyName = "Fbzz.ManagedFixtures", types });
-        File.WriteAllText(path + ".scripts.json", manifest);
+        string path = PublishFixture(Directory.CreateTempSubdirectory("fbzz-manifest-test-").FullName, out string manifest);
         using ManagedScriptRuntime runtime = new(new Program.RecordingBridge());
         Program.Check(runtime.LoadCandidate(path, 1).Success, "An exact source/type manifest must prepare a published candidate.");
         ScriptTypeDescriptor health = runtime.GetCatalog(1)!.Find("ManagedFixtures.HealthComponent")!;
@@ -63,5 +49,28 @@ internal static class GeneratorAndSourceDiscoveryTests
             "Source mismatch must reject the entire candidate while retaining the old catalog.");
         Program.Check(runtime.LoadCandidate(Program.FixturePath("V2"), 3).Status == BridgeStatus.LOAD_FAILED,
             "A normal game load must not silently downgrade an absent manifest to internal type IDs.");
+    }
+
+    /// @brief フィクスチャーを、マニフェスト付きの公開済みゲームの形で置く。
+    /// @return 置いた DLL のパス。
+    internal static string PublishFixture(string directory, out string manifest)
+    {
+        // DLL とデバッグ情報を写す。
+        Directory.CreateDirectory(directory);
+        string path = Path.Combine(directory, "Fbzz.ManagedFixtures.dll");
+        File.Copy(Program.FixturePath("V1"), path, overwrite: true);
+        string pdb = Path.ChangeExtension(Program.FixturePath("V1"), ".pdb");
+        if (File.Exists(pdb)) File.Copy(pdb, Path.ChangeExtension(path, ".pdb"), overwrite: true);
+        // コンパイル時に埋め込まれたソースの情報と一致するマニフェストを書く。
+        object[] types = ScriptManifest.ReadSources(path).Select((ScriptSourceEntry entry, int index) => (object)new
+        {
+            id = "cs:" + (index + 1).ToString("x32", CultureInfo.InvariantCulture),
+            clrName = entry.ClrName,
+            primarySource = entry.Sources[0].Path,
+            sources = entry.Sources.Select((ScriptSourceInfo source) => new { path = source.Path, line = source.Line, contentHash = source.ContentHash })
+        }).ToArray();
+        manifest = JsonSerializer.Serialize(new { schemaVersion = 1, assemblyName = "Fbzz.ManagedFixtures", types });
+        File.WriteAllText(path + ".scripts.json", manifest);
+        return path;
     }
 }

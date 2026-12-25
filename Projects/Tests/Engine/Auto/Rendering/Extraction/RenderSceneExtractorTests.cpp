@@ -27,6 +27,7 @@
 #include "../../../../../Engine/src/Scene/Managed/Services/ManagedServicesBridge.hpp"
 #include "../../../../../Engine/src/Rendering/Extraction/MaterialDemandTrace.hpp"
 #include "../../../../../Engine/src/Rendering/Extraction/StandaloneShaders.hpp"
+#include <Engine/Project/RuntimeWarmup.hpp>
 #include "../../../../../Engine/src/Scene/Managed/Objects/ManagedObjectLifecycle.hpp"
 #include <limits>
 #include <thread>
@@ -1533,6 +1534,69 @@ TEST_F(RenderSceneExtractorMaterialTest, SharesPublishedShaderDescriptorAndUsesR
     EXPECT_EQ(ShaderCapabilitySampleCount(), 0u);
 }
 
+/// @brief 材質アセットを共有するだけのスロットも、読み込み済みのシェーダーと同じ能力を使い、宣言のファイルを毎回は確かめない。
+TEST_F(RenderSceneExtractorMaterialTest, SharedMaterialsUseTheCapabilitiesOfTheLoadedShader)
+{
+    ASSERT_TRUE(WriteShader("SharedLoaded.hlsl", true));
+    asset::MaterialAssetAuthoring authoring;
+    authoring.shaderPath = ShaderPath("SharedLoaded.hlsl");
+    const auto handle = LoadMaterial("SharedLoaded.mat", authoring);
+    ASSERT_TRUE(handle.IsValid());
+    AddMaterialObject(handle);
+    AddMaterialObject(handle);
+
+    // 標準 PBR と認められるには、宣言だけでなく 6 つの定数も要る。
+    testkit::ResourceTrackingRenderer device;
+    struct Constant {
+        const char* name; ///< 定数の名前。
+        uint8_t columns; ///< float の数。
+    };
+    uint32_t offset = 0;
+    for (const auto& constant : {Constant{"roughness", 1}, Constant{"metallic", 1}, Constant{"alphaCutoff", 1},
+             Constant{"albedo", 4}, Constant{"uvTiling", 2}, Constant{"uvOffset", 2}}) {
+        const auto bytes = static_cast<uint32_t>(constant.columns * sizeof(float));
+        const auto shape = constant.columns == 1 ? renderer::ShaderVarClass::Scalar : renderer::ShaderVarClass::Vector;
+        device.m_shaderDescriptor.vars.push_back({constant.name, offset, bytes, 1, constant.columns, shape, renderer::ShaderVarType::Float});
+        offset += bytes;
+    }
+    device.m_shaderDescriptor.cbufferSize = offset;
+
+    renderer::ResourceManager resources(device);
+    ASSERT_TRUE(resources.Shaders().Load(authoring.shaderPath).IsValid());
+    renderer::RenderSettings settings;
+    renderer::Camera camera;
+    scene::RenderFrameGeometryCache cache;
+    // 2 つとも同じ能力になることと、ファイルを確かめた回数を調べる。
+    const auto expectCapabilities = [&](bool gbuffer, size_t metadataReads) {
+        ++m_frame;
+        scene::RenderViewInputs context(m_scene, {device, resources, camera, settings, {}, UINT32_MAX});
+        renderer::RenderPassOutputs outputs;
+        context.frameCount = m_frame;
+        profiler::Profiler::BeginFrame();
+        scene::PrepareViewRenderInputs(context, outputs, &cache);
+        profiler::Profiler::EndFrame();
+        ASSERT_EQ(context.renderInputs->items.size(), 2u);
+        for (const auto& item : context.renderInputs->items) {
+            EXPECT_EQ(item.material.capabilities.gbufferEquivalentShader, gbuffer);
+        }
+        EXPECT_EQ(ShaderCapabilitySampleCount(), metadataReads);
+    };
+    expectCapabilities(true, 0);
+    expectCapabilities(true, 0);
+
+    // 宣言だけが変わっても、描くのは前に読み込んだシェーダー。読み直して初めて、新しい宣言に従う。
+    const std::filesystem::path metadataPath(asset::MetaSidecarPath(authoring.shaderPath));
+    std::error_code error;
+    const auto originalTime = std::filesystem::last_write_time(metadataPath, error);
+    ASSERT_FALSE(error);
+    ASSERT_TRUE(WriteShader("SharedLoaded.hlsl", false));
+    std::filesystem::last_write_time(metadataPath, originalTime + std::chrono::seconds(2), error);
+    ASSERT_FALSE(error);
+    expectCapabilities(true, 0);
+    ASSERT_TRUE(resources.Shaders().Reload(authoring.shaderPath).IsValid());
+    expectCapabilities(false, 0);
+}
+
 /// @brief Rechecks changed and removed shader metadata without advancing the render frame.
 TEST_F(RenderSceneExtractorMaterialTest, RechecksChangedAndRemovedShaderMetadataWithoutAdvancingTheRenderFrame)
 {
@@ -1731,6 +1795,41 @@ TEST_F(RenderSceneExtractorMaterialTest, StandaloneIgnoresMissingWarmupSettings)
     renderer::ResourceManager resources(device);
     scene::PrepareStandaloneShaders(resources, m_temp.File("RuntimeWarmup.toml"));
     EXPECT_EQ(device.m_shadersCreated, 0u);
+}
+
+/// @brief Editor 内の再生では、挙げたシェーダーを始めに読み、再生の終わりに解放する。判定の固定は設定にあっても行わない。
+TEST_F(RenderSceneExtractorMaterialTest, RuntimeWarmupLoadsListedShadersForThePlaySessionOnly)
+{
+    const auto manifest = m_temp.File("RuntimeWarmup.toml");
+    ASSERT_TRUE(util::file_io::WriteText(manifest.generic_string(),
+        "static_shader_metadata = true\nshaders = ['Assets/Shaders/Test.hlsl']\n"));
+
+    // 再生の間だけ読み込まれている。
+    testkit::ResourceTrackingRenderer device;
+    renderer::ResourceManager resources(device);
+    resources.Shaders().BeginTransientScene();
+    scene::WarmRuntimeAssets(resources, manifest);
+    EXPECT_EQ(device.m_shadersCreated, 1u);
+    EXPECT_TRUE(resources.Shaders().Find("Assets/Shaders/Test.hlsl").IsValid());
+    resources.Shaders().EndTransientScene();
+    EXPECT_FALSE(resources.Shaders().Find("Assets/Shaders/Test.hlsl").IsValid());
+
+    // シェーダーの宣言は、ビューごとに確かめ直し続ける。
+    ASSERT_TRUE(WriteShader("Edited.hlsl", true));
+    asset::MaterialAssetAuthoring material;
+    material.shaderPath = ShaderPath("Edited.hlsl");
+    const auto handle = LoadMaterial("Edited.mat", material);
+    ASSERT_TRUE(handle.IsValid());
+    AddMaterialObject(handle).RawSlotAt(0).visible = false;
+    scene::WarmRuntimeAssets(ViewResources(), manifest);
+    for (int view = 0; view < 2; ++view) {
+        scene::RenderFrameGeometryCache cache;
+        profiler::Profiler::BeginFrame();
+        const auto extracted = ExtractView({}, cache);
+        profiler::Profiler::EndFrame();
+        EXPECT_EQ(extracted->items.size(), 1u);
+        EXPECT_EQ(ShaderCapabilitySampleCount(), 1u) << view;
+    }
 }
 
 /// @brief 起動設定に登録したシェーダーだけを準備し、重複と通常描画からは同じ実体を参照する。

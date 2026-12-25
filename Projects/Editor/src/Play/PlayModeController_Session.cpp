@@ -26,6 +26,7 @@
 #include <Engine/Rendering/DebugViewSettings.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Project/ProjectRuntime.hpp>
+#include <Engine/Project/RuntimeWarmup.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/ScriptValidation.hpp>
 #include <Engine/Scene/Systems/Lighting/DirectionalShadowBakeSystem.hpp>
@@ -166,7 +167,10 @@ void PlayModeController::StartSession(const SessionStartOptions& options)
     m_playSceneUI = std::make_unique<scene::UISystemContext>();
     runtime.ApplyAdditionalUIContext(Ctx().projectSettings, *m_playSceneUI);
     runtime.GetSceneManager().SetAudioManager(core::Application::Get().GetAudioManager());
-    runtime.RegisterScenes(util::path_util::FromUtf8(Ctx().projectRoot), *m_host.resources);
+    const auto projectRoot = util::path_util::FromUtf8(Ctx().projectRoot);
+    runtime.RegisterScenes(projectRoot, *m_host.resources);
+    // ゲームの途中で初めて使う素材の読み込みで画面が止まらないように、開始の待ち時間のうちに済ませる。
+    scene::WarmRuntimeAssets(*m_host.resources, projectRoot / scene::RUNTIME_WARMUP_FILE);
     core::Cursor::ClearRequests();
     Ctx().projectSettings.cursor.Apply(Ctx().projectRoot);
     runtime.ActivateScriptRuntime(core::Application::Get().GetRenderer(),
