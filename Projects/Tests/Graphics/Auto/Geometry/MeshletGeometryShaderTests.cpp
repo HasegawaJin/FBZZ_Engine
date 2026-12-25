@@ -1032,7 +1032,7 @@ TEST_F(MeshletGeometryShaderTest, StreamedClustersKeepCoverageBeforeFinePagesAre
     r::MeshletClusterData packed;
     ASSERT_TRUE(r::MeshletGeometryBuilder::BuildClusters(grid.vertices, grid.indices, packed));
     size_t pageBytes = 0;
-    for (const auto& page : packed.streamPages) pageBytes += page.words.size() * sizeof(uint32_t);
+    for (const auto& page : packed.streamPages) pageBytes += page.wordCount * sizeof(uint32_t);
     ASSERT_GT(pageBytes, 512u * 1024u);
     grid.clusterLod = std::make_shared<const r::MeshletClusterData>(std::move(packed));
     const auto camera = Camera();

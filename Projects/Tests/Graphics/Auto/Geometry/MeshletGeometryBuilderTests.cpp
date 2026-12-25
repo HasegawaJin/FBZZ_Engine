@@ -88,8 +88,11 @@ TEST_F(MeshletGeometryBuilderTest, ClusterLodReducesTrianglesAndKeepsEveryMixedL
     ASSERT_FALSE(packed.streamPages.empty());
     EXPECT_EQ(packed.streamPages.front().depth, 0u);
     ASSERT_EQ(packed.streamMetadata.size(), packed.streamNodeOffsetBytes + nodeBytes);
+    std::vector<std::vector<uint32_t>> pageWords;
     for (size_t page = 0; page < packed.streamPages.size(); ++page) {
-        EXPECT_LE(packed.streamPages[page].words.size() * sizeof(uint32_t), 64u * 1024u);
+        pageWords.push_back(packed.PackStreamPage(page));
+        EXPECT_EQ(pageWords.back().size(), packed.streamPages[page].wordCount);
+        EXPECT_LE(pageWords.back().size() * sizeof(uint32_t), 64u * 1024u);
         if (page != 0) {
             EXPECT_GE(packed.streamPages[page].depth, packed.streamPages[page - 1].depth);
         }
@@ -104,20 +107,21 @@ TEST_F(MeshletGeometryBuilderTest, ClusterLodReducesTrianglesAndKeepsEveryMixedL
         const size_t row = nodes.size() + i * 3u;
         ASSERT_LT(packed.streamTable[row], packed.streamPages.size());
         const auto& page = packed.streamPages[packed.streamTable[row]];
+        const auto& words = pageWords[packed.streamTable[row]];
         const auto vertexWord = packed.streamTable[row + 1];
         const auto primitiveWord = packed.streamTable[row + 2];
         EXPECT_EQ(page.depth, packed.streamTable[node]);
         EXPECT_EQ(std::bit_cast<uint32_t>(ReadDescriptor(packed.streamMetadata, i).boundsMax[3]), i);
-        ASSERT_LE(vertexWord + meshlet.vertexCount, page.words.size());
-        ASSERT_LE(primitiveWord + meshlet.primitiveCount * 3u, page.words.size());
+        ASSERT_LE(vertexWord + meshlet.vertexCount, words.size());
+        ASSERT_LE(primitiveWord + meshlet.primitiveCount * 3u, words.size());
         for (uint32_t vertex = 0; vertex < meshlet.vertexCount; ++vertex)
-            EXPECT_EQ(page.words[vertexWord + vertex], ReadUint32(packed.bytes, meshlet.vertexOffsetBytes + vertex * 4u));
+            EXPECT_EQ(words[vertexWord + vertex], ReadUint32(packed.bytes, meshlet.vertexOffsetBytes + vertex * 4u));
         triangleCounts[node] += meshlet.primitiveCount;
         for (uint32_t tri = 0; tri < meshlet.primitiveCount; ++tri) {
             std::array<uint32_t, 3> global{};
             for (uint32_t c = 0; c < global.size(); ++c) {
                 const uint32_t local = ReadUint32(packed.bytes, meshlet.primitiveOffsetBytes + (tri * 3 + c) * 4);
-                EXPECT_EQ(page.words[primitiveWord + tri * 3u + c], local);
+                EXPECT_EQ(words[primitiveWord + tri * 3u + c], local);
                 global[c] = ReadUint32(packed.bytes, meshlet.vertexOffsetBytes + local * 4);
             }
             for (size_t c = 0; c < global.size(); ++c) {

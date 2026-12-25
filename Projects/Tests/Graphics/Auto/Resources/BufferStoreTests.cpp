@@ -6,6 +6,7 @@
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
 #include <Graphics/RHI/Resources/AccelerationStructure.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Geometry/MeshletGeometry.hpp>
 #include <Graphics/RHI/Resources/Buffers/IBuffer.hpp>
 #include <Graphics/RHI/Resources/Buffers/IConstantBuffer.hpp>
 #include <Graphics/RHI/Resources/BufferStore.hpp>
@@ -222,6 +223,33 @@ TEST_F(BufferStoreTest, MeshletCacheIsOnePerManager)
 
     EXPECT_EQ(&resources.Buffers().Meshlets(), &resources.Buffers().Meshlets());
     EXPECT_NE(&resources.Buffers().Meshlets(), &other.Buffers().Meshlets());
+}
+
+/// @brief メッシュレットのブロブを読むのはシェーダーだけなので、CPU 側のコピーを残さない。元の頂点とインデックスのコピーは残す。
+TEST_F(BufferStoreTest, MeshletBlobsKeepNoCpuCopy)
+{
+    m_device.m_supportMeshShaders = true;
+    renderer::ResourceManager resources(m_device);
+    std::array<renderer::Vertex, 3> vertices;
+    vertices[1].position = { 1, 0, 0 };
+    vertices[2].position = { 0, 1, 0 };
+    const std::array<std::uint32_t, 3> indices = { 0, 1, 2 };
+    renderer::MeshletPrepareRequest request;
+    request.vertexBuffer = resources.Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
+    request.indexBuffer = resources.Buffers().CreateIndex(indices.data(), 3);
+    request.vertexCount = 3;
+    request.vertexStride = sizeof(renderer::Vertex);
+    request.indexCount = 3;
+    renderer::MeshletGeometry geometry;
+
+    ASSERT_TRUE(resources.Buffers().Meshlets().Prepare(resources, request, geometry));
+
+    EXPECT_EQ(geometry.meshletCount, 1u);
+    std::uint32_t value = 0;
+    ASSERT_NE(resources.Get(geometry.blob), nullptr);
+    EXPECT_FALSE(resources.Get(geometry.blob)->CopyData(0, sizeof(value), &value));
+    EXPECT_TRUE(resources.Get(request.vertexBuffer)->CopyData(0, sizeof(value), &value));
+    EXPECT_TRUE(resources.Get(request.indexBuffer)->CopyData(0, sizeof(value), &value));
 }
 
 /// @brief DefersResourceUpdates は描画スレッド外で真になる。

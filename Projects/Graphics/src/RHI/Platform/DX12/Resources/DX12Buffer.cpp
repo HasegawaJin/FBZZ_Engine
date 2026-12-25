@@ -257,6 +257,14 @@ bool DX12Buffer::CopyData(size_t offset, size_t sizeBytes, void* output) const
     return true;
 }
 
+/// @brief 初期値の読み取り用コピーを手放す。CPU から更新した後のコピーは、描画のたびに GPU へ写す元データなので残す。
+void DX12Buffer::ReleaseCpuCopy()
+{
+    if (!m_cpuUpdated) {
+        std::vector<uint8_t>{}.swap(m_cpuData);
+    }
+}
+
 // GPU が内容を書き換えたことを「内容の版番号」へ反映する。版番号が変わると、この内容を元にした SRV やキャッシュが古いと判断できる。
 void DX12Buffer::NotifyGpuWrite()
 {

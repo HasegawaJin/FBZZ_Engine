@@ -82,12 +82,12 @@ void UploadStreamPages(ResourceManager& resources, MeshletDrawResources& state, 
         if (page.depth > desiredDepth) {
             break;
         }
-        const size_t bytes = page.words.size() * sizeof(uint32_t);
+        const size_t bytes = page.wordCount * sizeof(uint32_t);
         if (bytes > STREAM_BUDGET - state.streamBytes || bytes > UPLOAD_BUDGET - state.uploadedBytes) {
             break;
         }
-        const auto handle = resources.Buffers().CreateGpuLocalStructured(page.words.data(),
-            static_cast<uint32_t>(page.words.size()), sizeof(uint32_t));
+        const auto words = source.PackStreamPage(stream.nextPage);
+        const auto handle = resources.Buffers().CreateGpuLocalStructured(words.data(), page.wordCount, sizeof(uint32_t));
         if (!handle.IsValid()) {
             break;
         }

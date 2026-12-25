@@ -52,7 +52,7 @@ std::uint64_t MeshBytes(const renderer::Mesh& mesh)
         clusterBytes = clusters->bytes.capacity() + clusters->streamMetadata.capacity()
             + clusters->streamTable.capacity() * sizeof(uint32_t);
         for (const auto& page : clusters->streamPages) {
-            clusterBytes += page.words.capacity() * sizeof(uint32_t);
+            clusterBytes += page.meshlets.capacity() * sizeof(uint32_t);
         }
     }
     return mesh.cpuVertices.size() * sizeof(renderer::Vertex)

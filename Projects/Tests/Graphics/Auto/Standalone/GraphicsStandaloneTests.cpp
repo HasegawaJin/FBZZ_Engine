@@ -146,6 +146,46 @@ TEST_F(DX12RecordingTest, MeshBuffersKeepInitialDataResidentUntilFirstUpdate)
     EXPECT_EQ(heap.Type, D3D12_HEAP_TYPE_UPLOAD);
 }
 
+/// @brief 読み返し用のコピーを手放しても、GPU が読む番地・大きさ・SRV は変わらない。CPU から更新した後のコピーは、描画の元データなので残る。
+TEST_F(DX12RecordingTest, ReleasingTheCpuCopyKeepsWhatTheGpuReads)
+{
+    renderer::DX12Context context;
+    ASSERT_TRUE(context.Initialize(m_window, WINDOW_SIZE, WINDOW_SIZE));
+    constexpr size_t BYTES = 16 * 1024;
+    const std::vector<uint32_t> data(BYTES / sizeof(uint32_t), 1u);
+    renderer::DX12UploadArena arena;
+    ASSERT_TRUE(arena.Initialize(context.GetDevice(), 2 * BYTES));
+    arena.BeginFrame(0);
+
+    // 更新していないバッファは、コピーが無くても同じ実体を読む。
+    using Buffer = renderer::DX12Buffer;
+    Buffer untouched;
+    ASSERT_TRUE(untouched.Init(&context, data.data(), BYTES, sizeof(uint32_t), Buffer::Kind::Vertex));
+    EXPECT_EQ(untouched.GetCpuCopyBytes(), BYTES);
+    const auto srv = untouched.GetBindlessSrvIndex();
+    ASSERT_NE(srv, renderer::INVALID_BINDLESS_INDEX);
+    const auto before = untouched.GetVertexView(arena);
+    untouched.ReleaseCpuCopy();
+    EXPECT_EQ(untouched.GetCpuCopyBytes(), 0u);
+    const auto after = untouched.GetVertexView(arena);
+    EXPECT_EQ(after.BufferLocation, before.BufferLocation);
+    EXPECT_EQ(after.SizeInBytes, before.SizeInBytes);
+    EXPECT_EQ(after.SizeInBytes, BYTES);
+    EXPECT_EQ(untouched.GetBindlessSrvIndex(), srv);
+
+    // 更新したバッファは、次のフレームでもう一度写す元データとしてコピーを持ち続ける。
+    Buffer updated;
+    ASSERT_TRUE(updated.Init(&context, data.data(), BYTES, sizeof(uint32_t), Buffer::Kind::Vertex));
+    constexpr uint32_t REPLACEMENT = 3;
+    updated.Update(&REPLACEMENT, sizeof(REPLACEMENT));
+    updated.ReleaseCpuCopy();
+    EXPECT_EQ(updated.GetCpuCopyBytes(), BYTES);
+    std::array<uint32_t, 2> front{};
+    ASSERT_TRUE(updated.CopyData(0, sizeof(front), front.data()));
+    EXPECT_EQ(front, (std::array<uint32_t, 2>{REPLACEMENT, 1u}));
+    EXPECT_NE(updated.GetVertexView(arena).BufferLocation, 0u);
+}
+
 /// @brief 描画キューが停止中でもメッシュの作成は戻り、フレーム開始の前後に作った実体を同じ描画提出から読める。
 TEST_F(DX12RecordingTest, MeshBuffersUploadBeforeFirstGpuReadWithoutCpuWait)
 {

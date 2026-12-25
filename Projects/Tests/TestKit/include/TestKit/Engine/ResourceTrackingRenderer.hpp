@@ -396,6 +396,8 @@ private:
             std::memcpy(output, m_bytes.data() + offset, size);
             return true;
         }
+        /// @note 手放した後の CopyData は失敗する。CPU から見えない GPU メモリに置かれた実際のバッファと同じ。
+        void ReleaseCpuCopy() override { m_bytes.clear(); }
         size_t GetSize() const override { return m_size; }
         uint32_t GetStride() const override { return m_stride; }
         uint32_t GetBindlessSrvIndex() const override { return m_bindlessSrvIndex; }

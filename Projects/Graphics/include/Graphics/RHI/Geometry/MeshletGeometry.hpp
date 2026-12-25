@@ -25,14 +25,15 @@ struct SkinnedVertex;
 
 struct MeshletStreamPage {
     uint32_t depth = 0; ///< このページに属するクラスターの階層深度。
-    std::vector<uint32_t> words; ///< ストリーミングで GPU へ送るパック済み頂点添字とプリミティブの 32 ビット列。
+    uint32_t wordCount = 0; ///< GPU へ送る中身 (32 ビット列) の長さ。
+    std::vector<uint32_t> meshlets; ///< このページに入れるメッシュレットの番号。中身もこの順に並ぶ。
 };
 
 inline constexpr uint32_t CLUSTER_MIN_TRIANGLES = 1024u;
 
 /// @note インポート側が所有する詰め込み済みジオメトリ。GPU blob はクラスター LOD を使うビューがあるときだけ作る。
 struct MeshletClusterData {
-    std::vector<uint8_t> bytes; ///< ページ分割を使わない場合のメッシュレットとクラスター階層のパック済みデータ。
+    std::vector<uint8_t> bytes; ///< メッシュレットとクラスター階層のパック済みデータ。ページの中身もここから集める。
     uint32_t meshletCount = 0; ///< 階層内のメッシュレット記述子の総数。
     uint32_t nodeOffsetBytes = 0; ///< bytes 内のクラスター節点テーブル開始位置 [byte]。
     std::vector<uint8_t> streamMetadata; ///< ページ分割経路で常駐させる記述子と節点テーブルのパック済みデータ。
@@ -44,6 +45,12 @@ struct MeshletClusterData {
     math::Vector3 streamBoundsCenter{}; ///< ストリーミング対象を囲うローカル境界球の中心。
     float streamBoundsRadius = 0.0f; ///< ストリーミング対象を囲うローカル境界球の半径。
     float maximumSkinWeightError = 0.0f; ///< 頂点のスキン重み合計と 1 の差の絶対値の最大値。
+
+    /// @brief ページの中身 (頂点添字とプリミティブの 32 ビット列) を bytes から集めて、GPU へ送る形に並べる。
+    /// @param[in] page streamPages の添字。
+    /// @return 長さが wordCount の 32 ビット列。並びは streamTable に書いた位置と一致する。
+    /// @note 送るときだけ作る。先に作って持っておくと、同じ形状を bytes と二重に抱えることになる。
+    [[nodiscard]] FBZZ_GRAPHICS_API std::vector<uint32_t> PackStreamPage(size_t page) const;
 };
 
 /// @brief MeshletGeometry.hlsli と共有する GPU 側の meshlet 記述子。

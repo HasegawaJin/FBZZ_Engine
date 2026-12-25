@@ -282,6 +282,8 @@ struct GeneratedMeshlets {
         resources.Release(blob);
         return {};
     }
+    // ブロブを読むのはシェーダーだけ。
+    uploadedBlob->ReleaseCpuCopy();
     return blob;
 }
 } // namespace

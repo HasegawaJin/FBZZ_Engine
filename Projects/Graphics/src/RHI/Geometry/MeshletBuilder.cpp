@@ -319,9 +319,10 @@ bool BuildMeshlets(const MeshletSource& source, std::vector<uint8_t>& outBlob, u
 namespace {
 
 /// @see https://dev.epicgames.com/documentation/unreal-engine/nanite-technical-details Streaming geometry and always-resident detail.
-// クラスター (LOD の単位) の meshlet を、深さごとのページ (64 KiB) に分けて、ストリーミング用の表を作る。
-// ページは「同じ深さの meshlet をまとめた塊」で、深さの順に GPU へ読み込めるようにする。
-// 手順は、(1) ノードの深さと全体の境界を求める、(2) meshlet を深さごとに分ける、(3) ページへ頂点参照と三角形表を詰め、表に位置を記録する。
+/// @brief クラスター (LOD の単位) の meshlet を、深さごとのページ (64 KiB) に分けて、ストリーミング用の表を作る。
+/// @note ページは「同じ深さの meshlet をまとめた塊」で、深さの順に GPU へ読み込めるようにする。
+/// @note 手順は、(1) ノードの深さと全体の境界を求める、(2) meshlet を深さごとに分ける、(3) 各ページに入れる meshlet を決め、頂点参照と三角形表の位置を表に記録する。
+/// @note ページの中身そのものは、GPU へ送るときに PackStreamPage で集める。
 void BuildClusterStream(MeshletClusterData& data, std::span<const StaticClusterNode> nodes)
 {
     // 1 ページの大きさ。uint32 の個数で数える。
@@ -349,6 +350,7 @@ void BuildClusterStream(MeshletClusterData& data, std::span<const StaticClusterN
     data.streamBoundsRadius = (high * 0.5f - low * 0.5f).Length();
     std::vector<std::vector<uint32_t>> depthMeshlets(maxDepth + 1u);
     const size_t descriptorBytes = data.meshletCount * sizeof(MeshletDescriptor);
+    data.streamMetadata.reserve(descriptorBytes + data.bytes.size() - data.nodeOffsetBytes);
     data.streamMetadata.assign(data.bytes.begin(), data.bytes.begin() + descriptorBytes);
     data.streamNodeOffsetBytes = static_cast<uint32_t>(descriptorBytes);
     data.streamMetadata.insert(data.streamMetadata.end(), data.bytes.begin() + data.nodeOffsetBytes, data.bytes.end());
@@ -365,21 +367,17 @@ void BuildClusterStream(MeshletClusterData& data, std::span<const StaticClusterN
             MeshletDescriptor descriptor;
             const size_t offset = index * sizeof(MeshletDescriptor);
             std::memcpy(&descriptor, data.bytes.data() + offset, sizeof(descriptor));
-            const size_t primitiveWords = descriptor.primitiveCount * 3u;
-            if (!page || page->words.size() + descriptor.vertexCount + primitiveWords > PAGE_WORDS) {
-                data.streamPages.push_back({depth, {}});
+            const uint32_t meshletWords = descriptor.vertexCount + descriptor.primitiveCount * 3u;
+            if (!page || page->wordCount + meshletWords > PAGE_WORDS) {
+                data.streamPages.push_back({.depth = depth});
                 page = &data.streamPages.back();
             }
             const size_t row = nodes.size() + index * 3u;
             data.streamTable[row] = static_cast<uint32_t>(data.streamPages.size() - 1u);
-            const auto append = [&](uint32_t field, uint32_t source, size_t count) {
-                const size_t first = page->words.size();
-                data.streamTable[row + field] = static_cast<uint32_t>(first);
-                page->words.resize(first + count);
-                std::memcpy(page->words.data() + first, data.bytes.data() + source, count * sizeof(uint32_t));
-            };
-            append(1, descriptor.vertexOffsetBytes, descriptor.vertexCount);
-            append(2, descriptor.primitiveOffsetBytes, primitiveWords);
+            data.streamTable[row + 1u] = page->wordCount;
+            data.streamTable[row + 2u] = page->wordCount + descriptor.vertexCount;
+            page->meshlets.push_back(index);
+            page->wordCount += meshletWords;
             descriptor.boundsMax[3] = std::bit_cast<float>(index);
             std::memcpy(data.streamMetadata.data() + offset, &descriptor, sizeof(descriptor));
         }
@@ -410,6 +408,8 @@ bool PackClusters(std::span<const VertexType> vertices,
         return false;
     }
     packed.nodeOffsetBytes = static_cast<uint32_t>(packed.bytes.size());
+    // メッシュを使う間ずっと残るデータなので、resize の「大きめに確保」に任せず、ちょうどの大きさで取る。
+    packed.bytes.reserve(packed.bytes.size() + nodeBytes);
     packed.bytes.resize(packed.bytes.size() + nodeBytes);
     std::memcpy(packed.bytes.data() + packed.nodeOffsetBytes, hierarchy.nodes.data(), nodeBytes);
     if constexpr (std::is_same_v<VertexType, SkinnedVertex>) {
@@ -429,6 +429,25 @@ bool PackClusters(std::span<const VertexType> vertices,
 } // namespace
 
 } // namespace meshlet_detail
+
+/// @brief ページの中身を、meshlet ごとに「頂点参照、三角形表」の順で並べる。BuildClusterStream が表に書いた位置と同じ並びにする。
+std::vector<uint32_t> MeshletClusterData::PackStreamPage(size_t page) const
+{
+    const MeshletStreamPage& source = streamPages[page];
+    std::vector<uint32_t> words(source.wordCount);
+    size_t written = 0;
+    const auto append = [&](size_t offsetBytes, size_t count) {
+        std::memcpy(words.data() + written, bytes.data() + offsetBytes, count * sizeof(uint32_t));
+        written += count;
+    };
+    for (const uint32_t index : source.meshlets) {
+        MeshletDescriptor descriptor;
+        std::memcpy(&descriptor, bytes.data() + index * sizeof(descriptor), sizeof(descriptor));
+        append(descriptor.vertexOffsetBytes, descriptor.vertexCount);
+        append(descriptor.primitiveOffsetBytes, descriptor.primitiveCount * size_t{3});
+    }
+    return words;
+}
 
 // 通常の頂点用のクラスター構築。実体は PackClusters。
 bool MeshletGeometryBuilder::BuildClusters(std::span<const Vertex> vertices,

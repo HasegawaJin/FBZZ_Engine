@@ -45,6 +45,11 @@ namespace fbzz::renderer
         /// @return 最新の CPU 内容をコピーできれば true。失敗時は output を変更しない。
         /// @note GPU 専用の内容は読み戻さない。呼出元が Update と同じスレッドで使用する。
         virtual bool CopyData(size_t, size_t, void*) const { return false; }
+
+        /// @brief CPU が読み返すために残してある内容のコピーを手放す。GPU が使う内容は変わらない。
+        /// @note 作った後は CPU から更新も読み返しもしないバッファだけに、描画へ使い始める前に呼ぶ。
+        /// @note 手放した後の CopyData は、失敗するか、GPU のメモリを読むのでとても遅い。
+        virtual void ReleaseCpuCopy() {}
     };
 
 } // namespace fbzz::renderer

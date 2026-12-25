@@ -57,6 +57,9 @@ public:
     /// @pre GetBindlessSrvIndex が成功した直後に使う。
     ID3D12Resource* GetSrvResource() const { return m_srvResource.Get(); }
     FBZZ_GRAPHICS_API bool CopyData(size_t offset, size_t sizeBytes, void* output) const override;
+    FBZZ_GRAPHICS_API void ReleaseCpuCopy() override;
+    /// @brief CPU 側に残しているコピーの大きさ [byte]。手放した後と、もともと残さない小さいバッファでは 0。
+    size_t GetCpuCopyBytes() const { return m_cpuData.size(); }
 
 private:
     FBZZ_GRAPHICS_API D3D12_GPU_VIRTUAL_ADDRESS PrepareForSubmit(DX12UploadArena& arena);
