@@ -373,6 +373,7 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Rendering/Extraction/SceneReleaseNotifierTests.cpp
         Engine/Auto/Rendering/Extraction/DirectionalShadowBakeOwnerTests.cpp
         Engine/Auto/Rendering/Passes/EngineRenderViewInputsNarrowingTests.cpp
+        Engine/Auto/Rendering/Passes/SceneSkyLightTests.cpp
         Engine/Auto/Scene/UI/UIInteractionTests.cpp
         Engine/Auto/Asset/Flipbook/FlipbookAtlasBakerTests.cpp
         Engine/Auto/Asset/Flipbook/FlipbookMotionVectorEncodingTests.cpp

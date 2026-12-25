@@ -7,7 +7,9 @@
 #include "Passes/Geometry/SceneGeometryPasses.hpp"
 #include "Extraction/RenderSceneMaterialDemand.hpp"
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
+#include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Hierarchy/SceneUtils.hpp>
+#include <Engine/Scene/Components/Environment/SkyRenderer.hpp>
 #include <Engine/Scene/Components/Lighting/ReflectionProbeComponent.hpp>
 #include <Engine/Scene/Components/Lighting/LightProbeVolumeComponent.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
@@ -15,6 +17,7 @@
 #include <Graphics/Features/Geometry/Lighting/SkyCapture.hpp>
 #include <Core/Profiler/FrameTimeline.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
+#include <algorithm>
 
 namespace fbzz::scene::render_view_detail {
 
@@ -39,6 +42,18 @@ struct ViewIblState {
     int dynamicIblMipCount = 0;
 };
 
+/// @brief 環境光の元にできる、有効な空をシーンが持つかを返す。
+/// @note カメラが映すレイヤーは見ない。空を映さないビューも、シーンの空から焼いた環境光で照らす。
+bool HasActiveSky(Scene& scene)
+{
+    const auto skies = scene.GetEntities<SkyRenderer>();
+    return std::any_of(skies.begin(), skies.end(), [&scene](EntityID entity) {
+        const auto* ownerObject = scene.GetGameObject(entity);
+        const auto* sky = scene.GetComponent<SkyRenderer>(entity);
+        return ownerObject && ownerObject->activeInHierarchy() && sky && sky->enabled;
+    });
+}
+
 /// @brief 動的な空を捕捉して焼き、共有の IBL を採用する。
 void CaptureDynamicSkyIbl(RenderViewInputs& context, IblSource iblSource, ViewIblState& ibl)
 {
@@ -52,7 +67,8 @@ void CaptureDynamicSkyIbl(RenderViewInputs& context, IblSource iblSource, ViewIb
     const renderer::ViewCore core{context};
     renderer::ExecuteSkyCapturePass(core, context, Script::IsInPlayMode());
     renderer::ExecuteSkyLightBakePass(core, context);
-    if (!environmentResources.HasBakedTextures()) {
+    // 焼いたキューブは全シーンの共有で、直前に描いたシーンの空が残る。空を持たないシーンが使うと、開く順番で明るさが変わる。
+    if (!environmentResources.HasBakedTextures() || !HasActiveSky(context.scene)) {
         return;
     }
     context.iblIrradiance = environmentResources.skyIrradiance;
