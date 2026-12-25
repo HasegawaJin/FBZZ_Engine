@@ -15,7 +15,9 @@
 #include <Engine/Scene/Components/Audio/AudioSourceComponent.hpp>
 #include <Engine/Scene/Components/Audio/AudioSpatialComponents.hpp>
 #include <Physics/World/World.hpp>
+#include <chrono>
 #include <fstream>
+#include <thread>
 #include <unordered_map>
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
@@ -110,6 +112,18 @@ protected:
         }
         testkit::EngineFixture::TearDown();
     }
+    /// @brief 使える再生エンドポイントの数を調べる。
+    /// @note 出力デバイスのないランナーだけを除外し、デバイスがある環境での初期化失敗は検出する。
+    /// @see https://learn.microsoft.com/en-us/windows/win32/api/mmdeviceapi/nf-mmdeviceapi-immdeviceenumerator-enumaudioendpoints 有効な再生エンドポイントの列挙。
+    static void CountOutputEndpoints(UINT& count)
+    {
+        Microsoft::WRL::ComPtr<IMMDeviceEnumerator> enumerator;
+        ASSERT_HRESULT_SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_INPROC_SERVER,
+                                                  IID_PPV_ARGS(enumerator.GetAddressOf())));
+        Microsoft::WRL::ComPtr<IMMDeviceCollection> endpoints;
+        ASSERT_HRESULT_SUCCEEDED(enumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, endpoints.GetAddressOf()));
+        ASSERT_HRESULT_SUCCEEDED(endpoints->GetCount(&count));
+    }
     std::string WriteWave(const std::vector<uint8_t>& pcm) {
         const auto path = m_temp.File("blocks.wav");
         std::ofstream file(path, std::ios::binary);
@@ -177,15 +191,8 @@ TEST_F(AudioStreamingTest, RejectsMissingAndNonAudioFiles)
 /// @brief Native stream stops while paused and rebuilds buses without keeping buffers.
 TEST_F(AudioStreamingTest, NativeStreamStopsWhilePausedAndRebuildsBusesWithoutKeepingBuffers)
 {
-    // 出力デバイスのないランナーだけを除外し、デバイスがある環境での初期化失敗は検出する。
-    /// @see https://learn.microsoft.com/en-us/windows/win32/api/mmdeviceapi/nf-mmdeviceapi-immdeviceenumerator-enumaudioendpoints 有効な再生エンドポイントの列挙。
-    Microsoft::WRL::ComPtr<IMMDeviceEnumerator> enumerator;
-    ASSERT_HRESULT_SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_INPROC_SERVER,
-                                              IID_PPV_ARGS(enumerator.GetAddressOf())));
-    Microsoft::WRL::ComPtr<IMMDeviceCollection> endpoints;
-    ASSERT_HRESULT_SUCCEEDED(enumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, endpoints.GetAddressOf()));
     UINT endpointCount = 0;
-    ASSERT_HRESULT_SUCCEEDED(endpoints->GetCount(&endpointCount));
+    ASSERT_NO_FATAL_FAILURE(CountOutputEndpoints(endpointCount));
     if (endpointCount == 0) {
         GTEST_SKIP() << "No active audio output endpoint is available";
     }
@@ -213,6 +220,41 @@ TEST_F(AudioStreamingTest, NativeStreamStopsWhilePausedAndRebuildsBusesWithoutKe
     ASSERT_TRUE(device.RebuildBuses(layout.data(), layout.size()));
     EXPECT_FALSE(device.IsPlaying(second));
     EXPECT_EQ(device.PlayStream(m_temp.File("missing.wav").generic_string(), false, 0), 0u);
+}
+
+/// @brief 繰り返すバッファは止めるまで再生中のままで、繰り返さないバッファは使い切ると終わる。
+TEST_F(AudioStreamingTest, NativeLoopingBufferPlaysUntilStoppedWhileAOneShotEndsByItself)
+{
+    UINT endpointCount = 0;
+    ASSERT_NO_FATAL_FAILURE(CountOutputEndpoints(endpointCount));
+    if (endpointCount == 0) {
+        GTEST_SKIP() << "No active audio output endpoint is available";
+    }
+
+    // 10 ms の無音。繰り返さない方は、すぐに使い切る。
+    constexpr uint32_t SAMPLE_RATE = 48000;
+    const audio::WaveFormat format{SAMPLE_RATE, 1, 16};
+    const std::vector<uint8_t> silence(SAMPLE_RATE / 100 * sizeof(int16_t), 0);
+    audio::XAudio2Device device;
+    ASSERT_TRUE(device.Init());
+    const auto looping = device.PlayBuffer(silence.data(), silence.size(), format, true, 1);
+    const auto oneShot = device.PlayBuffer(silence.data(), silence.size(), format, false, 1);
+    ASSERT_NE(looping, 0u);
+    ASSERT_NE(oneShot, 0u);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (device.IsPlaying(oneShot) && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    EXPECT_FALSE(device.IsPlaying(oneShot));
+    EXPECT_TRUE(device.IsPlaying(looping));
+
+    device.PruneFinishedVoices();
+    device.PauseBuffer(looping);
+    EXPECT_TRUE(device.IsPlaying(looping));
+    device.ResumeBuffer(looping);
+    EXPECT_TRUE(device.IsPlaying(looping));
+    device.StopBuffer(looping);
+    EXPECT_FALSE(device.IsPlaying(looping));
 }
 
 /// @brief Bgm streams and retains pause fade and stop lifecycle.

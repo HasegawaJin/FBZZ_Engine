@@ -520,8 +520,15 @@ bool XAudio2Device::IsVoiceFinished(const VoiceEntry& entry)
         return true;
     }
 
+    // 無限に繰り返すバッファは使い切られない。止めた音は登録からも外れるので、装置へ問い合わせずに答えられる。
+    if (entry.loop && !entry.stream) {
+        return false;
+    }
+
+    // 要るのは残りのバッファ数だけ。再生したサンプル数の計算を省くと、問い合わせが約 1/3 の時間で済む。
+    /// @see https://learn.microsoft.com/en-us/windows/win32/api/xaudio2/nf-xaudio2-ixaudio2sourcevoice-getstate XAUDIO2_VOICE_NOSAMPLESPLAYED
     XAUDIO2_VOICE_STATE state{};
-    entry.voice->GetState(&state);
+    entry.voice->GetState(&state, XAUDIO2_VOICE_NOSAMPLESPLAYED);
     if (state.BuffersQueued != 0) {
         return false;
     }
@@ -623,7 +630,7 @@ void XAudio2Device::PurgeFinishedVoices()
             continue;
         }
         XAUDIO2_VOICE_STATE state{};
-        it->second.voice->GetState(&state);
+        it->second.voice->GetState(&state, XAUDIO2_VOICE_NOSAMPLESPLAYED);
         if (state.BuffersQueued == 0) {
             RecycleVoice(it->second);
             it = m_voices.erase(it);

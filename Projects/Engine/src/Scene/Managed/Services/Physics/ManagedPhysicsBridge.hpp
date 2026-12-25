@@ -5,14 +5,18 @@
 #pragma once
 #include <Engine/Api.hpp>
 
+#include "Engine/Reflection/References/Entity.hpp"
 #include "Engine/Scene/ManagedBridgeAbi.hpp"
 #include "Engine/Scene/Hierarchy/Transform.hpp"
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string>
 #include <vector>
 
 namespace fbzz::physics {
+class Collider;
 class World;
 class RigidBody;
 }
@@ -32,6 +36,21 @@ struct ManagedPhysicsHit {
     math::Vector3 normal = math::Vector3::ZERO;
     float distance = 0.0f;
 };
+
+/// @brief 前の照会で見つけた Collider の所有者。同じ形状へ当たり続ける照会が、全件を探し直さずに済むようにする手がかり。
+/// @note そのまま答えに使わない。verify で、今もその個体が有効な形状として持っているかを毎回確かめる。
+struct ColliderOwnerHint {
+    /// @brief entity が今も source を有効な形状として持っていれば、その個体を返す。持っていなければ nullptr。
+    using Verify = GameObject* (*)(Scene& scene, EntityID entity, const physics::Collider* source);
+
+    const physics::Collider* source = nullptr; ///< 照合だけに使う形状のアドレス。参照先は読まない。
+    EntityID entity; ///< その形状を持っていた個体。
+    Verify verify = nullptr; ///< 形状の種類に合う確かめ方。
+};
+
+/// @brief 形状のアドレスで枠を選ぶ手がかりの表。枠が重なれば新しい方で上書きする。
+/// @note 枠の数は、車輪が同時に踏む形状の数より十分に大きい 2 の累乗。
+using ColliderOwnerHints = std::array<ColliderOwnerHint, 256>;
 
 /// @note main thread の Play callback 専用。caller・Scene・Entity 寿命の検証は Runtime が行う。
 class ManagedPhysicsBridge {
@@ -75,6 +94,8 @@ private:
     std::vector<GameObject*> m_ancestors;
     std::vector<GameObject*> m_queue;
     uint32_t m_epoch = 0;
+    ColliderOwnerHints m_ownerHints{}; ///< 照会をまたいで残す、形状の所有者の手がかり。
+    std::vector<ManagedPhysicsHit> m_queryHits; ///< 照会の結果を組み立てる作業領域。確保した容量だけを使い回し、照会の外では常に空。
 };
 
 } // namespace managed_detail

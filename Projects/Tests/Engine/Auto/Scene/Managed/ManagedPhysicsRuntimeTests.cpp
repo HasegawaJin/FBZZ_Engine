@@ -301,7 +301,10 @@ TEST_F(ManagedPhysicsRuntimeTest, WheelColliderQueriesExplicitPoseAndUsesItsOwnR
     ASSERT_TRUE(Fixed());
     EXPECT_FALSE(Flag("hitFound"));
 
+    // 直前の問い合わせが当たっていても、無効な車輪はその結果を引き継がない。
     wheel->suspensionTravel = configuredTravel;
+    ASSERT_TRUE(Fixed());
+    EXPECT_TRUE(Flag("hitFound"));
     wheel->enabled = false;
     ASSERT_TRUE(Fixed());
     EXPECT_FALSE(Flag("hitFound"));
@@ -413,6 +416,18 @@ TEST_F(ManagedPhysicsRuntimeTest, RealWorldQueriesKeepAllRegisteredHitsBeyondThe
     ASSERT_EQ(results.size(), 32769u);
     EXPECT_EQ(results.front(), target.instanceId);
     EXPECT_EQ(results.back(), target.instanceId);
+
+    // 大きな応答を一時転送へ渡した後も、次の小さな応答は 1 件だけの正しい結果になる。
+    ASSERT_TRUE(Configure(R"({"operation":15})"));
+    ASSERT_TRUE(Call(*m_adapter, scene::ScriptCallbackKind::UPDATE));
+    EXPECT_TRUE(Flag("hitFound"));
+    std::string hitGuid;
+    EXPECT_NE(Field("hitObject", &hitGuid).integer, 0);
+    EXPECT_EQ(hitGuid, target.instanceId);
+    EXPECT_NEAR(Field("hitDistance").x, 4.5f, testkit::kTolerance);
+    ASSERT_TRUE(Configure(R"({"operation":17})"));
+    ASSERT_TRUE(Call(*m_adapter, scene::ScriptCallbackKind::UPDATE));
+    EXPECT_EQ(ReferenceArray("hits").size(), 32769u);
     EXPECT_FALSE(m_adapter->IsRuntimeFaulted());
 }
 } /// @note namespace fbzz::tests

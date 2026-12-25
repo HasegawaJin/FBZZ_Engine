@@ -16,10 +16,10 @@ namespace fbzz::scene::prefab_detail {
 /// @param[in] reference プロジェクト内のプレハブの相対パス。
 void WarmPrefabResources(renderer::ResourceManager& resources, const std::string& reference);
 
-/// @brief この描画環境で準備し、ファイルの更新時刻が一致する文書を検証中だけ借りる。
-/// @param[in] resources 現在のシーンの描画資源。
+/// @brief 生成と同じ取り置きから、解析済みの文書を検証中だけ借りる。更新時刻が変わっていれば読み直す。
+/// @note 検証と生成が別々にファイルを読むと、走行中の生成のたびに同じファイルを 2 回開いて解析することになる。
 /// @param[in] diskPath 生成要求から解決したプレハブのパス。
-/// @return 未準備、変更、削除の場合は nullptr。呼び出し側は通常のファイル検証に戻る。
-const toml::table* FindWarmPrefab(const renderer::ResourceManager* resources, const std::string& diskPath);
+/// @return 読めないか解析できない場合は nullptr。呼び出し側は通常のファイル検証に戻って原因を分ける。
+const toml::table* FindPrefabDocument(const std::string& diskPath);
 
 }

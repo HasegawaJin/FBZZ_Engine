@@ -48,6 +48,7 @@
 #include <cmath>
 #include <iterator>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace fbzz::scene::managed_detail {
@@ -243,6 +244,7 @@ ManagedBridgeStatus ManagedObjectControls::Component(GameObject& target, uint32_
         const auto status = Component(target, kind, ManagedBridgeOp::COMPONENT_READ, exists);
         if (status == ManagedBridgeStatus::OK && exists) {
             target.m_pendingManagedComponentRemovals.set(kind);
+            target.GetScene()->m_managedRemovalRequested = true;
         }
         return status;
     }
@@ -373,8 +375,12 @@ bool ManagedObjectControls::SetParent(GameObject& target, GameObject* parent)
     return true;
 }
 
-void ManagedObjectControls::FlushScriptRemovals(Scene& scene)
+void ManagedObjectControls::FlushNativeComponentRemovals(Scene& scene)
 {
+    // 要求の目印は先に下ろす。取り外しの途中で増えた要求は、次の Cleanup がもう一度調べる。
+    if (!std::exchange(scene.m_managedRemovalRequested, false)) {
+        return;
+    }
     std::vector<EntityID> objects;
     for (GameObject& object : scene.GameObjects()) {
         objects.push_back(object.GetID());
@@ -404,6 +410,11 @@ void ManagedObjectControls::FlushScriptRemovals(Scene& scene)
 #include "ManagedNativeComponentKinds.inl"
 #undef FBZZ_MANAGED_COMPONENT_KIND
     }
+}
+
+void ManagedObjectControls::FlushScriptRemovals(Scene& scene)
+{
+    FlushNativeComponentRemovals(scene);
     const auto entities = scene.GetEntities<ScriptComponent>();
     const std::vector<EntityID> snapshot(entities.begin(), entities.end());
     for (EntityID id : snapshot) {

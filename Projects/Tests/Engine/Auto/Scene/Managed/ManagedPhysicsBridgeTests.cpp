@@ -4,6 +4,7 @@
 /// @date    2026-10-04
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
+#include <Core/Profiler/Profiler.hpp>
 #include <Engine/Core/Scheduler/SystemContext.hpp>
 #include <Engine/Scene/Components/Physics/ColliderComponent.hpp>
 #include <Engine/Scene/Components/Physics/RigidBodyComponent.hpp>
@@ -13,11 +14,15 @@
 #include <Math/Scalar/MathUtils.hpp>
 #include <Physics/World/World.hpp>
 #include "../../../../../Engine/src/Scene/Managed/Services/Physics/ManagedPhysicsBridge.hpp"
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <string_view>
+#include <tuple>
+#include <utility>
 #include <vector>
 #include <unordered_map>
 #include <unordered_set>
@@ -575,6 +580,108 @@ TEST_F(ManagedPhysicsBridgeTest, CandidateOwnersDoNotSurviveRemovalTypeReplaceme
     Sync(newShape, {0, 0, 8});
     m_world.EndSceneSync();
     ExpectOwnerQueryEquivalent(m_scene,m_world,m_kernel);
+}
+/// @brief 一度見つけた所有者も、形状の付け替え・無効化・親の非表示の後は、そのまま答えない。
+TEST_F(ManagedPhysicsBridgeTest, RememberedOwnersFollowShapeTransferEnableAndParentActivity)
+{
+    auto& parent = m_scene.CreateGameObject("Parent");
+    auto& first = m_scene.CreateGameObject("First");
+    first.layer = 3;
+    first.SetParent(parent);
+    auto& second = m_scene.CreateGameObject("Second");
+    second.layer = 7;
+    first.AddComponent<scene::SphereColliderComponent>();
+    second.AddComponent<scene::SphereColliderComponent>();
+    auto& firstShape = *first.GetComponent<scene::SphereColliderComponent>();
+    auto& secondShape = *second.GetComponent<scene::SphereColliderComponent>();
+    m_world.BeginSceneSync();
+    Sync(firstShape, {0, 0, 5});
+    m_world.EndSceneSync();
+    ExpectOwnerQueryEquivalent(m_scene, m_world, m_kernel);
+
+    // 有効・無効の切り替えは、個体も形状のアドレスも変えない。
+    firstShape.enabled = false;
+    ExpectOwnerQueryEquivalent(m_scene, m_world, m_kernel);
+    firstShape.enabled = true;
+    ExpectOwnerQueryEquivalent(m_scene, m_world, m_kernel);
+    parent.SetActive(false);
+    ExpectOwnerQueryEquivalent(m_scene, m_world, m_kernel);
+    parent.SetActive(true);
+    ExpectOwnerQueryEquivalent(m_scene, m_world, m_kernel);
+
+    // 形状の実体だけが別の個体へ移る。前の個体は、同じ種類のコンポーネントを持ったまま残る。
+    secondShape.collider = std::move(firstShape.collider);
+    ExpectOwnerQueryEquivalent(m_scene, m_world, m_kernel);
+}
+/// @brief 同じ形状へ当たり続ける照会は、所有者を探し直さない。探すときだけ計測の区間が開く。
+TEST_F(ManagedPhysicsBridgeTest, RepeatedQueriesOfTheSameShapeDoNotSearchForItsOwnerAgain)
+{
+    auto& object = m_scene.CreateGameObject("Road");
+    auto& sphere = object.AddComponent<scene::SphereColliderComponent>();
+    m_world.BeginSceneSync();
+    Sync(sphere, {0, 0, 5});
+    m_world.EndSceneSync();
+
+    const bool wasEnabled = profiler::Profiler::IsEnabled();
+    const bool wasRecording = profiler::Profiler::IsRecordingRequested();
+    const auto previousFilter = profiler::Profiler::GetRequestedCaptureFilter();
+    profiler::Profiler::SetEnabled(false);
+    profiler::Profiler::SetEnabled(true);
+    profiler::Profiler::RequestRecording(true);
+    profiler::Profiler::RequestCaptureFilter({});
+    profiler::Profiler::BeginFrame();
+    profiler::Profiler::EndFrame();
+    const auto countSearches = [&] {
+        profiler::Profiler::BeginFrame();
+        std::vector<scene::managed_detail::ManagedPhysicsHit> hits;
+        EXPECT_EQ(Query(scene::ManagedBridgeOp::PHYSICS_RAYCAST, {}, math::Vector3::FORWARD, 100.0f, 0.0f, hits), scene::ManagedBridgeStatus::OK);
+        EXPECT_EQ(hits.size(), 1u);
+        profiler::Profiler::EndFrame();
+        const auto& records = profiler::Profiler::GetLastFrameRecords();
+        const auto count = [&records](std::string_view name) {
+            return std::count_if(records.begin(), records.end(), [name](const auto& record) { return std::string_view(record.name) == name; });
+        };
+        EXPECT_EQ(count("ManagedPhysicsBridge::Query.Raycast"), 1);
+        return count("ManagedPhysicsBridge::Query.OwnerResolve");
+    };
+    EXPECT_EQ(countSearches(), 1);
+    EXPECT_EQ(countSearches(), 0);
+    // 所有者が変われば、もう一度だけ探す。
+    auto& next = m_scene.CreateGameObject("NextRoad");
+    next.AddComponent<scene::SphereColliderComponent>().collider = std::move(object.GetComponent<scene::SphereColliderComponent>()->collider);
+    EXPECT_EQ(countSearches(), 1);
+    EXPECT_EQ(countSearches(), 0);
+
+    profiler::Profiler::RequestCaptureFilter(previousFilter);
+    profiler::Profiler::RequestRecording(wasRecording);
+    profiler::Profiler::SetEnabled(false);
+    profiler::Profiler::SetEnabled(wasEnabled);
+}
+/// @brief 覚えておける数より多い形状へ順に当てても、それぞれの所有者を答える。
+TEST_F(ManagedPhysicsBridgeTest, OwnersStayCorrectWhenShapesOutnumberRememberedOnes)
+{
+    constexpr size_t SHAPE_COUNT = std::tuple_size_v<scene::managed_detail::ColliderOwnerHints> + 32;
+    constexpr float SPACING = 3.0f;
+    std::vector<scene::GameObject*> owners;
+    for (size_t index = 0; index < SHAPE_COUNT; ++index) {
+        owners.push_back(&m_scene.CreateGameObject("Shape"));
+        owners.back()->AddComponent<scene::SphereColliderComponent>();
+    }
+    m_world.BeginSceneSync();
+    for (size_t index = 0; index < SHAPE_COUNT; ++index) {
+        Sync(*owners[index]->GetComponent<scene::SphereColliderComponent>(), {static_cast<float>(index) * SPACING, 0, 5});
+    }
+    m_world.EndSceneSync();
+
+    for (int round = 0; round < 2; ++round) {
+        for (size_t index = 0; index < SHAPE_COUNT; ++index) {
+            std::vector<scene::managed_detail::ManagedPhysicsHit> hits;
+            ASSERT_EQ(Query(scene::ManagedBridgeOp::PHYSICS_RAYCAST, {static_cast<float>(index) * SPACING, 0, 0}, {0, 0, 1}, 20.0f, 0.0f, hits),
+                scene::ManagedBridgeStatus::OK);
+            ASSERT_EQ(hits.size(), 1u);
+            EXPECT_EQ(hits.front().object, owners[index]);
+        }
+    }
 }
 /// @brief Broad candidate fallback matches old map without scanning decoration objects.
 TEST_F(ManagedPhysicsBridgeTest, BroadCandidateFallbackMatchesOldMapWithoutScanningDecorationObjects)

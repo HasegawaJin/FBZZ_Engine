@@ -97,6 +97,7 @@ Scene& Scene::operator=(Scene&& other) noexcept
 
     m_components->MoveFrom(*other.m_components);
     m_destroyQueue = std::move(other.m_destroyQueue);
+    m_managedRemovalRequested = std::exchange(other.m_managedRemovalRequested, false);
     m_environment = other.m_environment;
     // 同一フレームでも移動元と内容が異なるため、流れは移動先で集め直す。
     InvalidateFlowFrame();
@@ -123,17 +124,6 @@ EntityID Scene::TryAllocateEntity() {
     }
     ++m_generations[idx];
     return EntityID{ idx, m_generations[idx] };
-}
-
-bool Scene::IsValid(EntityID id) const {
-    if (!id.IsValid()) {
-        return false;
-    }
-    if (id.index >= m_nextIndex) {
-        return false;
-    }
-    // 破棄後の空きスロットにも世代があるため、個体の存在も確認する。
-    return m_generations[id.index] == id.generation && m_entityToGameObject[id.index] != nullptr;
 }
 
 GameObject* Scene::TryCreateGameObject(const std::string& name) {
@@ -225,13 +215,6 @@ void Scene::SortEntitiesBySceneOrder(std::span<EntityID> entities) const
         }
         return left.generation < right.generation;
     });
-}
-
-GameObject* Scene::GetGameObject(EntityID id) const {
-    if (!IsValid(id)) {
-        return nullptr;
-    }
-    return m_entityToGameObject[id.index];
 }
 
 void Scene::Clear()

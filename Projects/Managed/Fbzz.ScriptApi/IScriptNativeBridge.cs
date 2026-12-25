@@ -46,6 +46,10 @@ internal interface IScriptNativeBridge
     BatchResult SpawnMany(ScriptExecutionScope scope, string reference, bool prefab, ReadOnlySpan<SpawnPose> poses, Span<GameObject?> output) => throw new NotSupportedException();
     NativeServiceResult InvokeService(ScriptExecutionScope scope, ulong objectId, uint service, uint method, long integer,
         ReadOnlySpan<float> values, ReadOnlySpan<string> text, GameObject? related, bool readOnly) => throw new NotSupportedException();
+    /// @brief 値や文字列に分けず、まとまったバイト列を入力に取る書き込みの selector を呼ぶ。input はコピーせずに渡す。
+    void WriteServiceBytes(ScriptExecutionScope scope, ulong objectId, uint service, uint method, ReadOnlySpan<byte> input) => throw new NotSupportedException();
+    /// @brief まとまったバイト列を返す読み取りの selector を呼び、output をちょうど満たす。長さが違えば例外で、output は変わらない。
+    void ReadServiceBytes(ScriptExecutionScope scope, ulong objectId, uint service, uint method, Span<byte> output) => throw new NotSupportedException();
     void WriteStoreString(ScriptExecutionScope scope, ulong objectId, uint service, string key, string value)
         => InvokeService(scope, objectId, service, 15, 0, [], [key, value], null, false);
     void WriteStoreDocument(ScriptExecutionScope scope, ulong objectId, uint service, string key, Type type, object? value) => throw new NotSupportedException();

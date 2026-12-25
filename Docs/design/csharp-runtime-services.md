@@ -42,7 +42,7 @@ ParticleSystem の Play(restart=true) / Stop(clear=false) / Burst(count) / Clear
 
 数値列の write 転送は、開始時に共有材質の遅延ロードを試みてから対象シェーダーを固定する。ロード callback 後は Entity・Component birth・slot の所有者を再照合し、差し替え先へ転送を接続し直さない。初回の正常なロードを commit 後の外部変更と誤認せず、書込みの成否と実際の override 変更を一致させる。ロード不能・値数不一致等の書込み結果は従来どおり commit の false とし、旧 override を維持する。
 
-Play の書き込み可能テクスチャは [RuntimeTexture](csharp-runtime-textures.md) を使う。`CreateR8` / `CreateRGBA8`、同期 `UpdateRegion`、`Material.TrySetRuntimeTexture` は作成元 Script が所有し、共有アセットや保存内容を変更しない。
+Play の書き込み可能テクスチャは [RuntimeTexture](csharp-runtime-textures.md) を使う。`CreateR8` / `CreateRGBA8`、`UpdateRegion`（画素を写してから戻り、GPU の処理は待たない）、`Material.TrySetRuntimeTexture` は作成元 Script が所有し、共有アセットや保存内容を変更しない。
 
 `GameObject.GetComponent<Material>()` は実 MaterialComponent の kind 29 と birth token を持つ。pending removal は即座に不在、再追加は別 token で、保持済み facade が replacement を操作しない。pending bitset・制御・保存 birth table は共通 NativeComponentKind.COUNT を正本とし、番号だけを追加して mask を越えない。
 
@@ -86,7 +86,7 @@ Engine 内部の `SaveStore::Read(IScriptSerializable&)` は、反射開始前�
 
 Script.Save と Script.Config は実 Application の別 SaveStore に接続する。進行データの path/Load/Clear で環境設定を消さない。全操作は Play の同期 main-thread callback。Connect ではメモリの read だけ、Load/Save を含む変更は live callback。DrawGizmos と authoring candidate callback では使わない。既定の path は実行ファイル隣の Saves/save0.toml と Config/settings.toml、相対 path も実行ファイル基準で、path 設定は暗黙に Load しない。
 
-公開範囲は bool/int/float/string/Vector2/3/4 の scalar 値、型違い・欠損時の明示した既定値、Has/Remove/Clear、Path/IsDirty、明示 Save/Load。setter はメモリだけを更新する。Save は成功後に dirty を解除する。Load は真に欠損した file だけを初回状態として空の clean 値に置換し、権限・I/O・parse 失敗は false で既存値と dirty を保つ。Play 停止や Scene 差し替えで永続データの変更を Undo しない。構造化した CLR object を native の IScriptSerializable pointer として渡す API は提供しない。
+公開範囲は bool/int/float/string/Vector2/3/4 の scalar 値、型違い・欠損時の明示した既定値、Has/Remove/Clear、Path/IsDirty、明示 Save/Load。setter はメモリだけを更新する。Save は成功後に dirty を解除する。Load は真に欠損した file だけを初回状態として空の clean 値に置換し、権限・I/O・parse 失敗は false で既存値と dirty を保つ。前に読み込んだときからファイルの大きさと更新時刻が替わらず、未保存の変更もなければ、解析を省いて今の値を保つ。書かれて 2 秒以内のファイルと、Save の後の最初の Load は必ず読み直す。Play 停止や Scene 差し替えで永続データの変更を Undo しない。構造化した CLR object を native の IScriptSerializable pointer として渡す API は提供しない。
 
 大きな string の read は同期 callback 内で SaveStore の既存文字列を借用し、返信の encoding までだけ保持する。借用 view を managed 側へ公開しない。GetString の fallback は呼出元に保持し、wire へ送らず、欠損・型違いのとき同じ文字列を返す。既存の空文字列は欠損と区別する。固定 packet のページで UTF8 の途中文字を分断しても decoder が全文を復元する。全読み出しには文字列の長さに比例した転送・復号と最終 managed string の確保が必要である。
 

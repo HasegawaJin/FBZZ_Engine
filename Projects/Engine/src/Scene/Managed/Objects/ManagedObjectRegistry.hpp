@@ -5,7 +5,9 @@
 #pragma once
 #include <Engine/Api.hpp>
 #include <Engine/Reflection/References/Entity.hpp>
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 
@@ -13,6 +15,22 @@ namespace fbzz::scene {
 class Scene;
 class GameObject;
 namespace managed_detail {
+/// @brief 個体の UUID の写し。記録と同じ場所へ置き、照合のたびに別のメモリーを読まずに済ませる。
+/// @note 標準の長さだけを中に持つ。手で書き換えられたほかの長さは、確保した文字列へ逃がす。
+class ManagedObjectGuid final {
+public:
+    /// @param[in] value 写す UUID。
+    FBZZ_ENGINE_API explicit ManagedObjectGuid(const std::string& value);
+    /// @brief 個体の今の UUID が、写したときと同じか。
+    /// @param[in] value 個体の今の UUID。
+    [[nodiscard]] FBZZ_ENGINE_API bool Matches(const std::string& value) const;
+
+private:
+    static constexpr size_t UUID_LENGTH = 36; ///< 8-4-4-4-12 桁と区切りからなる UUID の文字数。
+    std::array<char, UUID_LENGTH> m_text{}; ///< 標準の長さの UUID。m_other があるときは使わない。
+    std::unique_ptr<const std::string> m_other; ///< 標準でない長さの UUID。標準の長さなら nullptr。
+};
+
 /// @note メインスレッド限定。Scene の破棄通知は pointer 比較だけで記録を回収し、managed callback を呼ばない。
 class ManagedObjectRegistry final {
 public:
@@ -20,7 +38,7 @@ public:
         Scene* scene;
         uint64_t sceneGeneration;
         EntityID entity;
-        std::string guid;
+        ManagedObjectGuid guid;
     };
     FBZZ_ENGINE_API ManagedObjectRegistry();
     FBZZ_ENGINE_API ~ManagedObjectRegistry();

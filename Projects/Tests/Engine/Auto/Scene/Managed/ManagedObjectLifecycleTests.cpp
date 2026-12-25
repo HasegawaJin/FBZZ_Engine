@@ -423,6 +423,42 @@ TEST_F(ManagedObjectLifecycleKernelTest, PrefabMalformedFailuresKeepTheSceneAndV
     EXPECT_EQ(m_scene.Find("PrefabRoot"), output);
 }
 
+/// @brief 書き換えられていないプレハブは読み直さず、更新時刻が変わったら読み直して中身を確かめる。
+TEST_F(ManagedObjectLifecycleKernelTest, UnchangedPrefabIsInspectedWithoutReadingItAgain)
+{
+    const std::string prefab = Prefab("Reused.prefab");
+    const auto diskPath = util::path_util::FromUtf8(prefab);
+    std::error_code error;
+    const auto stamp = std::filesystem::last_write_time(diskPath, error);
+    ASSERT_FALSE(error);
+    scene::GameObject* first = nullptr;
+    ASSERT_EQ(Lifecycle::Instantiate(m_scene, prefab, first), Status::OK);
+
+    // 中身を壊して更新時刻だけ元へ戻す。検証がファイルを開けば、ここで失敗する。
+    ASSERT_TRUE(util::file_io::WriteText(prefab, "[[gameobjects]\n"));
+    std::filesystem::last_write_time(diskPath, stamp, error);
+    ASSERT_FALSE(error);
+    scene::GameObject* second = nullptr;
+    ASSERT_EQ(Lifecycle::Instantiate(m_scene, prefab, second), Status::OK);
+    EXPECT_NE(second, first);
+    EXPECT_EQ(second->GetChildCount(), 1);
+
+    // 更新時刻が進めば、取り置きで壊れた中身を隠さない。
+    const size_t count = m_scene.GameObjectCount();
+    std::filesystem::last_write_time(diskPath, stamp + std::chrono::seconds{1}, error);
+    ASSERT_FALSE(error);
+    scene::GameObject* third = nullptr;
+    EXPECT_EQ(Lifecycle::Instantiate(m_scene, prefab, third), Status::INVALID_ARGUMENT);
+    EXPECT_EQ(third, nullptr);
+    EXPECT_EQ(m_scene.GameObjectCount(), count);
+
+    // 消えたファイルも、取り置きで生きているように見せない。
+    std::filesystem::remove(diskPath, error);
+    ASSERT_FALSE(error);
+    EXPECT_EQ(Lifecycle::Instantiate(m_scene, prefab, third), Status::NOT_FOUND);
+    EXPECT_EQ(m_scene.GameObjectCount(), count);
+}
+
 /// @brief Failed injected prefab append rolls back only new objects.
 TEST_F(ManagedObjectLifecycleKernelTest, FailedInjectedPrefabAppendRollsBackOnlyNewObjects)
 {

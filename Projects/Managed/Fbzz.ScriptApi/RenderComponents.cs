@@ -4,7 +4,10 @@
 /// @date    2026-10-06
 using System;
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Globalization;
+using System.Numerics;
+using System.Runtime.InteropServices;
 namespace Fbzz;
 
 /// @brief LineRenderer の点列と幅を解釈する空間。LOCAL は所有オブジェクトのローカル、WORLD はワールド空間。
@@ -160,6 +163,8 @@ public sealed class MeshTrail : RenderComponent
 }
 
 /// @brief MeshRenderer へ渡す 1 頂点。位置・法線・接線はメッシュローカル、色は線形 RGBA。
+/// @note 配列のバイト列をそのままエンジンへ渡すので、並びは C++ の renderer::Vertex と同じにする。
+[StructLayout(LayoutKind.Sequential)]
 public readonly struct MeshVertex
 {
     /// @brief 頂点を作る。
@@ -186,31 +191,27 @@ public readonly struct MeshVertex
     /// @brief 頂点の線形 RGBA。
     [ApiContract(Purity = ApiPurity.MANAGED, Read = "any", Units = "linear_rgba")]
     public Vector4 Color { get; }
-    internal bool IsFinite => Position.IsFinite && Normal.IsFinite && Tangent.IsFinite && float.IsFinite(UV.X) && float.IsFinite(UV.Y)
-        && float.IsFinite(Color.X) && float.IsFinite(Color.Y) && float.IsFinite(Color.Z) && float.IsFinite(Color.W);
-    internal void Encode(Span<float> target)
+    /// @brief 全ての成分が有限かを、まとめて調べる。
+    internal static bool AllFinite(ReadOnlySpan<MeshVertex> vertices)
     {
-        target[0] = Position.X; target[1] = Position.Y; target[2] = Position.Z;
-        target[3] = Normal.X; target[4] = Normal.Y; target[5] = Normal.Z;
-        target[6] = Tangent.X; target[7] = Tangent.Y; target[8] = Tangent.Z;
-        target[9] = UV.X; target[10] = UV.Y;
-        target[11] = Color.X; target[12] = Color.Y; target[13] = Color.Z; target[14] = Color.W;
+        ReadOnlySpan<float> values = MemoryMarshal.Cast<MeshVertex, float>(vertices);
+        ReadOnlySpan<Vector<float>> blocks = MemoryMarshal.Cast<float, Vector<float>>(values);
+        var largest = new Vector<float>(float.MaxValue);
+        foreach (Vector<float> block in blocks)
+        {
+            // 非数は、どの比較にも当てはまらない。
+            if (!Vector.LessThanOrEqualAll(Vector.Abs(block), largest)) return false;
+        }
+        foreach (float value in values[(blocks.Length * Vector<float>.Count)..])
+        {
+            if (!float.IsFinite(value)) return false;
+        }
+        return true;
     }
-    internal static MeshVertex Decode(NativeServiceResult packet, int offset) => new(
-        new(packet.Value(offset), packet.Value(offset + 1), packet.Value(offset + 2)),
-        new(packet.Value(offset + 3), packet.Value(offset + 4), packet.Value(offset + 5)),
-        new(packet.Value(offset + 6), packet.Value(offset + 7), packet.Value(offset + 8)),
-        new(packet.Value(offset + 9), packet.Value(offset + 10)),
-        new(packet.Value(offset + 11), packet.Value(offset + 12), packet.Value(offset + 13), packet.Value(offset + 14)));
 }
 /// @brief 静的モデル、プリミティブ、または手続き生成した三角形メッシュを描く MeshRenderer の型付き facade。
 public sealed class MeshRenderer : RenderComponent
 {
-    private const int VERTEX_FLOAT_COUNT = 15; // 位置・法線・接線・UV・色を順に格納する1頂点の要素数。
-    private const int VERTEX_PAGE_VERTEX_COUNT = 128; // 1回のネイティブ要求で転送する頂点数の上限。
-    internal const int VERTEX_PAGE_FLOAT_CAPACITY = VERTEX_PAGE_VERTEX_COUNT * VERTEX_FLOAT_COUNT; // 頂点追記の値パケット容量。
-    internal const uint VERTEX_PAGE_SELECTOR = (uint)MeshRendererSelector.APPEND_VERTEX_PAGE; // 頂点を未公開の候補へ追記する操作番号。
-
     internal MeshRenderer(GameObject owner, ulong token = 0) : base(owner, (uint)NativeComponentKind.MESH_RENDERER, token) { }
     /// @brief メッシュを描画するか。
     [ApiContract(RunModes = new[] { "Edit", "Play" }, Read = "query", Write = "live")]
@@ -246,148 +247,70 @@ public sealed class MeshRenderer : RenderComponent
     /// @param vertices 頂点列。ローカル座標。
     /// @param indices 三角形の頂点の添字。3 つで 1 枚。
     [ApiContract(RunModes = new[] { "Edit", "Play" }, Call = "live", Coordinate = "local", Failure = "invalid_vertex_index_or_transfer_throws_without_mesh_changes", Summary = "Atomically replaces a clockwise triangle mesh; transfer packet capacity does not limit total mesh size.")]
-    public void Apply(ReadOnlySpan<MeshVertex> vertices, ReadOnlySpan<uint> indices) => Transfer(vertices, indices, false);
-    /// @brief 添字を変えずに頂点だけを置き換える。
-    /// @param vertices 新しい頂点列。現在の頂点数と同数であること。
-    /// @throws ArgumentOutOfRangeException 非有限の成分を含む時。
-    /// @throws InvalidOperationException 頂点数が合わない、または転送が失敗した時。メッシュは変わらない。
-    [ApiContract(RunModes = new[] { "Edit", "Play" }, Call = "live", Coordinate = "local", Failure = "vertex_count_mismatch_or_invalid_transfer_throws_without_mesh_changes")]
-    public void UpdateVertices(ReadOnlySpan<MeshVertex> vertices) => Transfer(vertices, default, true);
-    void Transfer(ReadOnlySpan<MeshVertex> vertices, ReadOnlySpan<uint> indices, bool update)
+    public void Apply(ReadOnlySpan<MeshVertex> vertices, ReadOnlySpan<uint> indices)
     {
-        foreach (MeshVertex vertex in vertices)
-        {
-            if (!vertex.IsFinite) throw new ArgumentOutOfRangeException(nameof(vertices));
-        }
+        if (!MeshVertex.AllFinite(vertices)) throw new ArgumentOutOfRangeException(nameof(vertices));
         if (indices.Length % 3 != 0) throw new ArgumentException("Triangle indices must be triples.", nameof(indices));
         foreach (uint index in indices)
         {
             if (index >= vertices.Length) throw new ArgumentOutOfRangeException(nameof(indices));
         }
-        long counts = unchecked((long)((ulong)(uint)vertices.Length | ((ulong)(uint)indices.Length << 32)));
-        long token = Write(MeshRendererSelector.BEGIN_MESH_TRANSFER, counts, [update ? 1f : 0f]).Integer;
-        if (token <= 0) throw new InvalidOperationException("Invalid mesh reception.");
+        // 頂点数、添字数、頂点の並び、添字の並びを、1 回で渡す。
+        const int HEADER_BYTES = 8;
+        ReadOnlySpan<byte> vertexBytes = MemoryMarshal.AsBytes(vertices), indexBytes = MemoryMarshal.AsBytes(indices);
+        int size = checked(HEADER_BYTES + vertexBytes.Length + indexBytes.Length);
+        byte[] rented = ArrayPool<byte>.Shared.Rent(size);
         try
         {
-            AppendVertexPages(token, vertices);
-            AppendIndexPages(token, indices);
-            Write(MeshRendererSelector.COMMIT_MESH_TRANSFER, token);
-            token = 0;
+            Span<byte> packet = rented.AsSpan(0, size);
+            BinaryPrimitives.WriteInt32LittleEndian(packet, vertices.Length);
+            BinaryPrimitives.WriteInt32LittleEndian(packet[4..], indices.Length);
+            vertexBytes.CopyTo(packet[HEADER_BYTES..]);
+            indexBytes.CopyTo(packet[(HEADER_BYTES + vertexBytes.Length)..]);
+            WriteBytes(MeshRendererSelector.REPLACE_GEOMETRY, packet);
         }
         finally
         {
-            if (token != 0) AbortTransfer(token);
+            ArrayPool<byte>.Shared.Return(rented);
         }
     }
-    /// @brief 連続した頂点をまとめて渡す。受信側では全ページが揃ってから形状を更新する。
-    void AppendVertexPages(long token, ReadOnlySpan<MeshVertex> vertices)
+    /// @brief 添字を変えずに頂点だけを置き換える。
+    /// @param vertices 新しい頂点列。現在の頂点数と同数であること。
+    /// @throws ArgumentOutOfRangeException 非有限の成分を含む時。
+    /// @throws InvalidOperationException 頂点数が合わない、または転送が失敗した時。メッシュは変わらない。
+    [ApiContract(RunModes = new[] { "Edit", "Play" }, Call = "live", Coordinate = "local", Failure = "vertex_count_mismatch_or_invalid_transfer_throws_without_mesh_changes")]
+    public void UpdateVertices(ReadOnlySpan<MeshVertex> vertices)
     {
-        Span<float> packet = stackalloc float[VERTEX_PAGE_FLOAT_CAPACITY];
-        for (int offset = 0; offset < vertices.Length;)
-        {
-            int count = Math.Min(VERTEX_PAGE_VERTEX_COUNT, vertices.Length - offset);
-            for (int index = 0; index < count; index++)
-            {
-                vertices[offset + index].Encode(packet.Slice(index * VERTEX_FLOAT_COUNT, VERTEX_FLOAT_COUNT));
-            }
-            Write(MeshRendererSelector.APPEND_VERTEX_PAGE, token, packet[..(count * VERTEX_FLOAT_COUNT)], [Number(offset)]);
-            offset += count;
-        }
+        if (!MeshVertex.AllFinite(vertices)) throw new ArgumentOutOfRangeException(nameof(vertices));
+        // 空のメッシュには、送る頂点が無い。
+        if (vertices.IsEmpty && VertexCount == 0) return;
+        WriteBytes(MeshRendererSelector.UPDATE_VERTICES, MemoryMarshal.AsBytes(vertices));
     }
-    /// @brief 添字を、先頭に開始位置を置いた文字列のページにして渡す。
-    void AppendIndexPages(long token, ReadOnlySpan<uint> indices)
+    void WriteBytes(MeshRendererSelector selector, ReadOnlySpan<byte> input)
     {
-        string[] indexPacket = ArrayPool<string>.Shared.Rent(128);
-        try
-        {
-            for (int offset = 0; offset < indices.Length;)
-            {
-                int count = Math.Min(127, indices.Length - offset);
-                indexPacket[0] = Number(offset);
-                for (int index = 0; index < count; index++)
-                {
-                    indexPacket[index + 1] = indices[offset + index].ToString(CultureInfo.InvariantCulture);
-                }
-                Write(MeshRendererSelector.APPEND_INDEX_PAGE, token, text: indexPacket.AsSpan(0, count + 1));
-                offset += count;
-            }
-        }
-        finally
-        {
-            ArrayPool<string>.Shared.Return(indexPacket, clearArray: true);
-        }
+        ScriptExecutionScope scope = Scope();
+        ManagedServiceSelectors.Describe(selector, out uint service, out uint number, out _);
+        scope.Bridge.WriteServiceBytes(scope, GameObject.ObjectId, service, number, input);
     }
-    /// @brief 転送を中止する。中止の失敗は、元の例外を隠さないよう握りつぶす。
-    void AbortTransfer(long token)
+    /// @brief 今の頂点か添字を、並びのまま読み出す。
+    CollectionReadResult ReadAll<T>(MeshRendererSelector selector, int count, Span<T> output) where T : unmanaged
     {
-        try
-        {
-            Write(MeshRendererSelector.ABORT_MESH_TRANSFER, token);
-        }
-        catch (Exception)
-        {
-            // 元の失敗を優先する。受信側の未確定の候補は呼び出しの終了で破棄される。
-        }
+        if (output.Length < count) return new(count, 0);
+        ScriptExecutionScope scope = Scope();
+        ManagedServiceSelectors.Describe(selector, out uint service, out uint number, out _);
+        scope.Bridge.ReadServiceBytes(scope, GameObject.ObjectId, service, number, MemoryMarshal.AsBytes(output[..count]));
+        return new(count, count);
     }
     /// @brief 現在のメッシュの頂点を読み出す。
     /// @param output 書き込み先。VertexCount 以上の長さが必要。
     /// @return 容量不足なら必要数と書き込み数 0 を返し、output は変わらない。
     [ApiContract(RunModes = new[] { "Edit", "Play" }, Call = "query", Coordinate = "local", Failure = "insufficient_capacity_returns_required_written_zero; failure_preserves_output")]
-    public CollectionReadResult GetVertices(Span<MeshVertex> output)
-    {
-        int count = VertexCount;
-        if (output.Length < count) return new(count, 0);
-        MeshVertex[] staged = ArrayPool<MeshVertex>.Shared.Rent(count);
-        try
-        {
-            for (int offset = 0; offset < count;)
-            {
-                NativeServiceResult packet = Read(MeshRendererSelector.GET_VERTEX_PAGE, offset, [Number(count)]);
-                if (packet.ValueCount == 0 || packet.ValueCount % VERTEX_FLOAT_COUNT != 0 || packet.ValueCount / VERTEX_FLOAT_COUNT > count - offset)
-                {
-                    throw new InvalidOperationException("Invalid vertex page.");
-                }
-                for (int index = 0; index < packet.ValueCount; index += VERTEX_FLOAT_COUNT)
-                {
-                    staged[offset++] = MeshVertex.Decode(packet, index);
-                }
-            }
-            staged.AsSpan(0, count).CopyTo(output);
-            return new(count, count);
-        }
-        finally
-        {
-            ArrayPool<MeshVertex>.Shared.Return(staged);
-        }
-    }
+    public CollectionReadResult GetVertices(Span<MeshVertex> output) => ReadAll(MeshRendererSelector.GET_VERTICES, VertexCount, output);
     /// @brief 現在のメッシュの添字を読み出す。
     /// @param output 書き込み先。IndexCount 以上の長さが必要。
     /// @return 容量不足なら必要数と書き込み数 0 を返し、output は変わらない。
     [ApiContract(RunModes = new[] { "Edit", "Play" }, Call = "query", Failure = "insufficient_capacity_returns_required_written_zero; failure_preserves_output")]
-    public CollectionReadResult GetIndices(Span<uint> output)
-    {
-        int count = IndexCount;
-        if (output.Length < count) return new(count, 0);
-        uint[] staged = ArrayPool<uint>.Shared.Rent(count);
-        try
-        {
-            for (int offset = 0; offset < count;)
-            {
-                NativeServiceResult packet = Read(MeshRendererSelector.GET_INDEX_PAGE, offset, [Number(count)]);
-                if (packet.Text.Length == 0 || packet.Text.Length > count - offset) throw new InvalidOperationException("Invalid index page.");
-                foreach (string text in packet.Text)
-                {
-                    staged[offset++] = uint.Parse(text, NumberStyles.None, CultureInfo.InvariantCulture);
-                }
-            }
-            staged.AsSpan(0, count).CopyTo(output);
-            return new(count, count);
-        }
-        finally
-        {
-            ArrayPool<uint>.Shared.Return(staged);
-        }
-    }
+    public CollectionReadResult GetIndices(Span<uint> output) => ReadAll(MeshRendererSelector.GET_INDICES, IndexCount, output);
 }
 /// @brief スキニングされたモデルを描く SkinnedMeshRenderer の型付き facade。
 public sealed class SkinnedMeshRenderer : RenderComponent

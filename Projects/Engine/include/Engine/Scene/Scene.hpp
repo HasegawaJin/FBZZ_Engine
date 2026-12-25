@@ -217,7 +217,15 @@ public:
 
     /// @brief id が現在も生存している個体を指すか。世代の一致と個体の存在で判定する。
     /// @param[in] id 確認する EntityID。
-    FBZZ_ENGINE_API bool IsValid(EntityID id) const;
+    /// @note C# の呼び出しや親子の走査が 1 フレームに何万回も通るため、ヘッダーで定義する。
+    bool IsValid(EntityID id) const
+    {
+        if (!id.IsValid() || id.index >= m_nextIndex) {
+            return false;
+        }
+        // 破棄後の空きスロットにも世代があるため、個体の存在も確認する。
+        return m_generations[id.index] == id.generation && m_entityToGameObject[id.index] != nullptr;
+    }
 
     /// @brief 予約済みの破棄を進め、時間が来た個体を破棄する。
     /// @param[in] dt 経過時間 [s]。
@@ -298,7 +306,7 @@ public:
 
     /// @brief id に対応する GameObject を返す。
     /// @return 無ければ nullptr。
-    FBZZ_ENGINE_API GameObject* GetGameObject(EntityID id) const;
+    GameObject* GetGameObject(EntityID id) const { return IsValid(id) ? m_entityToGameObject[id.index] : nullptr; }
     /// @brief 個体 ID 列を Scene の並び順に整える。
     /// @param[in,out] entities 並べ替える ID 列。
     /// @note GameObjects と同じ相対順に並べ、重複は保持する。失効 ID は末尾へ index・generation 順に置く。
@@ -352,6 +360,7 @@ private:
         float delay; ///< 破棄までの残り時間 [s]。
     };
     std::vector<DestroyEntry> m_destroyQueue; ///< 指定時間が経過した個体を後で破棄する。待機中に添字が再利用されても世代付き ID で区別する。
+    bool m_managedRemovalRequested = false; ///< C# から内蔵コンポーネントの削除を求められた個体があるか。無い間は Cleanup が全個体を調べずに済む。
 
     std::unique_ptr<SceneRenderState> m_renderState; ///< 描画側へ渡す実行時状態の所有元。生成から破棄まで null にならず、移動でも実体は交換しない。
 
@@ -428,6 +437,7 @@ private:
 
     template<typename... Ts> friend class SceneView;
     friend class GameObject;
+    friend class managed_detail::ManagedObjectControls;
 };
 
 /// @note Transform は ComponentArray に入らず GameObject から取得する。

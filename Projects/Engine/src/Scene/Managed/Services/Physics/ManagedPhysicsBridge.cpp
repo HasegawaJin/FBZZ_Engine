@@ -18,6 +18,8 @@
 #include <cmath>
 #include <charconv>
 #include <cstring>
+#include <functional>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -295,34 +297,45 @@ ManagedBridgeStatus ReadBodyValue(ManagedBridgeReply& reply, ManagedPhysicsBodyV
 
 using ColliderOwners = std::unordered_map<const physics::Collider*, GameObject*>;
 
-/// @note 入力の照会や所有者の返却に先立ち、借用アドレスを現在所有している形状と照合する。
+/// @brief entity が今も source を有効な形状として持っていれば、その個体を返す。持っていなければ nullptr。
+/// @param[in] entity 確かめる個体。すでに失効した ID でもよい。
+/// @param[in] source 照合する形状のアドレス。参照先は読まない。
 template<typename T>
-GameObject* FindColliderOwner(Scene& scene, const physics::Collider* source)
+GameObject* OwnerHoldingCollider(Scene& scene, EntityID entity, const physics::Collider* source)
+{
+    const T* component = scene.GetComponent<T>(entity);
+    if (!component || !component->enabled || component->collider.get() != source) {
+        return nullptr;
+    }
+    GameObject* object = scene.GetGameObject(entity);
+    return object && object->activeInHierarchy() ? object : nullptr;
+}
+/// @note 入力の照会や所有者の返却に先立ち、借用アドレスを現在所有している形状と照合する。
+/// @param[out] hint 見つけた所有者の手がかり。見つからなければ変えない。
+template<typename T>
+GameObject* FindColliderOwner(Scene& scene, const physics::Collider* source, ColliderOwnerHint& hint)
 {
     for (EntityID id : scene.GetEntities<T>()) {
-        const T* component = scene.GetComponent<T>(id);
-        if (!component || !component->enabled || component->collider.get() != source) {
-            continue;
-        }
-        GameObject* object = scene.GetGameObject(id);
-        if (object && object->activeInHierarchy()) {
-            return object;
+        if (GameObject* owner = OwnerHoldingCollider<T>(scene, id, source)) {
+            hint = {source, id, &OwnerHoldingCollider<T>};
+            return owner;
         }
     }
     return nullptr;
 }
 /// @note 先に見つかった形状の種類を採用する。検索の順序は型の並びのとおり。
 template<typename... T>
-GameObject* FindFirstColliderOwner(Scene& scene, const physics::Collider* source)
+GameObject* FindFirstColliderOwner(Scene& scene, const physics::Collider* source, ColliderOwnerHint& hint)
 {
     GameObject* owner = nullptr;
-    ((owner = FindColliderOwner<T>(scene, source)) || ...);
+    ((owner = FindColliderOwner<T>(scene, source, hint)) || ...);
     return owner;
 }
-GameObject* FindQueryColliderOwner(Scene& scene, const physics::Collider* source)
+/// @param[out] hint 見つけた所有者の手がかり。見つからなければ変えない。
+GameObject* FindQueryColliderOwner(Scene& scene, const physics::Collider* source, ColliderOwnerHint& hint)
 {
     return FindFirstColliderOwner<AabbColliderComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent,
-        CylinderColliderComponent, MeshColliderComponent, ConvexHullColliderComponent, TerrainColliderComponent>(scene, source);
+        CylinderColliderComponent, MeshColliderComponent, ConvexHullColliderComponent, TerrainColliderComponent>(scene, source, hint);
 }
 template<typename T>
 void CollectColliderOwners(Scene& scene, ColliderOwners& owners)
@@ -1232,45 +1245,74 @@ const char* QueryMarkerName(const QuerySpec& spec)
     return spec.sphere ? "ManagedPhysicsBridge::Query.SphereCast" : "ManagedPhysicsBridge::Query.Raycast";
 }
 /// @brief Collider から所有するオブジェクトを引く。World の非所有ポインターは、現 Scene の所有 pointer と一致するまで参照先を読まない。
+/// @note 車輪のレイは候補が数個だけの照会を 1 フレームに数百回行う。全件の表が要るまでは、メモリーを確保せずに答える。
 class QueryOwnerResolver {
 public:
     /// @param[in] scene 照会の対象のシーン。
+    /// @param[in,out] hints 前の照会が残した手がかり。見つけた所有者で上書きする。
     /// @param[in] complete 全件を最初に収集するなら true。そうでなければ少数だけ直接探す。
-    QueryOwnerResolver(Scene& scene, bool complete) : m_scene(scene), m_complete(complete)
+    QueryOwnerResolver(Scene& scene, ColliderOwnerHints& hints, bool complete) : m_scene(scene), m_hints(hints)
     {
-        if (m_complete) {
-            CollectQueryColliderOwners(m_scene, m_owners);
+        if (complete) {
+            CollectQueryColliderOwners(m_scene, m_allOwners.emplace());
         }
     }
     /// @brief Collider の所有者を返す。見つからなければ nullptr。
     GameObject* Resolve(const physics::Collider* source)
     {
-        const profiler::ProfileScope ownerResolveScope(profiler::ProfilerMarker{"ManagedPhysicsBridge::Query.OwnerResolve", "PhysicsQuery"});
         if (!source) {
             return nullptr;
         }
-        if (const auto found = m_owners.find(source); found != m_owners.end()) {
-            return found->second;
+        if (m_allOwners) {
+            return FindInAllOwners(source);
         }
-        if (!m_complete && ++m_directOwners >= DIRECT_OWNER_LIMIT) {
-            CollectQueryColliderOwners(m_scene, m_owners);
-            m_complete = true;
+
+        // 前の照会で見つけた個体が、今もその形状を持っているなら答えは決まる。形状を所有するコンポーネントは 1 つしかない。
+        ColliderOwnerHint& hint = m_hints[std::hash<const physics::Collider*>{}(source) % m_hints.size()];
+        if (hint.source == source) {
+            if (GameObject* owner = hint.verify(m_scene, hint.entity, source)) {
+                return owner;
+            }
         }
-        if (m_complete) {
-            const auto found = m_owners.find(source);
-            return found == m_owners.end() ? nullptr : found->second;
+
+        // この照会ですでに探した形状は、所有者がいなかった場合も探し直さない。
+        for (size_t index = 0; index < m_searchedCount; ++index) {
+            if (m_searched[index].source == source) {
+                return m_searched[index].owner;
+            }
         }
-        GameObject* owner = FindQueryColliderOwner(m_scene, source);
-        m_owners.emplace(source, owner);
+
+        // 計測するのは探しに行くときだけ。手がかりで済む照会は、確認そのものより計測の方が重い。
+        const profiler::ProfileScope ownerResolveScope(profiler::ProfilerMarker{"ManagedPhysicsBridge::Query.OwnerResolve", "PhysicsQuery"});
+        // 直接探す数が増えすぎる照会は、全件の表を作った方が速い。
+        if (m_searchedCount == m_searched.size()) {
+            CollectQueryColliderOwners(m_scene, m_allOwners.emplace());
+            return FindInAllOwners(source);
+        }
+        GameObject* owner = FindQueryColliderOwner(m_scene, source, hint);
+        m_searched[m_searchedCount++] = {source, owner};
         return owner;
     }
 
 private:
-    static constexpr size_t DIRECT_OWNER_LIMIT = 8; ///< 直接探す所有者の数がこれに達したら全件を収集する。
-    Scene& m_scene;                                 ///< 照会の対象のシーン。
-    ColliderOwners m_owners;                        ///< Collider から所有者への表。
-    bool m_complete;                                ///< 全件を収集済みか。
-    size_t m_directOwners = 0;                      ///< 直接探した所有者の数。
+    /// @brief 直接探した形状と、その答え。
+    struct SearchedOwner {
+        const physics::Collider* source; ///< 探した形状のアドレス。
+        GameObject* owner;               ///< 見つけた所有者。いなければ nullptr。
+    };
+
+    GameObject* FindInAllOwners(const physics::Collider* source) const
+    {
+        const auto found = m_allOwners->find(source);
+        return found == m_allOwners->end() ? nullptr : found->second;
+    }
+
+    static constexpr size_t DIRECT_SEARCH_LIMIT = 7;            ///< 直接探す形状の数の上限。これを超えたら全件を収集する。
+    Scene& m_scene;                                             ///< 照会の対象のシーン。
+    ColliderOwnerHints& m_hints;                                ///< 照会をまたいで残る手がかり。
+    std::array<SearchedOwner, DIRECT_SEARCH_LIMIT> m_searched{}; ///< この照会で直接探した形状。
+    size_t m_searchedCount = 0;                                 ///< m_searched の使用数。
+    std::optional<ColliderOwners> m_allOwners;                  ///< Collider から所有者への全件の表。要るときだけ作る。
 };
 /// @brief レイヤーマスク・トリガーの扱い・除外対象を満たす Collider かを返す。
 bool PassesQueryFilter(QueryOwnerResolver& resolver, const QuerySpec& spec, const GameObject* ignored, const physics::ColliderInstance& instance)
@@ -1355,21 +1397,21 @@ ManagedBridgeStatus ManagedPhysicsBridge::Query(Scene& scene, const physics::Wor
     // 所有者の結果は、この読み取り専用照会の間だけ有効。削除、Play/Stop、シーンの置換を越えて生ポインターを保持しない。
     // マーカー名とカテゴリは基準計測に揃える。有効な照会スコープ数は実際の呼び出し回数を示す。
     const profiler::ProfileScope queryScope(profiler::ProfilerMarker{QueryMarkerName(spec), "PhysicsQuery"});
-    QueryOwnerResolver resolver(scene, spec.all || spec.overlap);
+    QueryOwnerResolver resolver(scene, m_ownerHints, spec.all || spec.overlap);
     const auto filter = [&](const physics::ColliderInstance& instance) { return PassesQueryFilter(resolver, spec, ignored, instance); };
-    std::vector<ManagedPhysicsHit> result;
     ManagedBridgeStatus status = ManagedBridgeStatus::OK;
     if (spec.overlap) {
-        RunOverlapQuery(world, request, spec, resolver, filter, result);
+        RunOverlapQuery(world, request, spec, resolver, filter, m_queryHits);
     } else if (spec.all) {
-        status = RunRaycastAllQuery(world, request, spec, resolver, filter, result);
+        status = RunRaycastAllQuery(world, request, spec, resolver, filter, m_queryHits);
     } else {
-        status = RunSingleCastQuery(world, request, spec, resolver, filter, result);
+        status = RunSingleCastQuery(world, request, spec, resolver, filter, m_queryHits);
     }
-    if (status != ManagedBridgeStatus::OK) {
-        return status;
+    if (status == ManagedBridgeStatus::OK) {
+        hits.swap(m_queryHits);
     }
-    hits.swap(result);
-    return ManagedBridgeStatus::OK;
+    // 途中までの結果も、呼び出し側から受け取った古い結果も残さない。次の照会は空から始まる。
+    m_queryHits.clear();
+    return status;
 }
 }

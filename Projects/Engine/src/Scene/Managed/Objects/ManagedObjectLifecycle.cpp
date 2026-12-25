@@ -258,9 +258,11 @@ ManagedBridgeStatus InspectPrefab(Scene& scene, const std::string& reference, si
 {
     FBZZ_PROFILE_SCOPE("Prefab::Inspect");
     const std::string path = ResolvePrefabAssetPath(reference);
-    if (const auto* prepared = prefab_detail::FindWarmPrefab(scene.GetResourceManager(), path)) {
-        return InspectObjects(scene, *prepared, entityCount);
+    if (const auto* document = prefab_detail::FindPrefabDocument(path)) {
+        return InspectObjects(scene, *document, entityCount);
     }
+
+    // 文書を借りられなかった。ファイルが無いのか、中身が壊れているのかを分けて返す。
     std::string text;
     if (path.empty() || !util::file_io::ReadText(path, text)) {
         return ManagedBridgeStatus::NOT_FOUND;

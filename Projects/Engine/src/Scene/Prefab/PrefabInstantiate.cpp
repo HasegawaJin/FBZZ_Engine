@@ -29,6 +29,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <memory>
+#include <span>
 #include <sstream>
 #include <system_error>
 #include <unordered_map>
@@ -101,42 +102,30 @@ bool ReadToml(const std::string& path, toml::table& outTable)
 /// @note 展開は «読む → TOML 解析 → 木を複製する» の順で、同じファイルなら結果が変わらないため
 /// @note 取り置く。更新時刻を見るのは保存し直したら次の生成から反映させるためで、読み直すより
 /// @note 時刻の問い合わせの方が桁で安い。
-const toml::table* CachedPrefabDoc(const std::string& diskPath, uint64_t* revision = nullptr,
-    uint64_t prepareOwner = 0, uint64_t requiredOwner = 0)
+const toml::table* CachedPrefabDoc(const std::string& diskPath, uint64_t* revision = nullptr)
 {
     struct Entry {
         toml::table                    doc;
         std::filesystem::file_time_type stamp{};
         uint64_t revision = 0;
-        uint64_t warmOwner = 0; ///< この文書を起動時に準備した描画環境。0 は通常の読み込み。
     };
     static std::unordered_map<std::string, Entry> cache;
     static uint64_t nextRevision = 0;
 
     const auto found = cache.find(diskPath);
-    if (requiredOwner && (found == cache.end() || found->second.warmOwner != requiredOwner)) {
-        return nullptr;
-    }
     std::error_code error;
     const std::filesystem::file_time_type stamp =
         std::filesystem::last_write_time(std::filesystem::path(diskPath), error);
 
     // 実体の削除・読込失敗を古い取り置きで隠さず、差し替えを拒否する。
     if (!error && found != cache.end() && found->second.stamp == stamp) {
-        if (prepareOwner) {
-            found->second.warmOwner = prepareOwner;
-        }
         if (revision) {
             *revision = found->second.revision;
         }
         return &found->second.doc;
     }
 
-    if (requiredOwner) {
-        return nullptr;
-    }
     Entry entry;
-    entry.warmOwner = prepareOwner;
     if (!ReadToml(diskPath, entry.doc)) {
         return nullptr;
     }
@@ -152,15 +141,15 @@ const toml::table* CachedPrefabDoc(const std::string& diskPath, uint64_t* revisi
 
 } // namespace
 
-const toml::table* prefab_detail::FindWarmPrefab(const renderer::ResourceManager* resources, const std::string& diskPath)
+const toml::table* prefab_detail::FindPrefabDocument(const std::string& diskPath)
 {
-    return resources ? CachedPrefabDoc(diskPath, nullptr, 0, resources->GetInstanceId()) : nullptr;
+    return CachedPrefabDoc(diskPath);
 }
 
 void prefab_detail::WarmPrefabResources(renderer::ResourceManager& resources, const std::string& reference)
 {
     const auto diskPath = asset::AssetManager::ResolveAssetPath(reference);
-    const auto* document = CachedPrefabDoc(diskPath, nullptr, resources.GetInstanceId());
+    const auto* document = CachedPrefabDoc(diskPath);
     const auto* objects = document ? (*document)["gameobjects"].as_array() : nullptr;
     if (!objects) {
         FBZZ_LOG_WARN("Could not prepare prefab %s", reference.c_str());
@@ -879,19 +868,56 @@ bool AppendInstanceHierarchy(PrefabInstantiation& st, const std::string& text)
     return false;
 }
 
+/// @brief この生成で作った GameObject を、instanceId から引く索引。
+/// @note Scene::FindByGuid は全オブジェクトを先頭から比べる。数千個の場面で、作った個数だけ繰り返すと数 ms かかり、走行中の生成で画面が止まる。
+class CreatedObjects {
+public:
+    /// @param[in] scene 生成先のシーン。
+    /// @param[in] roots この生成で作ったルート。子孫まで索引に入れる。
+    CreatedObjects(Scene& scene, std::span<const EntityID> roots) : m_scene(scene)
+    {
+        std::vector<GameObject*> pending;
+        for (const EntityID root : roots) {
+            pending.push_back(scene.GetGameObject(root));
+        }
+        while (!pending.empty()) {
+            GameObject* object = pending.back();
+            pending.pop_back();
+            if (!object) {
+                continue;
+            }
+            m_objects.emplace(object->instanceId, object);
+            for (int child = 0; child < object->GetChildCount(); ++child) {
+                pending.push_back(object->GetChild(child));
+            }
+        }
+    }
+
+    /// @brief instanceId の GameObject を返す。この生成で作った物でなければ、シーン全体から探す。
+    [[nodiscard]] GameObject* Find(const std::string& guid) const
+    {
+        const auto it = m_objects.find(guid);
+        return it != m_objects.end() ? it->second : m_scene.FindByGuid(guid);
+    }
+
+private:
+    Scene& m_scene; ///< 生成先のシーン。
+    std::unordered_map<std::string, GameObject*> m_objects; ///< この生成で作った GameObject。
+};
+
 /// @brief SkinnedMeshRenderer の共有スケルトンを、本 Scene の識別子で解決し直す。
 /// @note 一時 Scene に存在しない共有スケルトンは、本 Scene の GUID か名前から引く。
-void ResolveSkinnedMeshReferences(Scene& scene, const toml::table& objectTable, const toml::table& skinTable)
+void ResolveSkinnedMeshReferences(Scene& scene, const CreatedObjects& created, const toml::table& objectTable, const toml::table& skinTable)
 {
     const std::string ownerGuid = objectTable["instanceId"].value_or(std::string{});
-    auto* owner = scene.FindByGuid(ownerGuid);
+    auto* owner = created.Find(ownerGuid);
     auto* skin = owner ? owner->GetComponent<SkinnedMeshRenderer>() : nullptr;
     if (!skin) {
         return;
     }
     const std::string rootGuid = skinTable["skeletonRootGuid"].value_or(std::string{});
     const std::string rootName = skinTable["skeletonRootName"].value_or(std::string{});
-    auto* skeletonRoot = rootGuid.empty() ? nullptr : scene.FindByGuid(rootGuid);
+    auto* skeletonRoot = rootGuid.empty() ? nullptr : created.Find(rootGuid);
     if (!skeletonRoot && !rootName.empty()) {
         skeletonRoot = scene.Find(rootName);
     }
@@ -901,12 +927,12 @@ void ResolveSkinnedMeshReferences(Scene& scene, const toml::table& objectTable, 
 }
 
 /// @brief ボーンのスキンメッシュの持ち主を、GUID か名前から探して結び付ける。
-void ResolveBoneOwnerReference(Scene& scene, const toml::table& objectTable, const toml::table& boneTable)
+void ResolveBoneOwnerReference(Scene& scene, const CreatedObjects& created, const toml::table& objectTable, const toml::table& boneTable)
 {
     // ボーンのオブジェクトを、GUID か名前から探す。
     const std::string boneGuid = objectTable["instanceId"].value_or(std::string{});
     const std::string boneName = objectTable["name"].value_or(std::string{});
-    GameObject* boneObject = !boneGuid.empty() ? scene.FindByGuid(boneGuid) : nullptr;
+    GameObject* boneObject = !boneGuid.empty() ? created.Find(boneGuid) : nullptr;
     if (!boneObject && !boneName.empty()) {
         boneObject = scene.Find(boneName);
     }
@@ -921,7 +947,7 @@ void ResolveBoneOwnerReference(Scene& scene, const toml::table& objectTable, con
     // スキンメッシュの持ち主を、GUID か名前から探して、ボーンへ結び付ける。
     const std::string ownerGuid = boneTable["skinnedMeshOwnerGuid"].value_or(std::string{});
     const std::string ownerName = boneTable["skinnedMeshOwner"].value_or(std::string{});
-    GameObject* owner = !ownerGuid.empty() ? scene.FindByGuid(ownerGuid) : nullptr;
+    GameObject* owner = !ownerGuid.empty() ? created.Find(ownerGuid) : nullptr;
     if (!owner && !ownerName.empty()) {
         owner = scene.Find(ownerName);
     }
@@ -931,7 +957,7 @@ void ResolveBoneOwnerReference(Scene& scene, const toml::table& objectTable, con
 }
 
 /// @brief 生成した文書のスキンメッシュとボーンの参照を、本 Scene のエンティティへ張り直す。
-void ResolveSkinAndBoneReferences(Scene& scene, const toml::table& doc)
+void ResolveSkinAndBoneReferences(Scene& scene, const CreatedObjects& created, const toml::table& doc)
 {
     const auto* objects = doc["gameobjects"].as_array();
     if (!objects) {
@@ -943,22 +969,22 @@ void ResolveSkinAndBoneReferences(Scene& scene, const toml::table& doc)
             continue;
         }
         if (const auto* skinTable = (*objectTable)["SkinnedMeshRenderer"].as_table()) {
-            ResolveSkinnedMeshReferences(scene, *objectTable, *skinTable);
+            ResolveSkinnedMeshReferences(scene, created, *objectTable, *skinTable);
         }
         if (const auto* boneTable = (*objectTable)["BoneComponent"].as_table()) {
-            ResolveBoneOwnerReference(scene, *objectTable, *boneTable);
+            ResolveBoneOwnerReference(scene, created, *objectTable, *boneTable);
         }
     }
 }
 
 /// @brief 補完コピーしたコンポーネント内の EntityID 参照を、現在の Scene の EntityID へ張り直す。
 /// @note 一時 Scene からコピーした EntityID は一時 Scene の値を指すため、GUID / 名前を正として再解決する。
-void ResolveInstanceReferences(PrefabInstantiation& st, Scene& prefabScene, const toml::table& doc)
+void ResolveInstanceReferences(PrefabInstantiation& st, const CreatedObjects& created, Scene& prefabScene, const toml::table& doc)
 {
     Scene& scene = st.scene;
     std::vector<std::pair<EntityID, EntityID>> preparedEntities;
     for (auto& sourceObject : prefabScene.GameObjects()) {
-        if (auto* target = scene.FindByGuid(sourceObject.instanceId)) {
+        if (auto* target = created.Find(sourceObject.instanceId)) {
             preparedEntities.emplace_back(sourceObject.GetID(), target->GetID());
         }
     }
@@ -985,11 +1011,11 @@ void ResolveInstanceReferences(PrefabInstantiation& st, Scene& prefabScene, cons
         }
         ResolveIKTargetReferences(scene, *ik);
     }
-    ResolveSkinAndBoneReferences(scene, doc);
+    ResolveSkinAndBoneReferences(scene, created, doc);
 }
 
 /// @brief 生成したルートへ元のプレハブの出どころを記録し、置き換えでは旧エンティティへの参照を付け替える。
-void FinishInstantiation(PrefabInstantiation& st)
+void FinishInstantiation(PrefabInstantiation& st, const CreatedObjects& created)
 {
     Scene& scene = st.scene;
     const auto& outRoots = st.request.outRootEntities;
@@ -1006,7 +1032,7 @@ void FinishInstantiation(PrefabInstantiation& st)
     // 「プレファブ側のどのオブジェクト由来か」を刻む。instanceId は毎回振り直されるため、
     // これが無いとインスタンスとアセットを対応付ける手段が無い。
     for (const auto& [sourceGuid, newGuid] : st.remap.guidMap) {
-        if (auto* gameObject = scene.FindByGuid(newGuid)) {
+        if (auto* gameObject = created.Find(newGuid)) {
             gameObject->prefabSourceId = sourceGuid;
         }
     }
@@ -1064,8 +1090,9 @@ bool InstantiatePrefabAssetImpl(const PrefabInstantiateRequest& request)
     if (!AppendInstanceHierarchy(st, text)) {
         return false;
     }
-    ResolveInstanceReferences(st, *prefabScene, doc);
-    FinishInstantiation(st);
+    const CreatedObjects created(st.scene, request.outRootEntities);
+    ResolveInstanceReferences(st, created, *prefabScene, doc);
+    FinishInstantiation(st, created);
     FBZZ_LOG_INFO("Instantiated prefab: %s", st.diskPath.c_str());
     return !request.outRootEntities.empty();
 }

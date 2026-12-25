@@ -6,6 +6,7 @@
 #include "../ManagedServiceCall.hpp"
 #include "../ManagedServicesBridge.hpp"
 #include "../ManagedServiceSelectors.hpp"
+#include "../../Interop/ManagedPacketRead.hpp"
 #include "../../Objects/ManagedObjectControls.hpp"
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Rendering/Extraction/ViewRenderInputs.hpp>
@@ -31,13 +32,18 @@
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Engine/Asset/Model/ModelAsset.hpp>
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <initializer_list>
 #include <iterator>
 #include <limits>
 #include <optional>
+#include <type_traits>
+#include <utility>
 namespace fbzz::scene::managed_detail {
 namespace {
 using Status = ManagedBridgeStatus;
@@ -868,53 +874,143 @@ Status RunSkinnedMeshRenderer(const RenderCall& call)
     }
 }
 
-/// @brief MeshRenderer の頂点・添字の件数と、ページ単位の読み出しを処理する。
-/// @param[in] call 呼び出しの入力。selector は GET_VERTEX_COUNT / GET_INDEX_COUNT / GET_VERTEX_PAGE / GET_INDEX_PAGE のどれか。
+/// @note C# の MeshVertex (float 15 個) を写すだけで受け渡すので、大きさと並びをここで固定する。
+static_assert(std::is_trivially_copyable_v<MeshVertex> && sizeof(MeshVertex) == 15 * sizeof(float));
+static_assert(offsetof(MeshVertex, normal) == 12 && offsetof(MeshVertex, tangent) == 24 && offsetof(MeshVertex, uv) == 36 && offsetof(MeshVertex, color) == 44);
+
+/// @brief 値の並びを、応答へ写し終えるまで借りるバイト列として返す。
+template<class T> std::string_view BytesOf(std::span<const T> values)
+{
+    return {static_cast<const char*>(static_cast<const void*>(values.data())), values.size_bytes()};
+}
+
+/// @brief 届いたバイト列を、値の並びへ写す。
+/// @pre bytes の長さは T の大きさの整数倍。
+template<class T> std::vector<T> CopyAs(std::string_view bytes)
+{
+    std::vector<T> values(bytes.size() / sizeof(T));
+    if (!values.empty()) {
+        std::memcpy(values.data(), bytes.data(), bytes.size());
+    }
+    return values;
+}
+
+/// @brief バイト列に並ぶ float が、全て有限かを返す。
+/// @note 無限大と非数は指数部が全て 1 なので、指数部に 1 を足した桁上がりが最上位ビットに出る。途中で抜けずに集めると、4 個ずつまとめて計算される。
+bool AllFinite(std::string_view bytes)
+{
+    constexpr uint32_t EXPONENT_MASK = 0x7F800000U;
+    constexpr uint32_t EXPONENT_ONE = 0x00800000U;
+    std::array<uint32_t, 256> block{};
+    uint32_t carried = 0;
+    for (size_t offset = 0; offset < bytes.size(); offset += sizeof(block)) {
+        const size_t size = (std::min)(sizeof(block), bytes.size() - offset);
+        std::memcpy(block.data(), bytes.data() + offset, size);
+        for (size_t index = 0; index < size / sizeof(uint32_t); ++index) {
+            carried |= (block[index] & EXPONENT_MASK) + EXPONENT_ONE;
+        }
+    }
+    return (carried >> 31) == 0;
+}
+
+/// @brief 添字が 3 つずつの組で、全て頂点の範囲に入っているかを返す。
+bool IsTriangleList(std::span<const uint32_t> indices, size_t vertexCount)
+{
+    return indices.size() % 3 == 0
+        && std::none_of(indices.begin(), indices.end(), [vertexCount](uint32_t index) { return index >= vertexCount; });
+}
+
+/// @brief MeshRenderer の頂点・添字の件数と中身を読み出す。
+/// @param[in] call 呼び出しの入力。selector は GET_VERTEX_COUNT / GET_INDEX_COUNT / GET_VERTICES / GET_INDICES のどれか。
 /// @param[in] mesh 対象の MeshRenderer。
 /// @return 引数が不正なら INVALID_ARGUMENT、成功なら OK。
-Status ReadMeshGeometry(const RenderCall& call, MeshRenderer& mesh)
+Status ReadMeshGeometry(const RenderCall& call, const MeshRenderer& mesh)
 {
-    const auto selector = static_cast<MeshRendererSelector>(call.request.index);
-    const auto* procedural = call.target.GetComponent<ProceduralMeshComponent>();
-    const std::vector<MeshVertex>* vertices = nullptr;
-    const std::vector<uint32_t>* indices = nullptr;
-    if (procedural) {
-        vertices = &procedural->builder.Vertices();
-        indices = &procedural->builder.Indices();
-    } else if (mesh.mesh) {
-        vertices = &mesh.mesh->cpuVertices;
-        indices = &mesh.mesh->cpuIndices;
-    }
-    const bool vertexSelector = selector == MeshRendererSelector::GET_VERTEX_COUNT || selector == MeshRendererSelector::GET_VERTEX_PAGE;
-    size_t count = 0;
-    if (vertexSelector && vertices) {
-        count = vertices->size();
-    } else if (!vertexSelector && indices) {
-        count = indices->size();
-    }
-    if (selector == MeshRendererSelector::GET_VERTEX_COUNT || selector == MeshRendererSelector::GET_INDEX_COUNT) {
-        if (!HasPacket(call, 0, 0)) {
-            return Status::INVALID_ARGUMENT;
-        }
-        call.out.integer = static_cast<int64_t>(count);
-        return Status::OK;
-    }
-    if (!HasPacket(call, 0, 1, true) || !MatchesCountText(call, count)) {
+    if (!HasPacket(call, 0, 0)) {
         return Status::INVALID_ARGUMENT;
     }
-    constexpr size_t VERTICES_PER_PAGE = 8;
-    constexpr size_t INDICES_PER_PAGE = 128;
-    const size_t pageSize = vertexSelector ? VERTICES_PER_PAGE : INDICES_PER_PAGE;
-    const size_t end = (std::min)(count, static_cast<size_t>(call.integer) + pageSize);
-    for (size_t index = static_cast<size_t>(call.integer); index < end; ++index) {
-        if (!vertexSelector) {
-            call.out.text.push_back(std::to_string((*indices)[index]));
-            continue;
-        }
-        const auto& vertex = (*vertices)[index];
-        call.out.values.insert(call.out.values.end(), {vertex.position.x, vertex.position.y, vertex.position.z,
-            vertex.normal.x, vertex.normal.y, vertex.normal.z, vertex.tangent.x, vertex.tangent.y, vertex.tangent.z,
-            vertex.uv.x, vertex.uv.y, vertex.color.x, vertex.color.y, vertex.color.z, vertex.color.w});
+    std::span<const MeshVertex> vertices;
+    std::span<const uint32_t> indices;
+    if (const auto* procedural = call.target.GetComponent<ProceduralMeshComponent>()) {
+        vertices = procedural->builder.Vertices();
+        indices = procedural->builder.Indices();
+    } else if (mesh.mesh) {
+        vertices = mesh.mesh->cpuVertices;
+        indices = mesh.mesh->cpuIndices;
+    }
+    switch (static_cast<MeshRendererSelector>(call.request.index)) {
+    case MeshRendererSelector::GET_VERTEX_COUNT:
+        call.out.integer = static_cast<int64_t>(vertices.size());
+        return Status::OK;
+    case MeshRendererSelector::GET_INDEX_COUNT:
+        call.out.integer = static_cast<int64_t>(indices.size());
+        return Status::OK;
+    case MeshRendererSelector::GET_VERTICES:
+        call.out.borrowedText = BytesOf(vertices);
+        break;
+    default:
+        call.out.borrowedText = BytesOf(indices);
+        break;
+    }
+    call.out.hasBorrowedText = true;
+    return Status::OK;
+}
+
+/// @brief 届いた頂点と添字で、手続き Mesh の形状を丸ごと差し替える。
+/// @param[in] call 呼び出しの入力。バイト列は、頂点数 (uint32)、添字数 (uint32)、頂点の並び、添字の並び。
+/// @return 長さが件数と合わない、非有限の値がある、添字が不正なら INVALID_ARGUMENT で、何も変えない。
+Status ReplaceMeshGeometry(const RenderCall& call)
+{
+    const std::string_view bytes(call.request.input, call.request.inputBytes);
+    size_t offset = 0;
+    uint32_t vertexCount = 0;
+    uint32_t indexCount = 0;
+    if (!ReadManagedValue(bytes, offset, vertexCount) || !ReadManagedValue(bytes, offset, indexCount)) {
+        return Status::INVALID_ARGUMENT;
+    }
+    const uint64_t vertexBytes = static_cast<uint64_t>(vertexCount) * sizeof(MeshVertex);
+    if (bytes.size() - offset != vertexBytes + static_cast<uint64_t>(indexCount) * sizeof(uint32_t)) {
+        return Status::INVALID_ARGUMENT;
+    }
+    const std::string_view vertices = bytes.substr(offset, vertexBytes);
+    auto indices = CopyAs<uint32_t>(bytes.substr(offset + vertexBytes));
+    if (!AllFinite(vertices) || !IsTriangleList(indices, vertexCount)) {
+        return Status::INVALID_ARGUMENT;
+    }
+
+    // 全て確かめてから形状を差し替え、モデルの割り当てを外して描画を有効にする。
+    auto* procedural = call.target.GetComponent<ProceduralMeshComponent>();
+    if (!procedural) {
+        procedural = &call.target.AddComponent<ProceduralMeshComponent>();
+    }
+    procedural->builder.Vertices() = CopyAs<MeshVertex>(vertices);
+    procedural->builder.Indices() = std::move(indices);
+    procedural->dirty = MeshDirty::All;
+    procedural->enabled = true;
+    auto* renderer = call.target.GetComponent<MeshRenderer>();
+    renderer->meshPath.clear();
+    renderer->meshPathDirty = false;
+    renderer->enabled = true;
+    return Status::OK;
+}
+
+/// @brief 添字を変えずに、手続き Mesh の頂点だけを差し替える。
+/// @param[in] call 呼び出しの入力。バイト列は頂点の並びだけ。
+/// @return 手続き Mesh が無い、頂点数が今と違う、非有限の値があるなら INVALID_ARGUMENT で、何も変えない。
+Status UpdateMeshVertices(const RenderCall& call)
+{
+    const std::string_view bytes(call.request.input, call.request.inputBytes);
+    auto* procedural = call.target.GetComponent<ProceduralMeshComponent>();
+    if (bytes.empty() || !procedural || bytes.size() != procedural->builder.Vertices().size() * sizeof(MeshVertex) || !AllFinite(bytes)) {
+        return Status::INVALID_ARGUMENT;
+    }
+    // 今の添字も全て調べ、ほかから書き換えられた不正な添字を GPU へ渡さない。
+    if (!IsTriangleList(procedural->builder.Indices(), procedural->builder.Vertices().size())) {
+        return Status::INVALID_ARGUMENT;
+    }
+    std::memcpy(procedural->builder.Vertices().data(), bytes.data(), bytes.size());
+    if (procedural->dirty != MeshDirty::All) {
+        procedural->dirty = MeshDirty::Vertices;
     }
     return Status::OK;
 }
@@ -963,9 +1059,13 @@ Status RunMeshSelector(const RenderCall& call, MeshRenderer& mesh)
     }
     case MeshRendererSelector::GET_VERTEX_COUNT:
     case MeshRendererSelector::GET_INDEX_COUNT:
-    case MeshRendererSelector::GET_VERTEX_PAGE:
-    case MeshRendererSelector::GET_INDEX_PAGE:
+    case MeshRendererSelector::GET_VERTICES:
+    case MeshRendererSelector::GET_INDICES:
         return ReadMeshGeometry(call, mesh);
+    case MeshRendererSelector::REPLACE_GEOMETRY:
+        return ReplaceMeshGeometry(call);
+    case MeshRendererSelector::UPDATE_VERTICES:
+        return UpdateMeshVertices(call);
     case MeshRendererSelector::CLEAR: {
         if (!HasPacket(call, 0, 0)) {
             return Status::INVALID_ARGUMENT;
@@ -990,7 +1090,6 @@ Status RunMeshSelector(const RenderCall& call, MeshRenderer& mesh)
         return Status::OK;
     }
     default:
-        // 手続き Mesh の一括転送 (BEGIN_MESH_TRANSFER など) は ManagedRenderTransfers が処理し、ここへは届かない。
         return Status::INVALID_ARGUMENT;
     }
 }

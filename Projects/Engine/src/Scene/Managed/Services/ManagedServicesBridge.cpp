@@ -83,8 +83,6 @@ bool Parse(const ManagedBridgeRequest& request, ManagedServiceArguments& argumen
     uint32_t floatCapacity = 128;
     if (request.op == ManagedBridgeOp::SERVICE_RAGDOLL && request.index == SelectorNumber(RagdollSelector::APPLY_DRIVE_PROFILE)) {
         floatCapacity = 1 + RAGDOLL_DRIVE_PROFILE_MAX_BODIES * RAGDOLL_DRIVE_PROFILE_ENTRY_FLOATS;
-    } else if (request.op == ManagedBridgeOp::SERVICE_MESH && request.index == SelectorNumber(MeshRendererSelector::APPEND_VERTEX_PAGE)) {
-        floatCapacity = MANAGED_MESH_VERTEX_PAGE_FLOAT_CAPACITY;
     }
     if (!ReadManagedValue(bytes, offset, arguments.relatedId) || !ReadManagedValue(bytes, offset, arguments.integer)
         || !ReadManagedValue(bytes, offset, floats) || !ReadManagedValue(bytes, offset, strings) || floats > floatCapacity || strings > 128) {
@@ -182,6 +180,16 @@ RouteResult RouteStoreChunk(BridgeServices& s, const BridgeCall& b, ManagedServi
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     return s.storeTransfers.Run(call.scene, call.target, call.request, result);
+}
+/// @brief 手続き Mesh の形状の受け取り。入力は頂点と添字のバイト列なので、パケットの解釈の前に扱う。
+RouteResult RouteMeshGeometry(BridgeServices&, const BridgeCall& b, ManagedServiceResult& result)
+{
+    const auto& request = b.call.request;
+    if (request.op != ManagedBridgeOp::SERVICE_MESH
+        || !IndexIn(request, SelectorNumber(MeshRendererSelector::REPLACE_GEOMETRY), SelectorNumber(MeshRendererSelector::UPDATE_VERTICES))) {
+        return std::nullopt;
+    }
+    return RunRenderComponentServices(b.call, result);
 }
 /// @brief 標準 Component 用のサービス (Line〜Instances)。転送の経路・描画の経路・それ以外へ振り分ける。
 RouteResult RouteComponentServices(BridgeServices& s, const BridgeCall& b, ManagedServiceResult& result)
@@ -334,7 +342,7 @@ RouteResult RouteWorldFamily(BridgeServices& s, const BridgeCall& b, ManagedServ
     return RunWorldFamilyServices(call, result);
 }
 /// @brief パケットの解釈の前に扱う経路。順に試し、最初に要求を扱った経路の結果を使う。
-constexpr Route PRE_PARSE_ROUTES[] = {RouteTextureChunk, RouteMaterialChunk, RouteStoreChunk};
+constexpr Route PRE_PARSE_ROUTES[] = {RouteTextureChunk, RouteMaterialChunk, RouteStoreChunk, RouteMeshGeometry};
 /// @brief パケットを解釈した後に扱う経路。順序が意味を持つ (狭い条件の経路が先)。
 constexpr Route POST_PARSE_ROUTES[] = {RouteComponentServices, RouteAssets, RouteJointChain, RouteJoint, RouteSelfTargeted,
     RouteMaterialOpen, RouteStoreBegin, RouteMaterialToConfig, RouteCursorToScene, RouteWorldFamily};

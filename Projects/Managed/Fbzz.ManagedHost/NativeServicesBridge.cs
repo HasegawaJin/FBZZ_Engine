@@ -122,10 +122,6 @@ public static unsafe partial class EntryPoint
             {
                 floatCapacity = 1 + Ragdoll.DRIVE_PROFILE_MAX_BODIES * Ragdoll.DRIVE_PROFILE_ENTRY_FLOATS;
             }
-            else if (service == (uint)BridgeOp.SERVICE_MESH && method == MeshRenderer.VERTEX_PAGE_SELECTOR)
-            {
-                floatCapacity = MeshRenderer.VERTEX_PAGE_FLOAT_CAPACITY;
-            }
             if (values.Length > floatCapacity || text.Length > 128) throw new ArgumentException("Service packet exceeds its declared capacity.");
             if (related is not null && (related.SceneLifetime != scope.SceneLifetime || related.ObjectId == 0))
                 throw new InvalidOperationException("Service reference is unresolved or belongs to another scene.");
@@ -191,6 +187,33 @@ public static unsafe partial class EntryPoint
             {
                 if (rentedInput is not null) ArrayPool<byte>.Shared.Return(rentedInput, clearArray: true);
                 if (rentedOutput is not null) ArrayPool<byte>.Shared.Return(rentedOutput, clearArray: true);
+            }
+        }
+
+        public void WriteServiceBytes(ScriptExecutionScope scope, ulong objectId, uint service, uint method, ReadOnlySpan<byte> input)
+            => _ = StorePacket(scope, objectId, service, method, input);
+        public void ReadServiceBytes(ScriptExecutionScope scope, ulong objectId, uint service, uint method, Span<byte> output)
+        {
+            // 応答は、値の数 (0)、文字列の数 (1)、長さ、中身、対象のオブジェクト (無し) の順に並ぶ。中身の前後は 12 バイトずつ。
+            const int EDGE_BYTES = 12;
+            Span<byte> input = stackalloc byte[24];
+            input.Clear();
+            byte[] rented = ArrayPool<byte>.Shared.Rent(checked(EDGE_BYTES + output.Length + EDGE_BYTES));
+            try
+            {
+                fixed (byte* source = input) fixed (byte* destination = rented)
+                {
+                    BridgeRequest request = Request(scope, objectId, (BridgeOp)service);
+                    request.Index = method; request.Flags = 1; request.Input = source; request.InputBytes = (uint)input.Length;
+                    request.Output = destination; request.OutputCapacity = (uint)rented.Length;
+                    _ = Call(ref request);
+                }
+                if (BinaryPrimitives.ReadUInt32LittleEndian(rented.AsSpan(8)) != (uint)output.Length) throw new InvalidDataException("Service bytes have an unexpected length.");
+                rented.AsSpan(EDGE_BYTES, output.Length).CopyTo(output);
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(rented);
             }
         }
 

@@ -13,6 +13,7 @@
 #include "../../../../../Engine/src/Scene/Managed/Objects/ManagedObjectControls.hpp"
 #include "../../../../../Engine/src/Scene/Managed/Objects/ManagedObjectRegistry.hpp"
 #include <string>
+#include <utility>
 #include <vector>
 #include <limits>
 #include <functional>
@@ -97,6 +98,29 @@ TEST_F(ManagedObjectControlsTest, PendingRemovalHasNoLifetimeAndCannotBeCancelle
     EXPECT_NE(replacement, 0U);
 }
 
+/// @brief 削除の要求は何度でも受け付け、Cleanup の前にシーンごと移されても失われない。
+TEST_F(ManagedObjectControlsTest, PendingRemovalIsAcceptedAgainAndFollowsItsMovedScene)
+{
+    auto& object = m_scene.CreateGameObject();
+    const auto entity = object.GetID();
+    bool exists = false;
+    for (int round = 0; round < 2; ++round) {
+        ASSERT_EQ(Controls::Component(object, 1, scene::ManagedBridgeOp::COMPONENT_ADD, exists), Status::OK);
+        Controls::FlushScriptRemovals(m_scene);
+        ASSERT_NE(m_scene.GetComponent<scene::RigidBodyComponent>(entity), nullptr);
+        ASSERT_EQ(Controls::Component(object, 1, scene::ManagedBridgeOp::COMPONENT_REMOVE, exists), Status::OK);
+        Controls::FlushScriptRemovals(m_scene);
+        EXPECT_EQ(m_scene.GetComponent<scene::RigidBodyComponent>(entity), nullptr);
+    }
+
+    ASSERT_EQ(Controls::Component(object, 1, scene::ManagedBridgeOp::COMPONENT_ADD, exists), Status::OK);
+    ASSERT_EQ(Controls::Component(object, 1, scene::ManagedBridgeOp::COMPONENT_REMOVE, exists), Status::OK);
+    scene::Scene moved;
+    moved = std::move(m_scene);
+    Controls::FlushScriptRemovals(moved);
+    EXPECT_EQ(moved.GetComponent<scene::RigidBodyComponent>(entity), nullptr);
+}
+
 /// @brief Authored rigid body row keeps its birth across physics initialization.
 TEST_F(ManagedObjectControlsTest, AuthoredRigidBodyRowKeepsItsBirthAcrossPhysicsInitialization)
 {
@@ -137,6 +161,76 @@ TEST_F(ManagedObjectControlsTest, ObjectRegistryKeepsStableTokensAndRetiresChang
     EXPECT_EQ(registry.Count(), 128U);
     registry.RetireScene(m_scene);
     EXPECT_EQ(registry.Count(), 0U);
+}
+
+/// @brief 最近引いた記録の近道で枠を取り合う token も、それぞれの個体を返す。
+TEST_F(ManagedObjectControlsTest, ObjectRegistryResolvesTokensThatShareALookupSlot)
+{
+    // token は連番。登録する数を枠の数 (1024) の 2 倍にして、同じ枠を使う組を作る。
+    constexpr size_t OBJECT_COUNT = 2048;
+    scene::managed_detail::ManagedObjectRegistry registry;
+    std::vector<uint64_t> tokens;
+    std::vector<scene::GameObject*> objects;
+    for (size_t index = 0; index < OBJECT_COUNT; ++index) {
+        auto& object = m_scene.CreateGameObject();
+        objects.push_back(&object);
+        tokens.push_back(registry.Register(m_scene, object));
+    }
+    for (int round = 0; round < 2; ++round) {
+        for (size_t index = 0; index < OBJECT_COUNT / 2; ++index) {
+            EXPECT_EQ(registry.Resolve(m_scene, tokens[index]), objects[index]);
+            EXPECT_EQ(registry.Resolve(m_scene, tokens[index + OBJECT_COUNT / 2]), objects[index + OBJECT_COUNT / 2]);
+        }
+    }
+    EXPECT_EQ(registry.Find(0), nullptr);
+}
+
+/// @brief 引いたばかりの token でも、記録を消した後は何も返さない。
+TEST_F(ManagedObjectControlsTest, ObjectRegistryForgetsResolvedTokensOnEveryRetirement)
+{
+    scene::managed_detail::ManagedObjectRegistry registry;
+    auto& object = m_scene.CreateGameObject();
+    const auto registerAndResolve = [&] {
+        const uint64_t token = registry.Register(m_scene, object);
+        EXPECT_EQ(registry.Resolve(m_scene, token), &object);
+        return token;
+    };
+
+    // 長さを変えずに 1 文字だけ違う UUID へ書き換える。
+    const uint64_t original = registerAndResolve();
+    object.instanceId.back() = object.instanceId.back() == '0' ? '1' : '0';
+    EXPECT_EQ(registry.Resolve(m_scene, original), nullptr);
+    const uint64_t changed = registerAndResolve();
+    EXPECT_NE(changed, original);
+    EXPECT_EQ(registry.Find(original), nullptr);
+
+    registry.RetireObject(m_scene, object.GetID());
+    EXPECT_EQ(registry.Find(changed), nullptr);
+
+    const uint64_t beforeScene = registerAndResolve();
+    registry.RetireScene(m_scene);
+    EXPECT_EQ(registry.Find(beforeScene), nullptr);
+
+    const uint64_t beforeClear = registerAndResolve();
+    registry.Clear();
+    EXPECT_EQ(registry.Find(beforeClear), nullptr);
+}
+
+/// @brief 標準の長さの UUID も、手で書き換えた別の長さの UUID も、写したときと同じかを答える。
+TEST_F(ManagedObjectControlsTest, ObjectGuidComparesStandardAndCustomLengths)
+{
+    using Guid = scene::managed_detail::ManagedObjectGuid;
+    const std::string standard = "01234567-89ab-cdef-0123-456789abcdef";
+    std::string sameLength = standard;
+    sameLength.back() = '0';
+    EXPECT_TRUE(Guid(standard).Matches(standard));
+    EXPECT_FALSE(Guid(standard).Matches(sameLength));
+    EXPECT_FALSE(Guid(standard).Matches(standard + "0"));
+    EXPECT_FALSE(Guid(standard).Matches(""));
+    EXPECT_TRUE(Guid("custom").Matches("custom"));
+    EXPECT_FALSE(Guid("custom").Matches("costum"));
+    EXPECT_FALSE(Guid("custom").Matches(standard));
+    EXPECT_TRUE(Guid("").Matches(""));
 }
 
 /// @brief Object registry never reuses cleared or destroyed tokens.

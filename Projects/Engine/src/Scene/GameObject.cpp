@@ -44,10 +44,6 @@ void GameObject::SetActive(bool active)
         m_scene->RenderState().NotifyStaticShadowInputsChanged();
     }
 }
-bool GameObject::activeSelf() const
-{
-    return m_isActive;
-}
 bool GameObject::activeInHierarchy() const
 {
     if (!m_isActive) {

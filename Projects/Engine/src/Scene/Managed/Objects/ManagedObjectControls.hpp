@@ -37,6 +37,11 @@ public:
     /// @return 循環・無効リンクを全件検証し、失敗時の results は未変更。
     FBZZ_ENGINE_API static ManagedBridgeStatus Query(Scene& scene, GameObject* root, uint32_t scope, const ManagedObjectFilter& filter,
         std::vector<GameObject*>& results);
+
+private:
+    /// @brief 削除を求められた内蔵コンポーネントを外す。求めた個体が無ければ、個体を 1 つも調べない。
+    /// @param[in,out] scene 対象のシーン。
+    static void FlushNativeComponentRemovals(Scene& scene);
 };
 } // namespace managed_detail
 } // namespace fbzz::scene

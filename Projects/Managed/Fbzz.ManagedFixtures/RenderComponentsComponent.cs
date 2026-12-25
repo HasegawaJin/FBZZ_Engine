@@ -5,6 +5,7 @@
 #nullable enable
 using Fbzz;
 using System;
+using System.Runtime.InteropServices;
 namespace ManagedFixtures;
 public sealed class RenderComponentsComponent : Script
 {
@@ -21,6 +22,7 @@ public sealed class RenderComponentsComponent : Script
     public int invalidRejected;
     public bool materialCleared;
     public bool modelAccepted;
+    public int meshChecks;
     public ComponentRef<LineRenderer> lineReference;
     LineRenderer? m_cachedLine;
     protected override void Update()
@@ -103,6 +105,73 @@ public sealed class RenderComponentsComponent : Script
             modelAccepted = created.AddComponent<MeshRenderer>().TrySetModel(default);
             break;
         }
+        case 10:
+            meshChecks = CheckMeshGeometry(owner.GetComponent<MeshRenderer>()!);
+            break;
         }
+    }
+    /// @brief 形状の書き込みと読み出しを一通り行い、期待どおりだった項目のビットを立てて返す。
+    /// @note 頂点は 1 MB を超える数にして、通常のパケットの上限に掛からないことも確かめる。
+    static int CheckMeshGeometry(MeshRenderer mesh)
+    {
+        const int COUNT = 20000;
+        var vertices = new MeshVertex[COUNT];
+        var indices = new uint[COUNT * 3];
+        for (int index = 0; index < indices.Length; index++) indices[index] = (uint)(index / 3);
+        Fill(vertices, 0);
+        int checks = 0;
+        // 空の形状は、書き込みも頂点だけの更新も受け付ける。
+        mesh.Apply([], []);
+        mesh.UpdateVertices([]);
+        if (mesh.VertexCount == 0 && mesh.GetVertices([]) is { Required: 0, Written: 0 }) checks |= 1;
+        mesh.Apply(vertices, indices);
+        if (mesh.VertexCount == COUNT && mesh.IndexCount == COUNT * 3) checks |= 2;
+        // 読み出しは、広い受け皿の使わない部分に触れない。
+        var readVertices = new MeshVertex[COUNT + 1];
+        readVertices[COUNT] = vertices[7];
+        CollectionReadResult read = mesh.GetVertices(readVertices);
+        if (read.Required == COUNT && read.Written == COUNT && AreSame(readVertices.AsSpan(0, COUNT), vertices)
+            && AreSame(readVertices.AsSpan(COUNT), vertices.AsSpan(7, 1))) checks |= 4;
+        var readIndices = new uint[COUNT * 3];
+        read = mesh.GetIndices(readIndices);
+        if (read.Written == COUNT * 3 && readIndices.AsSpan().SequenceEqual(indices)) checks |= 8;
+        // 足りない受け皿には書かず、必要な数だけを返す。
+        var small = new uint[] { 77 };
+        read = mesh.GetIndices(small);
+        if (read.Required == COUNT * 3 && read.Written == 0 && small[0] == 77) checks |= 16;
+        if (Throws<InvalidOperationException>(() => mesh.UpdateVertices(vertices.AsSpan(1)))) checks |= 32;
+        if (Throws<InvalidOperationException>(() => mesh.UpdateVertices([]))) checks |= 64;
+        if (Throws<ArgumentOutOfRangeException>(() => mesh.Apply(vertices.AsSpan(0, 3), [0, 1, 3]))
+            && Throws<ArgumentException>(() => mesh.Apply(vertices.AsSpan(0, 3), [0, 1]))) checks |= 128;
+        // 非有限の値は、まとめて調べる部分と端数の部分のどちらにあっても断る。
+        if (RejectsNonfinite(mesh, vertices, 0) && RejectsNonfinite(mesh, vertices, COUNT - 1)) checks |= 256;
+        Fill(vertices, 100);
+        mesh.UpdateVertices(vertices);
+        read = mesh.GetVertices(readVertices);
+        if (read.Written == COUNT && AreSame(readVertices.AsSpan(0, COUNT), vertices)) checks |= 512;
+        return checks;
+    }
+    static bool AreSame(ReadOnlySpan<MeshVertex> left, ReadOnlySpan<MeshVertex> right)
+        => MemoryMarshal.AsBytes(left).SequenceEqual(MemoryMarshal.AsBytes(right));
+    static void Fill(MeshVertex[] vertices, float first)
+    {
+        for (int index = 0; index < vertices.Length; index++)
+        {
+            vertices[index] = new(new(first + index, 2, 3), new(4, 5, 6), new(7, 8, 9), new(10, 11), new(12, 13, 14, 15));
+        }
+    }
+    static bool RejectsNonfinite(MeshRenderer mesh, MeshVertex[] vertices, int position)
+    {
+        MeshVertex kept = vertices[position];
+        vertices[position] = new(kept.Position, kept.Normal, kept.Tangent, kept.UV, new(12, 13, 14, float.NaN));
+        bool rejected = Throws<ArgumentOutOfRangeException>(() => mesh.UpdateVertices(vertices));
+        vertices[position] = kept;
+        return rejected;
+    }
+    static bool Throws<T>(Action action) where T : Exception
+    {
+        try { action(); }
+        catch (T) { return true; }
+        return false;
     }
 }

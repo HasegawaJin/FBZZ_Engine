@@ -6,6 +6,8 @@
 #include <TestKit/Engine/EngineFixture.hpp>
 
 #include <Engine/Asset/AssetDatabase.hpp>
+#include <Engine/Scene/Components/Animation/BoneComponent.hpp>
+#include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Prefab/PrefabInstantiate.hpp>
 #include <Engine/Scene/Prefab/PrefabPool.hpp>
@@ -74,6 +76,78 @@ TEST_F(PrefabIdentityTest, SceneRoundTripPreservesGuidAndOpaqueSourceSnapshot)
     EXPECT_EQ(loaded->prefabAssetPath, m_reference);
     EXPECT_EQ(loaded->prefabSourceId, "source-root");
     EXPECT_EQ(loaded->prefabSourceSnapshot, snapshot);
+}
+
+/// @brief 同じプレハブを 2 回作っても、出どころの記録と骨・スキンの参照は、それぞれの生成で作った物どうしを指す。
+TEST_F(PrefabIdentityTest, InstancesResolveReferencesAmongTheirOwnObjects)
+{
+    ASSERT_TRUE(util::file_io::WriteText(m_path,
+        "version = 1\n"
+        "[[gameobjects]]\nname = 'Rig'\ninstanceId = 'rig'\nparentInstanceId = ''\n"
+        "[gameobjects.SkinnedMeshRenderer]\nskeletonRootGuid = 'bone'\n"
+        "[[gameobjects]]\nname = 'Bone'\ninstanceId = 'bone'\nparent = 'Rig'\nparentInstanceId = 'rig'\n"
+        "[gameobjects.BoneComponent]\nskinnedMeshOwnerGuid = 'rig'\n"
+        "[[gameobjects]]\nname = 'Tip'\ninstanceId = 'tip'\nparent = 'Bone'\nparentInstanceId = 'bone'\n"));
+    scene::Scene destination;
+    destination.CreateGameObject("Rig");
+
+    std::vector<scene::EntityID> instances;
+    for (int copy = 0; copy < 2; ++copy) {
+        SCOPED_TRACE(copy);
+        std::vector<scene::EntityID> roots;
+        ASSERT_TRUE(scene::InstantiatePrefabAsset(destination, m_path, roots));
+        ASSERT_EQ(roots.size(), 1u);
+        instances.push_back(roots.front());
+    }
+
+    for (const auto instance : instances) {
+        auto* rig = destination.GetGameObject(instance);
+        ASSERT_NE(rig, nullptr);
+        ASSERT_EQ(rig->GetChildCount(), 1);
+        auto* bone = rig->GetChild(0);
+        ASSERT_EQ(bone->GetChildCount(), 1);
+        EXPECT_EQ(rig->prefabSourceId, "rig");
+        EXPECT_EQ(bone->prefabSourceId, "bone");
+        EXPECT_EQ(bone->GetChild(0)->prefabSourceId, "tip");
+        const auto* skin = rig->GetComponent<scene::SkinnedMeshRenderer>();
+        const auto* boneComponent = bone->GetComponent<scene::BoneComponent>();
+        ASSERT_NE(skin, nullptr);
+        ASSERT_NE(boneComponent, nullptr);
+        EXPECT_EQ(skin->skeletonRootEntity, bone->GetID());
+        EXPECT_EQ(boneComponent->skinnedMeshEntity, rig->GetID());
+    }
+}
+
+/// @brief 生成前からシーンにある骨組みや持ち主を GUID で指すプレハブは、その物へ結び付く。
+TEST_F(PrefabIdentityTest, InstancesResolveReferencesToObjectsAlreadyInTheScene)
+{
+    ASSERT_TRUE(util::file_io::WriteText(m_path,
+        "version = 1\n"
+        "[[gameobjects]]\nname = 'Armor'\ninstanceId = 'armor'\nparentInstanceId = ''\n"
+        "[gameobjects.SkinnedMeshRenderer]\nskeletonRootGuid = 'shared-bone'\n"
+        "[[gameobjects]]\nname = 'Strap'\ninstanceId = 'strap'\nparent = 'Armor'\nparentInstanceId = 'armor'\n"
+        "[gameobjects.BoneComponent]\nskinnedMeshOwnerGuid = 'shared-rig'\n"));
+    scene::Scene destination;
+    auto& sharedRig = destination.CreateGameObject("SharedRig");
+    sharedRig.instanceId = "shared-rig";
+    const auto sharedRigId = sharedRig.GetID();
+    auto& sharedBone = destination.CreateGameObject("SharedBone");
+    sharedBone.instanceId = "shared-bone";
+    const auto sharedBoneId = sharedBone.GetID();
+
+    std::vector<scene::EntityID> roots;
+    ASSERT_TRUE(scene::InstantiatePrefabAsset(destination, m_path, roots));
+    ASSERT_EQ(roots.size(), 1u);
+
+    auto* armor = destination.GetGameObject(roots.front());
+    ASSERT_NE(armor, nullptr);
+    const auto* skin = armor->GetComponent<scene::SkinnedMeshRenderer>();
+    ASSERT_NE(skin, nullptr);
+    EXPECT_EQ(skin->skeletonRootEntity, sharedBoneId);
+    ASSERT_EQ(armor->GetChildCount(), 1);
+    const auto* strap = armor->GetChild(0)->GetComponent<scene::BoneComponent>();
+    ASSERT_NE(strap, nullptr);
+    EXPECT_EQ(strap->skinnedMeshEntity, sharedRigId);
 }
 
 /// @brief Append preserves prefab metadata and unrelated objects.

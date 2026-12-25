@@ -75,6 +75,7 @@ enum class RawPayloadKind {
     MATERIAL,
     JOINT,
     TEXTURE,
+    MESH,
 };
 
 /// @brief 生のバイト列を入力に取る (サービス, selector の範囲) と、その入力に課す規則。
@@ -87,7 +88,7 @@ struct RawPayloadRule {
     bool rejectsFlags; ///< true のとき flags を 0 以外にした要求を拒否する (読み取り・ページ取得のフラグを受け付けない)。
 };
 
-constexpr std::array<RawPayloadRule, 6> RAW_PAYLOAD_RULES = {{
+constexpr std::array<RawPayloadRule, 7> RAW_PAYLOAD_RULES = {{
     {ManagedBridgeOp::SERVICE_SAVE, managed_detail::SelectorNumber(managed_detail::SaveSelector::SEND_TRANSFER_CHUNK),
         managed_detail::SelectorNumber(managed_detail::SaveSelector::CANCEL_TRANSFER), RawPayloadKind::STORE, true},
     {ManagedBridgeOp::SERVICE_CONFIG, managed_detail::SelectorNumber(managed_detail::ConfigSelector::SEND_TRANSFER_CHUNK),
@@ -98,6 +99,8 @@ constexpr std::array<RawPayloadRule, 6> RAW_PAYLOAD_RULES = {{
         managed_detail::SelectorNumber(managed_detail::JointSelector::COMMIT_CHAIN), RawPayloadKind::JOINT, true},
     {ManagedBridgeOp::SERVICE_ASSETS, managed_detail::SelectorNumber(managed_detail::AssetsSelector::SEND_TEXTURE_CHUNK),
         managed_detail::SelectorNumber(managed_detail::AssetsSelector::CANCEL_TEXTURE_UPLOAD), RawPayloadKind::TEXTURE, true},
+    {ManagedBridgeOp::SERVICE_MESH, managed_detail::SelectorNumber(managed_detail::MeshRendererSelector::REPLACE_GEOMETRY),
+        managed_detail::SelectorNumber(managed_detail::MeshRendererSelector::UPDATE_VERTICES), RawPayloadKind::MESH, true},
 }};
 
 /// @brief 要求が生のバイト列を入力に取る種類なら、その規則を返す。
@@ -1614,10 +1617,20 @@ struct ManagedScriptRuntime::Impl::ScopedCall : NativeCall {
 
     /// @brief 物理の問い合わせの当たりを、オブジェクトのトークン・当たりの情報・GUID の並びへ符号化する。
     /// @param[in] hits 当たりの一覧。
-    /// @param[out] bytes 符号化した結果。
+    /// @param[in,out] bytes 符号化した結果を書き足す先。
     ManagedBridgeStatus EncodePhysicsHits(const std::vector<managed_detail::ManagedPhysicsHit>& hits, std::string& bytes) const
     {
         const bool overlapOnly = request->op == ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE || request->op == ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE_FILTERED;
+
+        // 全体の長さは先に決まる。車輪のレイは 1 フレームに数百回来るので、書き足すたびの再確保を避ける。
+        constexpr size_t HIT_VALUE_COUNT = 7;
+        const size_t fixedBytes = sizeof(uint64_t) + (overlapOnly ? 0 : HIT_VALUE_COUNT * sizeof(float)) + sizeof(uint32_t);
+        size_t byteCount = sizeof(uint32_t);
+        for (const auto& hit : hits) {
+            byteCount += fixedBytes + (hit.object ? hit.object->instanceId.size() : 0);
+        }
+        bytes.reserve(byteCount);
+
         managed_detail::Append(bytes, static_cast<uint32_t>(hits.size()));
         for (const auto& hit : hits) {
             if (!hit.object) {
@@ -1625,9 +1638,9 @@ struct ManagedScriptRuntime::Impl::ScopedCall : NativeCall {
             }
             managed_detail::Append(bytes, impl.instances.RegisterObject(scene, *hit.object));
             if (!overlapOnly) {
-                for (float value : {hit.point.x, hit.point.y, hit.point.z, hit.normal.x, hit.normal.y, hit.normal.z, hit.distance}) {
-                    managed_detail::Append(bytes, value);
-                }
+                const std::array<float, HIT_VALUE_COUNT> values{
+                    hit.point.x, hit.point.y, hit.point.z, hit.normal.x, hit.normal.y, hit.normal.z, hit.distance};
+                managed_detail::Append(bytes, values);
             }
             managed_detail::Append(bytes, static_cast<uint32_t>(hit.object->instanceId.size()));
             bytes.append(hit.object->instanceId);
@@ -1659,22 +1672,28 @@ struct ManagedScriptRuntime::Impl::ScopedCall : NativeCall {
                 return Finish(ignoredStatus);
             }
         }
-        std::vector<managed_detail::ManagedPhysicsHit> hits;
+
+        // 車輪のレイは 1 フレームに数百回来る。結果の置き場は、確保した容量を使い回す。
+        auto& hits = impl.bridges.physicsHits;
         if (!skipWheelContact) {
             const auto status = impl.bridges.physicsBridge.Query(scene, *Script::GetPhysicsWorld(), query, hits, ignored);
             if (status != ManagedBridgeStatus::OK) {
                 return Finish(status);
             }
         }
-        std::string bytes;
-        const auto encodeStatus = hits.size() > UINT32_MAX ? ManagedBridgeStatus::INVALID_ARGUMENT : EncodePhysicsHits(hits, bytes);
+        std::string& bytes = impl.bridges.physicsReply;
+        bytes.clear();
+        const size_t hitCount = hits.size();
+        const auto encodeStatus = hitCount > UINT32_MAX ? ManagedBridgeStatus::INVALID_ARGUMENT : EncodePhysicsHits(hits, bytes);
+        // 当たりは個体を生ポインターで指す。符号化が済んだら、個体の削除をまたがないようにすぐ捨てる。
+        hits.clear();
         if (encodeStatus != ManagedBridgeStatus::OK) {
             return Finish(encodeStatus);
         }
-        reply->index = static_cast<uint32_t>(hits.size());
+        reply->index = static_cast<uint32_t>(hitCount);
         reply->callId = scene.GetRenderSceneGeneration();
         if (bytes.size() > request->outputCapacity || (!bytes.empty() && !request->output)) {
-            return OpenReadAndFinish(std::move(bytes), static_cast<uint32_t>(hits.size()));
+            return OpenReadAndFinish(std::move(bytes), static_cast<uint32_t>(hitCount));
         }
         return Output(bytes);
     }

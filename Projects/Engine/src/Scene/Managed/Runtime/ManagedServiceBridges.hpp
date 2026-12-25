@@ -10,6 +10,8 @@
 #include "../Services/Physics/ManagedPhysicsBridge.hpp"
 #include "../Services/ManagedServicesBridge.hpp"
 #include "../Objects/ManagedTransformBatch.hpp"
+#include <string>
+#include <vector>
 
 namespace fbzz::scene {
 
@@ -21,6 +23,8 @@ struct ManagedServiceBridges {
     managed_detail::ManagedBatchTransfers batchTransfers; ///< 一括転送の一時バッファ。
     managed_detail::ManagedAiCrowdTransfer aiCrowdTransfer; ///< AI 群衆の転送。
     managed_detail::ManagedAiPoseTransfer aiPoseTransfer; ///< AI ポーズの転送。
+    std::vector<managed_detail::ManagedPhysicsHit> physicsHits; ///< 物理の問い合わせの当たり。容量だけを使い回し、呼び出しの外では常に空。
+    std::string physicsReply; ///< 物理の問い合わせの応答を組み立てる作業領域。中身は呼び出しごとに作り直す。
 
     /// @brief 指定の呼び出しが残した一時転送を終了する。
     /// @param[in] callId 終了する呼び出し。

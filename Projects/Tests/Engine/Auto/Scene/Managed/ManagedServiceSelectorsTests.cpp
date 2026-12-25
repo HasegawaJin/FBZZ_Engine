@@ -162,7 +162,8 @@ bool LegacyRenderIsRead(ManagedBridgeOp operation, uint32_t selector)
     case ManagedBridgeOp::SERVICE_MESH_TRAIL:
         return (selector <= 12 && selector % 2 == 0) || selector == 16;
     case ManagedBridgeOp::SERVICE_MESH:
-        return selector == 0 || selector == 2 || selector == 7 || selector == 8 || selector == 55 || selector == 56;
+        // 59・60 は、小分けの読み出し (55・56) をまとめた後に加わった。
+        return selector == 0 || selector == 2 || selector == 7 || selector == 8 || selector == 59 || selector == 60;
     case ManagedBridgeOp::SERVICE_SKINNED_MESH:
         return selector == 0 || selector == 2;
     case ManagedBridgeOp::SERVICE_INSTANCES:
@@ -331,8 +332,8 @@ static_assert(SelectorNumber(LineRendererSelector::GET_POSITION_PAGE) == 54);
 static_assert(SelectorNumber(LineRendererSelector::BEGIN_POSITION_TRANSFER) == 50);
 static_assert(SelectorNumber(TrailRendererSelector::SET_UV) == 30);
 static_assert(SelectorNumber(MeshTrailSelector::TRY_SET_SHARED_MATERIAL) == 17);
-static_assert(SelectorNumber(MeshRendererSelector::APPEND_VERTEX_PAGE) == 51);
-static_assert(SelectorNumber(MeshRendererSelector::GET_INDEX_PAGE) == 56);
+static_assert(SelectorNumber(MeshRendererSelector::REPLACE_GEOMETRY) == 57);
+static_assert(SelectorNumber(MeshRendererSelector::GET_INDICES) == 60);
 static_assert(SelectorNumber(SkinnedMeshRendererSelector::TRY_SET_MODEL) == 5);
 static_assert(SelectorNumber(InstancedMeshSelector::ADD) == 10);
 static_assert(SelectorNumber(UISelector::WAS_CLICKED) == 0);
@@ -497,7 +498,7 @@ TEST(ManagedServiceSelectorsTest, RenderServiceAccessMatchesLegacySwitches)
     EXPECT_EQ(FindTable(ManagedBridgeOp::SERVICE_LINE).size(), 36u);
     EXPECT_EQ(FindTable(ManagedBridgeOp::SERVICE_TRAIL).size(), 31u);
     EXPECT_EQ(FindTable(ManagedBridgeOp::SERVICE_MESH_TRAIL).size(), 18u);
-    EXPECT_EQ(FindTable(ManagedBridgeOp::SERVICE_MESH).size(), 17u);
+    EXPECT_EQ(FindTable(ManagedBridgeOp::SERVICE_MESH).size(), 14u);
     EXPECT_EQ(FindTable(ManagedBridgeOp::SERVICE_SKINNED_MESH).size(), 5u);
     EXPECT_EQ(FindTable(ManagedBridgeOp::SERVICE_INSTANCES).size(), 11u);
 }
@@ -601,8 +602,8 @@ TEST(ManagedServiceSelectorsTest, AudioSourceSelectorsMatchLegacyRanges)
     }
 }
 
-/// @brief 線の点列転送 (50〜53) と手続き Mesh の転送 (50〜54) だけが ManagedRenderTransfers の担当になる。
-/// @note 移行前の振り分けは `LINE かつ 50〜53`、`MESH かつ 50〜54` だった。LINE の 54 (点のページの読み出し) と MESH の 55・56 (頂点・添字のページの読み出し) は読み取りで、担当にならない。
+/// @brief 線の点列転送 (50〜53) だけが ManagedRenderTransfers の担当になる。
+/// @note LINE の 54 (点のページの読み出し) は読み取りで、担当にならない。手続き Mesh の形状は小分けにせず、57〜60 でまとめて受け渡す。
 TEST(ManagedServiceSelectorsTest, RenderTransferSelectorsAreRoutedToRenderTransfers)
 {
     scene::ManagedBridgeRequest request;
@@ -610,9 +611,8 @@ TEST(ManagedServiceSelectorsTest, RenderTransferSelectorsAreRoutedToRenderTransf
         request.op = operation;
         for (uint32_t selector = 0; selector < SELECTOR_LIMIT; ++selector) {
             request.index = selector;
-            const bool legacyTransfer = (operation == ManagedBridgeOp::SERVICE_LINE && selector >= 50 && selector <= 53)
-                || (operation == ManagedBridgeOp::SERVICE_MESH && selector >= 50 && selector <= 54);
-            EXPECT_EQ(ManagedRenderTransfers::Handles(request), legacyTransfer)
+            const bool lineTransfer = operation == ManagedBridgeOp::SERVICE_LINE && selector >= 50 && selector <= 53;
+            EXPECT_EQ(ManagedRenderTransfers::Handles(request), lineTransfer)
                 << "op=" << static_cast<uint32_t>(operation) << " selector=" << selector;
         }
     }

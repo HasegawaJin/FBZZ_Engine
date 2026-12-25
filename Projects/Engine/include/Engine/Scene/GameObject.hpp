@@ -53,7 +53,7 @@ public:
     /// @note  自身の有効状態 (activeSelf) と、親の無効化を含めた実効状態 (activeInHierarchy) を扱う。
     FBZZ_ENGINE_API void SetActive(bool active);
     /// @brief 個体自身の有効フラグを返す。親の状態は含まない。
-    FBZZ_ENGINE_API bool activeSelf()        const;
+    bool activeSelf()        const { return m_isActive; }
     /// @brief 親の無効化を含めた実効の有効状態を返す。
     FBZZ_ENGINE_API bool activeInHierarchy() const;
 

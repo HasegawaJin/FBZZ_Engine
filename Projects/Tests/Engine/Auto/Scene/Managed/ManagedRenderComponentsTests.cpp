@@ -29,15 +29,53 @@
 #include "../../../../../Engine/src/Scene/Managed/Services/ManagedServiceCall.hpp"
 #include "../../../../../Engine/src/Scene/Managed/Services/Rendering/ManagedRenderTransfers.hpp"
 #include "../../../../../Engine/src/Scene/Managed/Services/ManagedServicesBridge.hpp"
+#include "../../../../../Engine/src/Scene/Managed/Services/ManagedServiceSelectors.hpp"
 #include "../../../../../Engine/src/Scene/Managed/Objects/ManagedObjectControls.hpp"
 #include <array>
+#include <cstring>
 #include <limits>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace fbzz::tests {
 using RenderStatus = scene::ManagedBridgeStatus;
 using RenderOp = scene::ManagedBridgeOp;
 using RenderKind = scene::ManagedNativeComponentKind;
 using RenderControls = scene::managed_detail::ManagedObjectControls;
+using MeshSelector = scene::managed_detail::MeshRendererSelector;
+
+/// @brief 番号で違いが分かる頂点を count 個並べる。
+static std::vector<scene::MeshVertex> NumberedVertices(uint32_t count, float first = 0.0f)
+{
+    std::vector<scene::MeshVertex> vertices(count);
+    for (uint32_t index = 0; index < count; ++index) {
+        const float number = first + static_cast<float>(index);
+        vertices[index] = {{number, 2.0f, -3.0f}, {0.0f, 1.0f, 0.0f}, {1.0f, 0.0f, 0.0f}, {0.25f, number}, {0.1f, 0.2f, 0.3f, -number}};
+    }
+    return vertices;
+}
+
+/// @brief 値の並びを、C# が渡すのと同じバイト列にする。
+template<class T> static std::string Bytes(const std::vector<T>& values)
+{
+    return {static_cast<const char*>(static_cast<const void*>(values.data())), values.size() * sizeof(T)};
+}
+
+/// @brief REPLACE_GEOMETRY の入力。頂点数、添字数、頂点の並び、添字の並びの順に置く。
+static std::string GeometryPacket(uint32_t vertexCount, uint32_t indexCount, const std::string& vertices, const std::string& indices)
+{
+    return Bytes(std::vector<uint32_t>{vertexCount, indexCount}) + vertices + indices;
+}
+
+/// @brief 頂点と添字から、件数の合った REPLACE_GEOMETRY の入力を作る。
+static std::string GeometryPacket(const std::vector<scene::MeshVertex>& vertices, const std::vector<uint32_t>& indices)
+{
+    return GeometryPacket(static_cast<uint32_t>(vertices.size()), static_cast<uint32_t>(indices.size()), Bytes(vertices), Bytes(indices));
+}
+
 class ManagedRenderComponentServicesTest : public testkit::EngineFixture {
 protected:
     scene::Scene m_scene;
@@ -69,6 +107,30 @@ protected:
         request.flags = read ? 1 : 0;
         const scene::managed_detail::ManagedServiceCall call{m_scene, m_view, m_view, *m_owner, nullptr, request, integer, values, text, false};
         return scene::managed_detail::RunRenderComponentServices(call, m_result);
+    }
+    /// @brief 値や文字列に分けず、まとまったバイト列を入力に取る書き込みを行う。
+    RenderStatus RunBytes(MeshSelector selector, std::string_view input)
+    {
+        scene::ManagedBridgeRequest request;
+        request.op = RenderOp::SERVICE_MESH;
+        request.index = scene::managed_detail::SelectorNumber(selector);
+        request.input = input.data();
+        request.inputBytes = static_cast<uint32_t>(input.size());
+        const scene::managed_detail::ManagedServiceCall call{m_scene, m_view, m_view, *m_owner, nullptr, request, 0, {}, {}, false};
+        return scene::managed_detail::RunRenderComponentServices(call, m_result);
+    }
+    RenderStatus ReadMesh(MeshSelector selector)
+    {
+        return Run(RenderOp::SERVICE_MESH, scene::managed_detail::SelectorNumber(selector), true);
+    }
+    /// @brief モデルの読み込みを待っている、描画を止めた MeshRenderer を付ける。
+    scene::MeshRenderer& AddPendingMesh()
+    {
+        auto& mesh = m_owner->AddComponent<scene::MeshRenderer>();
+        mesh.enabled = false;
+        mesh.meshPath = "Pending.model";
+        mesh.meshPathDirty = true;
+        return mesh;
     }
 };
 
@@ -365,6 +427,188 @@ TEST_F(ManagedRenderComponentServicesTest, FreshStaticMeshPrimitiveAndModelClear
     EXPECT_EQ(m_scene.GetEntities<scene::ProceduralMeshComponent>().size(), 1u);
 }
 
+/// @brief 届いた頂点と添字を 1 回で形状にし、待っていたモデルの割り当てを外して描画を有効にする。
+TEST_F(ManagedRenderComponentServicesTest, WholeGeometryReplacesTheMeshAtOnce)
+{
+    AddPendingMesh();
+    const auto vertices = NumberedVertices(257);
+    std::vector<uint32_t> indices;
+    for (uint32_t index = 0; index < 771; ++index) {
+        indices.push_back(index % 257);
+    }
+
+    ASSERT_EQ(RunBytes(MeshSelector::REPLACE_GEOMETRY, GeometryPacket(vertices, indices)), RenderStatus::OK);
+
+    const auto* procedural = m_owner->GetComponent<scene::ProceduralMeshComponent>();
+    ASSERT_NE(procedural, nullptr);
+    EXPECT_EQ(Bytes(procedural->builder.Vertices()), Bytes(vertices));
+    EXPECT_EQ(procedural->builder.Indices(), indices);
+    const auto& last = procedural->builder.Vertices().back();
+    EXPECT_VEC3_NEAR(last.position, (math::Vector3{256, 2, -3}), testkit::kTolerance);
+    EXPECT_VEC3_NEAR(last.normal, math::Vector3::UP, testkit::kTolerance);
+    EXPECT_VEC3_NEAR(last.tangent, math::Vector3::RIGHT, testkit::kTolerance);
+    EXPECT_FLOAT_EQ(last.uv.y, 256);
+    EXPECT_FLOAT_EQ(last.color.w, -256);
+    EXPECT_EQ(procedural->dirty, scene::MeshDirty::All);
+    EXPECT_TRUE(procedural->enabled);
+    const auto* mesh = m_owner->GetComponent<scene::MeshRenderer>();
+    EXPECT_TRUE(mesh->meshPath.empty());
+    EXPECT_FALSE(mesh->meshPathDirty);
+    EXPECT_TRUE(mesh->enabled);
+
+    // 2 回目は、すでにある手続き Mesh の中身を置き換える。0 頂点の空の形状も受け付ける。
+    ASSERT_EQ(RunBytes(MeshSelector::REPLACE_GEOMETRY, GeometryPacket(NumberedVertices(3, 10), {0, 1, 2})), RenderStatus::OK);
+    EXPECT_EQ(m_owner->GetComponent<scene::ProceduralMeshComponent>()->builder.VertexCount(), 3U);
+    EXPECT_EQ(m_owner->GetComponent<scene::ProceduralMeshComponent>()->builder.IndexCount(), 3U);
+    ASSERT_EQ(RunBytes(MeshSelector::REPLACE_GEOMETRY, GeometryPacket({}, {})), RenderStatus::OK);
+    EXPECT_EQ(m_owner->GetComponent<scene::ProceduralMeshComponent>()->builder.VertexCount(), 0U);
+    EXPECT_EQ(m_owner->GetComponent<scene::ProceduralMeshComponent>()->builder.IndexCount(), 0U);
+}
+
+/// @brief 件数と長さの食い違い・三角形にならない添字・範囲の外の添字を断り、何も変えない。
+TEST_F(ManagedRenderComponentServicesTest, MalformedGeometryChangesNothing)
+{
+    const auto& mesh = AddPendingMesh();
+    const auto vertices = Bytes(NumberedVertices(3));
+    const auto indices = Bytes(std::vector<uint32_t>{0, 1, 2});
+    const std::string valid = GeometryPacket(3, 3, vertices, indices);
+    const std::array<std::pair<const char*, std::string>, 10> packets{{
+        {"empty", {}},
+        {"half a header", valid.substr(0, 7)},
+        {"header only", valid.substr(0, 8)},
+        {"one byte short", valid.substr(0, valid.size() - 1)},
+        {"one byte long", valid + '\0'},
+        {"more vertices than bytes", GeometryPacket(4, 3, vertices, indices)},
+        {"counts beyond 32 bits of bytes", GeometryPacket(UINT32_MAX, UINT32_MAX, vertices, indices)},
+        {"two indices", GeometryPacket(3, 2, vertices, Bytes(std::vector<uint32_t>{0, 1}))},
+        {"index equal to the vertex count", GeometryPacket(3, 3, vertices, Bytes(std::vector<uint32_t>{0, 1, 3}))},
+        {"indices without vertices", GeometryPacket(0, 3, {}, indices)},
+    }};
+    m_result.integer = 987;
+
+    for (const auto& [name, packet] : packets) {
+        EXPECT_EQ(RunBytes(MeshSelector::REPLACE_GEOMETRY, packet), RenderStatus::INVALID_ARGUMENT) << name;
+    }
+
+    EXPECT_EQ(m_result.integer, 987);
+    EXPECT_EQ(m_owner->GetComponent<scene::ProceduralMeshComponent>(), nullptr);
+    EXPECT_EQ(mesh.meshPath, "Pending.model");
+    EXPECT_TRUE(mesh.meshPathDirty);
+    EXPECT_FALSE(mesh.enabled);
+    EXPECT_EQ(RunBytes(MeshSelector::REPLACE_GEOMETRY, valid), RenderStatus::OK);
+}
+
+/// @brief どの位置の 1 成分が非有限でも、差し替えと更新の両方を断る。
+TEST_F(ManagedRenderComponentServicesTest, NonfiniteVertexValuesAreRejectedAtEveryPosition)
+{
+    AddPendingMesh();
+    constexpr uint32_t COUNT = 20;
+    constexpr size_t FLOATS = COUNT * sizeof(scene::MeshVertex) / sizeof(float);
+    const std::vector<uint32_t> indices{0, 1, 19};
+    ASSERT_EQ(RunBytes(MeshSelector::REPLACE_GEOMETRY, GeometryPacket(NumberedVertices(COUNT), indices)), RenderStatus::OK);
+    const std::string before = Bytes(m_owner->GetComponent<scene::ProceduralMeshComponent>()->builder.Vertices());
+    const std::array<float, 3> broken{std::numeric_limits<float>::infinity(), -std::numeric_limits<float>::infinity(),
+        std::numeric_limits<float>::quiet_NaN()};
+
+    for (size_t position = 0; position < FLOATS; ++position) {
+        auto vertices = NumberedVertices(COUNT, 5);
+        auto* const floats = static_cast<char*>(static_cast<void*>(vertices.data()));
+        std::memcpy(floats + position * sizeof(float), &broken[position % broken.size()], sizeof(float));
+        EXPECT_EQ(RunBytes(MeshSelector::REPLACE_GEOMETRY, GeometryPacket(vertices, indices)), RenderStatus::INVALID_ARGUMENT) << position;
+        EXPECT_EQ(RunBytes(MeshSelector::UPDATE_VERTICES, Bytes(vertices)), RenderStatus::INVALID_ARGUMENT) << position;
+    }
+
+    EXPECT_EQ(Bytes(m_owner->GetComponent<scene::ProceduralMeshComponent>()->builder.Vertices()), before);
+    // 有限な値は、一番大きい値や 0 に近い値でも通す。
+    auto extreme = NumberedVertices(COUNT);
+    extreme.front().position = {(std::numeric_limits<float>::max)(), std::numeric_limits<float>::lowest(), std::numeric_limits<float>::denorm_min()};
+    EXPECT_EQ(RunBytes(MeshSelector::UPDATE_VERTICES, Bytes(extreme)), RenderStatus::OK);
+}
+
+/// @brief 頂点だけの更新は、添字・有効かどうか・まだ転送していない全体の更新を残す。
+TEST_F(ManagedRenderComponentServicesTest, VertexUpdateKeepsTopologyFlagsAndAPendingFullUpload)
+{
+    auto& mesh = AddPendingMesh();
+    ASSERT_EQ(RunBytes(MeshSelector::REPLACE_GEOMETRY, GeometryPacket(NumberedVertices(3), {0, 2, 1})), RenderStatus::OK);
+    auto& procedural = *m_owner->GetComponent<scene::ProceduralMeshComponent>();
+    procedural.enabled = false;
+    mesh.enabled = false;
+
+    ASSERT_EQ(RunBytes(MeshSelector::UPDATE_VERTICES, Bytes(NumberedVertices(3, 10))), RenderStatus::OK);
+
+    EXPECT_EQ(Bytes(procedural.builder.Vertices()), Bytes(NumberedVertices(3, 10)));
+    EXPECT_EQ(procedural.builder.Indices(), (std::vector<uint32_t>{0, 2, 1}));
+    EXPECT_EQ(procedural.dirty, scene::MeshDirty::All);
+    EXPECT_FALSE(procedural.enabled);
+    EXPECT_FALSE(mesh.enabled);
+
+    // 全体の転送が済んだ後なら、頂点だけを転送し直す。
+    procedural.dirty = scene::MeshDirty::None;
+    ASSERT_EQ(RunBytes(MeshSelector::UPDATE_VERTICES, Bytes(NumberedVertices(3, 20))), RenderStatus::OK);
+    EXPECT_EQ(procedural.dirty, scene::MeshDirty::Vertices);
+}
+
+/// @brief 頂点数が違う・手続き Mesh が無い・今の添字が壊れている更新を断り、何も変えない。
+TEST_F(ManagedRenderComponentServicesTest, VertexUpdateRejectsMismatchedOrBrokenMeshes)
+{
+    AddPendingMesh();
+    EXPECT_EQ(RunBytes(MeshSelector::UPDATE_VERTICES, Bytes(NumberedVertices(3))), RenderStatus::INVALID_ARGUMENT);
+    EXPECT_EQ(m_owner->GetComponent<scene::ProceduralMeshComponent>(), nullptr);
+
+    auto& procedural = m_owner->AddComponent<scene::ProceduralMeshComponent>();
+    procedural.builder.Vertices() = NumberedVertices(3);
+    procedural.builder.Indices() = {0, 1, 2};
+    procedural.dirty = scene::MeshDirty::None;
+    const std::string moved = Bytes(NumberedVertices(3, 10));
+    EXPECT_EQ(RunBytes(MeshSelector::UPDATE_VERTICES, {}), RenderStatus::INVALID_ARGUMENT);
+    EXPECT_EQ(RunBytes(MeshSelector::UPDATE_VERTICES, Bytes(NumberedVertices(2, 10))), RenderStatus::INVALID_ARGUMENT);
+    EXPECT_EQ(RunBytes(MeshSelector::UPDATE_VERTICES, Bytes(NumberedVertices(4, 10))), RenderStatus::INVALID_ARGUMENT);
+    EXPECT_EQ(RunBytes(MeshSelector::UPDATE_VERTICES, std::string_view(moved).substr(1)), RenderStatus::INVALID_ARGUMENT);
+    for (const std::vector<uint32_t>& topology : {std::vector<uint32_t>{0, 1, 3}, std::vector<uint32_t>{0, 1, 2, 0}}) {
+        procedural.builder.Indices() = topology;
+        EXPECT_EQ(RunBytes(MeshSelector::UPDATE_VERTICES, moved), RenderStatus::INVALID_ARGUMENT);
+    }
+    EXPECT_EQ(Bytes(procedural.builder.Vertices()), Bytes(NumberedVertices(3)));
+    EXPECT_EQ(procedural.dirty, scene::MeshDirty::None);
+
+    procedural.builder.Indices() = {0, 1, 2};
+    EXPECT_EQ(RunBytes(MeshSelector::UPDATE_VERTICES, moved), RenderStatus::OK);
+    bool exists = false;
+    ASSERT_EQ(RenderControls::Component(*m_owner, static_cast<uint32_t>(RenderKind::MESH_RENDERER), RenderOp::COMPONENT_REMOVE, exists), RenderStatus::OK);
+    EXPECT_EQ(RunBytes(MeshSelector::UPDATE_VERTICES, moved), RenderStatus::NOT_FOUND);
+}
+
+/// @brief 頂点と添字の読み出しは、手続き Mesh かモデルの形状を、今の並びのまま返す。
+TEST_F(ManagedRenderComponentServicesTest, GeometryReadsReturnTheCurrentArrays)
+{
+    auto& mesh = m_owner->AddComponent<scene::MeshRenderer>();
+    ASSERT_EQ(ReadMesh(MeshSelector::GET_VERTICES), RenderStatus::OK);
+    EXPECT_TRUE(m_result.hasBorrowedText);
+    EXPECT_TRUE(m_result.borrowedText.empty());
+
+    renderer::Mesh model;
+    model.cpuVertices = NumberedVertices(2, 40);
+    model.cpuIndices = {1, 0, 1};
+    mesh.mesh = &model;
+    ASSERT_EQ(ReadMesh(MeshSelector::GET_VERTICES), RenderStatus::OK);
+    EXPECT_EQ(m_result.borrowedText, Bytes(model.cpuVertices));
+    ASSERT_EQ(ReadMesh(MeshSelector::GET_INDICES), RenderStatus::OK);
+    EXPECT_EQ(m_result.borrowedText, Bytes(model.cpuIndices));
+    ASSERT_EQ(ReadMesh(MeshSelector::GET_INDEX_COUNT), RenderStatus::OK);
+    EXPECT_EQ(m_result.integer, 3);
+
+    auto& procedural = m_owner->AddComponent<scene::ProceduralMeshComponent>();
+    procedural.builder.Vertices() = NumberedVertices(5);
+    procedural.builder.Indices() = {4, 3, 2, 1, 0, 4};
+    ASSERT_EQ(ReadMesh(MeshSelector::GET_VERTICES), RenderStatus::OK);
+    EXPECT_EQ(m_result.borrowedText, Bytes(procedural.builder.Vertices()));
+    ASSERT_EQ(ReadMesh(MeshSelector::GET_INDICES), RenderStatus::OK);
+    EXPECT_EQ(m_result.borrowedText, Bytes(procedural.builder.Indices()));
+    ASSERT_EQ(ReadMesh(MeshSelector::GET_VERTEX_COUNT), RenderStatus::OK);
+    EXPECT_EQ(m_result.integer, 5);
+    mesh.mesh = nullptr;
+}
+
 /// @brief Optional removal of absent invalid and expired entities preserves existing rows.
 TEST_F(ManagedRenderComponentServicesTest, OptionalRemovalOfAbsentInvalidAndExpiredEntitiesPreservesExistingRows)
 {
@@ -549,6 +793,29 @@ TEST_F(ManagedRenderComponentsRuntimeTest, MeshClearFromClrAlsoClearsStaticPrimi
     EXPECT_TRUE(mesh->meshPath.empty());
     EXPECT_EQ(mesh->mesh, nullptr);
     EXPECT_TRUE(mesh->enabled);
+}
+
+/// @brief C# の Apply・GetVertices・GetIndices・UpdateVertices が、実際の受け渡しの経路を通って同じ形状を扱う。
+TEST_F(ManagedRenderComponentsRuntimeTest, MeshGeometryTravelsThroughRealClrInBothDirections)
+{
+    // どれが失敗したかは meshChecks の立っていないビットで分かる。
+    ASSERT_TRUE(Call(10)) << m_adapter->FaultDiagnostic();
+    EXPECT_EQ(Field("meshChecks").integer, 0x3FF);
+
+    const auto* procedural = m_owner->GetComponent<scene::ProceduralMeshComponent>();
+    ASSERT_NE(procedural, nullptr);
+    ASSERT_EQ(procedural->builder.VertexCount(), 20000U);
+    ASSERT_EQ(procedural->builder.IndexCount(), 60000U);
+    const auto& last = procedural->builder.Vertices().back();
+    EXPECT_VEC3_NEAR(last.position, (math::Vector3{20099, 2, 3}), testkit::kTolerance);
+    EXPECT_VEC3_NEAR(last.normal, (math::Vector3{4, 5, 6}), testkit::kTolerance);
+    EXPECT_VEC3_NEAR(last.tangent, (math::Vector3{7, 8, 9}), testkit::kTolerance);
+    EXPECT_FLOAT_EQ(last.uv.x, 10);
+    EXPECT_FLOAT_EQ(last.uv.y, 11);
+    EXPECT_FLOAT_EQ(last.color.x, 12);
+    EXPECT_FLOAT_EQ(last.color.w, 15);
+    EXPECT_EQ(procedural->builder.Indices().back(), 19999U);
+    EXPECT_FALSE(m_adapter->IsRuntimeFaulted());
 }
 
 /// @brief Actual fresh CLR mesh supports primitive and typed empty model assignment.

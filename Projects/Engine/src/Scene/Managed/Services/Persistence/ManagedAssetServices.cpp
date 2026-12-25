@@ -143,7 +143,7 @@ ManagedBridgeStatus CommitTextureUpload(AssetState& state, const ManagedServiceC
         return ManagedBridgeStatus::OK;
     }
     if (auto* resources = TextureResources(texture->second)) {
-        // 動的テクスチャの ITexture::UpdateRegion は所有する CPU レンダラーへ同期的に処理を委ねてから、バイト列を借用する。
+        // 動的テクスチャの ITexture::UpdateRegion は、画素を写すか転送し終えてから戻る。受信したバイト列は、この後すぐに捨ててよい。
         if (auto* nativeTexture = resources->Get(texture->second.texture)) {
             output.integer = nativeTexture->UpdateRegion(reception.x, reception.y, reception.width,
                 reception.height, reception.bytes.data(), reception.rowPitch) ? 1 : 0;
