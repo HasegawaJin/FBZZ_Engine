@@ -67,9 +67,14 @@ float4 FBZZ_WaterMediumRow(uint row)
 }
 
 /// @brief Validate the packed table header and return its bounded dimensions.
+/// @note FBZZ_NO_WATER_MEDIUM を定義したシェーダーは、水域が無いものとして媒質の計算をまるごと省く。
+/// @note 表を結び付けないだけでは計算がシェーダーに残り、使われなくてもレジスターを占めて、全画面の照明が 2 倍以上遅くなる。
 bool FBZZ_WaterMediumHeader(out FBZZWaterMediumQueryContext context)
 {
     context = (FBZZWaterMediumQueryContext)0;
+#ifdef FBZZ_NO_WATER_MEDIUM
+    return false;
+#else
     if (!FBZZ_WaterMediumBindingsValid()) return false;
     uint rowCount = 0u;
     uint strideBytes = 0u;
@@ -88,6 +93,7 @@ bool FBZZ_WaterMediumHeader(out FBZZWaterMediumQueryContext context)
     context.atlasWidth = atlasSize.x;
     context.atlasHeight = atlasSize.y;
     return true;
+#endif
 }
 
 /// @brief Read conservative Y bounds for optical queries or for queries that also accept caustics-only owners.

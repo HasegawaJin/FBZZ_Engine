@@ -2965,6 +2965,52 @@ TEST_F(WaterFarRenderPassTest, RectangleCompositeSpecializationRequiresTheCurren
     }
 }
 
+/// @brief 水域を重ねるビューだけ、水域の計算を持つシェーダーで合成する。矩形の水域に合わない残りの画素も、そのシェーダーで描く。
+TEST_F(WaterFarRenderPassTest, CompositeUsesTheWaterShaderOnlyInViewsThatOverlayWater)
+{
+    FarPassRenderer backend;
+    renderer::ResourceManager resources(backend);
+    renderer::Camera camera;
+    renderer::RenderSettings settings;
+    renderer::RenderViewResources viewTargets;
+    renderer::RenderViewInputs context{{}, {backend, resources, camera, settings, {}, UINT32_MAX}};
+    context.viewResources = &viewTargets;
+    ConfigureUnderwaterPassContext(resources, context, true, 1);
+    auto& postProcessRes = resources.Lifetime().AcquireOwnedSystem<renderer::PostProcessResources>();
+    postProcessRes.compositeWaterShader = postProcessRes.compositeShader;
+    postProcessRes.compositeShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Color/CompositePlain.hlsl");
+    const auto drawnShaders = [&] {
+        backend.drawSnapshots.clear();
+        ExecuteUnderwaterComposite(resources, context);
+        std::vector<std::string> names;
+        for (const auto& draw : backend.drawSnapshots) {
+            names.push_back(std::filesystem::path(draw.shaderPath).filename().string());
+        }
+        return names;
+    };
+    // 解決済みの水中の値だけを使うビューは、水域の表を読まない。
+    EXPECT_THAT(drawnShaders(), testing::ElementsAre("CompositePlain.hlsl"));
+
+    auto scene = std::make_shared<renderer::RenderInputs>(*context.renderInputs);
+    auto& water = scene->EditView().water.emplace_back();
+    water.aabbMin = {-10, 0, -10};
+    water.aabbMax = {10, 0, 10};
+    water.margin = {0.5f, 0.5f};
+    water.medium.opticalEnabled = true;
+    water.medium.depthLimit = 10;
+    water.medium.maxDistance = 20;
+    water.medium.localHalfExtent = {10, 10};
+    water.medium.worldToLocalRows = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}}};
+    context.renderInputs = scene;
+    viewTargets.waterMedium.tileResolution = 512;
+    viewTargets.waterMedium.bodies = {{0, 0, 0, {-20, -20, 20, 20}}};
+    camera.m_position = {0, -4, 0};
+    EXPECT_THAT(drawnShaders(), testing::ElementsAre("Composite.hlsl"));
+
+    water.medium.analyticRectangle = true;
+    EXPECT_THAT(drawnShaders(), testing::ElementsAre("CompositeWaterRectangle.hlsl", "Composite.hlsl"));
+}
+
 /// @brief Numeric optical medium runs from a dry camera and requires both current frame receipts.
 TEST_F(WaterFarRenderPassTest, NumericOpticalMediumRunsFromADryCameraAndRequiresBothCurrentFrameReceipts)
 {

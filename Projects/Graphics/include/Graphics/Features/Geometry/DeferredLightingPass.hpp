@@ -4,6 +4,7 @@
 /// @date    2026-12-07
 #pragma once
 #include <Graphics/Api.hpp>
+#include <Graphics/Frame/Constants/ClusterLightConstantsCB.hpp>
 #include <Graphics/Frame/Passes/Context/RenderEnvironmentState.hpp>
 #include <Graphics/Frame/Passes/Context/RenderFeatureState.hpp>
 #include <Graphics/Frame/Passes/Context/RenderPassResourceAccess.hpp>
@@ -15,6 +16,8 @@
 #include <Graphics/Frame/View/Settings/PostProcessSettings.hpp>
 namespace fbzz::renderer {
 
+struct DeferredResources;
+struct DrawCall;
 struct RenderViewResources;
 
 /// @brief ライティングのパス 2 種が計画 (Setup) で読む部品。
@@ -35,6 +38,14 @@ struct DeferredLightingInputs {
     const ContactShadowSettings& contactShadow; ///< 接触影を束縛するか。
     const PostProcessSettings& postProcess; ///< SSAO の強さ (ambientOcclusion.intensity)。
 };
+
+/// @brief 描画コールへ結び付けた資源と光源の渡し方に合う、ライティングのシェーダーを選ぶ。
+/// @param[in] deferred シェーダーのハンドルの持ち主。
+/// @param[in] dc 資源を結び付け終えた描画コール。
+/// @param[in] mode ビューの光源の渡し方。
+/// @return 水域の表かライトプローブが結び付いているか、光源を標本で間引いていれば、その計算を持つシェーダー。どれも無ければ省いた版 (色は同じ)。
+[[nodiscard]] FBZZ_GRAPHICS_API ResourceHandle<ShaderTag> SelectLightingShader(const DeferredResources& deferred, const DrawCall& dc,
+    ClusterLightMode mode);
 
 /// @brief ライティングを記録する (2 種のパスの共通の本体)。
 /// @param[in] in 記録で読む部品。

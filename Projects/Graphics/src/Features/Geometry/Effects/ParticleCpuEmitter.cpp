@@ -98,10 +98,11 @@ void DrawCpuParticleEmitter(const RenderParticleInput& emitter, const GeometryDr
         AccumulateParticleSelfShadowDensity(emitter, record.quadCount, record.vertexBuffer, parts);
     }
 
-    // 使うシェーダーを選ぶ。カスタムが無ければ標準の粒子シェーダー、インスタンス方式ならインスタンス用のシェーダー。
+    // 使うシェーダーを選ぶ。カスタムが無ければ標準の粒子シェーダー、インスタンス方式なら、使う機能に合うインスタンス用のシェーダー。
     auto shader = emitter.runtime.customShader.IsValid() ? emitter.runtime.customShader : particles.particleShader;
     if (record.instances.IsValid()) {
-        shader = particles.particleCpuInstanceShader;
+        shader = SelectParticleInstanceShader(particles, emitter.constants.effectsFlags,
+            parts.visibility.core.PassInputs().Lighting().clusterLightMode);
     }
     // 描画命令を組み立て、材質・影・屈折元などの束縛を足して提出する。自己影が使えるなら、その密度テクスチャも渡す。
     auto draw = MakeParticleBillboardDraw(record, parts.visibility.core, shader, pipelineState);

@@ -19,7 +19,10 @@ void DeferredResources::CreateResources(ResourceManager& resources)
     gbufferInstancedShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/GBufferInstanced.hlsl");
     // スキンドを GBuffer へ入れる経路のフォールバック。@see Docs/design/pipeline-boundary.md
     gbufferSkinnedShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/GBufferSkinned.hlsl");
-    deferredLightingShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/DeferredLighting.hlsl");
+    // 水域とライトプローブの計算は、使わないビューでも全画素の負担になる。省いた版を基本にして、要るビューだけ元のシェーダーで描く。
+    constexpr const char* DEFERRED_LIGHTING_SHADER = "Assets/Shaders/Pipeline/Deferred/DeferredLighting.hlsl";
+    deferredLightingMediumShader = resources.Shaders().Load(DEFERRED_LIGHTING_SHADER);
+    deferredLightingShader = resources.Shaders().LoadReduced("Assets/Shaders/Pipeline/Deferred/DeferredLightingPlain.hlsl", DEFERRED_LIGHTING_SHADER);
     directLightmapShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/DirectLightmap.hlsl");
     // 直接ライトマップのタイル情報を渡す定数バッファと、両面描画用の PSO を作る。PSO は加算ブレンド (HDR へ明るさを足す)・深度テスト無し・両面描画で、受光メッシュの明るさだけを足し込むために使う。
     directLightmapTileConstants.Reset(resources.Buffers().CreateConstant(DIRECT_LIGHTMAP_MAX_TILES * sizeof(math::Vector4)));
@@ -34,6 +37,7 @@ void DeferredResources::ReleaseResources(ResourceManager& /*resources*/)
     gbufferInstancedShader = {};
     gbufferSkinnedShader = {};
     deferredLightingShader = {};
+    deferredLightingMediumShader = {};
     directLightmapShader = {};
     directLightmapTileConstants.Reset();
     directLightmapTwoSided.Reset();

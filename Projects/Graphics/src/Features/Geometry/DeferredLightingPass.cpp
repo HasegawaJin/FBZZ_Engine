@@ -277,6 +277,15 @@ void BindLightingTextures(const DeferredLightingInputs& in, const LightingAmbien
 }
 }
 
+ResourceHandle<ShaderTag> SelectLightingShader(const DeferredResources& deferred, const DrawCall& dc, ClusterLightMode mode)
+{
+    const bool needsFullShader = mode == ClusterLightMode::SAMPLED
+        || dc.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)].IsValid()
+        || dc.textures[srv::LIGHT_PROBE_SH].IsValid() || dc.textures[srv::LIGHT_PROBE_SH_OUTER].IsValid();
+    return needsFullShader && deferred.deferredLightingMediumShader.IsValid() ? deferred.deferredLightingMediumShader
+                                                                              : deferred.deferredLightingShader;
+}
+
 /// @name Deferred ライティング (フルスクリーン PBR)
 void RecordDeferredLighting(const DeferredLightingInputs& in, RenderPassOutputs& out, bool reflectionSource)
 {
@@ -310,14 +319,14 @@ void RecordDeferredLighting(const DeferredLightingInputs& in, RenderPassOutputs&
 
     renderer::DrawCall dc;
     // 描画コールを組み立てる。頂点数 3 は、全画面を覆う 1 枚の大きな三角形を描くため。
-    dc.shader             = deferred.deferredLightingShader;
     dc.pipelineState      = core.Owner<CommonRenderResources>().postprocPSO;
     dc.vertexCount        = 3;
     BindLightingBuffers(in, dc);
     BindLightingTextures(in, ao, reflection, dc);
+    const RenderLightingInput& lighting = core.PassInputs().Lighting();
+    dc.shader             = SelectLightingShader(deferred, dc, lighting.clusterLightMode);
     renderer.Submit(dc, resources);
     // ステンシルシャドウ (形から作る影) があれば、その影を重ね、最後に直接ライトマップを加算する。
-    const RenderLightingInput& lighting = core.PassInputs().Lighting();
     if (lighting.stencilLight.w > 0.0f && DrawStencilShadowVolumes(core)) {
         lightingPostData.stencilShadowStrength = lighting.stencilLight.w;
         resources.Update(post.postprocCB, &lightingPostData, sizeof(lightingPostData));

@@ -130,7 +130,7 @@ std::string StripComments(const std::string& text)
 
 class HlslShaderSource;
 
-/// @brief #define の値に使う整数式 (数値・識別子・+ - * と括弧) を評価する。
+/// @brief #define の値に使う整数式 (数値・識別子・+ - * | と括弧) を評価する。
 class ConstantExpression {
 public:
     /// @param[in] source 識別子を展開する #define の持ち主。
@@ -146,12 +146,13 @@ public:
     /// @return 式を解釈できたら true。
     bool Evaluate(int64_t& value)
     {
-        value = ParseSum();
+        value = ParseUnion();
         SkipBlanks();
         return m_ok && m_position == m_text.size();
     }
 
 private:
+    int64_t ParseUnion();
     int64_t ParseSum();
     int64_t ParseProduct();
     int64_t ParsePrimary();
@@ -465,6 +466,21 @@ private:
     std::map<std::string, std::string>   m_cbuffers;  ///< cbuffer 名から本体への対応表。
 };
 
+int64_t ConstantExpression::ParseUnion()
+{
+    int64_t value = ParseSum();
+    while (m_ok) {
+        SkipBlanks();
+        if (m_position >= m_text.size() || m_text[m_position] != '|') {
+            break;
+        }
+
+        ++m_position;
+        value |= ParseSum();
+    }
+    return value;
+}
+
 int64_t ConstantExpression::ParseSum()
 {
     int64_t value = ParseProduct();
@@ -508,7 +524,7 @@ int64_t ConstantExpression::ParsePrimary()
     const char first = m_text[m_position];
     if (first == '(') {
         ++m_position;
-        const int64_t inner = ParseSum();
+        const int64_t inner = ParseUnion();
         SkipBlanks();
         const bool closed = m_position < m_text.size() && m_text[m_position] == ')';
         m_ok = m_ok && closed;
@@ -1280,6 +1296,7 @@ TEST_F(ConstantBufferLayoutTest, ParticleFlagMacrosMatchCpp)
     ExpectMacroEquals(source, "FBZZ_PFX_SIX_WAY_MAPS", renderer::kParticleFxSixWayMaps);
     ExpectMacroEquals(source, "FBZZ_PFX_ADDITIVE", renderer::kParticleFxAdditive);
     ExpectMacroEquals(source, "FBZZ_PFX_SIX_WAY_COLOR_MAPS", renderer::kParticleFxSixWayColorMaps);
+    ExpectMacroEquals(source, "FBZZ_PFX_HEAVY_FEATURES", renderer::kParticleFxHeavyFeatures);
     ExpectMacroEquals(source, "FBZZ_PALPHA_SHIFT", renderer::kParticleAlphaShift);
     ExpectMacroEquals(source, "FBZZ_PALPHA_MASK", renderer::kParticleAlphaMask);
 }

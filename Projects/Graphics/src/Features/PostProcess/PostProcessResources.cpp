@@ -117,7 +117,10 @@ void PostProcessResources::CreateResources(ResourceManager& resources)
     // ポストプロセス全体で使うシェーダー・定数バッファ・パイプライン設定 (PSO) を作る。
     // 呼ばれる時期: レンダラーの初期化時に 1 回。
     // シェーダーは、パスごとにファイル名を指定して読み込む (読み込み済みなら共有キャッシュから返る)。
-    compositeShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Color/Composite.hlsl");
+    // 水域を重ねる計算は、水域の無いビューでも全画素の負担になる。省いた版を基本にして、要るビューだけ元のシェーダーで合成する。
+    constexpr const char* COMPOSITE_SHADER = "Assets/Shaders/PostProcess/Color/Composite.hlsl";
+    compositeWaterShader = resources.Shaders().Load(COMPOSITE_SHADER);
+    compositeShader = resources.Shaders().LoadReduced("Assets/Shaders/PostProcess/Color/CompositePlain.hlsl", COMPOSITE_SHADER);
     ssaoShader = resources.Shaders().Load("Assets/Shaders/PostProcess/AmbientOcclusion/SSAO.cs.hlsl");
     ssaoBlurShader = resources.Shaders().Load("Assets/Shaders/PostProcess/AmbientOcclusion/SSAOBlur.cs.hlsl");
     bloomDownShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Bloom/BloomDownsample.cs.hlsl");
@@ -128,7 +131,10 @@ void PostProcessResources::CreateResources(ResourceManager& resources)
     downscaleShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Upscale/Downscale.hlsl");
     gtaoShader = resources.Shaders().Load("Assets/Shaders/PostProcess/AmbientOcclusion/GTAO.cs.hlsl");
     gtaoBlurShader = resources.Shaders().Load("Assets/Shaders/PostProcess/AmbientOcclusion/GTAOBlur.cs.hlsl");
-    ssrShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Reflections/SSR.cs.hlsl");
+    // SSR も同じ。環境光を差し引く計算のうち、水域とライトプローブの分を省いた版を基本にする。
+    constexpr const char* SSR_SHADER = "Assets/Shaders/PostProcess/Reflections/SSR.cs.hlsl";
+    ssrMediumShader = resources.Shaders().Load(SSR_SHADER);
+    ssrShader = resources.Shaders().LoadReduced("Assets/Shaders/PostProcess/Reflections/SSRPlain.cs.hlsl", SSR_SHADER);
     ssrResolveShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Reflections/SSRResolve.hlsl");
     volumetricShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Lighting/VolumetricLight.cs.hlsl");
     contactShadowShader = resources.Shaders().Load("Assets/Shaders/PostProcess/Shadow/ContactShadows.cs.hlsl");
@@ -158,6 +164,7 @@ void PostProcessResources::ReleaseResources(ResourceManager& resources)
     // 呼ばれる時期: レンダラーの終了時、またはデバイスを作り直すとき。
     // シェーダーは Shaders().Load の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
     compositeShader = {};
+    compositeWaterShader = {};
     ssaoShader = {};
     ssaoBlurShader = {};
     bloomDownShader = {};
@@ -169,6 +176,7 @@ void PostProcessResources::ReleaseResources(ResourceManager& resources)
     gtaoShader = {};
     gtaoBlurShader = {};
     ssrShader = {};
+    ssrMediumShader = {};
     ssrResolveShader = {};
     volumetricShader = {};
     contactShadowShader = {};

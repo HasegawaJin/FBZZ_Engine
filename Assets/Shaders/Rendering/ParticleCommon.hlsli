@@ -55,6 +55,9 @@
 #define FBZZ_PFX_SIX_WAY_MAPS   4096u  // 6 方向ライトマップ (t0 = Positive / t3 = Negative)
 #define FBZZ_PFX_ADDITIVE       8192u  /// @note 加算合成 (霧の補正と TAA の反応マスクが合成式を知る必要がある)
 #define FBZZ_PFX_SIX_WAY_COLOR_MAPS 16384u // six-way 色相 / emission atlas (t10 / t11)
+/// @note 影・屈折・煙の陰影など、計算の重い機能の一覧。どれも使わない粒子は、軽い版のシェーダーで描く。
+/// @note C++ 側の kParticleFxHeavyFeatures と一致させること。
+#define FBZZ_PFX_HEAVY_FEATURES (FBZZ_PFX_DISTORTION | FBZZ_PFX_SIX_WAY | FBZZ_PFX_MOTION_VECTOR | FBZZ_PFX_RECEIVE_SHADOW | FBZZ_PFX_VOLUMETRIC | FBZZ_PFX_DISTORTION_MAP | FBZZ_PFX_SIX_WAY_MAPS | FBZZ_PFX_SIX_WAY_COLOR_MAPS)
 
 /// @note アルファの取り出し方は effectsFlags の bit8-10 (3 ビット) に格納する。
 /// @note 値は Rendering/Mask.hlsli の FBZZ_MASK_* をそのまま使う。
@@ -120,6 +123,13 @@ cbuffer ParticleRenderConstants : register(CB_PARTICLE)
     float gCameraFadeFar;
     float4 gSixWayEmission;        /// @note rgb = 6-way マップの発光色 (リニア HDR)
 };
+
+/// @note 軽い版のシェーダーは、include より前に FBZZ_PARTICLE_EXCLUDED_FEATURES へ外す機能を並べる。
+/// @note 並べた機能は «使っていない» と読めるので、その計算がコンパイルで消える。
+/// @note 残しておくと、1 度も通らない計算のために GPU の作業領域が増え、粒子が重なるほど遅くなる。
+#ifdef FBZZ_PARTICLE_EXCLUDED_FEATURES
+#define gEffectsFlags (gEffectsFlags & ~(FBZZ_PARTICLE_EXCLUDED_FEATURES))
+#endif
 
 /// @note ── 頂点入力 ──
 /// @note Graphics/Frame/Constants/ParticleConstantsCB.hpp の ParticleVertex が正本 (static_assert(sizeof == 92))。

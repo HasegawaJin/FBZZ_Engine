@@ -8,14 +8,51 @@
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/RHI/Resources/ShaderLibrary.hpp>
 #include <Graphics/RHI/Shaders/IShader.hpp>
+#include <Graphics/RHI/Shaders/ShaderPathResolver.hpp>
+#include <filesystem>
 
 namespace fbzz::tests {
 namespace {
 class ShaderLibraryTest : public testkit::Fixture {
 protected:
+    void TearDown() override
+    {
+        renderer::SetShaderPathResolver(nullptr);
+        testkit::Fixture::TearDown();
+    }
+
     testkit::ResourceTrackingRenderer m_device; ///< GPU を持たない資源の数え役。
 };
+
+/// @brief プロジェクトが Replaced.hlsl だけを置き換え、ほかは SDK のファイルを使う配置。
+std::filesystem::path ResolveOneOverride(const std::filesystem::path& requested)
+{
+    const std::filesystem::path owner = requested.filename() == "Replaced.hlsl" ? "Project" : "SDK";
+    return owner / requested;
+}
 } // namespace
+
+/// @brief 機能を省いた版は、元のシェーダーがその隣にあるときだけ使う。置き換えられた元のシェーダーと、読めない版の代わりには、元のシェーダーを使う。
+TEST_F(ShaderLibraryTest, ReducedVersionYieldsToAnOverriddenOriginal)
+{
+    renderer::ResourceManager resources(m_device);
+    auto& library = resources.Shaders();
+    renderer::SetShaderPathResolver(&ResolveOneOverride);
+
+    const auto reduced = library.LoadReduced("Assets/Shaders/Reduced.hlsl", "Assets/Shaders/Original.hlsl");
+    ASSERT_TRUE(resources.IsLive(reduced));
+    EXPECT_TRUE(reduced == library.Load("Assets/Shaders/Reduced.hlsl"));
+
+    const auto replaced = library.LoadReduced("Assets/Shaders/Other.hlsl", "Assets/Shaders/Replaced.hlsl");
+    ASSERT_TRUE(resources.IsLive(replaced));
+    EXPECT_TRUE(replaced == library.Load("Assets/Shaders/Replaced.hlsl"));
+    EXPECT_FALSE(library.Find("Assets/Shaders/Other.hlsl").IsValid());
+
+    m_device.m_failShader = "Assets/Shaders/Broken.hlsl";
+    const auto original = library.LoadReduced("Assets/Shaders/Broken.hlsl", "Assets/Shaders/Original.hlsl");
+    ASSERT_TRUE(resources.IsLive(original));
+    EXPECT_TRUE(original == library.Load("Assets/Shaders/Original.hlsl"));
+}
 
 /// @brief 実行中の描画で追加したものだけを返す。通常の利用者に渡ったものと、編集側の既存シェーダーは維持する。
 TEST_F(ShaderLibraryTest, TransientSceneKeepsSharedAndPromotedShaders)

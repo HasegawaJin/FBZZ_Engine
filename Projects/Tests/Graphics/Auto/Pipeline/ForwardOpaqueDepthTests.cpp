@@ -1,9 +1,10 @@
 /// @file    ForwardOpaqueDepthTests.cpp
-/// @brief   Deferred で Forward の不透明物を照明より先に描き、その深度を接触影・照明・屈折へ渡すことを、GPU なしで検証する。
+/// @brief   Deferred で Forward の不透明物を照明より先に描き、その深度を接触影・照明・屈折へ渡すことと、照明のシェーダーの選び方を、GPU なしで検証する。
 /// @author  Hasegawa Jin
 /// @date    2026-12-16
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
+#include <Graphics/Features/Geometry/DeferredLightingPass.hpp>
 #include <Graphics/Features/Geometry/DeferredResources.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Features/Pipeline/View/ViewPipeline.hpp>
@@ -99,6 +100,7 @@ protected:
         context.outputHeight = view.nativeHeight;
         context.chainOutputRT = output;
         context.frustumCullingEnabled = false;
+        context.lightProbeSH[0] = m_lightProbe;
         auto inputs = std::make_shared<r::RenderInputs>();
         AddObject(*inputs, m_opaqueShader, r::BlendMode::OPAQUE_BLEND);
         AddObject(*inputs, m_refractionShader, r::BlendMode::ALPHA_BLEND);
@@ -154,6 +156,7 @@ protected:
     r::ResourceHandle<r::ShaderTag> m_opaqueShader; ///< Forward でしか描けない不透明物のシェーダー。
     r::ResourceHandle<r::ShaderTag> m_refractionShader; ///< 屈折を使う半透明のシェーダー。
     r::ResourceHandle<r::ShaderTag> m_lightingShader; ///< 最後のフレームの照明のシェーダー。
+    r::ResourceHandle<r::TextureTag> m_lightProbe; ///< ビューへ渡すライトプローブ。無効ならプローブの無いビュー。
     r::ResourceHandle<r::RenderTargetTag> m_opaqueDepth; ///< 最後のフレームの、全不透明物の深度。
     r::ResourceHandle<r::RenderTargetTag> m_gbuffer; ///< 最後のフレームの GBuffer。
     std::vector<r::DrawCall> m_draws; ///< 最後のフレームの描画命令。送った順。
@@ -203,6 +206,54 @@ TEST_F(ForwardOpaqueDepthTest, FallsBackToTheGBufferWhenTheCopyIsDisabled)
     EXPECT_FALSE(lighting->textures[r::srv::SCENE_DEPTH].IsValid());
     EXPECT_EQ(refraction->textures[r::srv::DEPTH], DepthOf(m_gbuffer));
     EXPECT_EQ(DispatchesReadingDepth(m_gbuffer), 1u);
+}
+
+/// @brief ライトプローブのあるビューだけ、その計算を持つシェーダーで照らす。
+TEST_F(ForwardOpaqueDepthTest, LightingReadsTheProbesWithTheShaderThatKnowsThem)
+{
+    ASSERT_TRUE(RunFrame());
+    const auto mediumShader = m_resources.Lifetime().AcquireOwnedSystem<r::DeferredResources>().deferredLightingMediumShader;
+    ASSERT_TRUE(mediumShader.IsValid());
+    ASSERT_NE(mediumShader, m_lightingShader);
+    EXPECT_NE(FindDraw(m_lightingShader), nullptr);
+    EXPECT_EQ(FindDraw(mediumShader), nullptr);
+
+    m_lightProbe = m_resources.Textures().GetWhite();
+    ASSERT_TRUE(RunFrame());
+    EXPECT_EQ(FindDraw(m_lightingShader), nullptr);
+    const auto* lighting = FindDraw(mediumShader);
+    ASSERT_NE(lighting, nullptr);
+    EXPECT_EQ(lighting->textures[r::srv::LIGHT_PROBE_SH], m_lightProbe);
+}
+
+/// @brief 水域の表と内側・外側のライトプローブは、どれか 1 つでも結び付いていれば計算を持つシェーダーを選ぶ。光源を標本で間引くビューも同じ。
+/// @note 計算を持つシェーダーを読めていなければ、省いた版で描く。
+TEST(LightingShaderSelectionTest, AnyBoundMediumNeedsTheFullShader)
+{
+    r::DeferredResources deferred;
+    deferred.deferredLightingShader.id = 1;
+    deferred.deferredLightingMediumShader.id = 2;
+    const auto select = [&](const auto& bind, r::ClusterLightMode mode = r::ClusterLightMode::Clustered) {
+        r::DrawCall draw;
+        bind(draw);
+        return r::SelectLightingShader(deferred, draw, mode);
+    };
+    const auto bindNothing = [](r::DrawCall&) {};
+    const auto bindWater = [](r::DrawCall& draw) {
+        draw.auxiliaryPsBuffers[r::AuxiliaryPixelBufferIndex(r::srv::WATER_MEDIUM_TABLE)].id = 3;
+    };
+    const auto bindInnerProbe = [](r::DrawCall& draw) { draw.textures[r::srv::LIGHT_PROBE_SH].id = 3; };
+    const auto bindOuterProbe = [](r::DrawCall& draw) { draw.textures[r::srv::LIGHT_PROBE_SH_OUTER].id = 3; };
+    EXPECT_EQ(select(bindNothing), deferred.deferredLightingShader);
+    EXPECT_EQ(select(bindWater), deferred.deferredLightingMediumShader);
+    EXPECT_EQ(select(bindInnerProbe), deferred.deferredLightingMediumShader);
+    EXPECT_EQ(select(bindOuterProbe), deferred.deferredLightingMediumShader);
+    EXPECT_EQ(select(bindNothing, r::ClusterLightMode::Legacy), deferred.deferredLightingShader);
+    EXPECT_EQ(select(bindNothing, r::ClusterLightMode::Linear), deferred.deferredLightingShader);
+    EXPECT_EQ(select(bindNothing, r::ClusterLightMode::SAMPLED), deferred.deferredLightingMediumShader);
+
+    deferred.deferredLightingMediumShader = {};
+    EXPECT_EQ(select(bindWater), deferred.deferredLightingShader);
 }
 
 } // namespace

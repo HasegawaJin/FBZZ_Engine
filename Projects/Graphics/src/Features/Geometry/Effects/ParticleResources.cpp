@@ -6,6 +6,7 @@
 #include <Graphics/Frame/Resources/OwnerHandles.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
+#include <Graphics/Frame/Constants/ParticleConstantsCB.hpp>
 #include <Graphics/Features/Geometry/Effects/ParticlePass.hpp>
 #include <Graphics/RHI/Materials/Material.hpp>
 #include <Graphics/RHI/State/RenderState.hpp>
@@ -16,7 +17,11 @@ void ParticleResources::CreateResources(ResourceManager& resources)
 {
     // パーティクルに使うシェーダー・PSO・定数バッファー・インデックスバッファーを作る。初期化時に呼ばれる。
     particleShader = resources.Shaders().Load("Assets/Shaders/Material/Effects/Particle.hlsl");
-    particleCpuInstanceShader = resources.Shaders().Load("Assets/Shaders/Material/Effects/ParticleCpuInstances.hlsl");
+    // 使わない機能の計算も、シェーダーに残っている限り GPU の負担になる。機能の少ない粒子は、計算を省いた版で描く。
+    constexpr const char* INSTANCE_SHADER = "Assets/Shaders/Material/Effects/ParticleCpuInstances.hlsl";
+    particleCpuInstanceShader = resources.Shaders().Load(INSTANCE_SHADER);
+    particleCpuInstancePlainShader = resources.Shaders().LoadReduced("Assets/Shaders/Material/Effects/ParticleCpuInstancesPlain.hlsl", INSTANCE_SHADER);
+    particleCpuInstanceLitShader = resources.Shaders().LoadReduced("Assets/Shaders/Material/Effects/ParticleCpuInstancesLit.hlsl", INSTANCE_SHADER);
     particleCpuInstanceReactiveShader = resources.Shaders().Load("Assets/Shaders/Material/Effects/ParticleReactiveCpuInstances.hlsl");
     particleCpuInstanceOverdrawShader = resources.Shaders().Load("Assets/Shaders/Debug/ParticleOverdrawCpuInstances.hlsl");
     particleGpuSimCS = resources.Shaders().Load("Assets/Shaders/Material/Effects/ParticleGpuSim.cs.hlsl");
@@ -37,6 +42,8 @@ void ParticleResources::CreateResources(ResourceManager& resources)
     particlePSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL, renderer::BlendMode::ADDITIVE, renderer::DepthMode::DEPTH_READ});
     particleAlphaPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL, renderer::BlendMode::ALPHA_BLEND, renderer::DepthMode::DEPTH_READ});
     particlePremultipliedPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL, renderer::BlendMode::PREMULTIPLIED, renderer::DepthMode::DEPTH_READ});
+    // 反応マスクは、隠れた画素をシェーダーが深度のテクスチャで捨てる。描画先に深度面が無いので、深度の比較は切る。
+    particleReactivePSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL, renderer::BlendMode::ADDITIVE, renderer::DepthMode::DEPTH_OFF});
     particleGpuPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL, renderer::BlendMode::ADDITIVE, renderer::DepthMode::DEPTH_READ});
     particleGpuAlphaPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL, renderer::BlendMode::ALPHA_BLEND, renderer::DepthMode::DEPTH_READ});
     particleGpuPremultipliedPSO = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL, renderer::BlendMode::PREMULTIPLIED, renderer::DepthMode::DEPTH_READ});
@@ -66,13 +73,15 @@ void ParticleResources::ReleaseResources(ResourceManager& resources)
     particleGpuMeshShader = {};
     particleSelfShadowShader = {};
     particleSelfShadowRT.Release(resources);
-    ReleaseHandle(resources, particleSelfShadowFrameCB, particlePSO, particleAlphaPSO, particlePremultipliedPSO);
+    ReleaseHandle(resources, particleSelfShadowFrameCB, particlePSO, particleAlphaPSO, particlePremultipliedPSO, particleReactivePSO);
     ReleaseHandle(resources, particleGpuPSO, particleGpuAlphaPSO, particleGpuPremultipliedPSO, particleIB);
     particleReactiveShader = {};
     particleReactiveGpuShader = {};
     particleOverdrawShader = {};
     particleHeatmapShader = {};
     particleCpuInstanceShader = {};
+    particleCpuInstancePlainShader = {};
+    particleCpuInstanceLitShader = {};
     particleCpuInstanceReactiveShader = {};
     particleCpuInstanceOverdrawShader = {};
     particleVertexPool.ReleaseAll(resources);
@@ -84,6 +93,18 @@ void ParticleResources::Prepare(ResourceManager& resources)
 {
     // 自己影の密度を積むテクスチャを、決まった大きさで用意する。毎フレーム呼ばれる。
     (void)particleSelfShadowRT.Ensure(resources, kSelfShadowResolution, kSelfShadowResolution, 1);
+}
+
+ResourceHandle<ShaderTag> SelectParticleInstanceShader(const ParticleResources& particles, std::uint32_t effectsFlags, ClusterLightMode mode)
+{
+    if ((effectsFlags & kParticleFxHeavyFeatures) != 0u) {
+        return particles.particleCpuInstanceShader;
+    }
+    if ((effectsFlags & kParticleFxPunctual) == 0u) {
+        return particles.particleCpuInstancePlainShader;
+    }
+    // 光源を標本で間引くビューは、光源の一覧の形が違う。標本を選ぶ計算を持つ元のシェーダーで描く。
+    return mode == ClusterLightMode::SAMPLED ? particles.particleCpuInstanceShader : particles.particleCpuInstanceLitShader;
 }
 
 } // namespace fbzz::renderer

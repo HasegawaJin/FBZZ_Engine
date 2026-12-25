@@ -47,10 +47,14 @@ float3 FBZZ_EvaluateSHIrradiance(float4 shAr, float4 shAg, float4 shAb,
 /// @param irradiance 出力。IBL キューブの irradiance と同じ単位。
 /// @return 混合率 [0,1]。箱の縁で 0 へ落ちる。無効または箱の外なら 0 (出力も 0)。
 /// @note 点を法線方向へ normalBias だけ押し出して引く。壁に埋まったプローブは焼いた後に周りの有効なプローブで埋めてあるが、補間の裾はなお壁の向こうへ届くため。
+/// @note FBZZ_NO_LIGHT_PROBES を定義したシェーダーは、ボリュームが無いものとして補間をまるごと省く。
 float FBZZ_SampleProbeVolume(ProbeVolumeParams volume, Texture3D sh, uint visibilityIndex, float3 worldPos, float3 N,
                              SamplerState linearClamp, out float3 irradiance)
 {
     irradiance = 0.0f;
+#ifdef FBZZ_NO_LIGHT_PROBES
+    return 0.0f;
+#else
     if (volume.intensity <= 0.0f) return 0.0f;
 
     const float3 t = (worldPos + N * volume.normalBias - volume.boxMin) * volume.invSize;
@@ -125,6 +129,7 @@ float FBZZ_SampleProbeVolume(ProbeVolumeParams volume, Texture3D sh, uint visibi
 
     irradiance = FBZZ_EvaluateSHIrradiance(c[0], c[1], c[2], c[3], c[4], c[5], c[6].rgb, N) * volume.intensity;
     return weight;
+#endif
 }
 
 /// @brief ボリュームの中なら拡散放射照度 / π を差し替える。

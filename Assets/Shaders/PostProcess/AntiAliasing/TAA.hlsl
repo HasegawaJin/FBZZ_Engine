@@ -164,7 +164,7 @@ TAAOutput PSMain(FBZZFullscreenVertex p)
     const float2 currentUV = uv + jitterUV;
     const float4 currentRadiance = IsBindlessValid(FbzzPixelSlot(SRV_TAA_RADIANCE_SLOT))
         ? texCurrentRadiance.SampleLevel(sampLinear, currentUV, 0.0f) : 0.0f;
-    const bool hdrHistory = clusterLightMode == FBZZ_LIGHT_MODE_SAMPLED && currentRadiance.a > 0.999f;
+    const bool hdrHistory = FBZZ_LIGHTS_SAMPLED && currentRadiance.a > 0.999f;
     const float ndcDepth = texDepth.SampleLevel(sampPoint, currentUV, 0.0f).r;
     const float3 current = hdrHistory ? ReconstructSampledRadiance(currentRadiance.rgb, currentUV, ndcDepth)
                                      : texCurrent.SampleLevel(sampLinear, currentUV, 0.0f).rgb;
@@ -250,7 +250,7 @@ TAAOutput PSMain(FBZZFullscreenVertex p)
     }
     /// @note クラスタの標本が空間的に一定でも、過去の異なる光の標本を現在色へ制限しない。
     /// @see https://dev.epicgames.com/documentation/en-us/unreal-engine/megalights-in-unreal-engine Temporal reconstruction.
-    if (clusterLightMode != FBZZ_LIGHT_MODE_SAMPLED)
+    if (!FBZZ_LIGHTS_SAMPLED)
     {
         float3 minimum = ToYCoCg(current), maximum = minimum;
         float3 mean = 0.0f, moment = 0.0f;

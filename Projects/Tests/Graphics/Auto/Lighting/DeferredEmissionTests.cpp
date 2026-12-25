@@ -10,6 +10,7 @@
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 #include <Graphics/Frame/Constants/AdvancedGraphicsConstantsCB.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
+#include <Graphics/Frame/Constants/FroxelFogConstantsCB.hpp>
 #include <Graphics/Frame/Constants/ObjectConstantsCB.hpp>
 #include <Graphics/Frame/Constants/ParticleConstantsCB.hpp>
 #include <Graphics/Frame/Constants/PostProcessConstantsCB.hpp>
@@ -32,9 +33,11 @@
 #include <Graphics/Features/Geometry/DeferredLightingPass.hpp>
 #include <Graphics/Features/Geometry/DeferredOpaqueDepthPass.hpp>
 #include <Graphics/Features/Geometry/Effects/ParticlePass.hpp>
+#include <Graphics/Features/Geometry/Effects/ParticleReactivePass.hpp>
 #include <Graphics/Features/Geometry/ForwardOpaquePass.hpp>
 #include <Graphics/Features/Geometry/ForwardTransparentPass.hpp>
 #include <Graphics/RHI/Materials/Material.hpp>
+#include <Graphics/Features/PostProcess/FroxelFogResources.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
@@ -576,6 +579,7 @@ TEST_F(DeferredEmissionTest, WaterParticleOutputGainKeepsLightingAndEmissionInde
         renderer_test::AcquireEmptyOwner<renderer::ShadowResources>(resources).shadowCB = resources.Buffers().CreateConstant(sizeof(renderer::ShadowConstantsCB));
         viewRes.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
         const auto particleCB = resources.Buffers().CreateConstant(sizeof(renderer::ParticleRenderCB));
+        const auto fogCB = resources.Lifetime().AcquireOwnedSystem<renderer::FroxelFogResources>().froxelFogCB;
         const auto hdr = resources.RenderTargets().Create(extent, extent,
             renderer::RenderTargetDesc{1, renderer::Format::RGBA16F, true, true});
         const auto depth = resources.RenderTargets().Create(extent, extent, renderer::CameraDepthTargetDesc(0));
@@ -583,7 +587,7 @@ TEST_F(DeferredEmissionTest, WaterParticleOutputGainKeepsLightingAndEmissionInde
         const auto white = resources.Textures().Create(whiteRgba, 1, 1);
         ASSERT_TRUE(particles.particleShader && particles.particleIB && particles.particlePSO && particles.particleAlphaPSO
             && common.frameCB && common.lightCB && resources.Lifetime().AcquireOwnedSystem<renderer::ShadowResources>().shadowCB && viewRes.advancedGraphicsCB
-            && particleCB && hdr && depth && white);
+            && particleCB && fogCB && hdr && depth && white);
         renderer::Camera camera;
         camera.m_position = {};
         camera.LookAt({0, 0, 1});
@@ -637,10 +641,13 @@ TEST_F(DeferredEmissionTest, WaterParticleOutputGainKeepsLightingAndEmissionInde
             light.ambientColor = {};
             const renderer::ShadowConstantsCB shadow{};
             const renderer::AdvancedGraphicsCB advanced{};
+            // 粒子は霧の格子の設定も読む。書いていないと描画ごと捨てられるので、霧なしの値を渡す。
+            const renderer::FroxelFogCB fog{};
             resources.Lifetime().AdvanceFrame();
             device.BeginFrame();
             resources.Update(common.frameCB, &frame, sizeof(frame));
             resources.Update(common.lightCB, &light, sizeof(light));
+            resources.Update(fogCB, &fog, sizeof(fog));
             resources.Update(resources.Lifetime().AcquireOwnedSystem<renderer::ShadowResources>().shadowCB, &shadow, sizeof(shadow));
             resources.Update(viewRes.advancedGraphicsCB, &advanced, sizeof(advanced));
             device.SetRenderTarget(depth, resources);
@@ -689,6 +696,162 @@ TEST_F(DeferredEmissionTest, WaterParticleOutputGainKeepsLightingAndEmissionInde
         EXPECT_VEC3_NEAR(emissionOnly, (math::Vector3{selfEmission.x, selfEmission.y, selfEmission.z}), 0.002f);
         EXPECT_VEC3_NEAR(render(0, 2, true, renderer::ParticleBlendMode::Alpha, selfEmission),
             emissionOnly * 2.0f, 0.004f);
+        resources.Lifetime().Reset();
+    }
+    device.Shutdown();
+}
+
+/// @brief 機能の少ない粒子を描く軽い版は、元のシェーダーと同じ絵になる。TAA のマスクは、粒子が覆う所に重なった分だけ付く。
+TEST_F(DeferredEmissionTest, ReducedParticleShadersDrawTheSamePicture)
+{
+    constexpr uint32_t extent = 64;
+    auto bundle = renderer::CreateRenderer(renderer::RendererBackend::DX12, m_window, extent, extent);
+    ASSERT_NE(bundle.renderer, nullptr);
+    auto& device = *bundle.renderer;
+    device.SetRenderWhenOccluded(true);
+    {
+        renderer::ResourceManager resources(device);
+        const auto loadEffect = [&](const char* name) {
+            return resources.Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT) / "Material/Effects" / name).generic_string());
+        };
+        auto& particles = resources.Lifetime().AcquireOwnedSystem<renderer::ParticleResources>();
+        particles.particleShader = loadEffect("Particle.hlsl");
+        particles.particleReactiveShader = loadEffect("ParticleReactive.hlsl");
+        particles.particleReactiveGpuShader = loadEffect("ParticleReactiveGPU.hlsl");
+        particles.particleCpuInstanceReactiveShader = loadEffect("ParticleReactiveCpuInstances.hlsl");
+        const auto fullShader = particles.particleCpuInstanceShader = loadEffect("ParticleCpuInstances.hlsl");
+        const auto plainShader = loadEffect("ParticleCpuInstancesPlain.hlsl");
+        const auto litShader = loadEffect("ParticleCpuInstancesLit.hlsl");
+        ASSERT_TRUE(particles.particleShader && particles.particleReactiveShader && particles.particleCpuInstanceReactiveShader
+            && fullShader && plainShader && litShader);
+        auto& common = renderer_test::AcquireEmptyOwner<renderer::CommonRenderResources>(resources);
+        auto& shadows = renderer_test::AcquireEmptyOwner<renderer::ShadowResources>(resources);
+        renderer::RenderViewResources view;
+        common.frameCB = resources.Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
+        common.lightCB = resources.Buffers().CreateConstant(sizeof(renderer::LightConstantsCB));
+        shadows.shadowCB = resources.Buffers().CreateConstant(sizeof(renderer::ShadowConstantsCB));
+        view.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
+        const auto particleCB = resources.Buffers().CreateConstant(sizeof(renderer::ParticleRenderCB));
+        const auto fogCB = resources.Lifetime().AcquireOwnedSystem<renderer::FroxelFogResources>().froxelFogCB;
+        const auto hdr = resources.RenderTargets().Create(extent, extent,
+            renderer::RenderTargetDesc{1, renderer::Format::RGBA16F, true, true});
+        const auto depth = resources.RenderTargets().Create(extent, extent, renderer::CameraDepthTargetDesc(0));
+        // 隣り合う画素で色も不透明度も変わる絵。取り出し方や補間が違えば、画素のどこかに差が出る。
+        const uint8_t texels[]{255, 96, 32, 255, 24, 200, 255, 160, 128, 32, 220, 96, 240, 230, 64, 208};
+        const auto picture = resources.Textures().Create(texels, 2, 2);
+        ASSERT_TRUE(common.frameCB && common.lightCB && shadows.shadowCB && view.advancedGraphicsCB && particleCB && fogCB && hdr && depth && picture);
+        renderer::Camera camera;
+        camera.m_position = {};
+        camera.LookAt({0, 0, 1});
+        camera.m_aspect = 1;
+        camera.m_near = 0.1f;
+        camera.m_far = 20;
+        const auto frame = renderer::MakeCameraFrameCB(camera, 0, 0);
+        renderer::LightConstantsCB light{};
+        light.lightDir = {0, 0, -1};
+        light.lightColor = {1, 0.5f, 0.25f};
+        light.lightIntensity = 1;
+        light.pointLightCount = 1;
+        light.pointLights[0] = {{0.5f, 0.5f, 2}, 6, {0.25f, 1, 0.5f}, 3};
+        renderer::RenderSettings settings;
+        renderer::RenderViewInputs context{{}, {device, resources, camera, settings, hdr, ~0u}};
+        context.viewResources = &view;
+        context.width = context.height = extent;
+        context.resourceRegistry.BindTarget(renderer::resname::HDR, hdr);
+        context.resourceRegistry.BindTarget(renderer::resname::DECAL_DEPTH, depth);
+        context.resourceRegistry.BindTarget(renderer::resname::SHADOW_MAP, depth);
+
+        /// @brief 粒子を描いた画面と、そのとき作ったマスク。どちらも 1 画素 4 値。
+        struct Pictures {
+            std::vector<float> color; ///< HDR の画面。
+            std::vector<float> mask; ///< TAA の反応マスク。
+        };
+        const auto render = [&](uint32_t flags, renderer::ParticleBlendMode blend, int count) {
+            auto input = std::make_shared<renderer::RenderInputs>();
+            renderer::RenderParticleInput emitter;
+            emitter.drawCount = emitter.settings.maxParticles = count;
+            emitter.runtime.texture = picture;
+            emitter.runtime.renderCB = particleCB;
+            emitter.runtime.resolvedBlend = blend;
+            emitter.runtime.material.punctualLighting = (flags & renderer::kParticleFxPunctual) != 0u;
+            emitter.constants.effectsFlags = flags
+                | (blend == renderer::ParticleBlendMode::Additive ? renderer::kParticleFxAdditive : 0u)
+                | (blend == renderer::ParticleBlendMode::Premultiplied ? renderer::kParticleFxPremultiplied : 0u);
+            emitter.constants.softParticles = 1;
+            emitter.constants.lightingStrength = 0.75f;
+            emitter.constants.tintColor = {0.9f, 0.8f, 1, 1};
+            renderer::Particle particle{};
+            particle.position = {0, 0, 3};
+            particle.color = {1, 0.75f, 0.5f, 0.25f};
+            particle.size = 2;
+            particle.rotation = 0.3f;
+            emitter.runtime.particles.assign(static_cast<size_t>(count), particle);
+            input->EditView().particles.push_back(std::move(emitter));
+            context.renderInputs = input;
+            const renderer::ShadowConstantsCB shadow{};
+            const renderer::AdvancedGraphicsCB advanced{};
+            // 粒子は霧の格子の設定も読む。書いていないと描画ごと捨てられるので、霧なしの値を渡す。
+            const renderer::FroxelFogCB fog{};
+            resources.Lifetime().AdvanceFrame();
+            device.BeginFrame();
+            resources.Update(common.frameCB, &frame, sizeof(frame));
+            resources.Update(common.lightCB, &light, sizeof(light));
+            resources.Update(fogCB, &fog, sizeof(fog));
+            resources.Update(shadows.shadowCB, &shadow, sizeof(shadow));
+            resources.Update(view.advancedGraphicsCB, &advanced, sizeof(advanced));
+            device.SetRenderTarget(depth, resources);
+            device.ClearDepth();
+            device.SetRenderTarget(hdr, resources);
+            device.Clear({0.125f, 0.25f, 0.5f, 1});
+            device.SetViewport(0, 0, extent, extent);
+            renderer::RenderPassOutputs outputs;
+            renderer::ParticlePass particlePass;
+            renderer_test::ExecutePassOutsideGraph(particlePass, context, outputs);
+            renderer::ParticleReactivePass reactivePass;
+            renderer_test::ExecutePassOutsideGraph(reactivePass, context, outputs);
+            device.SetRenderTarget({}, resources);
+            device.EndFrame();
+            Pictures pictures;
+            uint32_t width = 0, height = 0;
+            EXPECT_TRUE(device.CaptureRenderTargetToLinearRGBA(hdr, resources, pictures.color, width, height));
+            EXPECT_TRUE(device.CaptureRenderTargetToLinearRGBA(view.particleReactiveRT, resources, pictures.mask, width, height));
+            EXPECT_EQ(width, extent);
+            EXPECT_EQ(height, extent);
+            return pictures;
+        };
+
+        constexpr size_t CENTER = (32u * extent + 32u) * 4u;
+        const uint32_t alphaFromBrightness = 1u << renderer::kParticleAlphaShift;
+        for (const auto blend : {renderer::ParticleBlendMode::Additive, renderer::ParticleBlendMode::Alpha, renderer::ParticleBlendMode::Premultiplied}) {
+            for (const uint32_t flags : {0u, renderer::kParticleFxSrgbTexture | alphaFromBrightness, renderer::kParticleFxPunctual}) {
+                SCOPED_TRACE(static_cast<int>(blend));
+                SCOPED_TRACE(flags);
+                particles.particleCpuInstancePlainShader = plainShader;
+                particles.particleCpuInstanceLitShader = litShader;
+                const auto reduced = render(flags, blend, 2);
+                particles.particleCpuInstancePlainShader = particles.particleCpuInstanceLitShader = fullShader;
+                const auto full = render(flags, blend, 2);
+                ASSERT_EQ(full.color.size(), extent * extent * 4u);
+                EXPECT_THAT(reduced.color, testing::Pointwise(testing::FloatNear(0.0005f), full.color));
+                // 粒子は中央に写り、画面の角は背景のまま残る。
+                EXPECT_GT(std::abs(full.color[CENTER] - full.color[0]), 0.02f);
+                EXPECT_FLOAT_EQ(full.color[0], 0.125f);
+            }
+        }
+        // 点光源は、軽い版でも粒子を明るくする。
+        particles.particleCpuInstancePlainShader = plainShader;
+        particles.particleCpuInstanceLitShader = litShader;
+        const auto unlit = render(0u, renderer::ParticleBlendMode::Alpha, 1);
+        const auto lit = render(renderer::kParticleFxPunctual, renderer::ParticleBlendMode::Alpha, 1);
+        EXPECT_GT(lit.color[CENTER + 1], unlit.color[CENTER + 1] + 0.01f);
+
+        // マスクは粒子が重なった枚数だけ濃くなり、粒子の無い所には付かない。
+        const auto one = render(0u, renderer::ParticleBlendMode::Alpha, 1);
+        const auto four = render(0u, renderer::ParticleBlendMode::Alpha, 4);
+        ASSERT_EQ(one.mask.size(), extent * extent * 4u);
+        EXPECT_GT(one.mask[CENTER], 0.05f);
+        EXPECT_NEAR(four.mask[CENTER], one.mask[CENTER] * 4.0f, 0.002f);
+        EXPECT_FLOAT_EQ(four.mask[0], 0.0f);
         resources.Lifetime().Reset();
     }
     device.Shutdown();
@@ -1119,11 +1282,13 @@ TEST_F(DeferredEmissionTest, ConsumesFinalGBufferRoughnessWithoutFilteringAcross
         renderer::ResourceManager resources(device);
         const auto shader = resources.Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
             / "Pipeline/Deferred/DeferredLighting.hlsl").generic_string());
+        const auto plainShader = resources.Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
+            / "Pipeline/Deferred/DeferredLightingPlain.hlsl").generic_string());
         const auto hdr = resources.RenderTargets().Create(extent, extent,
             renderer::RenderTargetDesc{1, renderer::Format::RGBA16F, false});
         const auto state = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
-        ASSERT_TRUE(shader.IsValid() && hdr.IsValid() && state.IsValid());
+        ASSERT_TRUE(shader.IsValid() && plainShader.IsValid() && hdr.IsValid() && state.IsValid());
         std::array<uint8_t, extent * extent * 4> uniformPixels{}, varyingPixels{};
         for (uint32_t y = 0; y < extent; ++y) {
             for (uint32_t x = 0; x < extent; ++x) {
@@ -1164,7 +1329,8 @@ TEST_F(DeferredEmissionTest, ConsumesFinalGBufferRoughnessWithoutFilteringAcross
         ASSERT_TRUE(frameCB.IsValid() && lightCB.IsValid() && shadowCB.IsValid()
             && postCB.IsValid() && advancedCB.IsValid());
         const auto render = [&](renderer::ResourceHandle<renderer::TextureTag> normals,
-            renderer::ResourceHandle<renderer::TextureTag> material) {
+            renderer::ResourceHandle<renderer::TextureTag> material,
+            renderer::ResourceHandle<renderer::ShaderTag> lightingShader) {
             resources.Lifetime().AdvanceFrame();
             device.BeginFrame();
             resources.Update(frameCB, &frame, sizeof(frame));
@@ -1176,7 +1342,7 @@ TEST_F(DeferredEmissionTest, ConsumesFinalGBufferRoughnessWithoutFilteringAcross
             device.SetViewport(0, 0, extent, extent);
             device.Clear({0, 0, 0, 0});
             renderer::DrawCall draw;
-            draw.shader = shader;
+            draw.shader = lightingShader;
             draw.pipelineState = state;
             draw.vertexCount = 3;
             draw.constantBuffers[0] = frameCB;
@@ -1204,10 +1370,12 @@ TEST_F(DeferredEmissionTest, ConsumesFinalGBufferRoughnessWithoutFilteringAcross
             const uint8_t materialPixels[] = {128, 128, 128, roughness};
             const auto material = resources.Textures().Create(materialPixels, 1, 1);
             ASSERT_TRUE(material.IsValid());
-            const auto uniform = render(uniformNormals, material);
-            const auto varying = render(varyingNormals, material);
+            const auto uniform = render(uniformNormals, material, shader);
+            const auto varying = render(varyingNormals, material, shader);
             ASSERT_EQ(uniform.size(), extent * extent * 4u);
             ASSERT_EQ(varying.size(), uniform.size());
+            // 水域もライトプローブも結び付けなければ、その計算を省いた版も同じ色になる。
+            EXPECT_THAT(render(varyingNormals, material, plainShader), testing::Pointwise(testing::FloatNear(0.001f), varying));
             for (uint32_t y = 0; y < extent; ++y) {
                 for (uint32_t x = 0; x < extent; ++x) {
                     const size_t offset = (y * extent + x) * 4;
@@ -1241,8 +1409,10 @@ TEST_F(DeferredEmissionTest, CompositeDoesNotReapplyResolvedScreenOrRayReflectio
     device.SetRenderWhenOccluded(true);
     {
         renderer::ResourceManager resources(device);
-        const auto shader = resources.Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
+        auto shader = resources.Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
             / "PostProcess/Color/Composite.hlsl").generic_string());
+        const auto plainShader = resources.Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
+            / "PostProcess/Color/CompositePlain.hlsl").generic_string());
         const renderer::RenderTargetDesc desc{1, renderer::Format::RGBA16F, false};
         const auto hdr = resources.RenderTargets().Create(1, 1, desc);
         const auto ssr = resources.RenderTargets().Create(1, 1, desc);
@@ -1250,7 +1420,7 @@ TEST_F(DeferredEmissionTest, CompositeDoesNotReapplyResolvedScreenOrRayReflectio
         const auto output = resources.RenderTargets().Create(1, 1, desc);
         const auto state = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
-        ASSERT_TRUE(shader.IsValid());
+        ASSERT_TRUE(shader.IsValid() && plainShader.IsValid());
         ASSERT_TRUE(hdr.IsValid() && ssr.IsValid() && ray.IsValid() && output.IsValid());
         ASSERT_TRUE(state.IsValid());
         renderer::PerFrameCB frame{};
@@ -1318,6 +1488,10 @@ TEST_F(DeferredEmissionTest, CompositeDoesNotReapplyResolvedScreenOrRayReflectio
         EXPECT_GT(resolved.y, original.y);
         EXPECT_GT(resolved.z, original.z);
         EXPECT_VEC3_NEAR(render(true, 1, 1, resolvedReflection), resolved, 0.002f);
+        // 水域を重ねなければ、その計算を省いた版も同じ色になる。
+        shader = plainShader;
+        EXPECT_VEC3_NEAR(render(false, 0, 0), original, 0.001f);
+        EXPECT_VEC3_NEAR(render(false, 0, 0, resolvedReflection), resolved, 0.001f);
         resources.Lifetime().Reset();
     }
     device.Shutdown();
@@ -1621,7 +1795,8 @@ TEST_F(DeferredEmissionTest, ProducesWeightedSsrWithMaterialIndependentConfidenc
     {
         renderer::ResourceManager resources(device);
         const auto shaderRoot = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
-        const auto shader = resources.Shaders().Load((shaderRoot / "PostProcess/Reflections/SSR.cs.hlsl").generic_string());
+        auto shader = resources.Shaders().Load((shaderRoot / "PostProcess/Reflections/SSR.cs.hlsl").generic_string());
+        const auto plainShader = resources.Shaders().Load((shaderRoot / "PostProcess/Reflections/SSRPlain.cs.hlsl").generic_string());
         const auto copy = resources.Shaders().Load((shaderRoot / "PostProcess/Color/CopyColor.hlsl").generic_string());
         const renderer::RenderTargetDesc description{1, renderer::Format::RGBA16F, false};
         const auto hdr = resources.RenderTargets().Create(extent, extent, description);
@@ -1633,7 +1808,7 @@ TEST_F(DeferredEmissionTest, ProducesWeightedSsrWithMaterialIndependentConfidenc
         const auto glassMarkerSource = resources.RenderTargets().Create(1, 1, description);
         const auto state = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
-        ASSERT_TRUE(shader && copy && hdr && material && normals && target && output && glassMarkers && glassMarkerSource && state);
+        ASSERT_TRUE(shader && plainShader && copy && hdr && material && normals && target && output && glassMarkers && glassMarkerSource && state);
         renderer::Camera camera;
         camera.m_projection = renderer::ProjectionMode::Orthographic;
         camera.m_position = {};
@@ -1839,7 +2014,19 @@ TEST_F(DeferredEmissionTest, ProducesWeightedSsrWithMaterialIndependentConfidenc
                 EXPECT_FLOAT_EQ(rasterCandidate.w, 0);
             }
         }
-        for (float roughness : {0.25f, 0.5f}) {
+        // 水域もライトプローブも結び付けなければ、その計算を省いた版も同じ値になる。
+        const auto fullShader = shader;
+        shader = plainShader;
+        for (const auto& [reduced, full] : {std::pair{render(0, true), dielectric}, std::pair{render(0, false), raster},
+                 std::pair{render(1, false), rasterMetallic}, std::pair{render(0, false, 29, 24), rasterEdge}}) {
+            EXPECT_NEAR(reduced.x, full.x, 0.001f);
+            EXPECT_NEAR(reduced.y, full.y, 0.001f);
+            EXPECT_NEAR(reduced.z, full.z, 0.001f);
+            EXPECT_NEAR(reduced.w, full.w, 0.001f);
+        }
+        shader = fullShader;
+        // Raster は粗さ 0.35 で信頼度が 0 になる。境のすぐ下ではまだ反射が残り、すぐ上からはレイを進めない。
+        for (float roughness : {0.25f, 0.34f, 0.36f, 0.5f}) {
             SCOPED_TRACE(roughness);
             const auto rejected = render(0, true, 16, 8, incident, TargetCase::FRONT_PLANE, roughness);
             EXPECT_FLOAT_EQ(rejected.x, 0);

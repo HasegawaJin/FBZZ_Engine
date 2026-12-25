@@ -168,6 +168,9 @@ inline constexpr std::uint32_t kParticleFxSixWayMaps    = 1u << 12;
 inline constexpr std::uint32_t kParticleFxAdditive      = 1u << 13;
 /// @note six-way の色相 / emission atlas を t10/t11 から読む。
 inline constexpr std::uint32_t kParticleFxSixWayColorMaps = 1u << 14;
+/// @note 影・屈折・煙の陰影など、計算の重い機能の一覧。どれも立っていないエミッターは、軽い版のシェーダーで描く。
+inline constexpr std::uint32_t kParticleFxHeavyFeatures = kParticleFxDistortion | kParticleFxSixWay | kParticleFxMotionVector
+    | kParticleFxReceiveShadow | kParticleFxVolumetric | kParticleFxDistortionMap | kParticleFxSixWayMaps | kParticleFxSixWayColorMaps;
 /// @note アルファの取り出し方は bit8-10 の 3 ビットに ParticleAlphaSource を格納する。
 /// @note 値は Rendering/Mask.hlsli の FBZZ_MASK_* と共通 (全マテリアルで同じ語彙を使う)。
 inline constexpr std::uint32_t kParticleAlphaShift = 8u;

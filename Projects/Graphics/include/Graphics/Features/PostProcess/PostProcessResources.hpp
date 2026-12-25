@@ -18,7 +18,8 @@ struct RenderSettings;
 /// @note Reset では ReleaseResources で全ハンドルを返して空に戻し、Manager の全資源破棄の後に CreateResources が作り直す。
 /// @note 描画スレッドだけが触る。ビューごとの状態は持たず、ビューをまたいで共有する資源だけを持つ。
 struct PostProcessResources final : IGpuResourceOwner {
-    ResourceHandle<ShaderTag> compositeShader{}; ///< 描画済みの各画像の最終合成に使うシェーダーのハンドル。
+    ResourceHandle<ShaderTag> compositeShader{}; ///< 描画済みの各画像の最終合成に使うシェーダーのハンドル。水域を重ねる計算を省いた版。
+    ResourceHandle<ShaderTag> compositeWaterShader{}; ///< 水域を重ねるビューで、compositeShader の代わりに使うシェーダーのハンドル。
     ResourceHandle<ShaderTag> ssaoShader{}; ///< 画面深度からの環境遮蔽の算出に使うシェーダーのハンドル。
     ResourceHandle<ShaderTag> ssaoBlurShader{}; ///< 画面空間の環境遮蔽の平滑化に使うシェーダーのハンドル。
     ResourceHandle<ShaderTag> bloomDownShader{}; ///< 高輝度成分の縮小と Bloom のミップ生成に使うシェーダーのハンドル。
@@ -29,7 +30,8 @@ struct PostProcessResources final : IGpuResourceOwner {
     ResourceHandle<ShaderTag> downscaleShader{}; ///< 描画結果の縮小に使うシェーダーのハンドル。
     ResourceHandle<ShaderTag> gtaoShader{}; ///< 画面深度からの GTAO の算出に使うシェーダーのハンドル。
     ResourceHandle<ShaderTag> gtaoBlurShader{}; ///< GTAO で求めた遮蔽量の平滑化に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> ssrShader{}; ///< スクリーン空間での反射の計算に使うシェーダーのハンドル。
+    ResourceHandle<ShaderTag> ssrShader{}; ///< スクリーン空間での反射の計算に使うシェーダーのハンドル。水域とライトプローブの計算を省いた版。
+    ResourceHandle<ShaderTag> ssrMediumShader{}; ///< 水域かライトプローブがあるビューで、ssrShader の代わりに使うシェーダーのハンドル。
     ResourceHandle<ShaderTag> ssrResolveShader{}; ///< スクリーン空間の反射結果の解決に使うシェーダーのハンドル。
     ResourceHandle<ShaderTag> volumetricShader{}; ///< ビューに沿った体積光の描画に使うシェーダーのハンドル。
     ResourceHandle<ShaderTag> contactShadowShader{}; ///< 深度を使ったスクリーン空間の接触影の計算に使うシェーダーのハンドル。

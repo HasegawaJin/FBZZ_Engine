@@ -72,6 +72,13 @@ void SSRPass::Setup(PassBuilder& builder, const Plan& plan) const
     }
 }
 
+ResourceHandle<ShaderTag> SelectSsrShader(const PostProcessResources& post, const ComputeCall& call)
+{
+    const bool needsMedium = call.srvBuffers[srv::WATER_MEDIUM_TABLE].IsValid()
+        || call.srvInputs[srv::LIGHT_PROBE_SH].IsValid() || call.srvInputs[srv::LIGHT_PROBE_SH_OUTER].IsValid();
+    return needsMedium && post.ssrMediumShader.IsValid() ? post.ssrMediumShader : post.ssrShader;
+}
+
 void SSRPass::Run(PassResources& passResources, const Inputs& in, RenderPassOutputs&)
 {
     // SSR (スクリーンスペース・リフレクション。画面に映っているものだけを使った反射) パスの本体。
@@ -111,7 +118,6 @@ void SSRPass::Run(PassResources& passResources, const Inputs& in, RenderPassOutp
     // トレースして映り込み色を UAV_SSR(u3) に書く。
     // Compute Shader の呼び出し設定を作る。
     renderer::ComputeCall ssrDC;
-    ssrDC.shader             = post.ssrShader;
     // 外部の反射解決 (別の方式の反射) を使うかどうかを、定数バッファでシェーダーへ伝える。
     PostProcCB reflectionData{};
     reflectionData.reflectionResolveEnabled = in.screenSpace.externalReflectionResolvePlanned ? 1.0f : 0.0f;
@@ -157,6 +163,8 @@ void SSRPass::Run(PassResources& passResources, const Inputs& in, RenderPassOutp
             return;
         }
     }
+    // 結び付けた資源を見て、要る計算だけを持つシェーダーを選ぶ。
+    ssrDC.shader = SelectSsrShader(post, ssrDC);
     // 結果の書き込み先。8x8 スレッドのグループで画面全体を覆う (n + 7) / 8 は切り上げ割り算。
     ssrDC.uavOutputs[uav::SSR]      = ssrResult;
     ssrDC.dispatchX          = (in.layout.width  + 7) / 8;

@@ -305,7 +305,8 @@ v1 (層数 × 頂点の密な重み) は読まない。`asset.migrate.apply` が
 ## 9. 方向光の斜面自己影
 
 本体と影は同じカメラ距離から同じチャンク LOD を選ぶ。その上で、Forward と Deferred の
-不透明受光面には `ComputeShadowSurface` の receiver plane PCF を使う。
+不透明受光面には `ComputeShadowSurface` の receiver plane PCF を使う。直接光からは
+`ComputeDirectShadowSurface` を通して呼び、光に背を向けた画素 (直接光が必ず 0) では影を引かない。
 固定の 5 mm bias を法線マップの N·L で増幅するだけでは、メートル単位の CSM texel と
 PCF 近傍が示す斜面の深度差を覆えず、遮蔽物が無い地形にも縞・まだらな自己影が出る。
 

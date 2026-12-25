@@ -36,6 +36,12 @@ public:
     /// @brief シーンの材質・描画効果に貸し出す。通常の Load でも使うものは管理器の寿命まで維持する。
     /// @param[in] path パスまたは GUID。失敗時は無効ハンドル。
     FBZZ_GRAPHICS_API ResourceHandle<ShaderTag> LoadForScene(std::string_view path);
+    /// @brief 使わない機能の計算を省いた版のシェーダーを読み込む。
+    /// @param[in] reduced 省いた版のパス。機能を切るマクロを定義して、元のシェーダーを include するファイル。
+    /// @param[in] original 元のシェーダーのパス。
+    /// @return 省いた版。読めないか、プロジェクトが元のシェーダーだけを置き換えているときは、元のシェーダー。
+    /// @note SDK の省いた版が include するのは SDK の元のシェーダーなので、そのまま使うとプロジェクトの置き換えが効かなくなる。
+    FBZZ_GRAPHICS_API ResourceHandle<ShaderTag> LoadReduced(std::string_view reduced, std::string_view original);
     /// @brief 読み込み済みのシェーダーを、読み込んだときと同じ書き方のパス (または guid: 参照) から引く。
     /// @return まだ読み込んでいなければ無効ハンドル。読み込みも、ファイルの確認もしない。
     [[nodiscard]] FBZZ_GRAPHICS_API ResourceHandle<ShaderTag> Find(std::string_view path) const;

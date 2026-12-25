@@ -461,6 +461,14 @@ void BindCompositeTextures(renderer::DrawCall& compositeDC, const CompositePass:
     }
 }
 
+/// @brief 全画素を 1 回で合成できるシェーダーを選ぶ。水域を重ねないビューでは、その計算を省いた版でも同じ色になる。
+/// @param[in] post シェーダーのハンドルの持ち主。
+/// @param[in] water 水域の判定結果。
+renderer::ResourceHandle<renderer::ShaderTag> SelectCompositeShader(const PostProcessResources& post, const CompositeWaterState& water)
+{
+    return water.sharedWaterOptics && post.compositeWaterShader.IsValid() ? post.compositeWaterShader : post.compositeShader;
+}
+
 /// @brief 合成の描画命令 (全画面三角形 1 枚) を組み立てる。専用シェーダーが使えるなら差し替える。
 /// @param[in] in 資源・ハンドル表の出どころ。
 /// @param[in] water 水域の判定結果。
@@ -468,9 +476,8 @@ void BindCompositeTextures(renderer::DrawCall& compositeDC, const CompositePass:
 renderer::DrawCall BuildCompositeDrawCall(const CompositePass::Inputs& in, const CompositeWaterState& water, const PostProcCB& postData)
 {
     // 合成の描画命令の設定を始める。全画面三角形 (頂点 3 つ) を描き、ピクセルシェーダーが全部の調整を行う。
-    const auto& compositeShader = in.postProcessResources.compositeShader;
     renderer::DrawCall compositeDC;
-    compositeDC.shader = compositeShader;
+    compositeDC.shader = SelectCompositeShader(in.postProcessResources, water);
     if (water.sharedWaterOptics && CanUseWaterRectangleComposite(in)) {
         const auto specialized = in.core.Resources().Shaders().Load(WATER_RECTANGLE_COMPOSITE_SHADER);
         if (specialized.IsValid()) {
@@ -525,11 +532,12 @@ void CompositePass::Run(PassResources& resources, const Inputs& in, RenderPassOu
     // 合成を GPU に送る。
     in.core.Commands().Submit(compositeDC, gpu);
     // 専用シェーダーを使った場合は、専用シェーダーが担当しなかった画素を通常のシェーダーで描き足す (2 回描く)。
-    if (compositeDC.shader != post.compositeShader) {
+    const auto generalShader = SelectCompositeShader(post, water);
+    if (compositeDC.shader != generalShader) {
         // モード 3 は高速シェーダーが書いた画素だけを除外する。更新と描画のコマンド順を保ち、元の HDR 入力を両方で使う。
         postData.underwaterOpticalMode = 3.0f;
         gpu.Update(post.postprocCB, &postData, sizeof(postData));
-        compositeDC.shader = post.compositeShader;
+        compositeDC.shader = generalShader;
         in.core.Commands().Submit(compositeDC, gpu);
     }
 

@@ -24,7 +24,8 @@ struct DeferredResources final : IGpuResourceOwner {
     ResourceHandle<ShaderTag> gbufferShader{}; ///< 不透明面の G-buffer への記録に使うシェーダーのハンドル。
     ResourceHandle<ShaderTag> gbufferInstancedShader{}; ///< インスタンスをまとめた G-buffer 描画に使うシェーダーのハンドル。
     ResourceHandle<ShaderTag> gbufferSkinnedShader{}; ///< スキニングした形状の G-buffer 描画に使うシェーダーのハンドル。
-    ResourceHandle<ShaderTag> deferredLightingShader{}; ///< G-buffer に記録した面のライティングに使うシェーダーのハンドル。
+    ResourceHandle<ShaderTag> deferredLightingShader{}; ///< G-buffer に記録した面のライティングに使うシェーダーのハンドル。水域・ライトプローブ・光源の標本の計算を省いた版。
+    ResourceHandle<ShaderTag> deferredLightingMediumShader{}; ///< 水域かライトプローブがあるか、光源を標本で間引くビューで、deferredLightingShader の代わりに使うシェーダーのハンドル。
     ResourceHandle<ShaderTag> directLightmapShader{}; ///< 静的メッシュ表面で照度を置換するシェーダー。
     OwnedResource<ConstantBufferTag> directLightmapTileConstants; ///< 受光面が参照するライトとアトラスタイルの対応。
     OwnedResource<PipelineStateTag> directLightmapTwoSided; ///< 両面材質の表面が使う加算描画状態。

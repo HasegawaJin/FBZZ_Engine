@@ -9,7 +9,7 @@
 
 uint FBZZ_PunctualEvaluationCount(uint count)
 {
-    return clusterLightMode == FBZZ_LIGHT_MODE_SAMPLED
+    return FBZZ_LIGHTS_SAMPLED
         ? min(count, clamp(manyLightControl & 63u, 1u, 32u)) : count;
 }
 
@@ -82,7 +82,7 @@ float FBZZ_ManyLightReceiverImportance(PunctualLight light, float3 position, FBZ
 PunctualLight FBZZ_PunctualEvaluationAtBudget(uint base, uint count, uint sampleIndex,
                                        float2 pixelCenter, float3 lookupPosition, uint evaluations, uint sequence, FBZZManyLightReceiver receiver)
 {
-    if (clusterLightMode != FBZZ_LIGHT_MODE_SAMPLED) return FBZZ_PunctualAt(base, sampleIndex);
+    if (!FBZZ_LIGHTS_SAMPLED) return FBZZ_PunctualAt(base, sampleIndex);
     const uint2 pixel = (uint2)max(floor(pixelCenter), 0.0f);
     const float viewZ = mul(float4(lookupPosition, 1.0f), view).z;
     const uint phase = manyLightControl >> 6u;

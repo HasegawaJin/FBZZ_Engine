@@ -774,6 +774,7 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Pipeline/ForwardOpaqueDepthTests.cpp
         Graphics/Auto/Pipeline/GraphResourceIdTests.cpp
         Graphics/Auto/Pipeline/PipelineTableTests.cpp
+        Graphics/Auto/Pipeline/ReducedShaderSelectionTests.cpp
         Graphics/Auto/Pipeline/RenderViewInputsNarrowingTests.cpp
         Graphics/Auto/Pipeline/RenderPassWithTests.cpp
         Graphics/Auto/Pipeline/RenderPipelinePlanSkipTests.cpp

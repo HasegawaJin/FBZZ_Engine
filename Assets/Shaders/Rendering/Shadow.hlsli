@@ -488,6 +488,22 @@ float ComputeShadowSurface(Texture2D<float> shadowMap,
     return lerp(1.0f - strength, 1.0f, factor) * cloud;
 }
 
+/// @brief 直接光に掛けるだけの影を求める。光に背を向けた画素では影を引かずに 0 を返す。
+/// @pre 戻り値は saturate(dot(N, L)) も掛ける直接光にだけ使うこと。引数の条件は ComputeShadowSurface と同じ。
+/// @note 光に背を向けた画素の直接光は影によらず 0 になる。最大 49 回の比較を省いても絵は変わらない。
+float ComputeDirectShadowSurface(Texture2D<float> shadowMap,
+                                 SamplerComparisonState shadowSampler,
+                                 float3 worldPos, float4x4 lightVP,
+                                 float2 texelSize, float bias, float3 N, float3 L,
+                                 float3 worldPositionDx, float3 worldPositionDy)
+{
+    [branch]
+    if (dot(N, L) <= 0.0f)
+        return 0.0f;
+    return ComputeShadowSurface(shadowMap, shadowSampler, worldPos, lightVP, texelSize, bias, N, L,
+        worldPositionDx, worldPositionDy);
+}
+
 /// @note PCSS (Percentage Closer Soft Shadows)
 /// @note ============================================================
 /// @note ComputeShadowPCSS — PCSS アルゴリズムによるソフトシャドウ計算。

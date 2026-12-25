@@ -64,6 +64,15 @@
 #define FBZZ_LIGHT_MODE_CLUSTERED 2  /// @note クラスタが持つライトだけ走査
 #define FBZZ_LIGHT_MODE_SAMPLED 3
 
+/// @note 光源を標本で間引いているか (プロジェクト設定の manyLightsEnabled)。
+/// @note 間引かないと決まっているシェーダーは、include より前に FBZZ_NO_MANY_LIGHTS を定義して、標本を選ぶ計算を外す。
+/// @note 外した版を、間引いている最中のビューで使わないこと。光源の一覧の形が違うので、光が足りなくなる。
+#ifdef FBZZ_NO_MANY_LIGHTS
+#define FBZZ_LIGHTS_SAMPLED false
+#else
+#define FBZZ_LIGHTS_SAMPLED (clusterLightMode == FBZZ_LIGHT_MODE_SAMPLED)
+#endif
+
 /// @note ---- ライト 1 本 (96 bytes) -----------------------------------------------
 /// @note 点光源とスポットを 1 つの型へ統合するか: インデックス空間が 1 本になり、
 /// @note カリング CS のループも PS のループも 1 重で済む (従来は 2 重ループだった)。

@@ -108,7 +108,7 @@ float4 PSMain(FBZZFullscreenVertex p) : SV_Target0
 
     float3 V      = SafeNormalize(cameraPos - worldPos, N);
     float3 L      = SafeNormalize(-lightDir, N);
-    float  shadow = ComputeShadowSurface(texShadow, sampShadow, worldPos,
+    float  shadow = ComputeDirectShadowSurface(texShadow, sampShadow, worldPos,
         lightViewProjection, shadowMapTexelSize, shadowBias, N, L,
         worldPositionDx, worldPositionDy);
 

@@ -23,6 +23,7 @@
 
 namespace fbzz::renderer {
 
+struct ComputeCall;
 struct RenderPassOutputs;
 struct RenderEnvironmentState;
 
@@ -140,6 +141,12 @@ public:
     FBZZ_GRAPHICS_API void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
 };
 FBZZ_DECLARE_PASS_WITH(SSAOPass, FBZZ_GRAPHICS_API);
+
+/// @brief 計算の呼び出しへ結び付けた資源に合う、SSR のシェーダーを選ぶ。
+/// @param[in] post シェーダーのハンドルの持ち主。
+/// @param[in] call 資源を結び付け終えた計算の呼び出し。
+/// @return 水域の表かライトプローブが結び付いていれば、その計算を持つシェーダー。どちらも無ければ省いた版 (色は同じ)。
+[[nodiscard]] FBZZ_GRAPHICS_API ResourceHandle<ShaderTag> SelectSsrShader(const PostProcessResources& post, const ComputeCall& call);
 
 /// @brief SSR — 画面に映っている表面だけを使い、レイマーチで反射色を求める。
 /// @note RenderPassWith で書いたパス。申告の形 (計算と合成を 1 つにまとめるか・水の媒質を読むか) は、ビューを組む側が決めた状態から読む。

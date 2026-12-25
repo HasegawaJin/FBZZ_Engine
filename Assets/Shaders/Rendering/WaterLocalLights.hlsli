@@ -98,7 +98,7 @@ float3 FBZZ_WaterLocalLightSource(float3 worldPosition, float2 fullPixelCenter,
     uint count;
     uint base;
     FBZZ_PunctualRange(fullPixelCenter, worldPosition, count, base);
-    if (clusterLightMode == FBZZ_LIGHT_MODE_SAMPLED) {
+    if (FBZZ_LIGHTS_SAMPLED) {
         float3 estimate = 0.0f;
         /// @note ボリュームのセルは、すでに多くの空間標本を積分している。そのライトの予算は、表面の BRDF の品質設定と独立に保つ。
         /// @see https://dev.epicgames.com/documentation/en-us/unreal-engine/megalights-in-unreal-engine Separate volumetric lighting sampling.

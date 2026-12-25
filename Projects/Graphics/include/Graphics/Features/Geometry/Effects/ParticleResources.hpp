@@ -4,6 +4,7 @@
 /// @date    2026-12-07
 #pragma once
 #include <Graphics/Api.hpp>
+#include <Graphics/Frame/Constants/ClusterLightConstantsCB.hpp>
 #include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Graphics/RHI/Resources/Textures/SizedRenderTarget.hpp>
@@ -37,6 +38,7 @@ struct ParticleResources final : IGpuResourceOwner {
     ResourceHandle<PipelineStateTag> particlePSO{}; ///< 粒子の描画に使うパイプライン状態のハンドル。
     ResourceHandle<PipelineStateTag> particleAlphaPSO{}; ///< アルファ合成による粒子描画に使うパイプライン状態のハンドル。
     ResourceHandle<PipelineStateTag> particlePremultipliedPSO{}; ///< 乗算済みアルファでの粒子描画に使うパイプライン状態のハンドル。
+    ResourceHandle<PipelineStateTag> particleReactivePSO{}; ///< 反応マスクへ粒子を加算するパイプライン状態。深度面の無い描画先に使う。
     ResourceHandle<PipelineStateTag> particleGpuPSO{}; ///< GPU 粒子の描画に使うパイプライン状態のハンドル。
     ResourceHandle<PipelineStateTag> particleGpuAlphaPSO{}; ///< GPU 粒子のアルファ合成に使うパイプライン状態のハンドル。
     ResourceHandle<PipelineStateTag> particleGpuPremultipliedPSO{}; ///< 乗算済みアルファでの GPU 粒子描画に使うパイプライン状態のハンドル。
@@ -48,6 +50,8 @@ struct ParticleResources final : IGpuResourceOwner {
     ResourceHandle<ShaderTag> particleOverdrawShader{}; ///< 粒子の重なりの診断表示に使うシェーダーのハンドル。
     ResourceHandle<ShaderTag> particleHeatmapShader{}; ///< 粒子の重なりの診断表示に使うシェーダーのハンドル。
     ResourceHandle<ShaderTag> particleCpuInstanceShader{}; ///< CPU 粒子の描画レコードを展開して色を描くシェーダー。
+    ResourceHandle<ShaderTag> particleCpuInstancePlainShader{}; ///< 計算の重い機能も点光源も使わない粒子を描く、particleCpuInstanceShader の軽い版。
+    ResourceHandle<ShaderTag> particleCpuInstanceLitShader{}; ///< 点光源だけを使う粒子を描く、particleCpuInstanceShader の軽い版。
     ResourceHandle<ShaderTag> particleCpuInstanceReactiveShader{}; ///< 同じレコードから反応マスクを描くシェーダー。
     ResourceHandle<ShaderTag> particleCpuInstanceOverdrawShader{}; ///< 同じレコードから重なりを数えるシェーダー。
     DynamicVertexBufferPool particleVertexPool{}; ///< CPU 粒子の頂点を 1 エミッターぶんずつ貸し出すプール。
@@ -66,5 +70,13 @@ struct ParticleResources final : IGpuResourceOwner {
     /// @note 解像度が固定なのは、拾うのが «煙の内部で光がどれだけ減るか» という低周波の情報だから。
     FBZZ_GRAPHICS_API void Prepare(ResourceManager& resources);
 };
+
+/// @brief CPU 粒子の板を描くシェーダーを、エミッターが使う機能に合わせて選ぶ。
+/// @param[in] particles シェーダーのハンドルの持ち主。
+/// @param[in] effectsFlags エミッターの機能の印 (ParticleRenderCB::effectsFlags)。
+/// @param[in] mode ビューの光源の渡し方。
+/// @return 使う計算だけを持つ版。どれを選んでも色は同じ。
+[[nodiscard]] FBZZ_GRAPHICS_API ResourceHandle<ShaderTag> SelectParticleInstanceShader(const ParticleResources& particles,
+    std::uint32_t effectsFlags, ClusterLightMode mode);
 
 } // namespace fbzz::renderer

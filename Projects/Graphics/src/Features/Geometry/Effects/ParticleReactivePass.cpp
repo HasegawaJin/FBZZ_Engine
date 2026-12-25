@@ -15,6 +15,10 @@
 namespace fbzz::renderer {
 namespace {
 
+/// @brief 反応マスクの描画先。使うのは赤の 1 つだけで、隠れた画素はシェーダーが捨てる。
+/// @note 既定の形 (4 色と深度) だと、煙が画面いっぱいに重なったときに、使わない色と深度まで毎回書くことになる。
+constexpr RenderTargetDesc REACTIVE_MASK_DESC{ 1u, Format::R16F, /*withDepth=*/false };
+
 void ReplayParticleReactiveDraws(const ViewCore& core,
     ResourceHandle<ShaderTag> cpuShader, ResourceHandle<ShaderTag> gpuShader)
 {
@@ -41,16 +45,16 @@ void ReplayParticleReactiveDraws(const ViewCore& core,
         if (!shader.IsValid()) {
             continue;
         }
-        submitMask(particle_draw::MakeParticleBillboardDraw(record, core, shader, particles.particlePSO), record.bindings);
+        submitMask(particle_draw::MakeParticleBillboardDraw(record, core, shader, particles.particleReactivePSO), record.bindings);
     }
-    if (!gpuShader.IsValid() || !particles.particleGpuPSO.IsValid()) {
+    if (!gpuShader.IsValid()) {
         return;
     }
     for (const auto& record : draws.gpu) {
         if (!record.particleBuffer.IsValid() || record.drawCount <= 0) {
             continue;
         }
-        submitMask(particle_draw::MakeGpuParticleBillboardDraw(record, core, gpuShader, particles.particleGpuPSO), record.bindings);
+        submitMask(particle_draw::MakeGpuParticleBillboardDraw(record, core, gpuShader, particles.particleReactivePSO), record.bindings);
     }
 }
 
@@ -65,7 +69,7 @@ void ExecuteParticleReactivePass(const ViewCore& core, renderer::SizedRenderTarg
     bool& reactiveValid = core.Res().Blackboard(bbkey::PARTICLE_REACTIVE_VALID);
     reactiveValid = false;
     auto& particles = resources.Lifetime().AcquireOwnedSystem<ParticleResources>();
-    if (!particles.particleIB.IsValid()) {
+    if (!particles.particleIB.IsValid() || !particles.particleReactivePSO.IsValid()) {
         return;
     }
 
@@ -81,7 +85,7 @@ void ExecuteParticleReactivePass(const ViewCore& core, renderer::SizedRenderTarg
     if (!cpuShader.IsValid()) {
         return;
     }
-    (void)reactiveRT.Ensure(resources, core.Layout().width, core.Layout().height, 1);
+    (void)reactiveRT.Ensure(resources, core.Layout().width, core.Layout().height, REACTIVE_MASK_DESC);
     if (!reactiveRT.IsValid()) {
         return;
     }

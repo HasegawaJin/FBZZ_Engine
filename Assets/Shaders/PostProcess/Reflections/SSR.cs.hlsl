@@ -31,6 +31,9 @@ SamplerState       sampDefault : register(SAMPLER_LINEAR_CLAMP);
 
 FBZZ_RWTEX2D_T(float4, OutputSSR, UAV_SSR_SLOT);
 
+/// @brief この粗さ以上では、Raster の画面反射の信頼度が 0 になる。レイを進めても結果は変わらない。
+static const float RASTER_ROUGHNESS_LIMIT = 0.35f;
+
 /// @brief 画面上のレイ補間位置を視空間へ戻す。
 /// @see https://jcgt.org/published/0003/04/04/paper.pdf Section 2: Perspective-Correct Interpolation
 float3 HybridSsrRayPosition(float3 originVS, float3 endVS, float traceRatio)
@@ -146,8 +149,10 @@ void CSMain(uint3 id : SV_DispatchThreadID)
     float3 baseColor = max(gb0.rgb, 0.0f);
     float  rough = saturate(gb0.a);
 
-    /// @note 単一鏡面方向の近似では極端に粗い面を表せないので、別 provider へ委ねる。
-    if (rough >= 0.95f || (HybridReflectionResolveActive(reflectionResolveEnabled) && rough >= 0.25f))
+    /// @note 単一鏡面方向の近似では粗い面を表せないので、別 provider へ委ねる。
+    /// @note 判定は下の信頼度が 0 になる粗さに揃える。画面の大半を占める粗い面で、使わないレイを進めないため。
+    const float roughnessLimit = HybridReflectionResolveActive(reflectionResolveEnabled) ? 0.25f : RASTER_ROUGHNESS_LIMIT;
+    if (rough >= roughnessLimit)
     {
         OutputSSR[id.xy] = float4(0.0f, 0.0f, 0.0f, 0.0f);
         return;
@@ -331,7 +336,7 @@ void CSMain(uint3 id : SV_DispatchThreadID)
         const float2 edgePixels = min(hitUV, 1.0f - hitUV) * outputSize;
         const float edgeConfidence = smoothstep(0.0f, 8.0f, min(edgePixels.x, edgePixels.y));
         /// @note 単一方向のレイでは粗いローブを積分できない。粗い面は畳み込み済み IBL へ戻す。
-        const float confidence = (1.0f - smoothstep(0.1f, 0.35f, rough)) * edgeConfidence;
+        const float confidence = (1.0f - smoothstep(0.1f, RASTER_ROUGHNESS_LIMIT, rough)) * edgeConfidence;
         const float3 delta = (max(hitColor.rgb, 0.0f) * fresnel - environmentSpecular) * confidence;
         OutputSSR[id.xy] = all(isfinite(delta)) ? float4(delta, confidence) : 0.0f;
     }

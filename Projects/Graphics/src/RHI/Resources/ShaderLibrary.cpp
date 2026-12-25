@@ -10,7 +10,9 @@
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/Shaders/BuiltinShader.hpp>
 #include <Graphics/RHI/Shaders/IShader.hpp>
+#include <Graphics/RHI/Shaders/ShaderDependencyTracker.hpp>
 #include <Core/Logger/Logger.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <algorithm>
 #include <cstdint>
 #include <string>
@@ -99,6 +101,16 @@ ResourceHandle<ShaderTag> ShaderLibrary::Load(std::string_view path)
 ResourceHandle<ShaderTag> ShaderLibrary::LoadForScene(std::string_view path)
 {
     return LoadCached(path, true);
+}
+
+ResourceHandle<ShaderTag> ShaderLibrary::LoadReduced(std::string_view reduced, std::string_view original)
+{
+    // 2 つのファイルが同じ Shaders の下にあるときだけ、省いた版は今の元のシェーダーから作られている。
+    const auto rootOf = [](std::string_view path) {
+        return shader_dependency::FindShaderRoot(ResolveShaderFilePath(util::path_util::FromUtf8(std::string(path))));
+    };
+    const auto handle = rootOf(reduced) == rootOf(original) ? Load(reduced) : ResourceHandle<ShaderTag>::Null();
+    return handle.IsValid() ? handle : Load(original);
 }
 
 void ShaderLibrary::BeginTransientScene()

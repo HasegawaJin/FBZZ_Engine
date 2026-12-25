@@ -180,7 +180,7 @@ float4 PSMain(PSInput p, bool frontFace : SV_IsFrontFace) : SV_Target0
 
     float3 V      = SafeNormalize(cameraPos - p.worldPos, N);
     float3 L      = SafeNormalize(-lightDir, N);
-    float  shadow = ComputeShadowSurface(texShadow, sampShadow, p.worldPos,
+    float  shadow = ComputeDirectShadowSurface(texShadow, sampShadow, p.worldPos,
         lightViewProjection, shadowMapTexelSize, shadowBias, N, L, worldPositionDx, worldPositionDy);
     /// @note Forward の画面空間 AO / 接触影。Deferred では b8 が 0 なので素通りする。
     shadow *= FBZZ_ScreenContactShadow(p.svPosition.xy);

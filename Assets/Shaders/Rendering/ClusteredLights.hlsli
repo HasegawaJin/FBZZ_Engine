@@ -62,7 +62,7 @@ void FBZZ_PunctualRange(float2 svXY, float3 worldPos, out uint count, out uint b
     count = 0;
     base  = 0;
 
-    if (clusterLightMode == FBZZ_LIGHT_MODE_CLUSTERED || clusterLightMode == FBZZ_LIGHT_MODE_SAMPLED)
+    if (clusterLightMode == FBZZ_LIGHT_MODE_CLUSTERED || FBZZ_LIGHTS_SAMPLED)
     {
         /// @note ビュー空間深度 → Z スライス。view 行列は b0 (CameraConstants)。
         const float viewZ = mul(float4(worldPos, 1.0f), view).z;
@@ -73,7 +73,7 @@ void FBZZ_PunctualRange(float2 svXY, float3 worldPos, out uint count, out uint b
 
         base  = FBZZ_ClusterIndex(coord) * FBZZ_CLUSTER_STRIDE;
         const uint header = gClusterIndices[base];
-        count = clusterLightMode == FBZZ_LIGHT_MODE_SAMPLED
+        count = FBZZ_LIGHTS_SAMPLED
             ? min(header & 65535u, (uint)FBZZ_MANY_LIGHT_POOL_SIZE)
             : min(header, (uint)FBZZ_MAX_LIGHTS_PER_CLUSTER);
         base += 1; /// @note 先頭要素は個数なので、ライト番号はその次から
@@ -101,7 +101,7 @@ PunctualLight FBZZ_PunctualAt(uint base, uint i)
     /// @note メンバー単位の代入を分岐をまたいで追跡しきれず X4000 を出す。
     PunctualLight lt = (PunctualLight)0;
 
-    if (clusterLightMode == FBZZ_LIGHT_MODE_CLUSTERED || clusterLightMode == FBZZ_LIGHT_MODE_SAMPLED)
+    if (clusterLightMode == FBZZ_LIGHT_MODE_CLUSTERED || FBZZ_LIGHTS_SAMPLED)
     {
         lt = gPunctualLights[gClusterIndices[base + i]];
     }
@@ -346,7 +346,7 @@ float3 FBZZ_ClusterDebugColor(float2 svXY, float3 worldPos)
 {
     uint count, base;
     FBZZ_PunctualRange(svXY, worldPos, count, base);
-    const uint candidates = clusterLightMode == FBZZ_LIGHT_MODE_SAMPLED && count > 0u
+    const uint candidates = FBZZ_LIGHTS_SAMPLED && count > 0u
         ? gClusterIndices[base - 1u] >> 16u : count;
     const float t = saturate((float)candidates / (float)FBZZ_MAX_LIGHTS_PER_CLUSTER);
     return lerp(float3(0.0f, 1.0f, 0.0f), float3(1.0f, 0.0f, 0.0f), t)

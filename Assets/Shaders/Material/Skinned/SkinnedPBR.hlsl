@@ -151,7 +151,7 @@ float4 PSMain(PSInput p, bool frontFace : SV_IsFrontFace) : SV_Target0
     const bool receiverInWater = FBZZ_QueryWaterReceiverMedium(p.worldPos, receiverMedium);
     float3 V      = SafeNormalize(cameraPos - p.worldPos, N);
     float3 L      = SafeNormalize(-lightDir, N);
-    float  shadow = ComputeShadowSurface(texShadow, sampShadow, p.worldPos,
+    float  shadow = ComputeDirectShadowSurface(texShadow, sampShadow, p.worldPos,
         lightViewProjection, shadowMapTexelSize, shadowBias, N, L, worldPositionDx, worldPositionDy);
     /// @note スキンドは GBuffer に描かれない (ExecuteGBufferPass が isSkinned を除外) ので、画面空間 AO / 接触影は背景の遮蔽を読んでしまい使わない。
     /// @note Deferred でもキャラは DeferredLighting を通らないため、パイプライン間の差は出ない。

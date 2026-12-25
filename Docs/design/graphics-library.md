@@ -238,6 +238,21 @@ Deferred 内の ForwardOpaque も最終シーン深度へ反映する。GBuffer 
 | BeforePostProcess | 必要な HDR デバッグ描画も揃う。露出はギズモの影響を避けてその前に測定し、後続の Bloom・Composite 等の依存を個別に保つ |
 | Output | トーンマップ・AA・アップスケール後に UI / 深度なしデバッグを合成 |
 
+画面全体を計算するパスと CPU 粒子は、同じ色になる軽い版を持つ (決定 2026-12-24)。資源を結び付けない機能や旗の立っていない機能も、計算がシェーダーに残っているだけでレジスターを占める。Formula の Schneeburg (1584×891) では、水域とライトプローブを省くだけで照明が 1.10 ms から 0.40 ms になった。
+
+| 描くもの | 軽い版 | 省く計算 | 元の版で描く条件 |
+|---|---|---|---|
+| Deferred の照明 | `DeferredLightingPlain.hlsl` | 水域、ライトプローブ、光源の標本化 | どれかの資源を結び付けた。`clusterLightMode` が SAMPLED |
+| SSR | `SSRPlain.cs.hlsl` | 水域、ライトプローブ | どれかの資源を結び付けた |
+| 最終合成 | `CompositePlain.hlsl` | 水域 | 水面の光学計算を使う |
+| CPU 粒子（光源なし） | `ParticleCpuInstancesPlain.hlsl` | 重い機能（`FBZZ_PFX_HEAVY_FEATURES`）と点光源 | 重い機能の旗が 1 つでも立っている |
+| CPU 粒子（点光源あり） | `ParticleCpuInstancesLit.hlsl` | 重い機能、光源の標本化 | 同上。`clusterLightMode` が SAMPLED |
+
+- 計算は、include の前で定義するマクロで省く。`FBZZ_NO_WATER_MEDIUM`、`FBZZ_NO_LIGHT_PROBES`、`FBZZ_NO_MANY_LIGHTS` (光源の標本化) の 3 つと、粒子の旗を消す `FBZZ_PARTICLE_EXCLUDED_FEATURES`。これらの機能を使わないプロジェクトの材質シェーダーも、同じマクロを定義すれば軽くなる。
+- 版はパスが記録のたびに選ぶ (`SelectLightingShader` / `SelectSsrShader` / `SelectCompositeShader` / `SelectParticleInstanceShader`)。要る計算を省くと色が変わるので、判断できないときは元の版へ倒す。
+- プロジェクトが元のシェーダーだけを置き換えているときは、`ShaderLibrary::LoadReduced` が置き換えの方を返す。
+- 粒子の反応マスク (`ParticleReactive`) は 1 成分 (R16F) で深度を持たない。TAA が読むのは赤だけで、煙が画面を覆うと 4 成分の加算と深度の消去が目立つため。
+
 透明メッシュは static / skinned 共通のキューへ集め、renderQueue、奥行き、安定 ID の順で並べる。水・屈折・加算粒子まで一律に同じ距離ソートへ押し込まない。背景コピーの位置と資源世代を各機能が宣言する。異種透明物の交差を完全に解くことは本分離の範囲外とする。
 
 2026-10-30 の段境界修正で、`BuildGeometryPipeline` は不透明部分だけを登録し、`AfterOpaque` と同段のカスタム HDR 処理の後に `BuildGeometryTransparency`、Water、Decal、Trail、Particle を登録する。static / skinned の透明メッシュは共通キューを使う。Fiber の現行 PSO は alpha clip を使う不透明描画なので不透明段に残す。保存済み pass override の識別子を保つため、Deferred の共通透明パス名は `DeferredForwardTransparent` を維持する。
