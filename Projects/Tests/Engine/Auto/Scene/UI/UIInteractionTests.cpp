@@ -1,5 +1,5 @@
 /// @file    UIInteractionTests.cpp
-/// @brief   GPU の有無によらない UI 入力・文字計測と次フレーム通知を検証する。
+/// @brief   GPU の有無によらない UI 入力・文字計測と次フレーム通知、フォントのページの寿命を検証する。
 /// @author  Hasegawa Jin
 /// @date    2026-10-31
 #include <TestKit/TestKit.hpp>
@@ -19,8 +19,74 @@
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <algorithm>
 #include <array>
+#include <cstdint>
+#include <iterator>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace fbzz::tests {
+namespace {
+/// @brief BMFont 形式の .fnt。"A" だけを持ち、ページ画像は同じフォルダーの Glyphs.png。
+constexpr const char* BMFONT_TEXT =
+    "info face=\"Test\" size=20\ncommon lineHeight=20 base=15 scaleW=32 scaleH=32 pages=1\n"
+    "page id=0 file=\"Glyphs.png\"\nchars count=1\n"
+    "char id=65 x=0 y=0 width=8 height=10 xoffset=0 yoffset=0 xadvance=8 page=0 chnl=15\n";
+
+/// @brief 旧独自形式の .fnt。"A" だけを持ち、ページ画像は .fnt と同じ名前の .png。
+constexpr const char* LEGACY_FONT_TEXT = "line_height 20\nbase 15\ncell_w 8\nglyph 65 0 0 0.25 0.5 8\n";
+
+/// @brief TrueType の 16 bit 値を、上位バイトを先にして末尾へ足す。
+/// @param[in,out] bytes 追加先。
+/// @param[in] values 追加する値。負の値は 2 の補数で書く。
+void AppendBigEndian(std::vector<std::uint8_t>& bytes, const std::vector<int>& values)
+{
+    for (const int value : values) {
+        const auto word = static_cast<std::uint16_t>(value);
+        bytes.push_back(static_cast<std::uint8_t>(word >> 8));
+        bytes.push_back(static_cast<std::uint8_t>(word & 0xFF));
+    }
+}
+
+/// @brief "A" に長方形 1 つを割り当てた最小の TrueType フォントを組み立てる。1 em は 1000 フォント単位。
+/// @see https://learn.microsoft.com/en-us/typography/opentype/spec/otff OpenType font file
+std::vector<std::uint8_t> BuildRectangleFont()
+{
+    struct Table {
+        std::string_view tag;  ///< 4 文字の表名。
+        std::vector<int> data; ///< 表の内容。16 bit 値の並び。
+    };
+    // glyf は輪郭 1 つ・4 点。点は直前の点からの差分で書き、フラグ 1 は「曲線の制御点ではなく線上の点」を表す。
+    // loca の 17 は、glyf 全体の長さ (16 bit 値 17 個)。グリフ 0 は長さ 0 なので図形を持たない。
+    const Table tables[] = {
+        { "cmap", { 0, 1, 3, 1, 0, 12, 6, 12, 0, 'A', 1, 1 } },
+        { "glyf", { 1, 100, 0, 600, 700, 3, 0, 0x0101, 0x0101, 100, 0, 500, 0, 0, 700, 0, -700 } },
+        { "head", { 1, 0, 1, 0, 0, 0, 0, 0, 0, 1000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 } },
+        { "hhea", { 1, 0, 800, -200, 0, 700, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2 } },
+        { "hmtx", { 600, 0, 700, 100 } },
+        { "loca", { 0, 0, 17 } },
+        { "maxp", { 1, 0, 2 } },
+    };
+    constexpr int HEADER_BYTES = 12;
+    constexpr int RECORD_BYTES = 16;
+    const int tableCount = static_cast<int>(std::size(tables));
+
+    std::vector<std::uint8_t> bytes;
+    AppendBigEndian(bytes, { 1, 0, tableCount, 0, 0, 0 });
+    int offset = HEADER_BYTES + RECORD_BYTES * tableCount;
+    for (const Table& table : tables) {
+        const int byteCount = static_cast<int>(table.data.size() * sizeof(std::uint16_t));
+        bytes.insert(bytes.end(), table.tag.begin(), table.tag.end());
+        AppendBigEndian(bytes, { 0, 0, 0, offset, 0, byteCount });
+        offset += byteCount;
+    }
+    for (const Table& table : tables) {
+        AppendBigEndian(bytes, table.data);
+    }
+    return bytes;
+}
+} // namespace
+
 class UIInteractionTest : public testkit::EngineFixture {
 protected:
     void SetUp() override
@@ -204,6 +270,172 @@ TEST_F(UIInteractionTest, DrawsFilledImageThenTextBeforeAndAfterResourceReset)
     EXPECT_NE(drawCalls[0].shader, previousImageShader);
     EXPECT_NE(drawCalls[1].textures[0], previousFontPage);
     scene::UISystemReleaseGpuResources(context);
+}
+
+/// @brief 文字だけの Canvas を描き、文字の DrawCall が使うページの寿命を調べる土台。
+class UIFontPageLifetimeTest : public UIInteractionTest {
+protected:
+    void SetUp() override
+    {
+        UIInteractionTest::SetUp();
+        ASSERT_TRUE(m_temp.IsValid());
+        m_device.m_drawCalls = &m_drawCalls;
+        m_device.m_supportDynamicTextures = true;
+        auto& labelObject = m_scene.CreateGameObject("Label");
+        labelObject.SetParent(*m_buttonObject->GetParent());
+        m_text = &labelObject.AddComponent<scene::UIText>();
+        m_text->text = "A";
+        m_text->fontSize = 20.0f;
+    }
+
+    /// @brief .fnt を一時フォルダーへ書き、ページ画像の代わりのテクスチャをパスキャッシュへ載せて、描く文字に割り当てる。
+    /// @param[in] fntText .fnt の内容。
+    /// @param[in] pageFile .fnt が参照するページ画像のファイル名。
+    /// @return パスキャッシュが配るページ。準備に失敗したら無効ハンドル。
+    renderer::ResourceHandle<renderer::TextureTag> UseStaticFont(const char* fntText, const char* pageFile)
+    {
+        m_text->fontPath = m_temp.File("Font").generic_string();
+        if (!util::file_io::WriteText(m_text->fontPath + ".fnt", fntText)) {
+            return {};
+        }
+        const std::array<std::uint8_t, 4> glyphPixel{ 255, 255, 255, 255 };
+        return m_resources.Textures().Publish(m_temp.File(pageFile).generic_string(),
+            m_resources.Textures().Create(glyphPixel.data(), 1, 1));
+    }
+
+    /// @brief 組み立てた .ttf を一時フォルダーへ書き、描く文字に割り当てる。
+    /// @return 書き込めたら true。
+    bool UseDynamicFont()
+    {
+        const auto path = m_temp.File("Font.ttf");
+        m_text->fontPath = path.generic_string();
+        const auto bytes = BuildRectangleFont();
+        return util::file_io::WriteBinary(path, bytes.data(), bytes.size());
+    }
+
+    /// @brief 1 フレーム描き、文字の DrawCall に束縛されたページを返す。
+    /// @return 文字が描かれなければ無効ハンドル。
+    renderer::ResourceHandle<renderer::TextureTag> DrawTextPage(scene::UISystemContext& context)
+    {
+        m_drawCalls.clear();
+        ++m_view.frameCount;
+        scene::UISystem(m_scene, m_device, m_resources, context,
+            { 100, 100, math::Vector3::ZERO, math::Quaternion::Identity(), math::Matrix4::Identity(),
+              scene::UIRenderTargetView::GameViewport },
+            { {}, false, m_view.frameCount });
+        for (const auto& drawCall : m_drawCalls) {
+            if (drawCall.shader == context.textShader) {
+                return drawCall.textures[0];
+            }
+        }
+        return {};
+    }
+
+    /// @brief 2 つの Context が同じ静的フォントを使い、片方が資源を返しても、残る側と新しい側が生きたページで描けることを確かめる。
+    /// @param[in] page UseStaticFont が返した共有のページ。
+    void ExpectSharedPageSurvivesContextRelease(renderer::ResourceHandle<renderer::TextureTag> page)
+    {
+        scene::UISystemContext editContext;
+        scene::UISystemContext playContext;
+        ASSERT_EQ(DrawTextPage(editContext), page);
+        ASSERT_EQ(DrawTextPage(playContext), page);
+
+        scene::UISystemReleaseGpuResources(playContext);
+
+        EXPECT_TRUE(m_resources.IsLive(DrawTextPage(editContext)));
+        scene::UISystemContext nextPlayContext;
+        EXPECT_TRUE(m_resources.IsLive(DrawTextPage(nextPlayContext)));
+    }
+
+    testkit::TempDir m_temp{ "ui-font-page" }; ///< フォントの書き出し先。
+    testkit::ResourceTrackingRenderer m_device; ///< GPU を持たない描画器。
+    renderer::ResourceManager m_resources{ m_device }; ///< すべての Context が共有する資源の管理。
+    std::vector<renderer::DrawCall> m_drawCalls; ///< 直近の 1 フレームで送られた描画。
+    scene::UIText* m_text = nullptr; ///< 描く文字。m_scene が所有する。
+};
+
+/// @brief 静的フォントのページはパスキャッシュからの借り物なので、片方の Context の解放で失効しない。
+TEST_F(UIFontPageLifetimeTest, StaticFontPageSurvivesReleaseOfAnotherContext)
+{
+    const auto page = UseStaticFont(BMFONT_TEXT, "Glyphs.png");
+    ASSERT_TRUE(m_resources.IsLive(page));
+
+    ExpectSharedPageSurvivesContextRelease(page);
+}
+
+/// @brief 旧形式の .fnt でも、ページは借り物として同じ契約を守る。
+TEST_F(UIFontPageLifetimeTest, LegacyFontPageSurvivesReleaseOfAnotherContext)
+{
+    const auto page = UseStaticFont(LEGACY_FONT_TEXT, "Font.png");
+    ASSERT_TRUE(m_resources.IsLive(page));
+
+    ExpectSharedPageSurvivesContextRelease(page);
+}
+
+/// @brief 動的フォントのページは Context ごとに自前で作るので、解放した側のページだけが返る。
+TEST_F(UIFontPageLifetimeTest, DynamicFontPageIsReleasedWithItsContext)
+{
+    ASSERT_TRUE(UseDynamicFont());
+    scene::UISystemContext editContext;
+    scene::UISystemContext playContext;
+    const auto editPage = DrawTextPage(editContext);
+    const auto playPage = DrawTextPage(playContext);
+    ASSERT_TRUE(m_resources.IsLive(editPage));
+    ASSERT_TRUE(m_resources.IsLive(playPage));
+    ASSERT_NE(editPage, playPage);
+
+    scene::UISystemReleaseGpuResources(playContext);
+
+    EXPECT_FALSE(m_resources.IsLive(playPage));
+    EXPECT_TRUE(m_resources.IsLive(editPage));
+    EXPECT_EQ(DrawTextPage(editContext), editPage);
+}
+
+/// @brief ムーブ構築とムーブ代入の後も、静的フォントのページは返さず、動的フォントのページは最後の持ち主が 1 度だけ返す。
+TEST_F(UIFontPageLifetimeTest, MovedAtlasKeepsWhetherItOwnsItsPages)
+{
+    constexpr float RASTER_PIXEL_HEIGHT = 24.0f;
+    const auto staticPage = UseStaticFont(BMFONT_TEXT, "Glyphs.png");
+    ASSERT_TRUE(m_resources.IsLive(staticPage));
+    const std::string staticPath = m_text->fontPath;
+    ASSERT_TRUE(UseDynamicFont());
+    const std::string dynamicPath = m_text->fontPath;
+    renderer::ResourceHandle<renderer::TextureTag> firstDynamicPage;
+    renderer::ResourceHandle<renderer::TextureTag> secondDynamicPage;
+
+    {
+        renderer::FontAtlas staticSource;
+        ASSERT_TRUE(staticSource.Load(staticPath, m_resources, RASTER_PIXEL_HEIGHT));
+        renderer::FontAtlas dynamicSource;
+        ASSERT_TRUE(dynamicSource.Load(dynamicPath, m_resources, RASTER_PIXEL_HEIGHT));
+        dynamicSource.PrepareText("A", m_resources);
+        firstDynamicPage = dynamicSource.GetTexture();
+        renderer::FontAtlas overwritten;
+        ASSERT_TRUE(overwritten.Load(dynamicPath, m_resources, RASTER_PIXEL_HEIGHT));
+        overwritten.PrepareText("A", m_resources);
+        secondDynamicPage = overwritten.GetTexture();
+        ASSERT_TRUE(m_resources.IsLive(firstDynamicPage));
+        ASSERT_TRUE(m_resources.IsLive(secondDynamicPage));
+
+        renderer::FontAtlas staticAtlas(std::move(staticSource));
+        renderer::FontAtlas dynamicAtlas(std::move(dynamicSource));
+        EXPECT_EQ(staticAtlas.GetTexture(), staticPage);
+        EXPECT_EQ(dynamicAtlas.GetTexture(), firstDynamicPage);
+
+        // 動的を静的で上書きすると、上書きされた側が作ったページだけが返る。
+        overwritten = std::move(staticAtlas);
+        EXPECT_FALSE(m_resources.IsLive(secondDynamicPage));
+        EXPECT_TRUE(m_resources.IsLive(staticPage));
+
+        // 静的を動的で上書きしても借り物のページは返さず、動的のページは新しい持ち主へ移る。
+        overwritten = std::move(dynamicAtlas);
+        EXPECT_TRUE(m_resources.IsLive(staticPage));
+        EXPECT_EQ(overwritten.GetTexture(), firstDynamicPage);
+        EXPECT_TRUE(m_resources.IsLive(firstDynamicPage));
+    }
+
+    EXPECT_FALSE(m_resources.IsLive(firstDynamicPage));
+    EXPECT_TRUE(m_resources.IsLive(staticPage));
 }
 
 /// @brief ResourceManager のリセットでは、持ち主のフックが Context の GPU 資源を返し、次の描画で作り直す。

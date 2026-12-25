@@ -52,6 +52,7 @@ struct FontGlyph {
 
 /// @brief フォントアトラスのロードと参照。
 /// @note UISystem が「パス + 焼いた解像度」をキーにキャッシュし、重複ロードを防ぐ。
+/// @note ページの所有はモードで決まる。動的モードは自分で作ったページを破棄時に返し、静的モードは TextureStore から借りるだけで返さない。
 class FontAtlas {
 public:
     FBZZ_GRAPHICS_API FontAtlas();
@@ -117,6 +118,8 @@ public:
     FBZZ_GRAPHICS_API void PrepareTextMetrics(std::string_view utf8Text);
 
 private:
+    /// @brief 動的モードで自分が作ったページだけを返し、ページの一覧を空にする。
+    void ReleaseOwnedPages();
     bool LoadImpl(const std::string& path, ResourceManager* resources, float rasterPixelHeight);
     /// @brief BMFont テキスト形式をパースする。成功したら true。
     FBZZ_GRAPHICS_API bool ParseBMFont(const std::string& fntText,
@@ -139,7 +142,7 @@ private:
         return (static_cast<std::uint64_t>(previous) << 32) | static_cast<std::uint32_t>(next);
     }
 
-    std::vector<ResourceHandle<TextureTag>> m_pages;  ///< アトラスのページ (テクスチャ)。
+    std::vector<ResourceHandle<TextureTag>> m_pages;  ///< アトラスのページ (テクスチャ)。m_dynamic があれば自分の所有物、無ければ TextureStore からの借り物。
     std::unordered_map<char32_t, FontGlyph> m_glyphs;  ///< 文字コードからグリフ情報への対応。
     std::unordered_map<std::uint64_t, float> m_kernings;  ///< 文字の組からカーニング量への対応。
 
