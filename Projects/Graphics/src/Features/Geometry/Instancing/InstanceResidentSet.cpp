@@ -30,6 +30,14 @@ bool SameVector(math::Vector3 a, math::Vector3 b)
     // 2 つのベクトルが、各成分とも完全に同じかを比べる (誤差を許さない)。
     return a.x == b.x && a.y == b.y && a.z == b.z;
 }
+constexpr std::array<const char*, INSTANCE_SHADER_COUNT> SHADER_PATHS{"Assets/Shaders/Pipeline/Deferred/GBufferResident.hlsl",
+    "Assets/Shaders/Material/Surface/PBRResident.hlsl","Assets/Shaders/Pipeline/Shadow/ShadowResident.hlsl",
+    "Assets/Shaders/Pipeline/Shadow/AlphaShadowResident.hlsl","Assets/Shaders/Pipeline/InstanceSelection.hlsl",
+    "Assets/Shaders/Motion/VelocityResident.hlsl","Assets/Shaders/Pipeline/InstanceLodCull.cs.hlsl",
+    "Assets/Shaders/Pipeline/Shadow/AlphaShadow.hlsl","Assets/Shaders/Pipeline/AlphaSelection.hlsl",
+    "Assets/Shaders/Motion/VelocityAlpha.hlsl"}; ///< InstanceShaderSlot の順に並べたシェーダーのパス。
+constexpr uint32_t FIRST_SHADER_RETRY_WAIT=60; ///< 読み込みに失敗したシェーダーを、最初に試し直すまでのフレーム数。
+constexpr uint32_t LAST_SHADER_RETRY_WAIT=3600; ///< 試し直す間隔の上限 [フレーム]。壊れたソースを変換し直す待ちで、描画を何度も止めない。
 constexpr float POSITIVE_INFINITY=std::numeric_limits<float>::infinity();
 constexpr double MAX_FLOAT=static_cast<double>((std::numeric_limits<float>::max)());
 /// @note AᵀA の最大絶対行和は最大伸長の二乗の上界。float の外向き 1 ULP で集計と格納の丸めを吸収する。
@@ -68,17 +76,59 @@ float Stretch(const math::Matrix4& world)
 void InstanceResources::CreateResources(ResourceManager& resources)
 {
     // 配置物の描画に使うシェーダーと定数バッファーを作る。シェーダーは、G-buffer・Forward・影・選択・速度などの常駐描画用と、GPU カリング用、個別描画用がある。
-    constexpr std::array<const char*, INSTANCE_SHADER_COUNT> paths{"Assets/Shaders/Pipeline/Deferred/GBufferResident.hlsl",
-        "Assets/Shaders/Material/Surface/PBRResident.hlsl","Assets/Shaders/Pipeline/Shadow/ShadowResident.hlsl",
-        "Assets/Shaders/Pipeline/Shadow/AlphaShadowResident.hlsl","Assets/Shaders/Pipeline/InstanceSelection.hlsl",
-        "Assets/Shaders/Motion/VelocityResident.hlsl","Assets/Shaders/Pipeline/InstanceLodCull.cs.hlsl",
-        "Assets/Shaders/Pipeline/Shadow/AlphaShadow.hlsl","Assets/Shaders/Pipeline/AlphaSelection.hlsl","Assets/Shaders/Motion/VelocityAlpha.hlsl"};
-    for (size_t i=0;i<paths.size();++i) {
-        shaders[i]=resources.Shaders().Load(paths[i]);
-    }
+    LoadMissingShaders(resources);
     // 材質のパラメーター (96 バイト) と、風の時刻の定数バッファー。
     material=resources.Buffers().CreateConstant(96);
     windFrame=resources.Buffers().CreateConstant(sizeof(PostProcCB));
+}
+
+void InstanceResources::LoadMissingShaders(ResourceManager& resources)
+{
+    // 読み込めているものは触らず、無効なハンドルの所だけを読む。読めなかった最後のパスを、警告に使う。
+    const char* unavailable=nullptr;
+    for (size_t slot=0;slot<shaders.size();++slot) {
+        if (!shaders[slot].IsValid()) {
+            shaders[slot]=resources.Shaders().Load(SHADER_PATHS[slot]);
+        }
+        if (!shaders[slot].IsValid()) {
+            unavailable=SHADER_PATHS[slot];
+        }
+    }
+    std::erase_if(missingCustomShaders,[&](const auto& entry) {
+        auto& shader=customForwardShaders[entry.first];
+        shader=resources.Shaders().Load(entry.second);
+        return shader.IsValid();
+    });
+    // 描画数が急に増えた理由をログから分かるようにする。試し直すたびには出さない。
+    if (unavailable && shaderRetryWait==0) {
+        FBZZ_LOG_WARN("Instance rendering: %s is unavailable; placements are drawn one by one until it loads",unavailable);
+    }
+    if (unavailable || !missingCustomShaders.empty()) {
+        ScheduleShaderRetry(resources);
+        return;
+    }
+    if (shaderRetryWait!=0) {
+        FBZZ_LOG_INFO("Instance rendering: all shaders are available again; placements are instanced");
+    }
+    shaderRetryWait=0;
+}
+
+void InstanceResources::RetryMissingShaders(ResourceManager& resources)
+{
+    if (shaderRetryWait==0) {
+        return;
+    }
+    if (resources.Shaders().Version()==shaderVersion && resources.Lifetime().FrameStamp()<shaderRetryFrame) {
+        return;
+    }
+    LoadMissingShaders(resources);
+}
+
+void InstanceResources::ScheduleShaderRetry(const ResourceManager& resources)
+{
+    shaderRetryWait=shaderRetryWait==0 ? FIRST_SHADER_RETRY_WAIT : std::min(shaderRetryWait*2,LAST_SHADER_RETRY_WAIT);
+    shaderRetryFrame=resources.Lifetime().FrameStamp()+shaderRetryWait;
+    shaderVersion=resources.Shaders().Version();
 }
 
 void InstanceResources::ReleaseResources(ResourceManager& resources)
@@ -111,6 +161,10 @@ void InstanceResources::ReleaseResources(ResourceManager& resources)
     previousWindTime=0.0f;
     warnedCustom.clear();
     customForwardShaders.clear();
+    missingCustomShaders.clear();
+    shaderRetryWait=0;
+    shaderRetryFrame=0;
+    shaderVersion=0;
     ++generation;
 }
 
@@ -175,6 +229,7 @@ InstanceResources& InstanceResources::Acquire(ResourceManager& manager)
         cache.lastSweepFrame=frame;
         cache.evictionFrame=UINT64_MAX;
         cache.evictionOrder.clear();
+        cache.RetryMissingShaders(manager);
         for (auto it=cache.sources.begin();it!=cache.sources.end();) {
             if (frame<=it->second.lastSeen+120) {
                 ++it;
@@ -229,6 +284,14 @@ ResourceHandle<ShaderTag> InstanceResources::ForwardShader(ResourceManager& reso
         std::string path = source->GetPath();
         path.insert(path.find_last_of('.'), ".Resident");
         entry->second = resources.Shaders().Load(path);
+        // 読めなければ、標準のシェーダーと同じく後で試し直す。それまでは 1 個ずつの描画になる。
+        if (!entry->second.IsValid()) {
+            missingCustomShaders.emplace(key, std::move(path));
+            // すでに予定があれば、そのときにまとめて試す。
+            if (shaderRetryWait==0) {
+                ScheduleShaderRetry(resources);
+            }
+        }
     }
     return entry->second;
 }

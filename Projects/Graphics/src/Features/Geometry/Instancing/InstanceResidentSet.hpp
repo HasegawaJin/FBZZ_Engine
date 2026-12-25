@@ -20,6 +20,7 @@
 #include <map>
 #include <memory>
 #include <set>
+#include <string>
 #include <vector>
 
 namespace fbzz::renderer {
@@ -132,6 +133,10 @@ struct InstanceResources final : IGpuResourceOwner {
     float windTime = 0.0f, previousWindTime = 0.0f;  ///< 風の時間と前フレームの風の時間。
     std::set<std::array<uint32_t,2>> warnedCustom;  ///< 警告済みのカスタムシェーダーの組。
     std::map<std::array<uint32_t,2>,ResourceHandle<ShaderTag>> customForwardShaders;  ///< カスタム Forward シェーダーのキャッシュ。
+    std::map<std::array<uint32_t,2>,std::string> missingCustomShaders; ///< customForwardShaders のうち読み込めなかったものの、常駐描画用のパス。
+    uint32_t shaderRetryWait = 0; ///< 読み込めなかったシェーダーを次に試すまでのフレーム数。失敗が続くあいだ倍に延ばす。0 なら全部読み込めている。
+    uint64_t shaderRetryFrame = 0; ///< 次に試す資源フレーム。
+    uint64_t shaderVersion = 0; ///< 最後に試したときの ShaderLibrary::Version。変わったら、待たずに試す。
 
     /// @brief 同じフレームで同じ identity に別データが来たとき、確定前の提出待ちを先に描き切るための関数。
     using SubmitPendingFunction = std::function<bool(const InstanceSource&)>;
@@ -143,6 +148,19 @@ struct InstanceResources final : IGpuResourceOwner {
 
     void CreateResources(ResourceManager& resources) override;
     void ReleaseResources(ResourceManager& resources) override;
+
+    /// @brief まだ読み込めていないシェーダーを読み込む。残ったら、次に試す時刻を決める。
+    /// @note 常駐シェーダーが無い配置物は 1 個ずつの描画になり、描画数が配置の数だけ増える。1 度の失敗で、終わるまでそのままにしない。
+    /// @param[in,out] resources シェーダーの読み込み先。
+    void LoadMissingShaders(ResourceManager& resources);
+
+    /// @brief 読み込めなかったシェーダーを、ホットリロードが成功した直後か、待つ時間が過ぎたときに試し直す。
+    /// @param[in,out] resources シェーダーの読み込み先。
+    void RetryMissingShaders(ResourceManager& resources);
+
+    /// @brief 読み込めなかったシェーダーを次に試す時刻を決める。失敗が続くほど間隔を延ばす。
+    /// @param[in] resources 資源フレームの番号と、シェーダーの版を読む。
+    void ScheduleShaderRetry(const ResourceManager& resources);
 
     /// @brief 配置元の常駐 GPU バッファを解放し、常駐バイト数から差し引く。
     /// @param[in,out] resources バッファの解放先。

@@ -29,7 +29,9 @@ public:
     int m_failConstantAfter = -1; ///< 失敗させるまでに許す定数バッファ生成回数。負値なら無制限。
     int m_failVertexAfter = -1; ///< 失敗させるまでに許す頂点バッファ生成回数。負値なら無制限。
     int m_failIndexAfter = -1; ///< 失敗させるまでに許す添字バッファ生成回数。負値なら無制限。
+    std::string m_failShader; ///< このパスのシェーダーは作成を失敗させる。空ならどれも失敗させない。
     bool m_supportTexture3D = true; ///< 3D テクスチャの生成を許可する場合に true。
+    bool m_supportDynamicTextures = false; ///< 動的テクスチャ (動的フォントのアトラスなど) の生成を許可する場合に true。寿命だけを数え、転送内容は記録しない。
     bool m_supportRenderTargetTextures = false; ///< 描画先の色・深度の SRV ラッパー (テクスチャ) を作る場合に true。既定では作らず、テクスチャの数え方を変えない。
     /// @note true の間は SupportsMeshShaders が true を返し、`.ms.hlsl` のシェーダーをメッシュシェーダーとして作る。メッシュレットの定数を記録するテストだけが使う。
     bool m_supportMeshShaders = false; ///< メッシュシェーダーに対応した描画器として振る舞う場合に true。
@@ -484,6 +486,9 @@ private:
     std::unique_ptr<renderer::IShader> CreateNativeShader(const std::string& path) override
     {
         ++m_shadersCreated;
+        if (!m_failShader.empty() && path == m_failShader) {
+            return {};
+        }
         const bool meshShader = m_supportMeshShaders && path.ends_with(".ms.hlsl");
         return std::make_unique<Shader>(path, m_shaderDescriptor, m_shaderDescriptorsShared, meshShader);
     }
@@ -499,6 +504,14 @@ private:
         }
         ++m_texturesCreated;
         return std::make_unique<Texture>(width, height, depth, m_texturesAlive);
+    }
+    std::unique_ptr<renderer::ITexture> CreateNativeDynamicTexture(uint32_t width, uint32_t height, renderer::DynamicTextureFormat) override
+    {
+        if (!m_supportDynamicTextures) {
+            return {};
+        }
+        ++m_texturesCreated;
+        return std::make_unique<Texture>(width, height, 1, m_texturesAlive);
     }
     std::unique_ptr<renderer::ITexture> CreateNativeTexture(const std::string&) override { return {}; }
     std::unique_ptr<renderer::ITexture> CreateNativeTextureFromDataMips(const renderer::TextureMipData*, uint32_t) override { return {}; }
