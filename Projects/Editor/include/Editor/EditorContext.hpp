@@ -150,8 +150,8 @@ struct EditorContext {
     std::function<bool()> modelImportBusy; ///< モデル変換ワーカーが動作中か、必要に応じて調べるコールバック。
     std::function<void()> waitForModelImports; ///< プロジェクトの破棄前にモデル変換ワーカーの完了を待つコールバック。
     core::MemorySystem* memorySystem = nullptr; ///< メモリ診断パネルが読む、エンジン所有の MemorySystem。
-    /// @note  Renderer リソースのリーク差分。EditorApp が所有し、Analysis パネルが読む。
-    MemoryLeakDiff*     memoryLeakDiff = nullptr; ///< Analysis パネルに描画リソースのリーク差分を渡す EditorApp 所有のサービス。
+    /// @note  Renderer リソースのリーク差分。EditorApp が所有し、Profiler が読む。
+    MemoryLeakDiff*     memoryLeakDiff = nullptr; ///< Profiler に描画リソースのリーク差分を渡す EditorApp 所有のサービス。
     std::string       projectRoot; ///< 現在開いているゲームプロジェクトの絶対パス。アセットと設定の基準になる。
     std::string       projectBuildRoot; ///< .fbzz_proj から解決した CMake ビルドツリー。空なら起動した Editor の配置から検索する。
     std::string       engineRoot; ///< 起動した Editor に対応する SDK またはソースリポジトリ。子の CMake ビルドへ FBZZ_SDK_ROOT として渡す。
@@ -488,13 +488,13 @@ struct EditorContext {
     std::vector<std::string> hiddenSceneIcons; ///< Scene View で非表示にしたアイコン種別の永続化キー。
     /// @note  Scene View で CPU ソフトウェアオクルージョンカリングを効かせるか。
     /// @note  Scene View はデバッグカメラで描くので CameraComponent の設定が効かない。
-    /// @note  既定は無効 (編集中は見えているものが見えることを優先)。効きは Stats の Occlusion 行。
+    /// @note  既定は無効 (編集中は見えているものが見えることを優先)。効きは Stats の「描かずに済んだ」と Profiler の Render Stats で見る。
     bool sceneViewOcclusionCulling = false; ///< Scene View のデバッグカメラで CPU ソフトウェアオクルージョンカリングを使うか。
     /// @note  検証用。Scene View の視錐台カリングと遮蔽カリングを、ゲームカメラから見て行うか。
     /// @note  上から見下ろしたまま、ゲームカメラの視界の外や物陰で何が描画から外れるかを確かめるため。描く視点は Scene View のまま。
     bool sceneViewGameCameraCulling = false; ///< Scene View の視錐台と遮蔽のカリングにゲームカメラを使うか。
     /// @note  比較用。Scene View と Game View で、遮蔽の GPU 判定に回す通常メッシュの視錐台判定を GPU で行うか。
-    /// @note  CPU と GPU の時間は Stats の Mesh cull CPU / GPU の行で比べる。GPU の遮蔽判定が動かないビューでは CPU のまま。
+    /// @note  CPU と GPU の時間は、有効な間だけ Stats に出る Culling cost の行で比べる。GPU の遮蔽判定が動かないビューでは CPU のまま。
     bool gpuFrustumCulling = false; ///< 通常メッシュの視錐台判定を GPU で行うか。
     /// @note  Play 中に Game View と並んで見えている Scene View は、Shadow から Post まで丸ごと 2 回目の描画になる (22 台の Formula で 1 フレーム 6〜13 ms)。
     /// @note  有効なら Play 中は Scene View にフォーカスがあるかマウスが乗っているときだけ描き、それ以外は前の絵を見せる。Game View は毎フレーム描く。

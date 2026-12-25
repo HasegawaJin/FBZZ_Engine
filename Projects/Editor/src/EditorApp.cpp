@@ -54,9 +54,7 @@
 #include <Editor/Panels/Project/HotkeyEditorPanel.hpp>
 #include <Editor/Panels/Project/ProjectSettingsPanel.hpp>
 #include <Editor/Panels/BuildOutput/BuildSettingsPanel.hpp>
-#include <Editor/Panels/Diagnostics/PerformanceProfilerPanel.hpp>
-#include <Editor/Panels/Diagnostics/ScriptProfilerPanel.hpp>
-#include <Editor/Panels/Diagnostics/MemoryDebugPanel.hpp>
+#include <Editor/Panels/Diagnostics/ProfilerPanel.hpp>
 #include <Editor/Profiler/ProfilerHistory.hpp>
 #include <Editor/Fluid/Preview/FlipbookInspector.hpp>
 #include <Editor/Profiler/ProfilerWidgets.hpp>
@@ -546,11 +544,9 @@ bool EditorApp::Init(renderer::IRenderer& renderer, renderer::IImGuiRenderer& im
         m_panels.push_back(std::move(bs));
     }
     {
-        m_panels.push_back(std::make_unique<ScriptProfilerPanel>());
-        m_panels.push_back(std::make_unique<MemoryDebugPanel>());
-        auto analysis = std::make_unique<PerformanceProfilerPanel>();
-        m_analysisPanel = analysis.get();
-        m_panels.push_back(std::move(analysis));
+        auto profilerPanel = std::make_unique<ProfilerPanel>(m_profilerView);
+        m_profilerPanel = profilerPanel.get();
+        m_panels.push_back(std::move(profilerPanel));
     }
     {
         auto viewer = std::make_unique<RenderPassViewerPanel>();
@@ -1259,8 +1255,8 @@ void EditorApp::RenderPanels(EditorContext& ctx)
     }
 
     if (ctx.requests.Take<request::OpenAnalysis>()) {
-        if (m_analysisPanel) {
-            m_analysisPanel->visible = true;
+        if (m_profilerPanel) {
+            m_profilerPanel->visible = true;
             ImGui::SetNextWindowFocus();
         }
     }

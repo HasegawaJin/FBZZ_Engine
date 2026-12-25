@@ -1,12 +1,12 @@
 <!-- @file    profiler.md -->
-<!-- @brief   Performance Profiler と Script Profiler の責務、計測、表示、互換性の設計。 -->
+<!-- @brief   Profiler の収集器の責務、計測、表示、互換性の設計。 -->
 <!-- @author  Hasegawa Jin -->
 <!-- @date    2026-10-03 -->
 # Profiler の責務分割と計測契約
 
-- 状態: 実装済み。収集器の共通化、スクリプト個別計測、三つの独立パネルと Query を実装し、回帰・統合検証を完了 (2026-10-03)。
+- 状態: 実装済み。収集器の共通化、スクリプト個別計測、Query を実装し、回帰・統合検証を完了 (2026-10-03)。画面は 1 つの Profiler に統合した (2026-12-23)。
 
-エンジン全体の負荷を調べる Performance Profiler と、ゲームスクリプトの負荷原因を調べる Script Profiler を独立させる。共通の時間計測は Core に置き、スクリプトの識別と計測入口は Engine、履歴と画面は Editor が持つ。Memory Debug も独立パネルにする。
+エンジン全体の負荷を調べる Performance の収集器と、ゲームスクリプトの負荷原因を調べる Script の収集器を独立させる。共通の時間計測は Core に置き、スクリプトの識別と計測入口は Engine、履歴と画面は Editor が持つ。収集器・履歴・記録の開始と停止は種類ごとに独立したまま、画面だけを 1 つにまとめる。
 
 本書は実装者が責務、数値の意味、障害時の扱い、既存利用者への移行を判断するための契約である。スクリプト内部の任意関数の自動計測、全スレッドのタイムライン、GPU 全体時間の新規計測は初期範囲に含めない。Windows / DX12 の詳細な性能調査は引き続き [PIX Profiling](pix-profiling.md) に従う。
 
@@ -20,7 +20,7 @@
 | `Engine/Profiler/Profiler.hpp` (現在は削除済み) | Core への互換 include。別の CPU 収集器ではない |
 | [ScriptSystem](../../Projects/Engine/src/Scene/Systems/Scripting/ScriptSystem.cpp) | ScriptSystem、FixedScriptSystem、LateScriptSystem 全体の計測。個々のスクリプトやコールバックは計測しない |
 | [Script の呼び出し入口](../../Projects/Engine/src/Scene/Scripting/Script.cpp) | ExecuteCallback で障害を隔離する。個別計測はない |
-| [AnalysisPanel](../../Projects/Editor/src/Panels/Diagnostics/AnalysisPanelInternal.hpp) | CPU の Profiler、Memory、Rendering の 3 タブと各履歴。表示状態 (ProfilerViewState) は AnalysisPanelInternal.hpp、ビューごとの描画は AnalysisPanel_Cpu / _Memory / _Rendering.cpp に分かれる。Scripts は文字列から推定する分類 |
+| `AnalysisPanel` (現在は削除済み) | CPU の Profiler、Memory、Rendering の 3 タブと各履歴。Scripts は文字列から推定する分類 |
 | [GPU 計測](../../Projects/Graphics/include/Graphics/RHI/Diagnostics/GpuProfiler.hpp) | Graphics の独立した非同期計測。フレームとビューの出自を保持する |
 | [profiler.snapshot](../../Projects/Editor/src/Ai/Bus/EditorHandlers.cpp) | CPU、フレーム時間、描画統計、GPU、メモリを一度に返す。スクリプト専用の問い合わせはない |
 
@@ -28,11 +28,16 @@
 
 ## 利用者に見せる役割
 
-| 画面 | 答える問い | 主な表示 |
+Profiler は 1 つのウィンドウで、上段の共通部分と 5 つのタブからなる。上段は全タブで共通とし、「どのフレームが重いか」「原因は CPU と GPU のどちらか」「どの処理が普段より重いか」の順に答える。
+
+| 部分 | 答える問い | 主な表示 |
 |---|---|---|
-| Performance Profiler | どの処理がフレーム予算を使っているか | 実測フレーム間隔、CPU scope の Tree と Flat、システム時間、CPU と GPU の描画パス、描画とカリング統計 |
-| Script Profiler | どのスクリプトのどの呼び出しが重いか | 型、コールバック、インスタンス別の時間と回数、呼び出しツリー、履歴、対象オブジェクトへの移動 |
-| Memory Debug | 何を確保し、何が増え続けているか | 既存の確保台帳、GPU リソース、追跡範囲、Play 往復のリーク差分 |
+| 上段 | どのフレームが重く、原因は何か | フレーム帯、結論の文、CPU と GPU の内訳の帯、計測の欠けの注意 |
+| CPU | どの処理が普段より重いか | 重い順、呼び出しの階層、時間軸、分類の絞り込み、選んだ処理の詳細 |
+| GPU | どの描画パスが重いか | パスごとの時間、普段比、出力の寸法、Render Pass Viewer への移動 |
+| Scripts | どのスクリプトのどの呼び出しが重いか | 型、コールバック、インスタンス別の時間と回数、呼び出しツリー、履歴、対象オブジェクトへの移動 |
+| Memory | 何を確保し、何が増え続けているか | 既存の確保台帳、GPU リソース、追跡範囲、Play 往復のリーク差分 |
+| Render Stats | 描く量は妥当か | ドローコール、三角形、カリングの内訳 |
 
 Performance の描画パスから画像を確認する操作は既存の [Render Pass Viewer](render-pass-viewer.md) へ渡す。Profiler に画像キャプチャと資源プレビューを複製しない。
 
@@ -42,13 +47,14 @@ Performance の描画パスから画像を確認する操作は既存の [Render
 
 ```mermaid
 flowchart TD
-    PerformancePanel[Editor PerformanceProfilerPanel] --> Performance[Core Profiler]
-    PerformancePanel --> Graphics[Graphics GPU Snapshot]
-    ScriptPanel[Editor ScriptProfilerPanel] --> Script[Engine ScriptProfiler]
+    Panel[Editor ProfilerPanel] --> History[Editor ProfilerHistoryStore]
+    History --> Performance[Core Profiler]
+    History --> Graphics[Graphics GPU Snapshot]
+    History --> Script[Engine ScriptProfiler]
+    History --> Memory[Core Memory と Graphics の台帳]
     Performance --> Recorder[Core ProfileRecorder]
     Script --> Recorder
     Script --> Scene[Engine Scene と Script の識別]
-    MemoryPanel[Editor MemoryDebugPanel] --> Memory[Core Memory と Graphics の台帳]
 ```
 
 Core に汎用の `ProfileRecorder` を追加する。単調時計、入れ子、開始位置、経過時間、scope token、障害復旧用 checkpoint、フレーム確定だけを扱い、計測対象を不透明な数値 `sampleKey` で受け取る。
@@ -63,8 +69,8 @@ Core に汎用の `ProfileRecorder` を追加する。単調時計、入れ子�
 | `Projects/Core/include/Core/Profiler/Profiler.hpp` と `src/Profiler/Profiler.cpp` | 既存 API の facade、Performance の descriptor と確定 snapshot |
 | `Projects/Engine/include/Engine/Profiler/ScriptProfiler.hpp` と `src/Profiler/ScriptProfiler.cpp` | スクリプト固有の descriptor、収集制御、snapshot |
 | `Projects/Engine/src/Profiler/ProfilerFrame.cpp` | Application から呼ぶ両収集器のフレーム境界処理 |
-| `Projects/Editor/include/Editor/Panels/` と `src/Panels/` | PerformanceProfilerPanel、ScriptProfilerPanel、MemoryDebugPanel |
-| `Projects/Editor/src/Profiler/` | パネル外の履歴採取、集計、選択状態、共通の表とグラフ |
+| `Projects/Editor/src/Panels/Diagnostics/ProfilerPanel.cpp` と `ProfilerView_*.cpp` | 画面。上段は `_Overview`、タブは `_Cpu` `_Gpu` `_Scripts` `_Memory` `_RenderStats`、共通の部品は `_Widgets`、表示状態は `_State` |
+| `Projects/Editor/src/Profiler/` | パネル外の履歴採取、集計、分類、フレームの選択と普段比の計算。ImGui に依存しない |
 
 Engine に残る簡易 `ProfilerViewer::Draw` は Performance snapshot の簡易表示に限定し、Editor 型を参照しない。既存入口を残す間も収集器と履歴を二重実装しない。
 
@@ -81,8 +87,8 @@ BeginFrame、更新と描画、EndFrame を一対にし、通常終了とウィ�
 | 操作 | 契約 |
 |---|---|
 | Record | 対象の Performance または Script 収集を開始、停止する。初期値は Performance が既存どおり有効、Script 詳細は無効 |
-| Freeze | その画面が選択中の所有 snapshot を固定する。収集、他画面、スパイク検出を変更しない |
-| Capture | 最新の確定済み snapshot をその画面で選択し Freeze にする。収集と他画面は変更しない |
+| Freeze | 選択中のフレームに画面を固定する。全タブが同じフレームを見る。収集とスパイク検出は変更せず、履歴も増え続ける。画面は固定した時点の列の写しを持つので、収集側の古いフレームが退役しても、見ているフレームと前後の列は消えない |
+| Capture | 最新の確定済み snapshot を選択し Freeze にする。収集は変更しない |
 | Clear | 対象画面の履歴、保持 snapshot、選択、捕捉済みスパイクを消して Freeze を解除し、新しい captureSessionId を開始する。他画面は変更しない。開いている scope は境界で処理する |
 
 停止中、未収集、空の確定フレームを区別する。停止から再開する場合も captureSessionId を進め、収集していない期間を平均の分母へ入れない。Memory の履歴停止もメモリ台帳自体を無効化しない。収集設定、フィルター、列の状態は個人設定に置き、ゲームのシーンや Project Settings へ保存しない。Freeze、選択フレーム、session ID、実データは設定へ保存しない。
@@ -158,6 +164,8 @@ Script の Inclusive はコールバックの子 Script 呼び出しを含む。
 
 新 Performance snapshot は `wallFrameIntervalMs` をフレーム開始間の実測値、`cpuFrameElapsedMs` を BeginFrame から EndFrame の経過時間、`scopeRootSumMs` を観測した最上位 scope の和として分ける。初回で開始間隔が得られない場合は unavailable。lockstep の固定 dt から実測 FPS を計算しない。並列ワーカーを含む scopeRootSumMs は wall time を上回り得る。
 
+`wallFrameIntervalMs` は直前のフレームの開始から今のフレームの開始までなので、フレーム N の所要時間は N+1 の snapshot が持つ。画面とスパイク検出は `FrameDurationMs(frame, next)` でこのずれを直してから使う。直さずに最大値のフレームを選ぶと、重いフレームの次を原因として示してしまう。次のフレームがまだ無い最新のフレームには所要時間を出さない。
+
 ## 障害時の復旧
 
 既存のスクリプト障害隔離を維持し、計測の追加で callback の成功条件を変えない。外側の計測処理と、デストラクター付きローカルを置かない内側の SEH 呼び出しを分ける。`__try` 内の RAII だけに終了処理を任せない。MSVC の [C2712](https://learn.microsoft.com/en-us/cpp/error-messages/compiler-errors-2/compiler-error-c2712) と [/EH](https://learn.microsoft.com/en-us/cpp/build/reference/eh-exception-handling-model) の契約に従う。
@@ -190,25 +198,45 @@ sample の出力枠は Begin 時に予約し、保存済みの子の親が出力
 
 ## 画面と既存設定の移行
 
-Performance の CPU タブへ現行 Profiler の Tree、Flat、フィルター、履歴、スパイク捕捉を移す。Rendering タブへ描画統計、GPU パス、RenderGraph 構成を移す。Memory は独立パネルへ移し、追跡対象外と追跡中の値を区別する既存表示を保持する。
+### フレームの選び方と結論
 
-Rendering の描画統計は最後に描いたビューとその application serial を示す。CPU の視錐台・遮蔽の除外数は、カリング無効 (`Off`) と有効時の 0 件を区別する。GPU の判定結果を読み戻さない候補は `GPU visibility unknown` に表示する。
+- フレーム帯は 1 本が 1 フレーム。目標時間の線を引き、棒を押すとそのフレームに固定する。左右キーと ◀ ▶ で前後へ移る。
+- 固定していない間は、GPU の計測結果がそろう 4 フレーム前を表示する。帯にマウスを載せている間は、押す前に棒が流れないように表示を止める。
+- 「普段」は保持している履歴の中央値。重いフレームが混ざっても基準が動かないように、平均は使わない。「このフレームと比べる」を選ぶと、そのフレームが基準になる。
+- 差が 0.05 ms 未満の処理には普段比を出さない。計測のゆらぎを何倍という大きな数字で見せないためである。
+- 結論は、目標時間を超えた側と、普段より増えた分類・処理を文で示す。根拠が足りないときは断定せず、計測できていない内容を示す。
+
+CPU の処理は `ProfilerCategories.hpp` の 14 分類で色分けする。1 つの処理は 1 つの分類だけに入り、分類の合計が二重にならないように Self で足す。どの分類にも当たらない処理は「その他」に、フレーム時間のうち計測区間に入らない分は「Not measured」に出し、隠さない。
+
+分類の下に、`ProfilerGroups.hpp` の区分をもう一段置く。描画なら影・不透明な物・照明・画面効果、物理なら接触の計算と布のように、「次にどこを調べるか」が決まる粒度で分ける。区分も Self で足すので、区分の合計は分類の合計と一致する。行を押すと、その区分の処理だけに絞り込める。区分の表に無い処理は、その分類の「その他」に出す。
+
+GPU は描画パスを段階 (カリング・影・不透明な物・照明・半透明・画面効果など) ごとに合計し、帯も段階の色で塗る。番号付きで複数作るパス (`CustomPostProcess` など) は、名前の先頭で段階を決める。新しい描画パスを足したときは、`ProfilerGroups.cpp` の表へ 1 行足す。
+
+記録の設定、収集範囲、自動でのスパイク捕捉、Same-condition benchmark は上段のボタンから開く。普段の調査に使わない項目を表の上に常設しない。
+
+### 描画統計とスクリプト
+
+描画統計は最後に描いたビューとその application serial を示す。CPU の視錐台・遮蔽の除外数は、カリング無効 (`Off`) と有効時の 0 件を区別する。GPU の判定結果を読み戻さない候補は `GPU visibility unknown` に表示する。
+
+Memory は、追跡対象外と追跡中の値を区別する既存表示を保持する。
 
 Script は Type、Callback、Instance の集計表と Call Tree を持ち、Scene、実行モード、型、対象オブジェクト、callback、名前で絞り込める。既定の並び順は Self の降順。表は Inclusive、Self、Calls、Faults、Avg per call、Avg per frame、Max call、Peak frame を区別する。Type と Callback の履歴キーは groupBy、収集セッション、実行文脈、typeId、callback の組とし、行から対応する Instance の一覧へ進める。Instance の履歴と対象への移動は instance key を使い、直接の対象移動は Instance 行だけで有効にする。
 
-Performance のウィンドウ安定キーは旧 `Analysis` を継承し、表示名と View メニュー名だけを `Performance Profiler` にする。IPanel に既定値が GetWindowName の GetWindowTitle を追加し、ImGui に渡す名前を `std::string(LOCT(GetWindowTitle())) + "###" + GetWindowName()` とする。組み立て済み文字列全体へ LOC を適用しない。
+ウィンドウの安定キーは旧 `Analysis` を継承し、表示名と View メニュー名だけを `Profiler` にする。IPanel に既定値が GetWindowName の GetWindowTitle を追加し、ImGui に渡す名前を `std::string(LOCT(GetWindowTitle())) + "###" + GetWindowName()` とする。組み立て済み文字列全体へ LOC を適用しない。
 
-この構成で旧 imgui_layout.ini の docking ID、panelVisibility、Analysis 指定の focus を維持する。既存の名前検索は安定キーとメニュー名の双方を扱える。Script Profiler と Memory Debug は新しいキーで登録し、初期状態は非表示。使用者の既存配置をリセットしない。
+この構成で旧 imgui_layout.ini の docking ID、panelVisibility、Analysis 指定の focus を維持する。既存の名前検索は安定キーとメニュー名の双方を扱える。使用者の既存配置をリセットしない。旧 Script Profiler と Memory Debug のウィンドウは廃止し、保存済みの配置に残ったキーは使わない。
 
-開く操作は Op 登録簿へ置く。既存 `tools.analysis` の ID を維持して表示名を変更し、新しく `tools.script_profiler` と `tools.memory_debug` を追加する。新旧 Performance 操作を二重登録してパレットの候補を重複させない。
+開く操作は Op 登録簿へ置く。`tools.analysis`、`tools.script_profiler`、`tools.memory_debug` の ID を維持し、後の二つは Profiler の Scripts と Memory のタブを開く。
+
+`profiler.performance.view.inspect/configure` は `mode` (`ranked` / `hierarchy` / `timeline`)、`category` (分類名か `All`)、`group` (分類の中の区分名か `All`)、`automaticSpikeThreshold` を扱う。旧引数の `flat` は `mode` へ置き換え、`minMs` と、`profiler.memory.view.*` の `tag` は廃止した。
 
 ## CPU と GPU の対応
 
-GPU の収集器と backend の timestamp 契約は今回変更しない。Performance には CPU の application serial と、完了済み GPU 計測の application serial、physical serial、view、device epoch、scene、plan、resource、output の世代と寸法を併記する。
+パスごとの timestamp 契約は変更しない。Performance には CPU の application serial と、完了済み GPU 計測の application serial、physical serial、view、device epoch、scene、plan、resource、output の世代と寸法を併記する。
 
 CPU と GPU の同名パスだけで同一フレームの値として結合しない。厳密に対応付ける場合は CPU 描画パス側にも同じ view metadata を記録し、serial と全世代が一致したものを使う。CPU 側に出自がない間は別観測として表示する。遅延結果を使う場合は出自と age を示す。
 
-GPU の `complete` は要求したパス区間の完全性である。パス時間の合計を GPU 全体、AS 準備、別キューの時間へ置き換えない。GPU 計測不能と 0 ms を区別し、Script と GPU を直接の因果関係として表示しない。
+GPU の `complete` は要求したパス区間の完全性である。パス時間の合計を GPU 全体、AS 準備、別キューの時間へ置き換えない。GPU の合計は `totalGpuTimeAvailable` と `totalGpuMs` で別に返す。描画キューへ出したコマンドリストごとに開始と終了を計り、区間を足した値で、パスの外の処理も含む。別キューの処理と、リストの間で GPU が待った時間は含まない。GPU 計測不能と 0 ms を区別し、Script と GPU を直接の因果関係として表示しない。
 
 ## 診断 API
 
@@ -257,13 +285,13 @@ DLL 世代切替を模した旧型名の所有、失効した対象の選択拒�
 
 ## 欠落を避ける収集範囲と同条件比較 (2026-10-11)
 
-CPU sample 上限は各 recorder/frame の 8192 件を維持する。上限を増やして毎フレームのコピーと履歴メモリを増やす前に、Performance Profiler の「CPU collection range」で対象を絞る。category は完全一致、scope は大文字小文字を区別する名前部分一致で、空欄は全対象。現在の Extract 全体だけを採る例は category=`General`, scope=`RenderSystem::ExtractRenderScene`。内訳の例は category=`Rendering`, scope=`Extract` で、明示的に Rendering に分類された MeshInputs / Materials / ObjectMasks 等を採る。FBZZ_PROFILE_SCOPE の既定 category は General のため、Rendering フィルタには全体 scope や General の細区間は含まれない。既存表の検索、カテゴリ、min ms は表示用のまま残す。
+CPU sample 上限は各 recorder/frame の 8192 件を維持する。上限を増やして毎フレームのコピーと履歴メモリを増やす前に、Profiler の設定にある「CPU collection range」で対象を絞る。category は完全一致、scope は大文字小文字を区別する名前部分一致で、空欄は全対象。現在の Extract 全体だけを採る例は category=`General`, scope=`RenderSystem::ExtractRenderScene`。内訳の例は category=`Rendering`, scope=`Extract` で、明示的に Rendering に分類された MeshInputs / Materials / ObjectMasks 等を採る。FBZZ_PROFILE_SCOPE の既定 category は General のため、Rendering フィルタには全体 scope や General の細区間は含まれない。表の検索と分類の絞り込みは表示用で、収集範囲を変えない。
 
 `Profiler::RequestCaptureFilter` と Action `profiler.performance.set_capture_filter` は全 Performance 所有スレッドの次の BeginFrame で適用し、変更したスレッドの capture session を更新する。進行中の token を途中で失効させない。除外は descriptor 登録、時計取得、sample 確保より前に判定する。除外親の中にある一致した子も採取でき、最も近い記録済み祖先へ接続する。除外区間を含む祖先の Self は unavailable とし、除外そのものは frame を不完全にしない。元のスコープの深さは依然 128 に制限する。無限の入れ子を filter により許可しない。
 
 snapshot は `sampleCapacity`, `recordedSampleCount`, `filteredSampleCount`, `droppedSampleCount` を返す。意図的除外は filtered とし、欠落には加えない。欠落理由は `capacityDroppedSampleCount`, `depthDroppedSampleCount` (深さまたは抑制中), `descriptorDroppedSampleCount` に分け、未終了と障害は `abortedSampleCount`, `faultedSampleCount` を返す。CPU UI は不完全記録を色付きで明示し、件数、収集範囲、理由を表示する。`profiler.performance.snapshot` の warning にも部分的な scope totals であることを明記する。応答の `truncated` は行の出力 limit であり、収集欠落とは独立する。旧 ProfileRecord ABI は変更しない。
 
-既存の `profiler.benchmark.start/status/result/cancel`、scalar window、ウォームアップ、nearest-rank p50/p95/p99/max を再利用する。CPU UI の「Same-condition benchmark」で label (変更名や commit 識別子)、scenario (シーンと workload/replay の版)、camera (固定視点または再現可能な経路)、configuration (固定 dt、seed、品質、pacing、build 設定/hardware 等) を宣言し、warmup/sample frames を指定する。Profiler はシミュレーション、dt、seed、カメラを設定しない。利用者または既存 Playtest の固定条件を記録する。warmup 0..60000、samples 1..60000 とし、大きすぎる確保要求を拒否する。
+既存の `profiler.benchmark.start/status/result/cancel`、scalar window、ウォームアップ、nearest-rank p50/p95/p99/max を再利用する。Profiler の「Same-condition benchmark」で label (変更名や commit 識別子)、scenario (シーンと workload/replay の版)、camera (固定視点または再現可能な経路)、configuration (固定 dt、seed、品質、pacing、build 設定/hardware 等) を宣言し、warmup/sample frames を指定する。Profiler はシミュレーション、dt、seed、カメラを設定しない。利用者または既存 Playtest の固定条件を記録する。warmup 0..60000、samples 1..60000 とし、大きすぎる確保要求を拒否する。
 
 結果は宣言条件と収集フィルタ、warmup/sample 数、実際に採った件数、欠落と不完全 frame 数、同 serial の描画出自から採った scene generation と viewport 寸法を保持する。sampling 中の scene/viewport 変更は別の警告にする。GPU の timestamp や遅延結果との結合は変更しない。
 
@@ -297,7 +325,7 @@ scope graphの各点は保持したframeの位置を維持する。収集・派�
 
 `cpuFrameElapsedMs` は所有スレッドの BeginFrame から EndFrame までの経過時間で、待機を含む。OS が計った CPU busy 時間ではない。`wallFrameIntervalMs` は前後の BeginFrame の間隔。各行の Inclusive は子を含む区間の合計、Self は測れた子を除いた区間。Flat の同名・同 category・同 color は、親経路が違っても呼び出しをまとめる。再帰や同名ネストも Inclusive に加算するため、Inclusive 行を足しても frame 経過時間にはならない。
 
-`scopeRootSumMs` は記録した最外 sample の Inclusive 合計。収集範囲に依存し、Scheduler が外部 duration として投入する並列 System の実行時間、queue wait 合計、main wait は互いに重なりうる。root 合計が frame 経過時間を超えても単位の誤りとは限らない。CPU画面は `Main thread frame elapsed`、`Root scope sum (may overlap)`、`Inclusive ms` を区別する。表の `% Roots` は root 合計を分母とし、Flat は Self、Hierarchy は Inclusive を分子とする。Avg/Peak も Flat は Self、Hierarchy は Inclusive とラベルで明示する。旧 ProfilerViewer の全 Inclusive 合計にも overlapping を付ける。
+`scopeRootSumMs` は記録した最外 sample の Inclusive 合計。収集範囲に依存し、Scheduler が外部 duration として投入する並列 System の実行時間、queue wait 合計、main wait は互いに重なりうる。root 合計が frame 経過時間を超えても単位の誤りとは限らない。CPU の表は、重い順では Self、呼び出しの階層では Inclusive を時間とし、列の見出しで区別する。フレームに占める割合は経過時間を分母とし、重なりうる root 合計を分母にしない。旧 ProfilerViewer の全 Inclusive 合計にも overlapping を付ける。
 
 Scheduler は直列 System の Update を `ISystem::Name()` で包み、並列実行でもその名前の外部 duration を投入する。この名前を維持し、LateScriptSystem 本体の内側だけを `LateScriptSystem::Dispatch` にする。配送区間には snapshot 作成、context/enabled 更新、各 callback、待機、計測の費用を含む。同名だった旧記録の外側 150ms・内側149ms は Flat 一行の Inclusive299ms / Calls2 にまとまる。変更後は外側150ms と Dispatch149ms に分かれるが、frame150ms、root150ms、両 Inclusive の合計299ms は変わらない。名前の変更を処理の速度改善として報告しない。
 

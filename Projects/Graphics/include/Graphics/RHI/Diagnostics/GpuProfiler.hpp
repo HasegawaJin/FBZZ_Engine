@@ -74,7 +74,8 @@ struct GpuBarrierStats {
 
 /// @note 最後に完了した物理フレーム一件だけを表し、複数フレームのパスを混ぜない。
 /// @note complete は要求したビュー内パス区間の完全性であり、GPU フレーム全体の測定完了ではない。
-/// @note 全体・AS 準備・別キュー時間は未計測。パス時間の合計をそれらの代用にしない。
+/// @note totalGpuMs は描画キューのコマンドリストの実行時間の合計で、パスの外 (ImGui・転送) も含む。リスト間の待ちと別キューは含まない。
+/// @note AS 準備・別キュー時間は未計測。パス時間の合計をそれらの代用にしない。
 struct GpuProfilerSnapshot {
     bool supported = false;  ///< バックエンドが GPU 計測に対応しているか。
     bool available = false;  ///< 結果を取得できたか。
@@ -83,8 +84,8 @@ struct GpuProfilerSnapshot {
     uint64_t deviceEpoch = 0;  ///< デバイスの世代。
     uint32_t recordedPassCount = 0;  ///< 記録したパスの数。
     uint32_t droppedPassCount = 0;  ///< 上限超過などで記録できなかったパスの数。
-    bool totalGpuTimeAvailable = false;  ///< フレーム全体の GPU 時間を取得できたか。
-    double totalGpuMs = 0.0;  ///< フレーム全体の GPU 時間 [ms]。
+    bool totalGpuTimeAvailable = false;  ///< 描画キューの実行時間の合計を取得できたか。
+    double totalGpuMs = 0.0;  ///< 描画キューがこのフレームの実行に使った時間 [ms]。
     bool preparationGpuTimeAvailable = false;  ///< 準備処理の GPU 時間を取得できたか。
     bool perQueueGpuTimeAvailable = false;  ///< キューごとの GPU 時間を取得できたか。
     std::vector<GpuPassProfile> passes;  ///< パスごとの計測結果。

@@ -31,7 +31,7 @@ struct FocusBuildError {};
 struct OpenProjectSettings {};
 /// @brief Build Settings パネルを開くよう頼む。
 struct OpenBuildSettings {};
-/// @brief Analysis パネルへ移動するよう頼む。
+/// @brief Profiler パネルへ移動するよう頼む。
 struct OpenAnalysis {};
 /// @brief Animation Graph パネルを出すよう頼む。開く Controller は別の経路で渡す。
 struct OpenAnimationGraph {};

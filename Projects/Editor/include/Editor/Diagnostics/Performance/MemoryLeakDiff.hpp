@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-02
 ///
-/// Analysis パネルの Memory タブと Play/Stop の後始末から使う。
+/// Profiler の Memory タブと Play/Stop の後始末から使う。
 #pragma once
 
 #include <cstddef>

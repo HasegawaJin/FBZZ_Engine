@@ -23,7 +23,7 @@ namespace fbzz::renderer {
 /// @note リストの記録・提出は DX12FrameSync を借用する。DX12Renderer が他の部品 (PSO 解決など) との順序を組む。
 /// @note 実デバイスのクエリヒープが要るため、GPU なしの単体テストは無い (台帳の規則は GpuProfilerLedger のテストが検証する)。
 /// @note 描画スレッド専用。
-class DX12GpuProfiler final {
+class DX12GpuProfiler final : private IGraphicsListObserver {
 public:
     DX12GpuProfiler() = default;
 
@@ -70,6 +70,10 @@ public:
 
 private:
     static constexpr uint32_t MAX_PASSES = GpuProfilerLedger::MAX_PASSES;  ///< 1 フレームで記録できるパスの上限。
+    /// @brief 今の描画リストの末尾に時刻を記録する。
+    void OnGraphicsListClosing() override;
+    /// @brief 開き直した描画リストの先頭に時刻を記録する。
+    void OnGraphicsListReopened() override;
     /// @brief 記録した GPU タイムスタンプを、フレームの最終提出で読み戻せるようにする。
     void ResolveFrameTimestamps();
     bool CreateQueryResources();

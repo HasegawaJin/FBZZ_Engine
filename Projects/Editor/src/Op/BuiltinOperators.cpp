@@ -14,7 +14,9 @@
 #include <Editor/Op/OperatorGroups.hpp>
 #include <Editor/Prefab/PrefabStructureMerge.hpp>
 #include <Editor/Op/Diagnostics/ProfilerOperators.hpp>
+#include <Editor/Panels/Diagnostics/ProfilerPanel.hpp>
 #include <Editor/Play/PlayModeController.hpp>
+#include <Editor/Profiler/ProfilerWidgets.hpp>
 #include <Editor/Scene/Persistence/SceneDocumentService.hpp>
 #include <Editor/Asset/Storage/AssetDirtyRegistry.hpp>
 #include <Editor/Scene/Editing/SceneEditUtils.hpp>
@@ -401,15 +403,23 @@ void EditorApp::RegisterBuiltinOperators()
         OpKind::Action,
         [](OpContext& c, const OpArgs&) { c.ctx.requests.Post(request::OpenProjectSettings{}); return OpResult::Ok(); });
 
-    add("tools.analysis", "Performance Profiler", "Tools",
-        "Opens the Performance Profiler.",
+    add("tools.analysis", "Profiler", "Tools",
+        "Opens the Profiler: frame time, its cause, and the CPU, GPU, script and memory details of any recent frame.",
         OpKind::Action,
         [](OpContext& c, const OpArgs&) { c.ctx.requests.Post(request::OpenAnalysis{}); return OpResult::Ok(); });
 
-    add("tools.script_profiler", "Script Profiler", "Tools", "Opens the Script Profiler.", OpKind::Action,
-        [this](OpContext&, const OpArgs&) { InvokePanelFocus(FindPanelByName("Script Profiler")); return OpResult::Ok(); });
-    add("tools.memory_debug", "Memory Debug", "Tools", "Opens Memory Debug.", OpKind::Action,
-        [this](OpContext&, const OpArgs&) { InvokePanelFocus(FindPanelByName("Memory Debug")); return OpResult::Ok(); });
+    add("tools.script_profiler", "Profiler: Scripts", "Tools", "Opens the Profiler on the C# script times.", OpKind::Action,
+        [this](OpContext& c, const OpArgs&) {
+            RequestProfilerTab(*c.ctx.profilerView, ProfilerTab::SCRIPTS);
+            InvokePanelFocus(m_profilerPanel);
+            return OpResult::Ok();
+        });
+    add("tools.memory_debug", "Profiler: Memory", "Tools", "Opens the Profiler on memory use and leaks.", OpKind::Action,
+        [this](OpContext& c, const OpArgs&) {
+            RequestProfilerTab(*c.ctx.profilerView, ProfilerTab::MEMORY);
+            InvokePanelFocus(m_profilerPanel);
+            return OpResult::Ok();
+        });
 
     addWindowToggle("tools.terrain", "Terrain Tool",
         "Toggles the terrain editing tool window.", &EditorContext::showTerrainTool);

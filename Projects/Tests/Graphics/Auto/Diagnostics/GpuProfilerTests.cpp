@@ -16,7 +16,7 @@ protected:
     static constexpr uint64_t DEVICE_EPOCH = 17;
     static constexpr uint64_t FREQUENCY = 1000000;
     renderer::GpuProfilerLedger m_ledger{2};
-    std::array<uint64_t, 2 * renderer::GpuProfilerLedger::MAX_PASSES * 2> m_timestamps{};
+    std::array<uint64_t, renderer::GpuProfilerLedger::TimestampCount(2)> m_timestamps{};
 
     void SetUp() override
     {
@@ -46,6 +46,18 @@ protected:
         ASSERT_TRUE(m_ledger.BeginPass(name, beginIndex));
         ASSERT_TRUE(m_ledger.EndPass(name, endIndex));
         ASSERT_LT(beginIndex, m_timestamps.size());
+        ASSERT_LT(endIndex, m_timestamps.size());
+        ASSERT_EQ(endIndex, beginIndex + 1);
+        m_timestamps[beginIndex] = begin;
+        m_timestamps[endIndex] = end;
+    }
+
+    void RecordCommandList(uint64_t begin, uint64_t end)
+    {
+        uint32_t beginIndex = UINT32_MAX;
+        uint32_t endIndex = UINT32_MAX;
+        ASSERT_TRUE(m_ledger.BeginCommandList(beginIndex));
+        ASSERT_TRUE(m_ledger.EndCommandList(endIndex));
         ASSERT_LT(endIndex, m_timestamps.size());
         ASSERT_EQ(endIndex, beginIndex + 1);
         m_timestamps[beginIndex] = begin;
@@ -527,6 +539,74 @@ TEST_F(GpuProfilerTest, ViewCompatibilityRequiresEveryCapturedSourceFieldAndARes
     current.planGeneration = 0;
     sample = current;
     EXPECT_FALSE(renderer::IsGpuProfilerViewCompatible(sample, current));
+}
+
+/// @brief Frame total sums each command list and excludes the gaps between them.
+TEST_F(GpuProfilerTest, FrameTotalSumsEachCommandListAndExcludesTheGapsBetweenThem)
+{
+    ASSERT_TRUE(m_ledger.BeginFrame(1, 1, DEVICE_EPOCH));
+    RecordCommandList(1000, 3000);
+    // 2 本目のリストは、1 本目と時計が続いていない (前より小さい) 値から始まっても足せる。
+    RecordCommandList(500, 1500);
+    ASSERT_TRUE(m_ledger.BeginView(View()));
+    RecordPass("Lighting", 1200, 1700);
+    m_ledger.EndView();
+    ASSERT_EQ(m_ledger.FinishFrame(), 1u);
+    ASSERT_EQ(m_ledger.CommandListCount(1), 2u);
+    ASSERT_TRUE(m_ledger.SubmitFrame(1, 50));
+
+    m_ledger.Collect(50, m_timestamps, FREQUENCY);
+
+    const auto& result = m_ledger.GetSnapshot();
+    ASSERT_TRUE(result.totalGpuTimeAvailable);
+    EXPECT_DOUBLE_EQ(result.totalGpuMs, 3.0);
+    EXPECT_DOUBLE_EQ(result.passes[0].gpuMs, 0.5);
+    EXPECT_FALSE(result.perQueueGpuTimeAvailable);
+}
+
+/// @brief Command list timestamps of every slot stay outside pass timestamps.
+TEST_F(GpuProfilerTest, CommandListTimestampsOfEverySlotStayOutsidePassTimestamps)
+{
+    using Ledger = renderer::GpuProfilerLedger;
+    const uint32_t passEnd = 2 * Ledger::MAX_PASSES * 2;
+    EXPECT_EQ(m_ledger.FirstCommandListTimestamp(0), passEnd);
+    EXPECT_EQ(m_ledger.FirstCommandListTimestamp(1), passEnd + Ledger::MAX_COMMAND_LISTS * 2);
+    EXPECT_EQ(Ledger::TimestampCount(2), m_ledger.FirstCommandListTimestamp(1) + Ledger::MAX_COMMAND_LISTS * 2);
+}
+
+/// @brief Frame total is unavailable instead of short when any command list is not measured.
+TEST_F(GpuProfilerTest, FrameTotalIsUnavailableInsteadOfShortWhenAnyCommandListIsNotMeasured)
+{
+    enum class Defect { UNCLOSED, REVERSED, OVERFLOWED };
+    uint64_t serial = 0;
+    for (const auto defect : {Defect::UNCLOSED, Defect::REVERSED, Defect::OVERFLOWED}) {
+        SCOPED_TRACE(static_cast<int>(defect));
+        ++serial;
+        ASSERT_TRUE(m_ledger.BeginFrame(0, serial, DEVICE_EPOCH));
+        ASSERT_TRUE(m_ledger.BeginView(View()));
+        RecordPass("Lighting", 100, 200);
+        m_ledger.EndView();
+        RecordCommandList(100, 400);
+        uint32_t index = UINT32_MAX;
+        if (defect == Defect::UNCLOSED) {
+            ASSERT_TRUE(m_ledger.BeginCommandList(index));
+        } else if (defect == Defect::REVERSED) {
+            RecordCommandList(900, 800);
+        } else {
+            for (uint32_t list = 1; list < renderer::GpuProfilerLedger::MAX_COMMAND_LISTS; ++list) {
+                RecordCommandList(100, 200);
+            }
+            EXPECT_FALSE(m_ledger.BeginCommandList(index));
+        }
+        ASSERT_EQ(m_ledger.FinishFrame(), 1u);
+        ASSERT_TRUE(m_ledger.SubmitFrame(0, serial));
+
+        m_ledger.Collect(serial, m_timestamps, FREQUENCY);
+
+        EXPECT_TRUE(m_ledger.GetSnapshot().complete);
+        EXPECT_FALSE(m_ledger.GetSnapshot().totalGpuTimeAvailable);
+        EXPECT_DOUBLE_EQ(m_ledger.GetSnapshot().totalGpuMs, 0.0);
+    }
 }
 
 } /// @note namespace

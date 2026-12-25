@@ -1,50 +1,18 @@
-/// @file    AnalysisPanel_ProfTree.cpp
-/// @brief   Profiler の CPU 履歴を表示用のツリーと系列へ投影する (経路 hash・ツリー構築・履歴の保持)。
+/// @file    AnalysisProfilerCpu.cpp
+/// @brief   CPU の計測結果を表示用の木と系列へ投影する (経路 hash・木の構築・履歴の保持)。
 /// @author  Hasegawa Jin
 /// @date    2026-12-08
-
-#include <Editor/Profiler/ProfilerWidgets.hpp>
 #include <Profiler/AnalysisProfilerCpu.hpp>
-#include <Profiler/AnalysisProfilerGpu.hpp>
-#include <Profiler/ProfilerDisplayRows.hpp>
-#include <Editor/Profiler/ProfilerHistory.hpp>
-#include <Editor/Op/EditorOperator.hpp>
-#include <Editor/EditorContext.hpp>
-#include <Editor/Diagnostics/Performance/FrameTimeGraph.hpp>
-#include <Editor/Diagnostics/Logging/ConsoleSink.hpp>
-#include <Editor/UI/Appearance/EditorTheme.hpp>
-#include <Editor/Diagnostics/Performance/MemoryLeakDiff.hpp>
-#include <Editor/Script/Authoring/SourceOpen.hpp>
-#include <Editor/UI/Widgets/Toast.hpp>
-
-#include <Core/Memory/MemorySystem.hpp>
-#include <Engine/Core/Concurrency/TaskSystem.hpp>
-#include <Core/Profiler/Profiler.hpp>
-#include <Engine/Asset/AssetDatabase.hpp>
-#include <Graphics/Frame/Diagnostics/RenderDebugSnapshot.hpp>
-#include <Graphics/RHI/Resources/ResourceManager.hpp>
-#include <Engine/Scene/Systems/UI/UIInteraction.hpp>
-#include <Core/Util/StringUtils.hpp>
-
-#include <imgui.h>
-#include <implot.h>
 
 #include <algorithm>
-#include <cfloat>
-#include <cstdint>
 #include <cmath>
-#include <limits>
-#include <optional>
-#include <string_view>
-#include <cstddef>
+#include <cstdint>
 #include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <ctime>
 #include <deque>
-#include <filesystem>
-#include <fstream>
+#include <functional>
+#include <limits>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -236,7 +204,9 @@ AnalysisProfTree BuildRecordedProfTree(const profiler::PerformanceSnapshot& snap
     } else {
         sampleNodes.reserve(snapshot.samples.size());
     }
-    for (const auto& sample : snapshot.samples) {
+    tree.sampleNodes.assign(snapshot.samples.size(), -1);
+    for (size_t sampleIndex = 0; sampleIndex < snapshot.samples.size(); ++sampleIndex) {
+        const auto& sample = snapshot.samples[sampleIndex];
         const auto found = descriptors.find(sample.sampleKey);
         if (found == descriptors.end()) {
             MarkTreeIncomplete(tree, "Derived scope tree partial: a scope descriptor is missing.");
@@ -295,7 +265,7 @@ AnalysisProfTree BuildRecordedProfTree(const profiler::PerformanceSnapshot& snap
             record.name = item.name;
             record.category = descriptor.category.c_str();
             record.color = descriptor.color;
-            item.category = classify ? classify(record) : ProfilerCategory{record.category, record.color};
+            item.category = classify ? classify(record) : ProfilerCategory{record.category, record.color, ProfilerCategoryId::OTHERS};
             const size_t index = tree.nodes.size();
             tree.nodes.push_back(std::move(item));
             node = nodes.emplace(nodeKey, RowSlot{index, &descriptor}).first;
@@ -320,10 +290,11 @@ AnalysisProfTree BuildRecordedProfTree(const profiler::PerformanceSnapshot& snap
         } else {
             sampleNodes[sample.sampleId] = node->second.index;
         }
+        tree.sampleNodes[sampleIndex] = static_cast<int>(node->second.index);
+        const bool external = sample.sampleKind == profiler::ProfileSampleKind::EXTERNAL_DURATION;
         const bool totalAvailable = sample.status == profiler::ProfileSampleStatus::COMPLETE &&
             std::isfinite(sample.inclusiveMs) && sample.inclusiveMs >= 0.0;
-        const bool selfAvailable = totalAvailable && sample.selfAvailable &&
-            sample.sampleKind != profiler::ProfileSampleKind::EXTERNAL_DURATION &&
+        const bool selfAvailable = totalAvailable && sample.selfAvailable && !external &&
             std::isfinite(sample.selfMs) && sample.selfMs >= 0.0;
         if (!totalAvailable) {
             tree.frameTotalAvailable = false;
@@ -343,6 +314,8 @@ AnalysisProfTree BuildRecordedProfTree(const profiler::PerformanceSnapshot& snap
         flatItem.totalAvailable &= totalAvailable;
         item.selfAvailable &= selfAvailable;
         flatItem.selfAvailable &= selfAvailable;
+        item.external |= external;
+        flatItem.external |= external;
         ++item.calls;
         ++flatItem.calls;
     }
@@ -362,8 +335,10 @@ void PushAnalysisProfHistory(AnalysisProfHistory& history, const AnalysisProfTre
 {
     limit = (std::max)(size_t{1}, limit);
     history.elapsedMs.push_back(static_cast<float>(elapsedMs));
+    history.breakdowns.push_back(BreakDownMainThread(tree, elapsedMs));
     while (history.elapsedMs.size() > limit) {
         history.elapsedMs.pop_front();
+        history.breakdowns.pop_front();
     }
     constexpr size_t ENTRY_BYTES = 64 * 2 + sizeof(std::string) * 2 + sizeof(AnalysisProfHistory::Stat) + 128;
     const size_t incomingBytes = (tree.nodes.size() + tree.flat.size()) * ENTRY_BYTES;

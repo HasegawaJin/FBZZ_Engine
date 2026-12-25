@@ -503,7 +503,9 @@ fbzz_add_test_suite(EditorAuto
     Editor/Auto/Asset/Browser/AssetBrowserExplorerTests.cpp
     Editor/Auto/Diagnostics/AnalysisProfilerGpuTests.cpp
     Editor/Auto/Diagnostics/ProfilerDisplayRowsTests.cpp
+    Editor/Auto/Diagnostics/ProfilerFrameSelectionTests.cpp
     Editor/Auto/Diagnostics/CollisionCheckTests.cpp
+    Editor/Auto/Diagnostics/ProfilerFrameSummaryTests.cpp
     Editor/Auto/Asset/Browser/AssetReferenceScanTests.cpp
     Editor/Auto/Prefab/PrefabStructureMergeTests.cpp
     Editor/Auto/Prefab/PrefabEditSessionTests.cpp

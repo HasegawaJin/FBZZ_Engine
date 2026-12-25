@@ -19,7 +19,7 @@ namespace fbzz::renderer {
 namespace {
 
 /// @brief 動的な RenderPass 名を ProfilerRecord の寿命より長く保持する。
-/// @note ProfilerMarker は const char* を保持するため、フレーム末尾で破棄される RenderGraph 内部文字列を直接渡すと AnalysisPanel がダングリングポインターを読む。
+/// @note ProfilerMarker は const char* を保持するため、フレーム末尾で破棄される RenderGraph 内部文字列を直接渡すと Profiler の画面がダングリングポインターを読む。
 const char* InternRenderPassProfileName(std::string_view name)
 {
     // パス名の文字列を、プログラムの終了まで消えない場所へ保存して、その先頭ポインターを返す。

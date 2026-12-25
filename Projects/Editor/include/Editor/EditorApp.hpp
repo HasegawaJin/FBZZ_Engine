@@ -70,7 +70,7 @@ class ProjectSettingsPanel;
 class BuildSettingsPanel;
 class AssetBrowserPanel;
 class ConsolePanel;
-class PerformanceProfilerPanel;
+class ProfilerPanel;
 class RenderPassViewerPanel;
 class MapEditorPanel;
 class IblBakePanel;
@@ -367,7 +367,7 @@ private:
     AssetBrowserPanel*                       m_assetBrowserPanel      = nullptr; ///< 1 枚目の Asset Browser (ファイル監視とインポートを担当する枚)。
     std::vector<AssetBrowserPanel*>          m_assetBrowserPanels; ///< 開いている Asset Browser 全部。ルートの差し替えのように全枚に配る操作で使う。
     ConsolePanel*                            m_consolePanel           = nullptr; ///< StatusBar から Asset Browser と同じ操作感で開閉するため、専用ポインタで保持する。
-    PerformanceProfilerPanel*                m_analysisPanel          = nullptr; ///< Performance Profiler パネル。実体は m_panels が所有する。
+    ProfilerPanel*                           m_profilerPanel          = nullptr; ///< Profiler パネル。実体は m_panels が所有する。
     RenderPassViewerPanel*                   m_renderPassViewerPanel  = nullptr; ///< Render Pass Viewer パネル。実体は m_panels が所有する。
     MapEditorPanel*                          m_mapEditorPanel         = nullptr; ///< Map Editor パネル。実体は m_panels が所有する。
     IblBakePanel*                            m_iblBakePanel           = nullptr; ///< IBL Bake パネル。実体は m_panels が所有する。

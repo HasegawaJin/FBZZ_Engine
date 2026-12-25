@@ -36,7 +36,7 @@ struct ObjectMaskScope {
 /// @param[in,out] draws このフレームでマスクへ描くと決まったメッシュの数。申告・描画・後段のどこで切れても
 /// @param[in,out] draws 症状が同じ「何も見えない」になるため、RenderDoc を開かずに切り分けられるよう数える。
 /// @note 実際に GPU へ出た回数とは一致しない (束ねると 1 回に畳まれる)。発行回数が要るときは
-/// @note Analysis パネルの Draw calls / Draws saved を見ること。
+/// @note Profiler の Render Stats を見ること。
 void DrawObjectMask(const renderer::RenderObject& object, const ObjectMaskScope& scope, InstanceBatcher& batcher, int& draws)
 {
     const ViewCore& core = scope.core;

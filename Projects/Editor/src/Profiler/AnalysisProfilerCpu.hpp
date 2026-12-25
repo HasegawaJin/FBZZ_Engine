@@ -4,6 +4,8 @@
 /// @date    2026-10-12
 #pragma once
 #include <Editor/Profiler/ProfilerHistory.hpp>
+#include <Profiler/ProfilerCategories.hpp>
+#include <Profiler/ProfilerFrameSummary.hpp>
 #include <deque>
 #include <string>
 #include <unordered_map>
@@ -12,10 +14,6 @@
 
 namespace fbzz::editor::detail {
 
-struct ProfilerCategory {
-    const char* name = "Others"; ///< カテゴリ名。
-    uint32_t color = 0; ///< 表示色。0xAABBGGRR 形式の ImGui 色。
-};
 struct DerivedHistoryCursor {
     uint64_t session = 0; ///< 派生履歴を作った採取セッションの ID。
     uint64_t serial = 0; ///< 派生履歴へ反映済みの最後のフレーム通し番号。
@@ -39,6 +37,8 @@ struct AnalysisProfNode {
     bool selfAvailable = true; ///< 自己時間を測れたか。false なら selfMs は無効。
     int calls = 0; ///< 呼び出し回数。
     int depth = 0; ///< 木の深さ。ルートは 0。
+    bool external = false; ///< ワーカーなど外部で測った時間か。メインスレッドの経過時間とは重なる。
+    bool present = true; ///< 表示中のフレームに含まれるか。false は直前まで見えていた行の名残。
     std::vector<int> children; ///< 子ノードの nodes 内の番号。
 };
 struct AnalysisProfFlatRow {
@@ -50,11 +50,14 @@ struct AnalysisProfFlatRow {
     bool totalAvailable = true; ///< 合計時間を測れたか。
     bool selfAvailable = true; ///< 自己時間を測れたか。
     int calls = 0; ///< 集約した呼び出し回数。
+    bool external = false; ///< ワーカーなど外部で測った時間を含むか。
+    bool present = true; ///< 表示中のフレームに含まれるか。false は直前まで見えていた行の名残。
 };
 struct AnalysisProfTree {
     std::vector<AnalysisProfNode> nodes; ///< 全ノード。親を子より前に並べる。
     std::vector<int> roots; ///< ルートノードの nodes 内の番号。
     std::vector<AnalysisProfFlatRow> flat; ///< 同名項目を集約した平坦な一覧。
+    std::vector<int> sampleNodes; ///< 標本ごとの nodes 内の番号。snapshot.samples と同じ並びで、木に入らなかった標本は -1。
     double frameMs = 0.0; ///< フレーム全体の時間 [ms]。
     bool frameTotalAvailable = true; ///< フレーム全体の時間を測れたか。
     bool complete = true; ///< 全項目を欠けなく集計できたか。
@@ -76,11 +79,10 @@ struct AnalysisProfHistory {
     size_t retainedBytes = 0; ///< 履歴が保持しているおおよそのバイト数。
     bool budgetLimited = false; ///< 予算の制限で履歴を切り詰めたか。
     std::deque<float> elapsedMs; ///< アプリケーション側の経過時間 [ms]。
+    std::deque<MainThreadBreakdown> breakdowns; ///< フレームごとの、メインスレッドの内訳。
     std::deque<std::unordered_set<std::string>> unavailableKeys; ///< フレームごとの、測定できなかった系列キーの集合。
     DerivedHistoryCursor cursor; ///< どこまで派生履歴へ反映したか。
     std::unordered_map<std::string, Stat> stats; ///< 系列キーごとの統計値。
-    bool autoFit = true; ///< グラフの縦軸を自動調整するか。
-    bool elapsedAutoFit = true; ///< 経過時間グラフの縦軸を自動調整するか。
 };
 
 /// @brief 記録済みのスナップショットから、スコープの木と同名項目を集約した一覧を作る。

@@ -13,8 +13,10 @@
 namespace fbzz::renderer {
 
 namespace {
-/// GPU の実行時間は「タイムスタンプ」(GPU が書き込む時刻の値) を 2 点取り、その差で測る。1 パスにつき開始と終了の 2 個。
-constexpr uint32_t GPU_PROFILER_TIMESTAMPS_PER_PASS = 2; ///< パスの開始と終了で使うクエリ数。
+/// GPU の実行時間は「タイムスタンプ」(GPU が書き込む時刻の値) を 2 点取り、その差で測る。1 区間につき開始と終了の 2 個。
+constexpr uint32_t GPU_PROFILER_TIMESTAMPS_PER_INTERVAL = 2; ///< パスまたはコマンドリスト 1 つの開始と終了で使うクエリ数。
+/// 全フレームスロットの、パス用とコマンドリスト用を合わせたクエリ数。
+constexpr uint32_t GPU_PROFILER_QUERY_COUNT = GpuProfilerLedger::TimestampCount(DX12FrameSync::FRAME_COUNT);
 /// PIX (Microsoft の GPU デバッグツール) の画面でフレームとビューを見分けやすくするためのイベント色 (ARGB)。
 constexpr uint32_t GPU_PROFILER_PIX_FRAME_COLOR = 0xff4878a8u;
 constexpr uint32_t GPU_PROFILER_PIX_VIEW_COLOR = 0xff589cb4u;
@@ -39,6 +41,8 @@ bool DX12GpuProfiler::Initialize(ID3D12Device* device, DX12FrameSync& frameSync)
     if (!profilerReady) {
         FBZZ_LOG_WARN("DX12Renderer: GPU profiler could not be initialized");
     }
+    // 非同期コンピュートとの合流でリストが割れたときも、リストごとの時間を測れるように通知を受け取る。
+    frameSync.SetGraphicsListObserver(profilerReady ? this : nullptr);
     return profilerReady;
 }
 
@@ -54,6 +58,9 @@ void DX12GpuProfiler::Shutdown()
     m_timestampFrequency = 0;
     m_recording = false;
     m_ledger.Reset(m_deviceEpoch, false);
+    if (m_frameSync) {
+        m_frameSync->SetGraphicsListObserver(nullptr);
+    }
     m_frameSync = nullptr;
     m_device = nullptr;
 }
@@ -64,11 +71,11 @@ bool DX12GpuProfiler::CreateQueryResources()
     // (1) クエリヒープ: GPU が時刻を書き込む場所 (2) 読み戻しバッファ: その値を CPU が読める形で受け取る場所
     // (3) タイムスタンプの周波数: 値を秒に直すための 1 秒あたりのカウント数。
     // クエリヒープの設定。種類は TIMESTAMP。
-    // 数はフレームスロット × パス上限 × 2 点。フレームごとに別の範囲を使うので、前のフレームの結果を読む前に上書きされない。
+    // 数はフレームスロット × (パス上限 + コマンドリスト上限) × 2 点。フレームごとに別の範囲を使うので、前のフレームの結果を読む前に上書きされない。
     // @see https://learn.microsoft.com/en-us/windows/win32/direct3d12/queries
     D3D12_QUERY_HEAP_DESC queryDesc{};
     queryDesc.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
-    queryDesc.Count = DX12FrameSync::FRAME_COUNT * MAX_PASSES * GPU_PROFILER_TIMESTAMPS_PER_PASS;
+    queryDesc.Count = GPU_PROFILER_QUERY_COUNT;
     const HRESULT queryResult = m_device->CreateQueryHeap(&queryDesc, IID_PPV_ARGS(&m_queryHeap));
     FBZZ_HR_CHECK(queryResult);
     // 読み戻し用バッファを置くヒープの種類。READBACK は GPU が書いて CPU が読むためのメモリ。
@@ -100,6 +107,8 @@ void DX12GpuProfiler::BeginFrame()
     m_frameSlot = m_frameSync->GetFrameIndex();
     ++m_physicalFrameSerial;
     m_recording = m_ledger.BeginFrame(m_frameSlot, m_physicalFrameSerial, m_deviceEpoch);
+    // フレーム最初の描画リストの先頭の時刻を記録する。ここから EndFrameRecording までが、このリストの実行時間になる。
+    OnGraphicsListReopened();
     m_pixViewToken = 0;
     m_pixPassToken = 0;
     m_pixViewName.clear();
@@ -113,6 +122,8 @@ void DX12GpuProfiler::EndFrameRecording()
     // フレームの記録終了 (コマンドリストを閉じる前)。
     // 計測値を読み戻しバッファへ書き出す命令を積み、開きっぱなしの PIX イベントを閉じる。
     if (m_recording) {
+        // 最後の描画リストの末尾の時刻を記録してから、全部の時刻を書き出す。
+        OnGraphicsListClosing();
         ResolveFrameTimestamps();
     }
     // 提出後に台帳へフェンスを結び付けるため、計測していたかを残してから記録中の印を下ろす。
@@ -139,23 +150,55 @@ void DX12GpuProfiler::OnFrameSubmitted(uint64_t submittedFence, const GpuBarrier
     m_submitPending = false;
 }
 
+void DX12GpuProfiler::OnGraphicsListReopened()
+{
+    // 描画リストの先頭に「ここで時刻を記録」を積む。フレームの最初と、フレームの途中でリストを割った後に呼ばれる。
+    // リストをまたぐと時刻を比べられないので、リストごとに開始と終了を取り、差だけを後で足し合わせる。
+    if (!m_recording || !m_frameSync->IsFrameOpen()) {
+        return;
+    }
+    uint32_t query = 0;
+    if (m_ledger.BeginCommandList(query)) {
+        m_frameSync->GetCommandList()->EndQuery(m_queryHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, query);
+    }
+}
+
+void DX12GpuProfiler::OnGraphicsListClosing()
+{
+    // 描画リストの末尾に時刻を記録する。リストを閉じると命令を積めなくなるので、Close の直前に呼ばれる。
+    if (!m_recording || !m_frameSync->IsFrameOpen()) {
+        return;
+    }
+    uint32_t query = 0;
+    if (m_ledger.EndCommandList(query)) {
+        m_frameSync->GetCommandList()->EndQuery(m_queryHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, query);
+    }
+}
+
 void DX12GpuProfiler::ResolveFrameTimestamps()
 {
     // このフレームで取ったタイムスタンプを、読み戻しバッファへコピーする命令 (ResolveQueryData) を記録する。
     // クエリヒープの中身は直接 CPU から読めないので、この命令で CPU が読める場所へ移す。
     const uint32_t passCount = m_ledger.FinishFrame();
-    // 計測したパスが無い、またはコマンドを記録中でないなら、書き出す意味がない。
-    if (passCount == 0 || !m_frameSync->IsFrameOpen()) {
+    // コマンドを記録中でないなら、書き出す命令を積めない。
+    if (!m_frameSync->IsFrameOpen()) {
         return;
     }
 
     // 各フレームスロットに固定のクエリ範囲を割り当て、対応する読み戻し先へコピーする。
+    // 書き込んでいないクエリを読み戻すと不定値になるので、記録し終えた区間の数だけを対象にする。
     /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d12/queries Queries
-    const uint32_t firstQuery = m_frameSlot * MAX_PASSES * GPU_PROFILER_TIMESTAMPS_PER_PASS;
-    const uint32_t queryCount = passCount * GPU_PROFILER_TIMESTAMPS_PER_PASS;
-    const auto readbackOffset = static_cast<UINT64>(firstQuery) * sizeof(uint64_t);
-    m_frameSync->GetCommandList()->ResolveQueryData(m_queryHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP,
-        firstQuery, queryCount, m_readback.Get(), readbackOffset);
+    const auto resolve = [this](uint32_t firstQuery, uint32_t intervalCount) {
+        if (intervalCount == 0) {
+            return;
+        }
+        const auto readbackOffset = static_cast<UINT64>(firstQuery) * sizeof(uint64_t);
+        m_frameSync->GetCommandList()->ResolveQueryData(m_queryHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP,
+            firstQuery, intervalCount * GPU_PROFILER_TIMESTAMPS_PER_INTERVAL, m_readback.Get(), readbackOffset);
+    };
+    // パスの時刻と、コマンドリストの時刻は、ヒープの別の範囲に並んでいる。
+    resolve(m_frameSlot * MAX_PASSES * GPU_PROFILER_TIMESTAMPS_PER_INTERVAL, passCount);
+    resolve(m_ledger.FirstCommandListTimestamp(m_frameSlot), m_ledger.CommandListCount(m_frameSlot));
 }
 
 void DX12GpuProfiler::Collect()
@@ -165,9 +208,8 @@ void DX12GpuProfiler::Collect()
     if (!m_mappedTimestamps || m_timestampFrequency == 0) {
         return;
     }
-    const size_t queryCount = DX12FrameSync::FRAME_COUNT * MAX_PASSES * GPU_PROFILER_TIMESTAMPS_PER_PASS;
     m_ledger.Collect(m_frameSync->GetCompletedFenceValue(),
-        {m_mappedTimestamps, queryCount}, m_timestampFrequency);
+        {m_mappedTimestamps, GPU_PROFILER_QUERY_COUNT}, m_timestampFrequency);
     if (!m_ledger.GetSnapshot().supported) {
         m_recording = false;
     }

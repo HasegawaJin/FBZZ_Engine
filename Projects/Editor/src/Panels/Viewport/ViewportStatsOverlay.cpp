@@ -3,19 +3,21 @@
 /// @author  Hasegawa Jin
 /// @date    2026-08-24
 ///
-/// @note パス別の内訳と GPU パス履歴は Analysis > Rendering に表示する。
+/// @note 絵を見ながら追う値だけを置く。内訳と原因は Profiler の描画統計タブと GPU タブで調べる。
 #include "ViewportCommon.hpp"
 #include <Editor/UI/Appearance/EditorTheme.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Editor/Diagnostics/Performance/FrameTimeGraph.hpp>
 #include <Profiler/AnalysisProfilerGpu.hpp>
 #include <Graphics/Frame/Culling/GpuHiZ.hpp>
 #include <algorithm>
+#include <cstdio>
 
 namespace fbzz::editor {
 
 namespace {
 
-/// @note カリング要因の識別色。内訳の対応は Analysis 側で読む前提で、ここでは割合だけ見せる。
+/// @note カリング要因の識別色。内訳の対応は Profiler 側で読む前提で、ここでは割合だけ見せる。
 ImU32 CullColor(int index)
 {
     switch (index) {
@@ -31,14 +33,15 @@ ImU32 CullColor(int index)
 }
 
 /// @note 桁が伸びても値の列幅が暴れないよう K / M へ丸める。
-void FormatCount(char* buf, size_t size, uint64_t value)
+void FormatCount(char* buf, size_t size, int count)
 {
-    if (value >= 1000000) {
-        std::snprintf(buf, size, "%.2fM", static_cast<double>(value) / 1000000.0);
-    } else if (value >= 10000) {
-        std::snprintf(buf, size, "%.1fK", static_cast<double>(value) / 1000.0);
+    const double value = static_cast<double>((std::max)(count, 0));
+    if (value >= 1000000.0) {
+        std::snprintf(buf, size, "%.2fM", value / 1000000.0);
+    } else if (value >= 10000.0) {
+        std::snprintf(buf, size, "%.1fK", value / 1000.0);
     } else {
-        std::snprintf(buf, size, "%llu", static_cast<unsigned long long>(value));
+        std::snprintf(buf, size, "%.0f", value);
     }
 }
 
@@ -87,9 +90,65 @@ void CullBar(const int* culled, int count, int total, float height)
         x += w;
     }
     // 描画された分は溝の色のまま残し、境界だけ立てて「ここから先が実描画」を示す。
-    if (x > origin.x + 0.5f)
+    if (x > origin.x + 0.5f) {
         dl->AddLine({ x, origin.y }, { x, origin.y + height },
                     EditorTheme::ColorU32(ThemeColor::Canvas), 1.0f);
+    }
+}
+
+/// @brief GPU の時間を 1 行で出す。フレーム全体を測れないときは、描画パスだけの合計だと分かる名前にする。
+void DrawGpuRow(const renderer::GpuProfilerSnapshot& gpu, uint64_t frame, float targetMs)
+{
+    const auto summary = detail::SummarizeGpuDisplay(gpu, frame);
+    if (!summary.totalAvailable && !summary.passSumAvailable) {
+        const char* reason = gpu.supported ? LOCT("measuring") : LOCT("not supported");
+        StatRow("GPU", reason, EditorTheme::Color(ThemeColor::TextFaint));
+        return;
+    }
+    const double ms = summary.totalAvailable ? summary.totalMs : summary.passSumMs;
+    const bool over = ms > static_cast<double>(targetMs);
+    char value[32];
+    std::snprintf(value, sizeof(value), "%.2f", ms);
+    StatRow(summary.totalAvailable ? "GPU" : LOCT("GPU (passes only)"), value,
+        EditorTheme::Color(over ? ThemeColor::Danger : ThemeColor::Text), "ms");
+}
+
+/// @brief 描かずに済んだ物体の割合と、その内訳の帯を出す。
+void DrawCullRows(const renderer::RenderDebugStats& stats, float barHeight)
+{
+    const int culled[4] = { stats.frustumCulled, stats.occlusionCulled, stats.distanceCulled, stats.smallObjectCulled };
+    const int totalCulled = culled[0] + culled[1] + culled[2] + culled[3];
+    const float cullRate = stats.totalObjects > 0
+        ? static_cast<float>(totalCulled) / static_cast<float>(stats.totalObjects) * 100.0f : 0.0f;
+
+    // GPU の判定結果を読み戻していない候補があるときは、分かっている分だけの下限になる。
+    const bool partial = stats.gpuVisibilityUnknownObjects > 0;
+    char value[32];
+    char unit[32];
+    std::snprintf(value, sizeof(value), partial ? "%.0f%%+" : "%.0f%%", cullRate);
+    std::snprintf(unit, sizeof(unit), LOCT("of %d"), stats.totalObjects);
+    StatRow(LOCT("Not drawn"), value, EditorTheme::Color(ThemeColor::Text), unit);
+    // 残りの色は実描画を表すため、GPU 未確定候補があるフレームはバーを出さない。
+    if (!partial) {
+        CullBar(culled, 4, stats.totalObjects, barHeight);
+    }
+}
+
+/// @brief 視錐台の判定を CPU と GPU のどちらでするかを比べている間だけ、両方の時間を並べる。
+void DrawMeshCullRows(const renderer::RenderDebugStats& stats, const renderer::GpuProfilerSnapshot& gpu)
+{
+    if (stats.meshCullCpuMs < 0.0) {
+        return;
+    }
+    char value[32];
+    std::snprintf(value, sizeof(value), "%.3f", stats.meshCullCpuMs);
+    StatRow(LOCT("Culling cost, CPU"), value, EditorTheme::Color(ThemeColor::Text), "ms");
+    const auto pass = std::find_if(gpu.passes.begin(), gpu.passes.end(),
+        [](const auto& entry) { return entry.name == renderer::CULL_OCCLUDED_MESHES; });
+    if (pass != gpu.passes.end() && pass->available) {
+        std::snprintf(value, sizeof(value), "%.3f", pass->gpuMs);
+        StatRow(LOCT("Culling cost, GPU"), value, EditorTheme::Color(ThemeColor::Text), "ms");
+    }
 }
 
 } // namespace
@@ -111,7 +170,7 @@ void DrawStatsOverlay(EditorContext& ctx, const char* windowId,
     ImGui::SetNextWindowPos({ winPos.x + margin, winPos.y + winSize.y - margin },
                             // pivot: 左下
                             ImGuiCond_Always, { 0.0f, 1.0f });
-    ImGui::SetNextWindowSize({ fontH * 16.5f, 0.0f }, ImGuiCond_Always);
+    ImGui::SetNextWindowSize({ fontH * 14.5f, 0.0f }, ImGuiCond_Always);
 
     ImVec4 panelBg = EditorTheme::Color(ThemeColor::Surface);
     panelBg.w      = 0.85f;
@@ -132,101 +191,19 @@ void DrawStatsOverlay(EditorContext& ctx, const char* windowId,
         ImGuiWindowFlags_NoFocusOnAppearing;
 
     if (ImGui::Begin(windowId, nullptr, kOverlayFlags)) {
-        char buf[32];
-        char value[48];
-
-        // フレーム時間は Analysis > Rendering と同じ部品・同じ履歴で描く。
         widgets::FrameTimeHero(targetMs);
         widgets::FrameTimeGraph(targetMs, fontH * 1.7f);
-        // パスの合計は非同期の取得元を保ち、GPU のフレーム合計の代わりには使わない。
-        const auto summary = detail::SummarizeGpuDisplay(gpu, frame);
-        if (summary.totalAvailable) {
-            std::snprintf(value, sizeof(value), "%.2f", summary.totalMs);
-            StatRow("GPU frame total", value, EditorTheme::Color(ThemeColor::Text), "ms");
-        } else {
-            StatRow("GPU frame total", "unavailable", EditorTheme::Color(ThemeColor::TextMuted));
-        }
-        if (summary.passSumAvailable) {
-            std::snprintf(value, sizeof(value), "%.2f%s", summary.passSumMs, summary.partial ? " partial" : "");
-            StatRow("GPU pass sum", value, EditorTheme::Color(summary.partial ? ThemeColor::Warning : ThemeColor::Text), "ms");
-        } else {
-            StatRow("GPU pass sum", gpu.supported ? "unavailable" : "unsupported", EditorTheme::Color(ThemeColor::TextMuted));
-        }
-        if (summary.ageAvailable) {
-            std::snprintf(value, sizeof(value), "%llu-%llu", static_cast<unsigned long long>(summary.youngestAge),
-                static_cast<unsigned long long>(summary.oldestAge));
-            StatRow("GPU sample age", value, EditorTheme::Color(ThemeColor::TextMuted), "frames");
-        } else {
-            StatRow("GPU sample age", "unavailable", EditorTheme::Color(ThemeColor::TextMuted));
-        }
-        if (gpu.supported && gpu.available) {
-            std::snprintf(value, sizeof(value), "%llu", static_cast<unsigned long long>(gpu.physicalFrameSerial));
-            StatRow("GPU physical frame", value, EditorTheme::Color(ThemeColor::TextMuted));
-        } else {
-            StatRow("GPU physical frame", "unavailable", EditorTheme::Color(ThemeColor::TextMuted));
-        }
+        DrawGpuRow(gpu, frame, targetMs);
 
-        // 視点を動かすたびに動く 3 つ。ここだけは絵を見ながら追う価値がある。
-        // 個数を GPU が決める間接描画を数えられなかったフレームは、三角形数・頂点数がその分を含まない下限なので、行の名前で示す。
-        const bool gpuDeterminedDraws = stats.gpuDeterminedDrawCalls > 0;
-        std::snprintf(value, sizeof(value), "%d", stats.drawCalls);
-        StatRow("Draw calls", value, EditorTheme::Color(ThemeColor::Text));
-        FormatCount(value, sizeof(value), static_cast<uint64_t>(std::max(stats.triangleCount, 0)));
-        StatRow(gpuDeterminedDraws ? "Triangles (known)" : "Triangles", value, EditorTheme::Color(ThemeColor::Text));
-        FormatCount(value, sizeof(value), static_cast<uint64_t>(std::max(stats.vertexCount, 0)));
-        StatRow(gpuDeterminedDraws ? "Vertices (known)" : "Vertices", value, EditorTheme::Color(ThemeColor::Text));
-        if (gpuDeterminedDraws) {
-            std::snprintf(value, sizeof(value), "%d", stats.gpuDeterminedDrawCalls);
-            StatRow("GPU-sized draws", value, EditorTheme::Color(ThemeColor::TextMuted));
-        }
-
-        // GPU で判定した候補の除外数は、統計のために CPU で同じ規則で見積もった値。CPU で判定した分だけか、見積もりを含むかを行の名前で分ける。
-        const bool estimated = stats.gpuVisibilityEstimatedObjects > 0;
-        FormatCount(value, sizeof(value), static_cast<uint64_t>(stats.frustumCulled));
-        StatRow(estimated ? "Frustum (CPU + est.)" : "Frustum (CPU)", stats.frustumCullingEnabled ? value : "Off",
-                EditorTheme::Color(ThemeColor::Text));
-        FormatCount(value, sizeof(value), static_cast<uint64_t>(stats.occlusionCulled));
-        StatRow(estimated ? "Occlusion (CPU + est.)" : "Occlusion (CPU)", stats.occlusionCullingEnabled ? value : "Off",
-                EditorTheme::Color(ThemeColor::Text));
-        if (estimated) {
-            FormatCount(value, sizeof(value), static_cast<uint64_t>(stats.gpuVisibilityEstimatedObjects));
-            StatRow("GPU-culled, CPU est.", value, EditorTheme::Color(ThemeColor::TextMuted));
-        }
-
-        const int culled[4] = { stats.frustumCulled, stats.occlusionCulled,
-                                stats.distanceCulled, stats.smallObjectCulled };
-        const int totalCulled = culled[0] + culled[1] + culled[2] + culled[3];
-        const float cullRate  = stats.totalObjects > 0
-            ? static_cast<float>(totalCulled) / static_cast<float>(stats.totalObjects) * 100.0f
-            : 0.0f;
-
-        std::snprintf(value, sizeof(value), "%.0f%%", cullRate);
-        std::snprintf(buf, sizeof(buf), "of %d", stats.totalObjects);
-        StatRow(stats.gpuVisibilityUnknownObjects>0 ? "Culled (known)" : "Culled", value,
-                (cullRate >= 50.0f) ? EditorTheme::Color(ThemeColor::Success)
-              : (cullRate >= 30.0f) ? EditorTheme::Color(ThemeColor::Warning)
-                                    : EditorTheme::Color(ThemeColor::TextMuted),
-                buf);
-        // 残りの色は実描画を表すため、GPU 未確定候補があるフレームはバーを出さない。
-        if (stats.gpuVisibilityUnknownObjects==0) {
-            CullBar(culled, 4, stats.totalObjects, fontH * 0.4f);
-        }
-        if (stats.gpuVisibilityUnknownObjects>0) {
-            FormatCount(value, sizeof(value), static_cast<uint64_t>(stats.gpuVisibilityUnknownObjects));
-            StatRow("GPU visibility unknown", value, EditorTheme::Color(ThemeColor::TextMuted));
-        }
-        // 視錐台を CPU と GPU のどちらで判定したときも、同じメッシュ判定パスの CPU と GPU の時間を並べて比べる。
-        if (stats.meshCullCpuMs >= 0.0) {
-            std::snprintf(value, sizeof(value), "%.3f", stats.meshCullCpuMs);
-            StatRow("Mesh cull CPU", value, EditorTheme::Color(ThemeColor::Text), "ms");
-            const auto pass = std::find_if(gpu.passes.begin(), gpu.passes.end(),
-                [](const auto& entry) { return entry.name == renderer::CULL_OCCLUDED_MESHES; });
-            if (pass != gpu.passes.end() && pass->available) {
-                std::snprintf(value, sizeof(value), "%.3f", pass->gpuMs);
-                StatRow("Mesh cull GPU", value, EditorTheme::Color(ThemeColor::Text), "ms");
-            } else {
-                StatRow("Mesh cull GPU", "unavailable", EditorTheme::Color(ThemeColor::TextMuted));
-            }
+        // 個数を GPU が決める間接描画を数えられなかったフレームは、三角形数がその分を含まない下限になる。
+        char value[32];
+        FormatCount(value, sizeof(value), stats.drawCalls);
+        StatRow(LOCT("Draw calls"), value, EditorTheme::Color(ThemeColor::Text));
+        FormatCount(value, sizeof(value), stats.triangleCount);
+        StatRow(stats.gpuDeterminedDrawCalls > 0 ? LOCT("Triangles (at least)") : LOCT("Triangles"), value, EditorTheme::Color(ThemeColor::Text));
+        DrawCullRows(stats, fontH * 0.4f);
+        if (ctx.gpuFrustumCulling) {
+            DrawMeshCullRows(stats, gpu);
         }
     }
     ImGui::End();

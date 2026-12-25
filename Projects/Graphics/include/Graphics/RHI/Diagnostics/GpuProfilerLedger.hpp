@@ -22,6 +22,15 @@ class GpuProfilerLedger {
 public:
     /// @note Scene/Game の約 60 区間に余裕を持たせ、超過は引き続き partial として公開する。
     static constexpr uint32_t MAX_PASSES = 128;
+    /// @note 1 フレームに提出する描画コマンドリストの上限。非同期コンピュートとの合流でリストを割るたびに 1 本増える。
+    static constexpr uint32_t MAX_COMMAND_LISTS = 32;
+
+    /// @brief 全スロットのパス用とコマンドリスト用を合わせた timestamp の個数。クエリヒープの大きさに使う。
+    /// @param[in] slotCount 台帳のスロット数。
+    [[nodiscard]] static constexpr uint32_t TimestampCount(uint32_t slotCount)
+    {
+        return slotCount * (MAX_PASSES + MAX_COMMAND_LISTS) * 2;
+    }
 
     explicit GpuProfilerLedger(uint32_t slotCount = 2) : m_frames(slotCount) {}
 
@@ -137,6 +146,58 @@ public:
         return true;
     }
 
+    /// @brief 描画コマンドリスト 1 本の計測を始める。リストの最初の命令として timestamp を記録すること。
+    /// @param[out] outIndex 全領域の timestamp 配列内の添字。false のときは無効値。
+    /// @return 記録可能なときだけ true。閉じ忘れと上限超過では、このフレームの合計時間を未計測にする。
+    /// @note 別リストの timestamp 同士は比較できないため、区間は必ず 1 本のリストの中で閉じる。
+    /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d12/timing Timing
+    bool BeginCommandList(uint32_t& outIndex)
+    {
+        outIndex = INVALID_SLOT;
+        auto* frame = RecordingFrame();
+        if (!frame) {
+            return false;
+        }
+        if (frame->listOpen || frame->listCount == MAX_COMMAND_LISTS) {
+            frame->listsComplete = false;
+            return false;
+        }
+        frame->listOpen = true;
+        outIndex = FirstCommandListTimestamp(m_activeSlot) + frame->listCount * 2;
+        return true;
+    }
+
+    /// @brief BeginCommandList で始めた計測を閉じる。リストを Close する直前に timestamp を記録すること。
+    /// @param[out] outIndex 全領域の timestamp 配列内の添字。false のときは無効値。
+    /// @return 開いている区間があるときだけ true。
+    bool EndCommandList(uint32_t& outIndex)
+    {
+        outIndex = INVALID_SLOT;
+        auto* frame = RecordingFrame();
+        if (!frame || !frame->listOpen) {
+            return false;
+        }
+        outIndex = FirstCommandListTimestamp(m_activeSlot) + frame->listCount * 2 + 1;
+        frame->listOpen = false;
+        ++frame->listCount;
+        return true;
+    }
+
+    /// @brief slot のコマンドリスト用 timestamp の先頭。パス用の領域の後ろに全スロットぶんをまとめて置く。
+    /// @param[in] slot フレームスロットの番号。
+    [[nodiscard]] uint32_t FirstCommandListTimestamp(uint32_t slot) const
+    {
+        return (static_cast<uint32_t>(m_frames.size()) * MAX_PASSES + slot * MAX_COMMAND_LISTS) * 2;
+    }
+
+    /// @brief slot で計測し終えたコマンドリストの本数。Resolve する範囲に使う。
+    /// @param[in] slot フレームスロットの番号。
+    /// @return 計測し終えた本数。範囲外の slot では 0。
+    [[nodiscard]] uint32_t CommandListCount(uint32_t slot) const
+    {
+        return slot < m_frames.size() ? m_frames[slot].listCount : 0;
+    }
+
     /// @note Begin/End が揃った範囲だけを Resolve する。未終了 query を読み戻さない。
     uint32_t FinishFrame()
     {
@@ -149,6 +210,11 @@ public:
         }
         DiscardOpenPass(*frame);
         frame->viewOpen = false;
+        if (frame->listOpen) {
+            // 終了時刻の無いリストを残したまま合計すると実際より短く見えるため、合計ごと未計測にする。
+            frame->listOpen = false;
+            frame->listsComplete = false;
+        }
         frame->state = State::FINISHED;
         const uint32_t count = frame->count;
         m_activeSlot = INVALID_SLOT;
@@ -220,6 +286,8 @@ public:
                     candidate.complete = candidate.complete && profile.available;
                     candidate.passes.push_back(std::move(profile));
                 }
+                candidate.totalGpuTimeAvailable = SumCommandLists(
+                    frame, FirstCommandListTimestamp(slot), timestamps, frequency, candidate.totalGpuMs);
                 m_snapshot = std::move(candidate);
             }
             frame = {};
@@ -239,12 +307,45 @@ private:
         uint64_t fence = 0;  ///< 提出後に完了を待つフェンス値。
         uint32_t count = 0;  ///< 記録したパス数。
         uint32_t dropped = 0;  ///< 上限超過で記録できなかったパス数。
+        uint32_t listCount = 0;  ///< 計測し終えた描画コマンドリストの本数。
         GpuBarrierStats barriers;  ///< このフレームに出したバリアの数。
         State state = State::EMPTY;  ///< フレームの記録状態。
         bool complete = false;  ///< 全パスの結果が揃ったか。
         bool viewOpen = false;  ///< ビューの区間が開いているか。
         bool passOpen = false;  ///< パスの区間が開いているか。
+        bool listOpen = false;  ///< コマンドリストの区間が開いているか。
+        bool listsComplete = true;  ///< 全コマンドリストの開始と終了を記録できたか。
     };
+
+    /// @brief コマンドリストごとの実行時間を足し、描画キューがこのフレームに使った時間を求める。
+    /// @param[in] frame 回収するフレーム。
+    /// @param[in] first frame のコマンドリスト用 timestamp の先頭。
+    /// @param[in] timestamps 全領域の timestamp。
+    /// @param[in] frequency 1 秒あたりのカウント数。
+    /// @param[out] outMs 合計時間 [ms]。false のときは変更しない。
+    /// @return 全リストの時刻が揃い、逆順が無ければ true。1 本でも欠ければ、短く見積もらず false。
+    /// @note リストの間の待ち時間は含まない。別キューのコンピュートは重なって走るので、ここへ足さない。
+    static bool SumCommandLists(const Frame& frame, size_t first, std::span<const uint64_t> timestamps,
+        uint64_t frequency, double& outMs)
+    {
+        if (!frame.listsComplete || frame.listCount == 0 || frequency == 0
+            || first + static_cast<size_t>(frame.listCount) * 2 > timestamps.size()) {
+            return false;
+        }
+
+        uint64_t ticks = 0;
+        for (uint32_t list = 0; list < frame.listCount; ++list) {
+            const uint64_t begin = timestamps[first + list * 2];
+            const uint64_t end = timestamps[first + list * 2 + 1];
+            if (end < begin) {
+                return false;
+            }
+            ticks += end - begin;
+        }
+
+        outMs = static_cast<double>(ticks) * 1000.0 / static_cast<double>(frequency);
+        return true;
+    }
 
     Frame* RecordingFrame()
     {

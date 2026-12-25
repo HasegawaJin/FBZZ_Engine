@@ -457,6 +457,10 @@ uint64_t DX12FrameSync::SplitGraphicsList()
     // PIX の GPU スコープはリストをまたげないため、Reset 後は論理名からスコープを開き直す。
     /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-close Command-list recording boundary.
     m_graphicsPixEvents.Suspend(emit);
+    // GPU 計測は、リストの末尾の時刻を Close の前に記録する必要がある。
+    if (m_graphicsListObserver) {
+        m_graphicsListObserver->OnGraphicsListClosing();
+    }
     if (!CheckResult(m_commandList->Close(), "CommandList::Close (split)")) {
         AbortFrameRecording();
         (void)SignalFrameFence();
@@ -482,6 +486,10 @@ uint64_t DX12FrameSync::SplitGraphicsList()
     // Reset で全パイプライン状態が落ちた。束縛の記憶を持つ側へ知らせる。
     ++m_graphicsCommandListSerial;
     MarkPipelineStateDirty();
+    // 続きのリストの先頭の時刻を、他の命令より先に記録させる。
+    if (m_graphicsListObserver) {
+        m_graphicsListObserver->OnGraphicsListReopened();
+    }
     m_graphicsPixEvents.Resume(emit);
     return value;
 }

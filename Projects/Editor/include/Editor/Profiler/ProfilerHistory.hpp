@@ -29,7 +29,7 @@ template<class Snapshot> struct ProfilerCaptureHistory {
     uint64_t lastSession = 0; ///< 最後に採取した capture session ID。
     uint64_t lastSerial = 0; ///< 最後に採取した snapshot の通し番号。重複採取を避ける。
     uint64_t historyEvictedFrameCount = 0; ///< バイト予算超過で追い出した snapshot の累計数。
-    bool frozen = false; ///< true の間は新しい snapshot を履歴へ追加しない。
+    bool frozen = false; ///< true の間は選択中の snapshot を最新へ進めない。履歴への追加は続ける。
     bool budgetBlocked = false; ///< 履歴バイト予算のため追加できなかったとき true。
 };
 using PerformanceHistory = ProfilerCaptureHistory<PerformanceCapture>;

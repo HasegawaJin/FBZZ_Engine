@@ -17,6 +17,16 @@
 
 namespace fbzz::renderer {
 
+/// @brief フレームの途中で DIRECT リストを割るときに呼ばれる受け口。
+/// @note GPU の時刻は同じリストの中でしか比べられないため、GPU 計測が各リストの先頭と末尾に時刻を記録するのに使う。
+class IGraphicsListObserver {
+public:
+    virtual ~IGraphicsListObserver() = default;
+    /// @brief 今のリストを Close する直前に呼ばれる。リストへまだ命令を積める。
+    virtual void OnGraphicsListClosing() = 0;
+    /// @brief 続きを記録するリストの Reset に成功した直後に呼ばれる。
+    virtual void OnGraphicsListReopened() = 0;
+};
 
 /// @brief GPU の仕事の「提出と完了」を一箇所で管理する。フレームの進行と資源の寿命を結ぶフェンスの持ち主。
 /// @note DX12Context の部品の 1 つ。持つもの:
@@ -128,6 +138,9 @@ public:
     [[nodiscard]] ID3D12GraphicsCommandList* GetCommandList() const { return m_commandList.Get(); }
     /// @note GPU timestamp の区間が同一 DIRECT command list 内にあるか検証する Reset 世代。
     [[nodiscard]] uint64_t GetGraphicsCommandListSerial() const { return m_graphicsCommandListSerial; }
+    /// @brief DIRECT リストを割る前後の通知先を設定する。
+    /// @param[in] observer 借用する通知先。解除するまで生存していること。nullptr で解除する。
+    void SetGraphicsListObserver(IGraphicsListObserver* observer) { m_graphicsListObserver = observer; }
     /// @}
 
     /// @name 記録段階
@@ -255,6 +268,7 @@ private:
     bool m_backBufferWritten = false; ///< このフレームの記録がバックバッファへ書いたか。BeginRecording で false に戻る。
     DX12PixEventStack m_graphicsPixEvents; ///< DIRECT リスト側の PIX の論理スコープ。
     DX12PixEventStack m_computePixEvents; ///< コンピュートリスト側の PIX の論理スコープ。
+    IGraphicsListObserver* m_graphicsListObserver = nullptr; ///< DIRECT リストを割る前後の通知先。借用。無ければ nullptr。
     uint64_t m_graphicsCommandListSerial = 0; ///< DIRECT リストを Reset するたびに進める世代。
     uint64_t m_pipelineStateGeneration = 0; ///< 外部記録がパイプライン状態を触るたびに進める世代。
     std::vector<DeferredResource> m_deferredResources; ///< フェンス通過待ちの資源。
