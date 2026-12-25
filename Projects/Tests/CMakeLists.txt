@@ -799,6 +799,7 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Resources/DX12RenderTargetStateTests.cpp
         Graphics/Auto/Resources/DX12RootBindingCacheTests.cpp
         Graphics/Auto/Resources/FeatureOwnerResourcesTests.cpp
+        Graphics/Auto/Resources/QueuedTextureUploadTests.cpp
         Graphics/Auto/Resources/ResourceEpochTests.cpp
         Graphics/Auto/Resources/ResourceLifetimeTests.cpp
         Graphics/Auto/Resources/ResourceOwnerLifetimeTests.cpp

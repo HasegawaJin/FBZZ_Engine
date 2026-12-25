@@ -187,6 +187,12 @@ public:
     {
         return IsUploadComplete(token) ? renderer::UploadStatus::COMPLETE : renderer::UploadStatus::PENDING;
     }
+    /// @brief 転送を終えた候補を、いま待たずに公開できるか。
+    /// @param[in] candidate 公開する候補。
+    /// @return false なら台帳が少し待って聞き直す。断り続けても、数フレーム後には Publish が呼ばれる。
+    [[nodiscard]] virtual bool CanPublish(const IAssetCandidate& /*candidate*/) const { return true; }
+    /// @brief この処理で預けた転送を、すぐに始めさせる。Pump と PublishReady の最後に 1 回ずつ呼ばれる。
+    virtual void SubmitQueuedUploads() {}
     /// @brief 完成した候補をスロットへ入れる。旧実体はここで置き換わる。
     /// @return スロットが既に無効なら false (候補は Discard される)。
     [[nodiscard]] virtual bool Publish(RawAssetHandle handle, IAssetCandidate& candidate) = 0;
@@ -372,6 +378,11 @@ public:
     /// @brief フレーム境界の処理。完了の回収 → 依存の判定 → 転送の投入と完了確認 → 公開 → 次のジョブ投入。
     /// @note Scene 更新と描画コマンドの記録より前 (レンダラーのフレーム外) で呼ぶ。
     FBZZ_ENGINE_API void Pump();
+
+    /// @brief 転送を終えたのに Pump では待ちが要った候補を、待たずに済むなら公開する。
+    /// @note ゲームの更新が終わり、描画の記録を始める直前に呼ぶ。描画スレッドは、このころには前のフレームを終えていることが多い。
+    /// @note 呼ばなくても動く。その場合は、Pump が何度か延ばした後に待って公開する。
+    FBZZ_ENGINE_API void PublishReady();
 
     /// @brief 一時実行の開始点を記録する。重ねて開始しても最初の境界を保つ。
     FBZZ_ENGINE_API void BeginTransientSession();

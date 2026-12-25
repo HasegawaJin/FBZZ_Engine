@@ -21,9 +21,11 @@
 
 namespace fbzz::renderer {
 
+class IRenderer;
 class ResourceLifetime;
 class ResourceManager;
 class ResourceRegistry;
+struct DecodedTextureMips;
 
 /// @brief TextureStore を通る同期テクスチャ読み込みの累積時間と直近の対象。
 struct SynchronousTextureLoadStats {
@@ -130,6 +132,32 @@ public:
     FBZZ_GRAPHICS_API bool ReplaceContents(ResourceHandle<TextureTag> target, ResourceHandle<TextureTag> uploaded);
     /// @}
 
+    /// @name 描画スレッドで作る非同期転送
+    /// @note BeginUpload は、作り終わるまで呼び出し元を待たせる。こちらは描画スレッドへ預けて、待たずに戻る。
+    /// @{
+    /// @brief 画素からテクスチャを作る仕事を、描画スレッドへ預ける。
+    /// @param[in] pixels 作る元の画素。描画スレッドが作り終えるまで共有するので、渡した後は書き換えない。
+    /// @return GetUploadStatus・PublishQueued・CancelQueued へ渡す番号。描画スレッドの無い構成では 0 で、BeginUpload を使う。
+    /// @note 番号は PublishQueued か CancelQueued で必ず手放す。GetUploadStatus を呼ぶたびに、必要なら続きの仕事を 1 つ預ける。
+    [[nodiscard]] FBZZ_GRAPHICS_API uint64_t QueueUpload(std::shared_ptr<const DecodedTextureMips> pixels);
+    /// @brief 預けた仕事を、描画スレッドが空いていればすぐに始めさせる。忙しければ、フレームの残りの命令と一緒に渡る。
+    FBZZ_GRAPHICS_API void SubmitQueuedUploads();
+    /// @brief PublishQueued が、いま待たずに済むか。
+    [[nodiscard]] FBZZ_GRAPHICS_API bool CanPublishWithoutWaiting() const;
+    /// @brief 転送を終えた実体を公開する。
+    /// @param[in] ticket QueueUpload の番号。GetUploadStatus が COMPLETE を返した後に渡す。
+    /// @param[in] target 中身だけを差し替えるハンドル。生きていなければ、新しいハンドルを path のキャッシュへ載せる。
+    /// @param[in] path キャッシュのキーにするパス。
+    /// @param[in] flipGreen 法線の G を反転した版か。
+    /// @param[out] adopted 新しい実体を使ったか。同じ path の実体が先に載っていて、そちらを使ったなら false。
+    /// @return 公開したハンドル。番号が無効か、まだ完了していなければ無効ハンドル。
+    /// @note 前の実体は、記録済みの描画が終わってから描画スレッドで壊す。
+    FBZZ_GRAPHICS_API ResourceHandle<TextureTag> PublishQueued(uint64_t ticket, ResourceHandle<TextureTag> target,
+                                                               std::string_view path, bool flipGreen, bool& adopted);
+    /// @brief 預けた転送を、公開せずに捨てる。作っている途中でもよい。
+    FBZZ_GRAPHICS_API void CancelQueued(uint64_t ticket);
+    /// @}
+
     /// @brief テクスチャ 1 枚の概算バイト数 (0 段目だけ)。無効なハンドルは 0。
     [[nodiscard]] FBZZ_GRAPHICS_API std::size_t GetBytes(ResourceHandle<TextureTag> handle) const;
     /// @note テクスチャ未設定のフォールバックが共有する 1x1 白テクスチャ。
@@ -154,8 +182,17 @@ private:
     ResourceHandle<TextureTag> LoadThroughCache(std::string_view path, bool pin, bool flipGreen);
     /// @brief 法線の G 反転などを施した ITexture をパスから作る。失敗は nullptr。
     std::unique_ptr<ITexture> CreateForPath(const std::string& sourcePath, bool flipGreen);
-    /// @brief パスキャッシュと «配った» 印を空にする。プールの実体は返さない。
+    /// @brief パスキャッシュと «配った» 印を空にする。プールの実体は返さない。預けた転送の実体は、ここで壊す。
     void ClearPathCache();
+    /// @brief 描画スレッドへ預けた 1 枚分の転送。
+    struct QueuedUpload;
+    /// @brief 転送を 1 段進める命令を、描画スレッドへ預ける。
+    /// @return 預けられたら true。描画スレッドの無い構成では false。
+    bool RecordAdvance(const std::shared_ptr<QueuedUpload>& upload) const;
+    /// @brief 描画スレッドで、実体をまだ作っていなければ作り、転送の状況を控える。
+    static void Advance(IRenderer& renderer, QueuedUpload& upload);
+    /// @brief 表から外した実体を、記録済みの命令の後ろで、描画スレッドに壊させる。
+    void Retire(std::unique_ptr<ITexture> texture) const;
 
     ResourceRegistry& m_registry; ///< 実体のプールと renderer を持つ登録簿。ResourceManager の基底。
     std::unordered_map<std::string, ResourceHandle<TextureTag>> m_entries; ///< 正規化したパスのキーからハンドルを引くキャッシュ。
@@ -163,6 +200,8 @@ private:
     std::unordered_set<std::string> m_pinnedKeys; ///< Load で外部へ配ったキー。EvictStreamed が外さない。
     SynchronousTextureLoadStats m_loadStats; ///< 同期読み込みの計測値。
     ResourceHandle<TextureTag> m_whiteTexture; ///< 1x1 白テクスチャ。Reset で世代が進むので、生死を見て作り直す。
+    std::unordered_map<uint64_t, std::shared_ptr<QueuedUpload>> m_queuedUploads; ///< 番号から引く、描画スレッドへ預けた転送。
+    uint64_t m_queuedUploadCount = 0; ///< 預けた転送の累計。番号の元にする。
 };
 
 } // namespace fbzz::renderer

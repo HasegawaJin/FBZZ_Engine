@@ -17,12 +17,12 @@
 | 依存 | 必須 / 任意、循環は経路付きで失敗 | Material がテクスチャを任意依存として宣言する |
 | 経路 | Texture / Model / ModelAsset / MaterialAsset | Model は公開中の差し替えをしない (MeshRenderer が `Mesh*` を持つため)。.mesh と DCC 直読みは同期 importer へ倒す |
 | Texture の CPU 展開 | `renderer::DecodeTextureFileRGBA8` / `PrepareTextureMipmaps` | 同期経路も同じ展開・生成処理を通し、画素を一致させる。BC7 を指定した画像は、ストリーミングと配布キャッシュだけが圧縮する |
-| GPU 転送 | `TextureStore::BeginUpload` / `GetUploadStatus` / `Publish` / `ReplaceContents` | 品質変更はハンドルを保ったまま中身を差し替え、旧実体と bindless 枠はフェンス付きで回収 |
+| GPU 転送 | `TextureStore::QueueUpload` / `GetUploadStatus` / `PublishQueued`。描画スレッドの無い構成では `BeginUpload` / `Publish` / `ReplaceContents` | 品質変更はハンドルを保ったまま中身を差し替え、旧実体と bindless 枠はフェンス付きで回収 |
 | 専用コピーキュー | `DX12Context` の COPY キューと専用フェンス | RGBA8・BC7 の 2D・ミップ、3D、DDS キューブの静的登録で優先する。同期登録は描画キューでコピー完了を待ち、PIXEL_SHADER_RESOURCE への遷移まで完了して返す。非同期登録はフレーム冒頭で遷移し、描画完了まで転送先を保持する。記録開始後にコピーが完了した候補は、次のフレーム境界まで公開を保留する。デバイス削除を通知された候補は破棄する。作れない機械・`FBZZ_COPY_QUEUE=0` では描画キューへ倒す。転送先は PendingUpload が持ち、コピー完了前に破棄されても消えない |
 | チャンク索引・部分 I/O | `Engine/Format/FzChunkFormat.hpp` (.fztc: 索引 = offset・格納サイズ・展開サイズ・CRC32) と `ChunkFileReader` | テクスチャは品質段ごとのチャンクを `<Project>/Library/StreamCache` に持ち、要る段だけ読む。元画像の大きさ・更新時刻・展開規則の版・圧縮の指定が変われば捨てる。書き込みは一時ファイル → 置き換え |
 | モデルの部分 I/O | `ModelAssetImporter::ImportPartial` | .fzasset は submesh ヘッダーから本体の大きさが決まるので、索引無しで高品質 LOD の本体をシークで飛ばす (形式の版は上げない) |
 | 品質の自動選択 | `EstimateRenderTexturePixels` | 描画メッシュの投影直径から自動生成ミップの常駐段を選ぶ。常に有効 (切り替え口は未使用のため削除) |
-| フレーム境界 | `Application::Run(IModule&)` が OnUpdate の前に `Pump()` | レンダラーのフレーム外 |
+| フレーム境界 | `Application::Run(IModule&)` が OnUpdate の前に `Pump()`、OnRender の直前に `PublishReady()` | どちらもレンダラーのフレーム外。`PublishReady` は、`Pump` で待ちが要った公開だけを済ませる |
 | 同期 `Load<T>` との共存 | 同期 Load が配ったスロットは固定 (`AssetStore::Pin`) し自動解放しない | 予約中スロットを同期 Load が埋めたら非同期結果を棄却して計数・警告 |
 | 常駐予算・LRU 解放 | `Config::residentBudgetBytes` / `evictionGracePumps` | 既定は予算も猶予も 0 (解放しない)。解放した物の再利用が同期ロードの引っかかりになるため、プロジェクトが `Configure` で明示的に有効にする |
 | 先読みの延期・品質の上乗せ | 予算超過中は Prefetch / Background を投入しない。超過が続けば全体の品質段を 1 段ずつ落とす | 固定物だけで超えたら新しいキーを `BudgetExceeded` で断る |
@@ -205,6 +205,10 @@ ResourceManager に「CPU 成果物の転送投入」「転送トークンの完
 初期の READY 条件は必須依存が揃い、GPU 転送が完了し、使用時の resource state が確定していること。フレーム処理で CPU の fence 待機は行わず、完了していなければ旧実体・代替物を描く。転送用 upload memory は転送完了まで保持する。旧 GPU 実体は最後に利用した描画・計算が完了するまで保持する。
 
 bindless の公開済みディスクリプタを実行中に上書きしない。新しい候補に新しい枠を割り当て、フレーム境界で新しい添字を公開する。旧実体・旧枠は最終利用 fence の完了後に回収する。マテリアル等の添字キャッシュは contentRevision の更新で再構築する。
+
+テクスチャの実体は描画スレッドで作る。リソースの確保と画素のコピーには、大きな画像で数 ms かかる。メインスレッドが同期で作ると、品質を替えるたびに、前のフレームの描画と生成の両方を待つことになる。`QueueUpload` は画素を共有して命令を 1 つ積むだけで戻り、転送の状況も描画スレッドが控えた値を読む。画素は公開まで台帳にも残すので、デバイスが作り直されたらそこから転送し直せる。
+
+公開はメインスレッドで行う。描画スレッドもテクスチャの表を引くので、描画スレッドが止まっている間に書き換える。`Pump` の時点では前のフレームを描いていることが多いため、経路の `CanPublish` が false なら公開を延ばし、更新が終わった後の `PublishReady` で済ませる。描画スレッドが空かない状態が続いたときは、約 4 フレームで待って公開する。前の実体は、すでに積んだ命令が終わってから描画スレッドで壊す。積んだ命令は、古い bindless 枠の番号を定数に持っていることがある。キャッシュから外す `Evict` / `EvictStreamed` も同じ手順を使う。
 
 GPU 完了を使う寿命管理の根拠は [Microsoft: Fence-Based Resource Management](https://learn.microsoft.com/en-us/windows/win32/direct3d12/fence-based-resource-management)。実装時は転送用メモリの再利用と遅延解放のコード直近にも `@see` を置く。
 

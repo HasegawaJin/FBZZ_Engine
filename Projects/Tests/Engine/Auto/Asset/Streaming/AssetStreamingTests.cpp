@@ -57,6 +57,8 @@ public:
     /// true なら BeginUpload が非 0 のトークンを返し、completedTokens に入るまで完了しない。
     bool                    asyncUpload = false;
     bool uploadFailed = false; ///< 投入後に GPU が転送を完了できなくなる条件。
+    bool canPublish = true; ///< 転送を終えた候補を、待たずに公開できると答えるか。
+    int  submissions = 0; ///< 預けた転送を始めるように言われた回数。
     std::set<std::uint64_t> completedTokens;
     std::uint64_t           deviceEpoch = 1;
     bool                    qualitySupported = false;
@@ -148,6 +150,10 @@ public:
         }
         return IAssetStreamChannel::GetUploadStatus(token);
     }
+
+    [[nodiscard]] bool CanPublish(const asset::IAssetCandidate&) const override { return canPublish; }
+
+    void SubmitQueuedUploads() override { ++submissions; }
 
     void Discard(asset::IAssetCandidate&, bool deviceStillValid) override
     {
@@ -607,6 +613,57 @@ TEST_F(AssetStreamingTest, PublishesOnlyAfterTheUploadCompletes)
     m_channel->completedTokens.insert(1);
     m_streamer->Pump();
     EXPECT_EQ(StateOf(lease), AssetLoadState::Ready);
+}
+
+/// @brief 待ちが要る公開は Pump で延ばし、描画の直前に待たずに済むようになっていれば、そこで公開する。
+TEST_F(AssetStreamingTest, PublicationThatWouldWaitIsDelayedUntilPublishReady)
+{
+    m_channel->canPublish = false;
+    const auto lease = m_streamer->Request<StreamTestAsset>("A");
+    m_streamer->Pump();
+    RunAllJobs();
+    m_streamer->Pump();
+    EXPECT_EQ(StateOf(lease), AssetLoadState::Uploading);
+    m_streamer->PublishReady();
+    EXPECT_EQ(StateOf(lease), AssetLoadState::Uploading);
+
+    m_channel->canPublish = true;
+    m_streamer->PublishReady();
+    EXPECT_EQ(StateOf(lease), AssetLoadState::Ready);
+    EXPECT_EQ(m_channel->submissions, 4) << "Pump と PublishReady の終わりに 1 回ずつ";
+}
+
+/// @brief 描画の直前には、Pump がまだ完了を見ていない候補を公開しない。更新の途中の状態を、フレームの後半で変えないため。
+TEST_F(AssetStreamingTest, PublishReadyLeavesUploadsThatPumpHasNotSeen)
+{
+    m_channel->asyncUpload = true;
+    const auto lease = m_streamer->Request<StreamTestAsset>("A");
+    m_streamer->Pump();
+    RunAllJobs();
+    m_streamer->Pump();
+    m_channel->completedTokens.insert(1);
+    m_streamer->PublishReady();
+    EXPECT_EQ(StateOf(lease), AssetLoadState::Uploading);
+    m_streamer->Pump();
+    EXPECT_EQ(StateOf(lease), AssetLoadState::Ready);
+}
+
+/// @brief 待ちが要る状態が続いても、数フレームで公開する。描画スレッドが空かない場面で、差し替えが止まらないようにするため。
+TEST_F(AssetStreamingTest, DelayedPublicationHappensAnywayAfterAFewFrames)
+{
+    m_channel->canPublish = false;
+    const auto lease = m_streamer->Request<StreamTestAsset>("A");
+    m_streamer->Pump();
+    RunAllJobs();
+    int frames = 0;
+    while (StateOf(lease) != AssetLoadState::Ready && frames < 20) {
+        ++frames;
+        m_streamer->Pump();
+        m_streamer->PublishReady();
+    }
+    EXPECT_EQ(StateOf(lease), AssetLoadState::Ready);
+    EXPECT_GT(frames, 2);
+    EXPECT_LE(frames, 6);
 }
 
 /// @brief 完了を通知できない GPU 候補を捨て、待機を終了する。

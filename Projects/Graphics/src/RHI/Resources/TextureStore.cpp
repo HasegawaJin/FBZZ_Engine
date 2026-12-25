@@ -5,6 +5,8 @@
 /// @note パスキャッシュのキーは区切りと (Windows では) 大文字小文字を正規化し、同じ実ファイルの二重ロードを防ぐ。
 #include <Graphics/RHI/Resources/TextureStore.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include "../Commands/RenderThreadBoundary.hpp"
+#include "Buffers/BufferStateReadScope.hpp"
 #include "SkyLightingTextureBit.hpp"
 #include <Graphics/RHI/Resources/AssetPathService.hpp>
 #include <Graphics/RHI/Resources/Textures/TextureFileDecoder.hpp>
@@ -12,6 +14,7 @@
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <chrono>
 #include <mutex>
@@ -22,6 +25,9 @@
 namespace fbzz::renderer {
 
 namespace {
+/// @brief 描画スレッドへ預けた転送の番号に立てる印。描画器の転送番号は、最上位の 1 ビットと小さなフェンス値だけを使うので重ならない。
+constexpr uint64_t QUEUED_UPLOAD_BIT = 1ull << 62;
+
 /// @brief パスから、テクスチャのキャッシュ用のキー (元画像を一意に表す文字列) を作る。
 /// @note Windows の '\\' とアセット記述で使う '/' を '/' へそろえ、同じ実ファイルの二重キャッシュを防ぐ。
 std::string TextureSourceKey(std::string_view path)
@@ -53,6 +59,15 @@ std::string TextureCacheKey(std::string_view path, bool flipGreen = false)
     return key;
 }
 } // namespace
+
+/// @brief 描画スレッドへ預けた 1 枚分の転送。記録側の表と、描画スレッドへ渡した命令の 2 か所が共有する。
+/// @note status 以外は描画スレッドだけが触る。記録側が texture を引き取るのは、status が COMPLETE になった後。
+struct TextureStore::QueuedUpload {
+    std::shared_ptr<const DecodedTextureMips> pixels; ///< 作る元の画素。作り終えたら手放す。
+    std::unique_ptr<ITexture> texture; ///< 描画スレッドが作った実体。
+    uint64_t token = 0; ///< 描画器が返した転送番号。0 は完了済み。
+    std::atomic<UploadStatus> status{ UploadStatus::PENDING }; ///< 転送の状況。描画スレッドが書き、記録側が読む。
+};
 
 /// @brief テクスチャを作る窓口を、リソース管理に結び付ける。
 TextureStore::TextureStore(ResourceManager& manager)
@@ -204,15 +219,22 @@ std::size_t TextureStore::Evict(std::string_view path)
     // 区切りを含めて比較し、同じ名前で始まる隣のディレクトリを残す。
     const std::string prefix = key + "/";
     const std::string flippedKey = TextureCacheKey(path, true);
+    std::vector<std::unique_ptr<ITexture>> removed;
     std::size_t evicted = 0;
-    std::erase_if(m_entries, [&](const auto& entry) {
-        if (entry.first != key && entry.first != flippedKey && !entry.first.starts_with(prefix)) {
-            return false;
-        }
-        m_registry.m_textures.Remove(entry.second);
-        ++evicted;
-        return true;
+    // プールは描画スレッドも引くので、止まっている間に外す。
+    render_thread_boundary::RunWhileIdle(m_registry.m_renderer, [&] {
+        std::erase_if(m_entries, [&](const auto& entry) {
+            if (entry.first != key && entry.first != flippedKey && !entry.first.starts_with(prefix)) {
+                return false;
+            }
+            removed.push_back(m_registry.m_textures.Take(entry.second));
+            ++evicted;
+            return true;
+        });
     });
+    for (auto& texture : removed) {
+        Retire(std::move(texture));
+    }
     return evicted;
 }
 
@@ -261,8 +283,14 @@ bool TextureStore::EvictStreamed(std::string_view path, bool flipGreen)
     if (it == m_entries.end()) {
         return true;
     }
-    m_registry.m_textures.Remove(it->second);
+    // プールは描画スレッドも引くので、止まっている間に外し、記録済みの描画が終わってから壊す。
+    std::unique_ptr<ITexture> removed;
+    if (m_registry.IsLive(it->second)) {
+        render_thread_boundary::RunWhileIdle(m_registry.m_renderer,
+            [&] { removed = m_registry.m_textures.Take(it->second); });
+    }
     m_entries.erase(it);
+    Retire(std::move(removed));
     return true;
 }
 
@@ -271,6 +299,12 @@ void TextureStore::ClearPathCache()
 {
     m_entries.clear();
     m_pinnedKeys.clear();
+    // 預けた転送の実体も、プールの実体と同じ時点で壊す。後から来る命令は、画素も実体も無い転送を見て失敗を控えるだけになる。
+    for (const auto& [ticket, upload] : m_queuedUploads) {
+        upload->pixels.reset();
+        upload->texture.reset();
+    }
+    m_queuedUploads.clear();
 }
 
 /// @brief 画像ファイルから、GPU のテクスチャの実体を作る。
@@ -357,9 +391,165 @@ bool TextureStore::IsUploadComplete(uint64_t uploadToken) const
 }
 
 /// @brief 転送の状況を返す。番号 0 (転送なし) は完了扱い。
+/// @note 描画スレッドへ預けた転送は、最後に控えた状況を待たずに返す。まだ終わっていなければ、調べ直す仕事を 1 つだけ預ける。
 UploadStatus TextureStore::GetUploadStatus(uint64_t uploadToken) const
 {
-    return uploadToken == 0 ? UploadStatus::COMPLETE : m_registry.m_renderer.GetUploadStatus(uploadToken);
+    if ((uploadToken & QUEUED_UPLOAD_BIT) == 0) {
+        return uploadToken == 0 ? UploadStatus::COMPLETE : m_registry.m_renderer.GetUploadStatus(uploadToken);
+    }
+    const auto it = m_queuedUploads.find(uploadToken);
+    if (it == m_queuedUploads.end()) {
+        return UploadStatus::FAILED;
+    }
+    auto status = it->second->status.load(std::memory_order_acquire);
+    if (status != UploadStatus::PENDING || it->second.use_count() > 1) {
+        return status;
+    }
+    // 渡した命令が生きている間は、命令も転送を共有している。表だけになったら、前の仕事は終わったか、フレームごと捨てられている。
+    // 読んだ直後に終わった仕事の結果を取りこぼさないよう、もう一度読む。完了した転送へ仕事を預けると、公開と同時に触ってしまう。
+    std::atomic_thread_fence(std::memory_order_acquire);
+    status = it->second->status.load(std::memory_order_acquire);
+    if (status == UploadStatus::PENDING) {
+        static_cast<void>(RecordAdvance(it->second));
+    }
+    return status;
+}
+
+/// @brief 画素からテクスチャを作る仕事を、描画スレッドへ預ける。
+uint64_t TextureStore::QueueUpload(std::shared_ptr<const DecodedTextureMips> pixels)
+{
+    if (!pixels) {
+        return 0;
+    }
+    auto upload = std::make_shared<QueuedUpload>();
+    upload->pixels = std::move(pixels);
+    if (!RecordAdvance(upload)) {
+        return 0;
+    }
+    const uint64_t ticket = ++m_queuedUploadCount | QUEUED_UPLOAD_BIT;
+    m_queuedUploads.emplace(ticket, std::move(upload));
+    return ticket;
+}
+
+/// @brief 転送を 1 段進める命令を、描画スレッドへ預ける。
+/// @note 頂点バッファーに触れない命令なので、そう分類して、バッファーの読み取りの使い回しを妨げない。
+bool TextureStore::RecordAdvance(const std::shared_ptr<QueuedUpload>& upload) const
+{
+    IRenderer& renderer = m_registry.m_renderer;
+    const buffer_state_detail::BufferStatePreservingTransferScope transfer(renderer);
+    return renderer.RecordResourceUpdate([&renderer, upload] { Advance(renderer, *upload); });
+}
+
+/// @brief 描画スレッドで、実体をまだ作っていなければ作り、転送の状況を控える。
+void TextureStore::Advance(IRenderer& renderer, QueuedUpload& upload)
+{
+    // 初回は実体を作って転送を始める。画素は転送用のメモリへ写し終えているので、ここで手放す。
+    if (const auto pixels = std::exchange(upload.pixels, nullptr)) {
+        std::vector<TextureMipData> mips;
+        if (pixels->ToMipData(mips)) {
+            upload.texture = renderer.CreateNativeTextureFromDataMipsAsync(mips.data(), static_cast<uint32_t>(mips.size()), upload.token);
+        }
+        if (upload.texture) {
+            upload.texture->SetSourceSize(pixels->sourceWidth, pixels->sourceHeight);
+        }
+        else {
+            FBZZ_LOG_ERROR("TextureStore::QueueUpload failed to create the texture");
+        }
+    }
+
+    // 転送の番号を調べられるのは描画スレッドだけなので、記録側が待たずに読める値へ写す。書いた後は、実体に触らない。
+    auto status = UploadStatus::FAILED;
+    if (upload.texture) {
+        status = upload.token == 0 ? UploadStatus::COMPLETE : renderer.GetUploadStatus(upload.token);
+    }
+    upload.status.store(status, std::memory_order_release);
+}
+
+/// @brief 預けた仕事を、描画スレッドが空いていればすぐに始めさせる。
+void TextureStore::SubmitQueuedUploads()
+{
+    if (!m_queuedUploads.empty()) {
+        render_thread_boundary::PublishPendingCommands(m_registry.m_renderer);
+    }
+}
+
+/// @brief PublishQueued が、いま待たずに済むか。
+bool TextureStore::CanPublishWithoutWaiting() const
+{
+    return render_thread_boundary::IsIdle(m_registry.m_renderer);
+}
+
+/// @brief 転送を終えた実体を、target の中身か、path の新しいハンドルとして公開する。
+ResourceHandle<TextureTag> TextureStore::PublishQueued(uint64_t ticket, ResourceHandle<TextureTag> target,
+                                                       std::string_view path, bool flipGreen, bool& adopted)
+{
+    adopted = false;
+    const auto queued = m_queuedUploads.find(ticket);
+    if (queued == m_queuedUploads.end()
+        || queued->second->status.load(std::memory_order_acquire) != UploadStatus::COMPLETE) {
+        return ResourceHandle<TextureTag>::Null();
+    }
+    std::unique_ptr<ITexture> texture = std::move(queued->second->texture);
+    m_queuedUploads.erase(queued);
+
+    // 転送中に同期 Load が同じ画像を読んでいれば、そちらが既に配られている。配られた方を正とする。
+    const ITexture* previous = m_registry.Get(target);
+    const std::string key = TextureCacheKey(path, flipGreen);
+    const auto resident = m_entries.find(key);
+    if (!previous && resident != m_entries.end() && m_registry.Get(resident->second) != nullptr) {
+        Retire(std::move(texture));
+        return resident->second;
+    }
+
+    // プールは描画スレッドも引くので、止まっている間に書き換える。差し替えでは、版の番号を前の実体から続ける。
+    const std::size_t bytes = EstimateBytes(*texture);
+    if (previous) {
+        texture->AdoptContentVersion(previous->GetContentVersion());
+        std::unique_ptr<ITexture> replaced;
+        render_thread_boundary::RunWhileIdle(m_registry.m_renderer,
+            [&] { replaced = m_registry.m_textures.Exchange(target, texture, bytes); });
+        Retire(std::move(replaced));
+        adopted = true;
+        return target;
+    }
+    ResourceHandle<TextureTag> published;
+    render_thread_boundary::RunWhileIdle(m_registry.m_renderer, [&] {
+        published = m_registry.m_textures.Insert(std::move(texture), bytes, "TextureStreamed", __FILE__, __LINE__);
+    });
+    m_entries[key] = published;
+    adopted = true;
+    return published;
+}
+
+/// @brief 預けた転送を、公開せずに捨てる。
+void TextureStore::CancelQueued(uint64_t ticket)
+{
+    const auto it = m_queuedUploads.find(ticket);
+    if (it == m_queuedUploads.end()) {
+        return;
+    }
+    // 作っている途中でもよいように、作る命令の後ろへ、壊す命令を並べる。
+    IRenderer& renderer = m_registry.m_renderer;
+    const buffer_state_detail::BufferStatePreservingTransferScope transfer(renderer);
+    static_cast<void>(renderer.RecordResourceUpdate([upload = std::move(it->second)] {
+        upload->pixels.reset();
+        upload->texture.reset();
+    }));
+    m_queuedUploads.erase(it);
+}
+
+/// @brief 表から外した実体を、記録済みの命令の後ろで、描画スレッドに壊させる。
+/// @note テクスチャの破棄は、描画スレッドが持つ状態の追跡・記述子の空き・解放待ちの列を書き換える。
+///       記録済みの命令が古い記述子の番号を使っていても、実体はその後まで残る。描画スレッドの無い構成では、ここで壊す。
+void TextureStore::Retire(std::unique_ptr<ITexture> texture) const
+{
+    if (!texture) {
+        return;
+    }
+    IRenderer& renderer = m_registry.m_renderer;
+    const buffer_state_detail::BufferStatePreservingTransferScope transfer(renderer);
+    std::shared_ptr<ITexture> retired = std::move(texture);
+    static_cast<void>(renderer.RecordResourceUpdate([retired = std::move(retired)]() mutable { retired.reset(); }));
 }
 
 /// @brief target のテクスチャの中身を、uploaded の中身で入れ替える。uploaded のハンドルはこの処理で消費される。

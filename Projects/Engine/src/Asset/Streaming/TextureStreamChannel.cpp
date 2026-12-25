@@ -45,15 +45,16 @@ struct TextureJobContext final : AssetJobContext {
 struct DecodedTexture final : IDecodedAsset {
     std::string                   sourcePath; ///< 元画像のパス。
     TextureImportSettings         settings; ///< デコードに使った import 設定。
-    renderer::DecodedTextureMips pixels; ///< デコードした画素 (RGBA8)。
+    std::shared_ptr<renderer::DecodedTextureMips> pixels = std::make_shared<renderer::DecodedTextureMips>(); ///< デコードした画素。GPU 実体を作る描画スレッドと共有する。
     AssetQuality                  quality = 0; ///< デコードした品質段。
     bool nativeUpload = false; ///< true ならデコードせず GPU へ直接アップロードする。
 
-    [[nodiscard]] std::size_t CpuBytes() const override { return pixels.ByteSize(); }
+    [[nodiscard]] std::size_t CpuBytes() const override { return pixels->ByteSize(); }
 };
 
 struct TextureCandidate final : AssetCandidate<TextureAsset> {
     bool         ownsGpuHandle = false; ///< Textures().BeginUpload で作った実体か。パスキャッシュの既存を借りただけなら返さない。
+    std::uint64_t queuedUpload = 0; ///< Textures().QueueUpload の番号。公開するか捨てるまで持つ。0 なら使っていない。
     bool         nativeUpload = false; ///< true ならデコードせず GPU へ直接アップロードした実体。
     AssetQuality quality = 0; ///< 候補の品質段。
 };
@@ -157,12 +158,12 @@ public:
         decoded->settings = context.settings;
         decoded->quality = input.quality;
         decoded->nativeUpload = renderer::RequiresNativeTextureUpload(input.resolvedPath);
-        if (!context.gpuAlreadyResident && !decoded->nativeUpload && !DecodePixels(input, context, decoded->pixels, result.message)) {
+        if (!context.gpuAlreadyResident && !decoded->nativeUpload && !DecodePixels(input, context, *decoded->pixels, result.message)) {
             result.error = AssetLoadError::DecodeFailed;
             return result;
         }
         if (!context.gpuAlreadyResident && context.settings.flipGreen) {
-            renderer::FlipTextureGreen(decoded->pixels);
+            renderer::FlipTextureGreen(*decoded->pixels);
         }
         result.decoded = std::move(decoded);
         return result;
@@ -221,8 +222,8 @@ public:
         candidate->asset = std::make_unique<TextureAsset>();
         candidate->asset->sourcePath = texture.sourcePath;
         candidate->asset->settings = texture.settings;
-        candidate->asset->sourceWidth = texture.pixels.sourceWidth;
-        candidate->asset->sourceHeight = texture.pixels.sourceHeight;
+        candidate->asset->sourceWidth = texture.pixels->sourceWidth;
+        candidate->asset->sourceHeight = texture.pixels->sourceHeight;
         if (texture.nativeUpload) {
             // ネイティブ形式は Publish 時にロードする。キャンセル可能な候補から共有パスキャッシュへ先に公開しない。
             candidate->nativeUpload = true;
@@ -243,9 +244,15 @@ public:
         }
 
         std::vector<renderer::TextureMipData> mips;
-        if (!texture.pixels.ToMipData(mips)) {
+        if (!texture.pixels->ToMipData(mips)) {
             outError = "There are no decoded pixels: " + texture.sourcePath;
             return nullptr;
+        }
+        // 描画スレッドがあれば、そこで作る。走行中に品質を替えるたびに、ゲームの更新を止めないため。
+        candidate->queuedUpload = m_resources.Textures().QueueUpload(texture.pixels);
+        if (candidate->queuedUpload != 0) {
+            outToken = candidate->queuedUpload;
+            return candidate;
         }
         candidate->asset->gpuHandle = m_resources.Textures().BeginUpload(
             mips.data(), static_cast<uint32_t>(mips.size()), outToken);
@@ -254,7 +261,7 @@ public:
             return nullptr;
         }
         candidate->ownsGpuHandle = true;
-        RememberSourceSize(candidate->asset->gpuHandle, texture.pixels);
+        RememberSourceSize(candidate->asset->gpuHandle, *texture.pixels);
         // 画素は公開まで残す。転送中にデバイスが作り直されたら、ここから転送し直す。
         return candidate;
     }
@@ -268,6 +275,15 @@ public:
     {
         return m_resources.Textures().GetUploadStatus(token);
     }
+
+    /// @note 描画スレッドで作った実体だけが、公開のときに描画スレッドの区切りを必要とする。
+    [[nodiscard]] bool CanPublish(const IAssetCandidate& candidate) const override
+    {
+        const auto& texture = static_cast<const TextureCandidate&>(candidate);
+        return texture.queuedUpload == 0 || m_resources.Textures().CanPublishWithoutWaiting();
+    }
+
+    void SubmitQueuedUploads() override { m_resources.Textures().SubmitQueuedUploads(); }
 
     [[nodiscard]] bool Publish(RawAssetHandle handle, IAssetCandidate& candidate) override
     {
@@ -285,6 +301,9 @@ public:
             }
             texture.asset->sourceWidth = native->GetSourceWidth();
             texture.asset->sourceHeight = native->GetSourceHeight();
+        }
+        if (texture.queuedUpload != 0 && !PublishQueued(handle, texture)) {
+            return false;
         }
         if (texture.ownsGpuHandle) {
             const auto uploaded = texture.asset->gpuHandle;
@@ -304,14 +323,7 @@ public:
                 adopted = texture.asset->gpuHandle == uploaded;
             }
             texture.ownsGpuHandle = false;
-            const std::string variantKey = TextureVariantKey(texture.asset->sourcePath,
-                                                              texture.asset->settings.flipGreen);
-            if (adopted) {
-                m_residentQuality[variantKey] = texture.quality;
-            }
-            else {
-                m_residentQuality.erase(variantKey);
-            }
+            RememberResidentQuality(texture, adopted);
         }
         return AssetStreamChannel<TextureAsset>::Publish(handle, candidate);
     }
@@ -325,6 +337,9 @@ public:
             m_resources.Release(texture.asset->gpuHandle);
         }
         texture.ownsGpuHandle = false;
+        // 描画スレッドが作っている途中でもよい。作り直された後の番号は、もう表に無い。
+        m_resources.Textures().CancelQueued(texture.queuedUpload);
+        texture.queuedUpload = 0;
     }
 
     [[nodiscard]] std::uint64_t EstimateResidentBytes(RawAssetHandle handle) const override
@@ -363,6 +378,38 @@ protected:
     }
 
 private:
+    /// @brief 描画スレッドで作った実体を公開し、候補のハンドルを決める。
+    /// @return 実体が無ければ false。
+    [[nodiscard]] bool PublishQueued(RawAssetHandle handle, TextureCandidate& texture)
+    {
+        // 品質変更・再読み込みでは、配ってあるハンドルをそのままにして中身だけを差し替える。
+        const TextureAsset* current = TypedGet(handle);
+        const bool sameVariant = current && current->settings.flipGreen == texture.asset->settings.flipGreen;
+        const auto target = sameVariant ? current->gpuHandle : renderer::ResourceHandle<renderer::TextureTag>::Null();
+        bool adopted = false;
+        texture.asset->gpuHandle = m_resources.Textures().PublishQueued(
+            texture.queuedUpload, target, texture.asset->sourcePath, texture.asset->settings.flipGreen, adopted);
+        if (!texture.asset->gpuHandle.IsValid()) {
+            return false;
+        }
+        texture.queuedUpload = 0;
+        RememberResidentQuality(texture, adopted);
+        return true;
+    }
+
+    /// @brief パスキャッシュに載った実体の品質段を控える。
+    /// @param[in] adopted この候補の実体が載ったか。先に載っていた同期経路の実体を使ったなら、控えを消して最高品質として扱う。
+    void RememberResidentQuality(const TextureCandidate& texture, bool adopted)
+    {
+        const std::string variantKey = TextureVariantKey(texture.asset->sourcePath, texture.asset->settings.flipGreen);
+        if (adopted) {
+            m_residentQuality[variantKey] = texture.quality;
+        }
+        else {
+            m_residentQuality.erase(variantKey);
+        }
+    }
+
     /// @brief 転送したテクスチャに、縮める前の画像の大きさを控える。
     /// @note 同じ画像を同期 Load で引いた側も、Sprite の矩形を元の大きさで換算できるようにする。
     void RememberSourceSize(renderer::ResourceHandle<renderer::TextureTag> handle, const renderer::DecodedTextureMips& pixels)

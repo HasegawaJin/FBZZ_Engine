@@ -37,6 +37,9 @@ struct CompletionQueue {
 /// @note 解放を断られたアセットを試し直すまでの Pump 数。
 constexpr std::uint64_t kEvictionRetryPumps = 120;
 
+/// @note 待ちが要る公開を延ばす回数の上限。1 フレームに 3 回まで聞くので、描画スレッドが空かなくても 4 フレームで公開する。
+constexpr std::uint32_t MAX_PUBLISH_DELAYS = 12;
+
 enum class Phase : std::uint8_t {
     Idle, Queued, Decoding, WaitingDependencies, UploadQueued, Uploading,
 };
@@ -51,10 +54,37 @@ std::string JoinKey(std::string_view typeName, std::string_view key)
     return joined;
 }
 
-std::string HandleKey(std::string_view typeName, RawAssetHandle handle)
-{
-    return JoinKey(typeName, std::to_string(handle.id) + ":" + std::to_string(handle.gen));
-}
+/// @brief 公開済みのアセットを引く鍵。ハンドルの番号は型ごとに振られるので、型の名前と組にする。
+struct HandleKey {
+    std::string    typeName; ///< アセット型の名前。
+    RawAssetHandle handle; ///< その型の中での番号と世代。
+};
+
+/// @brief HandleKey を引くための借り物の鍵。描画が毎フレーム何度も引くので、文字列を作らずに照合する。
+struct HandleKeyView {
+    std::string_view typeName; ///< アセット型の名前。
+    RawAssetHandle   handle; ///< その型の中での番号と世代。
+};
+
+/// @brief 番号と世代だけからハッシュを作る。別の型と重なった分は HandleKeyEqual が型の名前で分ける。
+struct HandleKeyHash {
+    using is_transparent = void; ///< HandleKeyView のまま引けるようにする印。
+    template<class Key>
+    std::size_t operator()(const Key& key) const noexcept
+    {
+        return std::hash<std::uint64_t>{}((static_cast<std::uint64_t>(key.handle.gen) << 32) | key.handle.id);
+    }
+};
+
+/// @brief 番号・世代・型の名前がそろって同じかを見る。
+struct HandleKeyEqual {
+    using is_transparent = void; ///< HandleKeyView のまま比べられるようにする印。
+    template<class Left, class Right>
+    bool operator()(const Left& left, const Right& right) const noexcept
+    {
+        return left.handle == right.handle && std::string_view(left.typeName) == std::string_view(right.typeName);
+    }
+};
 
 } // namespace
 
@@ -88,6 +118,7 @@ struct AssetStreamer::Impl {
 
         std::unique_ptr<IAssetCandidate> candidate; ///< アップロードする候補。
         std::uint64_t  uploadToken = 0; ///< アップロードの識別トークン。
+        std::uint32_t  publishDelays = 0; ///< 転送を終えた候補の公開を、待ちが要るので延ばした回数。
         renderer::ResourceEpoch candidateDeviceEpoch; ///< 候補を作った時点のデバイス世代。
         std::uint32_t  candidateRevision = 0; ///< 候補の読み直しの番号。
         AssetQuality   candidateQuality = 0; ///< 候補の品質。
@@ -120,7 +151,7 @@ struct AssetStreamer::Impl {
     std::unordered_map<std::string, std::shared_ptr<IAssetStreamChannel>> channels; ///< チャンネルを型名で引く表。
     std::unordered_map<std::uint64_t, std::unique_ptr<Entry>> entries; ///< エントリーを ID で引く表。
     std::unordered_map<std::string, std::uint64_t> entryByKey; ///< エントリーを型名とキーで引く表。
-    std::unordered_map<std::string, std::uint64_t> entryByHandle; ///< エントリーを型名とハンドルで引く表。
+    std::unordered_map<HandleKey, std::uint64_t, HandleKeyHash, HandleKeyEqual> entryByHandle; ///< エントリーを型名とハンドルで引く表。
     std::unordered_map<std::uint64_t, Lease> leases; ///< 利用権を ID で引く表。
 
     std::uint64_t nextEntryId = 1; ///< 次に発行するエントリー ID。
@@ -155,12 +186,12 @@ struct AssetStreamer::Impl {
     }
     Entry* FindByHandle(std::string_view typeName, RawAssetHandle handle)
     {
-        const auto it = entryByHandle.find(HandleKey(typeName, handle));
+        const auto it = entryByHandle.find(HandleKeyView{ typeName, handle });
         return it != entryByHandle.end() ? FindEntry(it->second) : nullptr;
     }
     const Entry* FindByHandle(std::string_view typeName, RawAssetHandle handle) const
     {
-        const auto it = entryByHandle.find(HandleKey(typeName, handle));
+        const auto it = entryByHandle.find(HandleKeyView{ typeName, handle });
         return it != entryByHandle.end() ? FindEntry(it->second) : nullptr;
     }
     Entry* FindByKey(std::string_view typeName, const std::string& key)
@@ -356,7 +387,7 @@ struct AssetStreamer::Impl {
         AbandonWork(*entry);
         entry->canceled = true;
         if (entry->handle.IsValid()) {
-            entryByHandle.erase(HandleKey(entry->typeName, entry->handle));
+            entryByHandle.erase(HandleKey{ entry->typeName, entry->handle });
             if (entry->channel->IsLive(entry->handle)) {
                 entry->channel->Free(entry->handle, entry->key);
             }
@@ -393,7 +424,7 @@ struct AssetStreamer::Impl {
             if (!existing->handle.IsValid() || !existing->channel->IsLive(existing->handle)) {
                 // 取り下げでスロットを返した後の再要求。新しいスロットと新しい attempt で始め直す。
                 existing->handle = existing->channel->Reserve(key);
-                entryByHandle[HandleKey(typeName, existing->handle)] = existing->id;
+                entryByHandle[HandleKey{ std::string(typeName), existing->handle }] = existing->id;
                 existing->canceled = false;
                 existing->failed = false;
                 existing->error = AssetLoadError::None;
@@ -441,7 +472,7 @@ struct AssetStreamer::Impl {
 
         Entry& stored = *entry;
         entryByKey[JoinKey(typeName, key)] = stored.id;
-        entryByHandle[HandleKey(typeName, stored.handle)] = stored.id;
+        entryByHandle[HandleKey{ std::string(typeName), stored.handle }] = stored.id;
         entries.emplace(stored.id, std::move(entry));
         const std::uint64_t leaseId = AddLease(stored, priority, quality, ownerEntryId);
         // 初回のロードは最初から希望品質で作る。同期で入っていた実体は最高品質として扱う。
@@ -679,6 +710,7 @@ struct AssetStreamer::Impl {
             }
             entry->candidate = std::move(candidate);
             entry->uploadToken = token;
+            entry->publishDelays = 0;
             entry->candidateDeviceEpoch = entry->channel->DeviceEpoch();
             entry->candidateRevision = entry->decodedRevision;
             entry->phase = Phase::Uploading;
@@ -687,9 +719,22 @@ struct AssetStreamer::Impl {
         }
     }
 
-    void PublishCompletedUploads()
+    /// @brief 預けた転送を、型ごとの経路に始めさせる。
+    void SubmitQueuedUploads()
+    {
+        for (const auto& [typeName, channel] : channels) {
+            channel->SubmitQueuedUploads();
+        }
+    }
+
+    /// @brief 転送を終えた候補を公開する。
+    /// @param[in] delayedOnly 前に延ばした候補だけを対象にするか。描画の直前には、更新の間に終わった他の型を割り込ませない。
+    void PublishCompletedUploads(bool delayedOnly = false)
     {
         for (Entry* entry : Collect(Phase::Uploading)) {
+            if (delayedOnly && entry->publishDelays == 0) {
+                continue;
+            }
             if (entry->channel->DeviceEpoch() != entry->candidateDeviceEpoch) {
                 // デバイスが作り直された。GPU 候補は捨て、残してある CPU 成果物から転送し直す。
                 DiscardCandidate(*entry);
@@ -716,6 +761,11 @@ struct AssetStreamer::Impl {
                 DiscardCandidate(*entry);
                 entry->decoded.reset();
                 Enqueue(*entry);
+                continue;
+            }
+            // 描画スレッドの完了を待つ公開は、空くまで少し延ばす。空かない場合も、上限で待って公開する。
+            if (entry->publishDelays < MAX_PUBLISH_DELAYS && !entry->channel->CanPublish(*entry->candidate)) {
+                ++entry->publishDelays;
                 continue;
             }
             if (!entry->channel->Publish(entry->handle, *entry->candidate)) {
@@ -846,7 +896,7 @@ struct AssetStreamer::Impl {
             total -= (std::min)(total, bytes);
             ++evictions;
             // スロットは経路が返し済み。DropEntry に二重に Free させない。
-            entryByHandle.erase(HandleKey(entry->typeName, entry->handle));
+            entryByHandle.erase(HandleKey{ entry->typeName, entry->handle });
             entry->handle = {};
             DropEntry(*entry);
         }
@@ -986,7 +1036,7 @@ struct AssetStreamer::Impl {
         }
         entryByKey.erase(JoinKey(entry.typeName, entry.key));
         if (entry.handle.IsValid()) {
-            entryByHandle.erase(HandleKey(entry.typeName, entry.handle));
+            entryByHandle.erase(HandleKey{ entry.typeName, entry.handle });
         }
         entries.erase(entry.id);
     }
@@ -1217,7 +1267,16 @@ void AssetStreamer::Pump()
     impl.MeasureAndEvict();
     impl.UpdateQuality();
     impl.SubmitJobs();
+    impl.SubmitQueuedUploads();
     ++impl.pumpIndex;
+}
+
+void AssetStreamer::PublishReady()
+{
+    // 描画の記録を始める直前に、Pump で延ばした公開だけを済ませる。呼ばれるスレッド: メインスレッド。
+    // 新しい仕事は投入しない。予算と優先度の計算は Pump だけが行う。
+    m_impl->PublishCompletedUploads(true);
+    m_impl->SubmitQueuedUploads();
 }
 
 void AssetStreamer::Configure(const Config& config)
@@ -1333,7 +1392,7 @@ void AssetStreamer::NotifyUnloaded(std::string_view typeName, const std::string&
 {
     if (Impl::Entry* entry = m_impl->FindByKey(typeName, key)) {
         // スロットは同期 Unload 側が返し済み。二重に Free しないよう先に外す。
-        m_impl->entryByHandle.erase(HandleKey(entry->typeName, entry->handle));
+        m_impl->entryByHandle.erase(HandleKey{ entry->typeName, entry->handle });
         entry->handle = {};
         m_impl->DropEntry(*entry);
     }

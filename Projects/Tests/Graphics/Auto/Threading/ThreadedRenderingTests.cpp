@@ -9,6 +9,7 @@
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/RHI/Materials/Material.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Resources/Textures/TextureFileDecoder.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <imgui.h>
 #define WIN32_LEAN_AND_MEAN
@@ -21,6 +22,7 @@
 #include <fstream>
 #include <memory>
 #include <semaphore>
+#include <thread>
 #include <vector>
 
 namespace fbzz::tests {
@@ -213,6 +215,71 @@ TEST_F(ThreadedRenderingTest, DynamicTextureUpdateTakesItsPixelsWithoutWaitingFo
     EXPECT_NEAR(color.z, 0.0f, 0.02f);
     EXPECT_FALSE(texture->UpdateRegion(1, 1, SIZE, SIZE, pixels.data(), ROW_PITCH));
     EXPECT_EQ(texture->GetContentVersion(), version + 1);
+}
+
+/// @brief 描画スレッドで作ったテクスチャを、描画の間に差し替えても、実行中の描画は前の画素を、次の描画は新しい画素を読む。
+TEST_F(ThreadedRenderingTest, QueuedTextureUploadReplacesTheContentsBetweenFrames)
+{
+    const auto copy = m_resources->Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
+        / "PostProcess/Color/CopyColor.hlsl").generic_string());
+    const auto state = m_resources->Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
+        renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
+    ASSERT_TRUE(copy && state);
+    auto& textures = m_resources->Textures();
+    uint64_t serial = 0;
+    renderer::ResourceHandle<renderer::TextureTag> handle;
+    const auto draw = [&] {
+        if (!handle.IsValid()) {
+            return;
+        }
+        renderer::DrawCall call;
+        call.shader = copy;
+        call.pipelineState = state;
+        call.vertexCount = 3;
+        call.textures[5] = handle;
+        m_bundle.renderer->Submit(call, *m_resources);
+    };
+
+    // 赤い 4x4 を載せ、緑の 64x64 へ差し替える。どちらも、転送が終わるまで描画を続けてから公開する。
+    for (const uint32_t size : {4u, 64u}) {
+        auto pixels = std::make_shared<renderer::DecodedTextureMips>();
+        std::vector<uint8_t> texels(static_cast<size_t>(size) * size * 4, 0);
+        for (size_t index = 0; index < texels.size(); index += 4) {
+            texels[index + (size == 4u ? 0 : 1)] = 255;
+            texels[index + 3] = 255;
+        }
+        pixels->mips.push_back({size, size, std::move(texels)});
+        pixels->sourceWidth = size;
+        pixels->sourceHeight = size;
+        Begin(++serial);
+        const uint64_t ticket = textures.QueueUpload(std::move(pixels));
+        ASSERT_NE(ticket, 0u);
+        draw();
+        End();
+        auto status = renderer::UploadStatus::PENDING;
+        for (int frame = 0; frame < 200 && status == renderer::UploadStatus::PENDING; ++frame) {
+            Begin(++serial);
+            status = textures.GetUploadStatus(ticket);
+            textures.SubmitQueuedUploads();
+            draw();
+            End();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        ASSERT_EQ(status, renderer::UploadStatus::COMPLETE);
+
+        // 前の実体を使う描画を積んだ後で差し替える。前の実体は、その描画が終わるまで残る。
+        Begin(++serial);
+        draw();
+        bool adopted = false;
+        handle = textures.PublishQueued(ticket, handle, "Textures/Queued.png", false, adopted);
+        ASSERT_TRUE(adopted && handle.IsValid());
+        draw();
+        End();
+        const auto color = Read();
+        EXPECT_NEAR(color.x, size == 4u ? 1.0f : 0.0f, 0.02f);
+        EXPECT_NEAR(color.y, size == 4u ? 0.0f : 1.0f, 0.02f);
+        EXPECT_EQ(m_resources->Get(handle)->GetWidth(), size);
+    }
 }
 
 /// @brief Queued compute composite uses current pixels and skips rejected dispatch.

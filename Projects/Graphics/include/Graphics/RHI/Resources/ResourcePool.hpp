@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace fbzz::renderer {
@@ -80,14 +81,25 @@ public:
     /// @note       Material / PipelineState を更新せずにホットスワップできる。
     void Replace(ResourceHandle<Tag> handle, std::unique_ptr<T> resource, std::size_t bytes = 0)
     {
+        static_cast<void>(Exchange(handle, resource, bytes));
+    }
+
+    /// @brief Replace と同じく中身だけを入れ替え、前の実体を壊さずに返す。
+    /// @param[in] handle 入れ替えるハンドル。世代は変わらない。
+    /// @param[in,out] resource 新しい実体。入れ替えたら空になる。
+    /// @param[in] bytes 新しい実体が占める GPU メモリ。
+    /// @return 前の実体。ハンドルが生きていないか resource が空なら nullptr で、resource はそのまま残る。
+    /// @note 前の実体を、記録済みの描画が終わった後に描画スレッドで壊したいときに使う。
+    std::unique_ptr<T> Exchange(ResourceHandle<Tag> handle, std::unique_ptr<T>& resource, std::size_t bytes = 0)
+    {
         if (!IsLive(handle) || !resource) {
-            return;
+            return nullptr;
         }
         Slot& slot = m_slots[handle.id];
         static_cast<void>(m_debug.Untrack(slot.resource.get()));
         static_cast<void>(m_debug.Track(
             MakeAllocationInfo(resource.get(), bytes, "ResourceReload", __FILE__, __LINE__)));
-        slot.resource = std::move(resource);
+        return std::exchange(slot.resource, std::move(resource));
     }
 
     /// @brief スロットから実体を取り出して返す。スロットは Remove と同じく世代を進めて空ける。

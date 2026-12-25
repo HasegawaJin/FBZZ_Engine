@@ -444,6 +444,14 @@ bool Application::Run(IModule& module) {
             m_audioManager->Update(textureWait.Waiting() ? 0.0f : dt);
         }
 
+        // 描画スレッドは、このころには前のフレームを終えていることが多いので、テクスチャの差し替えを待たずに公開できる。
+        // 描画の記録より前なので、このフレームの描画は公開済みの実体だけを見る。
+        {
+            FBZZ_PROFILE_SCOPE("AssetStreamer::PublishReady");
+            const profiler::frame_timeline::Scope timeline(profiler::frame_timeline::Event::ASSET_PUMP);
+            asset::AssetStreamer::Engine().PublishReady();
+        }
+
         {
             const profiler::frame_timeline::Scope timeline(profiler::frame_timeline::Event::MODULE_RENDER);
             module.OnRender();
