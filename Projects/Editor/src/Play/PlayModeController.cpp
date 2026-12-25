@@ -24,8 +24,36 @@
 #include <Engine/Input/InputActionMap.hpp>
 #include <Engine/Profiler/ScriptProfiler.hpp>
 #include <algorithm>
+#include <chrono>
 #include <limits>
+#include <thread>
 namespace fbzz::editor {
+namespace {
+constexpr std::chrono::milliseconds COLLECTION_RETRY_STEP{50}; ///< 前の Play のスクリプトの片付けを待つ長さ。試し直すたびに、この長さずつ延ばす。
+constexpr int MAX_COLLECTION_RETRIES = 10; ///< 試し直す回数の上限。ホスト側が片付けを頼める回数と同じ。
+
+/// @brief 編集側の世代から Play 用の世代を作る。前の Play のスクリプトの片付け待ちなら、短く待って試し直す。
+/// @param[in,out] managed スクリプトのランタイム。
+/// @param[in] generation 保持した編集側の世代 ID。
+/// @return 作れたら true。失敗の理由は managed の診断に残る。
+/// @note 開始と停止を続けて繰り返すと片付け待ちになる。ここで断ると、Play を押しても始まらないように見える。
+bool ForkGenerationForPlay(scene::ManagedScriptRuntime& managed, uint64_t generation)
+{
+    int retries = 0;
+    while (!managed.ForkRetainedGenerationForPlay(generation)) {
+        if (!managed.IsCollectionPending() || retries == MAX_COLLECTION_RETRIES) {
+            return false;
+        }
+        ++retries;
+        std::this_thread::sleep_for(COLLECTION_RETRY_STEP * retries);
+    }
+    if (retries > 0) {
+        FBZZ_LOG_INFO("Play: waited for the scripts of earlier sessions to be released (retries=%d)", retries);
+    }
+    return true;
+}
+} // namespace
+
 PlayModeController::PlayModeController()
     : m_runRenderSettings(std::make_unique<renderer::RenderSettings>())
     , m_runDebugView(std::make_unique<scene::DebugViewSettings>())
@@ -80,7 +108,7 @@ void PlayModeController::Play(scene::Scene& scene, const std::string& sourcePath
         (void)managed.ActivateRetainedGeneration(generation);
         managed.ReleaseRetainedGeneration(generation);
     };
-    if (generation && !managed.ForkRetainedGenerationForPlay(generation)) {
+    if (generation && !ForkGenerationForPlay(managed, generation)) {
         m_diagnostic = managed.LastDiagnostic();
         rollbackGeneration();
         return;

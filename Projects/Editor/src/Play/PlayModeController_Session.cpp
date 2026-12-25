@@ -84,8 +84,12 @@ void PlayModeController::StartSession(const SessionStartOptions& options)
     }
     // Play ツールバーボタンと Ctrl+P ホットキーの共通経路。
     // ガード条件をここに集約し、どの入力経路でも同じ前提チェックを通す。
-    const bool managedBuildBusy = Ctx().managedBuildBusy;
-    if (!Ctx().activeScene || !IsInEditor() || m_host.standalone->IsActive() || managedBuildBusy) {
+    if (!Ctx().activeScene || !IsInEditor() || m_host.standalone->IsActive()) {
+        return;
+    }
+    if (Ctx().managedBuildBusy) {
+        // 自動実行から来た開始の要求は、断っても画面には何も出ない。理由をログに残す。
+        FBZZ_LOG_WARN("Play: not started because C# scripts are being built or checked");
         return;
     }
     // Prefab 編集面には「シーン」が無い (カメラもライトも無い、プレファブ単体)。
@@ -147,6 +151,8 @@ void PlayModeController::StartSession(const SessionStartOptions& options)
         EndPlayResources();
         core::Cursor::SetPhysicalInputAllowed(m_previousPhysicalInputAllowed);
         m_inputPolicyApplied = false;
+        // 通知は数秒で消える。自動実行でも後から理由を調べられるように、ログにも残す。
+        FBZZ_LOG_ERROR("Play did not start: %s", Diagnostic().c_str());
         Toast::Error(Diagnostic());
         return;
     }
@@ -202,6 +208,7 @@ void PlayModeController::TickPendingShadowBake()
         return;
     }
     if (!EditScene() || EditScene()->GetRenderSceneGeneration() != m_pendingShadowBakeScene) {
+        FBZZ_LOG_WARN("Play: the scene changed while its shadows were being baked, so Play did not start");
         m_pendingShadowBakeScene = 0;
         return;
     }

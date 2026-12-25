@@ -249,6 +249,29 @@ TEST_F(ManagedCompletionTest, PlayParksOriginalObjectsRuntimeAndManagedUndoWitho
     scene::ScriptEventBus::Unsubscribe(cloneSubscription);
 }
 
+/// @brief 開始と停止を続けて繰り返し、前の回のスクリプトがまだ片付いていなくても、Play は断られずに始まる。
+TEST_F(ManagedCompletionTest, PlayStartsWhileTheScriptsOfEarlierSessionsAreStillBeingReleased)
+{
+    ASSERT_NO_FATAL_FAILURE(Load());
+    auto& owner = AttachedScene()->CreateGameObject("SlowReleaseOwner");
+    auto& entry = owner.AddComponent<scene::ScriptComponent>().scripts.emplace_back();
+    entry.script = Create(owner, "ManagedFixtures.SlowReleaseComponent", entry.savedScriptId);
+    ASSERT_NE(entry.script, nullptr);
+    const auto& runtime = scene::ManagedScriptRuntime::Instance();
+    const uint64_t original = runtime.GetAppliedGeneration();
+    editor::PlayModeController play;
+    // 片付けを待つ世代は 3 つまでしか置けない。それより多く、間を空けずに始める。
+    constexpr int SESSIONS = 6;
+    for (int session = 0; session < SESSIONS; ++session) {
+        play.Play(*AttachedScene());
+        ASSERT_TRUE(play.IsPlaying()) << "session " << session << ": " << play.Diagnostic();
+        EXPECT_NE(runtime.GetAppliedGeneration(), original);
+        play.Cancel();
+        ASSERT_TRUE(play.IsInEditor()) << play.Diagnostic();
+        EXPECT_EQ(runtime.GetAppliedGeneration(), original);
+    }
+}
+
 /// @brief Passive play capture and failed clone validation never mutate edit callbacks or snapshots.
 TEST_F(ManagedCompletionTest, PassivePlayCaptureAndFailedCloneValidationNeverMutateEditCallbacksOrSnapshots)
 {
