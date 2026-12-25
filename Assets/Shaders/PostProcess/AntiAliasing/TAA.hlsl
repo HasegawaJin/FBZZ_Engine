@@ -61,6 +61,11 @@ float3 ClipToAABB(float3 c, float3 minimum, float3 maximum)
     const float scale = max(1.0f, max(abs(offset.x / extent.x), max(abs(offset.y / extent.y), abs(offset.z / extent.z))));
     return center + offset / scale;
 }
+/// @brief 1 フレームの動きがこの画素数までなら、止まっているとみなす。
+/// @note 止まったカメラでも、再投影は float の丸めで揺れる。原点から 1 km 離れると、10 m 先で 1/100 画素ほどになる。
+/// @note 有限窓の 8 フレームで足しても 1/6 画素なので、本当にゆっくり動いていても平均でぼけない。
+static const float STILL_MOTION_PIXELS = 0.02f;
+static const float FULL_CYCLE = 8.0f; ///< @note 有限窓がそろったときの有効標本数。
 struct TAAOutput
 {
     float4 color : SV_Target0;
@@ -228,16 +233,19 @@ TAAOutput PSMain(FBZZFullscreenVertex p)
     const float motionPixels = length((uv - previousUV) / texelSize);
     const float reactive = IsBindlessValid(FbzzPixelSlot(TEX_SSAO_SLOT))
         ? saturate(texReactive.SampleLevel(sampPoint, currentUV, 0.0f).r) : 0.0f;
-    if (taaCycleEnabled != 0u && taaPhaseIndex < 8u && motionPixels <= 0.001f && reactive <= 0.0001f) {
+    if (taaCycleEnabled != 0u && taaPhaseIndex < 8u && motionPixels <= STILL_MOTION_PIXELS && reactive <= 0.0001f) {
         float3 cycleColor;
         float cycleCount;
         /// @note 静止した高周波の被覆を単相の近傍範囲で切らず、直近8相の有限窓で再構成する。
+        /// @note 8 相そろうまでは使わず、下の混合を続ける。途中の平均は相の偏りが大きく、窓が途切れるたびに絵が揺れる。
         if (ResolveCycle(currentSample, uv, cycleColor, cycleCount)) {
             output.raw.a = cycleCount;
-            if (hdrHistory) output.depth.gba = cycleColor;
-            output.color = float4(hdrHistory
-                ? ApplyFinalColorEffects(FinalOutput(cycleColor, 1.0f), uv, texLUT, sampLinear) : cycleColor, 1.0f);
-            return output;
+            if (cycleCount >= FULL_CYCLE) {
+                if (hdrHistory) output.depth.gba = cycleColor;
+                output.color = float4(hdrHistory
+                    ? ApplyFinalColorEffects(FinalOutput(cycleColor, 1.0f), uv, texLUT, sampLinear) : cycleColor, 1.0f);
+                return output;
+            }
         }
     }
     /// @note クラスタの標本が空間的に一定でも、過去の異なる光の標本を現在色へ制限しない。

@@ -131,6 +131,24 @@ TEST_F(GraphicsQualityShaderTest, TaaStabilizesStationarySilhouetteAcrossJitterP
         EXPECT_FLOAT_EQ(result.changedColor.back(), 1.0f);
     }
 }
+/// @brief ワールドの原点から遠い場所でも、再投影の丸めで有限窓が途切れず、止まった輪郭が揺れない。
+TEST_F(GraphicsQualityShaderTest, TaaStabilizesStationarySilhouetteFarFromTheWorldOrigin)
+{
+    // このビューは 1 m が 4 画素。原点から 5 km 離れると、float の丸めが 1/1000 画素を超える動きに見える。
+    m_camera.m_position = {4000.0f, 1200.0f, -2800.0f};
+    for (bool sky : {false, true}) {
+        SCOPED_TRACE(::testing::Message() << "sky=" << sky);
+
+        const auto result = TaaStaticSilhouette(false, sky);
+        for (size_t point = 0; point < result.edgePhases.size(); ++point) {
+            SCOPED_TRACE(point);
+            const auto& samples = result.edgePhases[point];
+            const auto range = std::minmax_element(samples.begin(), samples.end());
+
+            EXPECT_LE(*range.second - *range.first, 0.000001f) << ::testing::PrintToString(samples);
+        }
+    }
+}
 /// @brief TAA cycle keeps HDR modes and transitions isolated.
 TEST_F(GraphicsQualityShaderTest, TaaCycleKeepsHdrModesAndTransitionsIsolated)
 {

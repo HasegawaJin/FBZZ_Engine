@@ -49,6 +49,6 @@ inline constexpr GraphTargetId STATIC_SHADOW_MAP{"StaticShadowMap"}; ///< 太陽
 inline constexpr GraphTargetId PUNCTUAL_SHADOW_MAP{"PunctualShadowMap"}; ///< 点光源・スポットライトの影アトラス。
 inline constexpr GraphTargetId STATIC_PUNCTUAL_SHADOW_MAP{"StaticPunctualShadowMap"}; ///< 点光源・スポットライトの静的影キャッシュ。
 inline constexpr GraphTargetId LIGHT_COOKIE_ATLAS{"LightCookieAtlas"}; ///< ライトクッキーのアトラス。
-inline constexpr GraphResourceSeries<RenderTargetTag> TAA_PHASE_HISTORIES{"TaaRawHistory"}; ///< TAA のサンプル位相ごとの履歴。At(位相) で各位相 (TaaCycleCB::PHASE_COUNT 枚)。前フレームから引き継ぐ。
+inline constexpr GraphResourceSeries<RenderTargetTag> TAA_PHASE_HISTORIES{"TaaRawHistory"}; ///< TAA のサンプル位相ごとの履歴 (TaaCycleCB::PHASE_COUNT 枚)。At(n) は n フレーム前の位相で、0 は今フレームに書く面。前フレームから引き継ぐ。
 
 } // namespace fbzz::renderer::resname

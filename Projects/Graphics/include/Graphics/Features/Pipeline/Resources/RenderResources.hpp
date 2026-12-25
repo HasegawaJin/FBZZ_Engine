@@ -62,6 +62,18 @@ struct TaaHistoryResources {
     /// @return 位相 phase の未蓄積の色の履歴。確保していなければ無効なハンドル。
     /// @param[in] phase 位相の番号。TaaCycleCB::PHASE_COUNT 未満。
     ResourceHandle<RenderTargetTag> PhaseHistory(size_t phase) const { return m_phases[phase].Get(); }
+    /// @return 今フレームに書く位相の番号。フレームの通し番号を履歴の枚数で割った余りで、毎フレーム 0, 1, 2, ... と巡る。
+    /// @param[in] frameStamp ビューが属する資源フレームの番号。
+    static uint32_t WritePhase(uint64_t frameStamp) { return static_cast<uint32_t>(frameStamp % TaaCycleCB::PHASE_COUNT); }
+    /// @brief 今フレームから age だけ戻した位相の履歴を返す。0 は今フレームに書く面で、1 以上は読む面。
+    /// @note 描画グラフはこの番号で履歴を呼ぶ。位相の番号で呼ぶと、書く 1 枚の名前が毎フレーム変わり、計画を毎フレーム作り直すことになる。
+    /// @param[in] frameStamp ビューが属する資源フレームの番号。
+    /// @param[in] age 戻す位相の数。TaaCycleCB::PHASE_COUNT 未満。
+    /// @return 未蓄積の色の履歴。確保していなければ無効なハンドル。
+    ResourceHandle<RenderTargetTag> PhaseHistoryByAge(uint64_t frameStamp, uint32_t age) const
+    {
+        return PhaseHistory((WritePhase(frameStamp) + TaaCycleCB::PHASE_COUNT - age) % TaaCycleCB::PHASE_COUNT);
+    }
     /// @return シェーダーに位相を渡す定数バッファ。確保していなければ無効なハンドル。
     ResourceHandle<ConstantBufferTag> CycleCB() const { return m_cycle.Get(); }
     /// @return 今フレームの描画が書く側の履歴 (flip が false なら B、true なら A)。読む側は反対の履歴。

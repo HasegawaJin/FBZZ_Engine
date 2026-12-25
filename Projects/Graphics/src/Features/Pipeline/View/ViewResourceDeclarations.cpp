@@ -73,8 +73,9 @@ bool DeclareTaaPhaseHistory(RenderPipeline& pipeline, const RenderViewInputs& co
     }
 
     // 履歴は前フレームから供給され、グラフの一時資源と共有しない。
-    for (uint32_t phase = 0; phase < TaaCycleCB::PHASE_COUNT; ++phase) {
-        DeclareViewTarget(pipeline, resources, resname::TAA_PHASE_HISTORIES.At(phase), taa.PhaseHistory(phase),
+    // 名前は «何フレーム前の位相か» の番号で付け、実体の方を毎フレーム回す。申告が毎フレーム同じになり、計画を使い回せる。
+    for (uint32_t age = 0; age < TaaCycleCB::PHASE_COUNT; ++age) {
+        DeclareViewTarget(pipeline, resources, resname::TAA_PHASE_HISTORIES.At(age), taa.PhaseHistoryByAge(context.frameStamp, age),
             {.external = true, .transient = false});
     }
     return true;

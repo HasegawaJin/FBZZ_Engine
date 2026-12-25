@@ -1310,10 +1310,22 @@ TEST_F(TransientMemoryMeasureTest, SingleViewResizeKeepsSharedHeapUntilTheViewIs
     EXPECT_EQ(pool.HeapBytes(), 0u) << "最後の申告者が去ったので、共有ヒープを返す";
 }
 
+/// @brief 記録 1 件が、指定した描画先を «描画先» の使い方へ切り替えるグラフのバリアを含むか。
+/// @param[in] event 偽の描画器の記録 1 件。
+/// @param[in] target 調べる描画先。
+/// @return 切り替えるバリアを含めば true。グラフのバリア以外の記録は false。
+bool SwitchesToRenderTarget(const tk::ResourceTrackingRenderer::BindingEvent& event, const r::IRenderTarget* target)
+{
+    return std::any_of(event.barriers.begin(), event.barriers.end(), [target](const auto& barrier) {
+        return barrier.after == r::GraphResourceUse::RENDER_TARGET
+            && std::any_of(barrier.planes.begin(), barrier.planes.end(), [target](const auto& plane) { return plane.base == target; });
+    });
+}
+
 /// @brief 計画を使い回すフレーム (構成が同じ) では、パスごとのバリアの並びも作り直さずに使い回し、同じ並びを描画器へ渡す。
 TEST_F(TransientMemoryMeasureTest, PlannedBarriersAreReusedWhileThePlanIsSkipped)
 {
-    // 既定の設定で測る。高品質は TAA の位相 (書く履歴) がフレームごとに変わり、構成が毎フレーム変わる。
+    // 既定の設定で測る。TAA の位相履歴を使う高品質は、次の PlanIsReusedWhileTaaPhaseHistoriesRotate が確かめる。
     const auto settings = MakeSettings(Quality::DEFAULT);
     auto& rendering = resources.Lifetime().AcquireOwnedSystem<r::RenderResources>();
     rendering.PrepareFrame(settings);
@@ -1340,6 +1352,39 @@ TEST_F(TransientMemoryMeasureTest, PlannedBarriersAreReusedWhileThePlanIsSkipped
     ASSERT_FALSE(second.empty());
     EXPECT_EQ(view.pipeline.LastReport().passBarriers.data(), plannedStorage) << "計画を作り直した (並びを使い回していない)";
     EXPECT_EQ(second, third) << "同じ構成のフレームで、描画器へ渡すバリアの並びが変わった";
+}
+
+/// @brief TAA の位相履歴は書く面がフレームごとに替わるが、計画は使い回し、書き込みのバリアは今フレームの位相の面だけへ出す。
+/// @note 計画を毎フレーム作り直すと、依存の解決と、一時資源の置き場所を描画スレッドへ問い合わせる待ちが毎フレーム乗る。
+TEST_F(TransientMemoryMeasureTest, PlanIsReusedWhileTaaPhaseHistoriesRotate)
+{
+    const auto settings = MakeSettings(Quality::HIGH);
+    auto& rendering = resources.Lifetime().AcquireOwnedSystem<r::RenderResources>();
+    rendering.PrepareFrame(settings);
+    const auto output = resources.RenderTargets().Create(SCREEN_WIDTH, SCREEN_HEIGHT, r::RenderTargetDesc{1, r::Format::RGBA8, false});
+    auto& view = rendering.View(1);
+    // 最初の 2 フレームは、前フレームの結果の有無で構成が変わりうるので比べない。
+    ASSERT_TRUE(RunFrame(rendering, view, output, settings));
+    ASSERT_TRUE(RunFrame(rendering, view, output, settings));
+    const auto* plannedStorage = view.pipeline.LastReport().passBarriers.data();
+    const std::string plannedText = view.pipeline.LastPlanDescription();
+
+    // 位相が 1 周するあいだ、計画は同じもので、描画先へ切り替わる位相の面だけが 1 枚ずつ進む。
+    for (size_t frame = 0; frame < r::TaaCycleCB::PHASE_COUNT; ++frame) {
+        const auto eventsBegin = static_cast<std::ptrdiff_t>(device.m_events.size());
+        ASSERT_TRUE(RunFrame(rendering, view, output, settings));
+        EXPECT_EQ(view.pipeline.LastPlanDescription(), plannedText) << "フレーム " << frame << " で構成が変わった";
+        EXPECT_EQ(view.pipeline.LastReport().passBarriers.data(), plannedStorage) << "フレーム " << frame << " で計画を作り直した";
+
+        const size_t writtenPhase = resources.Lifetime().FrameStamp() % r::TaaCycleCB::PHASE_COUNT;
+        for (size_t phase = 0; phase < r::TaaCycleCB::PHASE_COUNT; ++phase) {
+            const auto* history = resources.Get(view.taa.PhaseHistory(phase));
+            ASSERT_NE(history, nullptr);
+            const auto switches = std::count_if(device.m_events.begin() + eventsBegin, device.m_events.end(),
+                [history](const auto& event) { return SwitchesToRenderTarget(event, history); });
+            EXPECT_EQ(switches, phase == writtenPhase ? 1 : 0) << "フレーム " << frame << " の位相 " << phase;
+        }
+    }
 }
 
 TEST_F(TransientMemoryMeasureTest, MeasureDefaultQuality)

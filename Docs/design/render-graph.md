@@ -99,6 +99,13 @@ FNV-1a 指紋が前フレームと一致すれば、依存解決・カリング�
 前フレームの結果を注入する。指紋に混ぜ忘れた項目は「変わっても同じ鍵」になり、
 古い実行順を使い回す故障になる。`RenderPipelineTests` が項目ごとに固定している。
 
+フレームごとに実体が入れ替わる資源は、名前を固定して実体の方を回す。名前が回ると構成が毎フレーム変わり、
+計画の省略が一度も効かない (2026-12-24: TAA の位相履歴を位相の番号で呼んでいたため、TAA を使うビューはどれも
+毎フレーム計画を作り直し、一時資源の置き場所を描画スレッドへ問い合わせる待ちまで毎フレーム乗っていた)。
+位相履歴は `TaaHistoryResources::PhaseHistoryByAge` で «何フレーム前の位相か» の番号へ直して申告する。
+`TransientMemoryMeasureTest.PlanIsReusedWhileTaaPhaseHistoriesRotate` が固定する。GPU のパス別の計測も
+計画の世代が続くことを前提にするので、同じ条件で効く。
+
 ### バリアの事前計算 (T4、2026-12-12)
 
 バリアは計画が申告から決め、実行のときは決めた並びを描画器へ渡すだけにした。描画器は束縛のたびにグラフの資源の状態を決め直さない (二重に決めない)。
@@ -142,7 +149,7 @@ FNV-1a 指紋が前フレームと一致すれば、依存解決・カリング�
 
 **数え方**
 
-`DX12StateTracker` が 1 フレームのバリアを、計画から出したもの (graph) と束縛のたびに出したもの (outside) に分け、遷移・aliasing・UAV (加速構造の同期を含む)・Discard・呼び出し回数で数える (`GpuBarrierStats`)。GPU プロファイラーのスナップショットに載り、Analysis パネルの GPU の欄と AI バスの `profiler.snapshot` の `barriers` で見られる。`FBZZ_DX12_BARRIER_DIAGNOSTICS=1` なら毎フレーム `DX12_BARRIER_JSON` を標準エラーへ出す。
+`DX12StateTracker` が 1 フレームのバリアを、計画から出したもの (graph) と束縛のたびに出したもの (outside) に分け、遷移・aliasing・UAV (加速構造の同期を含む)・Discard・呼び出し回数で数える (`GpuBarrierStats`)。GPU プロファイラーのスナップショットに載り、Profiler の Render Stats と AI バスの `profiler.snapshot` の `barriers` で見られる。`FBZZ_DX12_BARRIER_DIAGNOSTICS=1` なら毎フレーム `DX12_BARRIER_JSON` を標準エラーへ出す。
 
 **split barrier は使っていない**: 前の使い方を始めたパスと切り替えるパスの間が空いている切り替えは少なく (偽の描画器で 1 ビューあたり既定 3 本・高品質 10 本が上限。`Scratch/ReadabilityAudit/Measure-TransientBarriers.md` §6)、分けると呼び出しが増える。GPU の重なりは実機でしか測れないので、T5 (非同期コンピュート) の後に PIX で測ってから決める。
 

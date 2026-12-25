@@ -34,13 +34,6 @@ FBZZ_DEFINE_PASS_WITH(TaaPass, FBZZ_GRAPHICS_API);
 
 namespace {
 
-uint32_t TaaHistoryPhase(uint64_t frameStamp)
-{
-    // 履歴の「位相」(何フレームで 1 周する履歴のうち、今フレームが何番目か) を返す。
-    // 位相は frameStamp (フレーム通し番号) を履歴の枚数で割った余りで決まり、毎フレーム 0, 1, 2, ... と巡る。
-    return static_cast<uint32_t>(frameStamp % TaaCycleCB::PHASE_COUNT);
-}
-
 bool SameTaaCamera(const math::Matrix4& previous, const math::Matrix4& current)
 {
     // 前フレームと今フレームのカメラ行列が完全に同じか (カメラが静止しているか) を調べる。
@@ -163,7 +156,7 @@ bool RecordTaa(const TaaPass::Inputs& in, bool staticView)
 
     // 位相履歴 (数フレームぶんの未蓄積の色を位相別に持つ仕組み) のための定数を準備する。
     TaaCycleCB cycle;
-    cycle.phaseIndex = TaaHistoryPhase(in.passInputs.frameStamp);
+    cycle.phaseIndex = TaaHistoryResources::WritePhase(in.passInputs.frameStamp);
     // 位相履歴を使えるか。定数バッファと、すべての位相の履歴テクスチャが生きていれば使える。
     bool cycleReady = cycleCB.IsValid();
     for (uint32_t phase = 0; phase < TaaCycleCB::PHASE_COUNT; ++phase) {
@@ -259,16 +252,12 @@ void TaaPass::Setup(PassBuilder& builder, const Inputs& in) const
     if (m_readsVelocity) {
         builder.Read(resname::VELOCITY, PassBuilder::Purpose::COLOR_READ);
     }
-    // 位相ごとの履歴テクスチャのうち、今フレームが書く 1 枚は「書く」、残りは「読む」と申告する。
+    // 位相ごとの履歴テクスチャのうち、今フレームが書く 1 枚 (0 フレーム前) は「書く」、残りは「読む」と申告する。
+    // 番号は «何フレーム前の位相か» なので、申告は毎フレーム同じになる (TaaHistoryResources::PhaseHistoryByAge)。
     if (m_phaseHistoryRegistered) {
-        const uint32_t writePhase = TaaHistoryPhase(in.passInputs.frameStamp);
-        for (uint32_t phase = 0; phase < TaaCycleCB::PHASE_COUNT; ++phase) {
-            const auto history = resname::TAA_PHASE_HISTORIES.At(phase);
-            if (phase == writePhase) {
-                builder.Write(history);
-            } else {
-                builder.Read(history);
-            }
+        builder.Write(resname::TAA_PHASE_HISTORIES.At(0));
+        for (uint32_t age = 1; age < TaaCycleCB::PHASE_COUNT; ++age) {
+            builder.Read(resname::TAA_PHASE_HISTORIES.At(age));
         }
     }
 }
