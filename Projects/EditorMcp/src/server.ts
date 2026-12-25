@@ -36,6 +36,7 @@ export function CreateEditorMcpServer(bus: EditorBus, permission: PermissionMode
             'Use editor_op_list to look up operation kinds, required arguments and whether a dialog is needed, and call query operations with editor_op_query.',
             'For bulk moves and renames including Prefabs, check the old and new paths and GUIDs of the body and .meta with asset.move_batch.preview.',
             'Use asset_dependencies_scan and asset_dependencies_status to investigate the referents of a GUID, the affected referrers and broken references.',
+            'Use asset_audit_start and asset_audit_status to find unused assets, identical files, heavy textures and models without LOD.',
             'Check component types and fields with editor_catalog, and target IDs and states with scene_find and node_get_components.',
             'Search for VFX operations with editor_op_list, and check fluid settings with fluid_schema.',
             'Check the scene state with scene_validate, the appearance with editor_perceive, and the list and results of Playtests with scenario_list and scenario_status.',

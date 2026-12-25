@@ -8,6 +8,7 @@
 #include <Editor/Diagnostics/Rendering/SpatialDebugOverlay.hpp>
 #include <Editor/EditorContext.hpp>
 #include <Editor/UI/Appearance/EditorTheme.hpp>
+#include <Editor/Panels/AssetBrowser/AssetAuditPanel.hpp>
 #include <Editor/Panels/AssetBrowser/AssetMaintenancePanel.hpp>
 #include <Editor/Panels/Tools/IblBakePanel.hpp>
 #include <Editor/Panels/FluidEditor/VolumeFlipbookBakePanel.hpp>
@@ -499,6 +500,9 @@ void EditorApp::BuildMenuBar(EditorContext& ctx)
         }
         if (m_volumeFlipbookBakePanel && ImGui::MenuItem(LOC("Volume Flipbook Baker..."))) {
             InvokePanelFocus(m_volumeFlipbookBakePanel);
+        }
+        if (m_assetAuditPanel && ImGui::MenuItem(LOC("Asset Audit..."))) {
+            InvokePanelFocus(m_assetAuditPanel);
         }
         if (m_assetMaintenancePanel && ImGui::MenuItem(LOC("Asset Maintenance..."))) {
             InvokePanelFocus(m_assetMaintenancePanel);

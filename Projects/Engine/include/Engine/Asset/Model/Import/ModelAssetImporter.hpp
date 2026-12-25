@@ -6,10 +6,19 @@
 #include <Engine/Api.hpp>
 #include <Engine/Asset/Import/IAssetImporter.hpp>
 #include <Engine/Asset/Model/ModelAsset.hpp>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
 
 namespace fbzz::asset {
 
 struct BinaryReader;
+
+/// @brief モデルの LOD 1 段の、サブメッシュごとの三角形数。
+struct ModelLodTriangles {
+    std::vector<uint32_t> submeshes; ///< サブメッシュの添字順に並べた三角形数。
+};
 
 class ModelAssetImporter final : public IAssetImporter<ModelAsset> {
 public:
@@ -27,6 +36,14 @@ public:
         renderer::ResourceManager* resources,
         uint32_t                   firstResidentLod,
         uint64_t*                  outBytesRead = nullptr);
+
+    /// @brief メッシュ本体を読まずに、LOD とサブメッシュごとの三角形数だけを調べる。
+    /// @param[in] absPath .fzasset の絶対パス。
+    /// @param[out] outLods LOD ごとの三角形数。0 番が最も細かい。失敗時は空になる。
+    /// @return 読めない、または対応していない版なら false。
+    [[nodiscard]] FBZZ_ENGINE_API static bool ReadTriangleCounts(
+        const std::string&              absPath,
+        std::vector<ModelLodTriangles>& outLods);
 
 private:
     [[nodiscard]] FBZZ_ENGINE_API static std::unique_ptr<ModelAsset> ImportFromReader(

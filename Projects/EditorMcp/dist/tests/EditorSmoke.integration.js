@@ -298,7 +298,7 @@ test('Editor MCP connects, edits, saves, reloads and runs a Playtest', { timeout
             }
             catch (error) {
                 // WARP はパイプの起動後も初回描画の準備を続ける。照会だけを再試行する。
-                if (!/ENOENT|EBUSY|timeout|timed out|応答が \d+ms を超えました/i.test(String(error)))
+                if (!/ENOENT|EBUSY|timeout|timed out|response exceeded \d+ms/i.test(String(error)))
                     throw error;
                 await delay(250);
             }

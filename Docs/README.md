@@ -73,7 +73,9 @@ FBZZ Engine のドキュメントの入口を以下にまとめる。
 | [audio-system.md](design/audio-system.md) | 手続き音生成 (`.synth`) と Mixer Bus の階層 |
 | [cursor.md](design/cursor.md) | カーソルの要求スタックと見た目の分離 |
 | [crash-report.md](design/crash-report.md) | クラッシュ情報の収集と報告 |
-| [profiler.md](design/profiler.md) | Performance / Script Profiler と Memory Debug の分割、計測と履歴、障害復旧、既存 API の移行契約 (Draft) |
+| [profiler.md](design/profiler.md) | Profiler の画面と収集器の責務、計測と履歴、障害復旧、既存 API の移行契約 |
+| [collider-visualization.md](design/collider-visualization.md) | 当たり判定の表示。区分と色、線の作り方と使い回し、接触点、当たらない理由の診断 |
+| [editor-ui-text.md](design/editor-ui-text.md) | エディター画面の訳し方、項目名・補足の文・改行・縁の見せ方、操作の失敗の知らせ方 |
 | [developer-mode.md](design/developer-mode.md) | 開発者モードの設定と機能 |
 | [gamehub-update-notice.md](design/gamehub-update-notice.md) | GameHub の新しい版の通知 |
 | [csharp-start.md](csharp-start.md) | ソースなしSDKからのC#導入、GameHub、共通雛形・コンパイル例、AIの入口 |
@@ -160,6 +162,7 @@ FBZZ Engine のドキュメントの入口を以下にまとめる。
 | [blender-dcc-pipeline.md](design/blender-dcc-pipeline.md) | Blender × FBZZ の分業パイプライン。交換フォーマットと責務境界 (Draft) |
 | [geometry-authoring.md](design/geometry-authoring.md) | 独立 AssetEditor と Terrain / Mesh / Paint 共通基盤の検討記録。費用対効果により実装見送り |
 | [asset-streaming.md](design/asset-streaming.md) | アセットの非同期読み込み・ストリーミングと段階ごとの実装範囲 |
+| [asset-audit.md](design/asset-audit.md) | アセット検査。使っていない素材・重複・重いテクスチャ・LOD の無いモデルの判定と、見つけられないもの |
 | [material-reflection-types.md](design/material-reflection-types.md) | Material Reflection の型契約 |
 | [minibot-c-humanoid.md](design/minibot-c-humanoid.md) | MiniBot C — 人型リグと一刀モデルの制作仕様 |
 | [minibot-c-player-animation-plan.md](design/minibot-c-player-animation-plan.md) | MiniBot C — Player アニメーション 22 本の実装計画 |

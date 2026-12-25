@@ -41,7 +41,7 @@ export class EditorBusClient {
     }
     Close() {
         this.isClosing = true;
-        this.FailPending(new EditorBusError('BUS_CLOSED', 'Editor Command Bus client を終了しました'));
+        this.FailPending(new EditorBusError('BUS_CLOSED', 'The Editor Command Bus client was closed.'));
         const completedSocket = this.socket;
         this.socket = undefined;
         completedSocket?.end();
@@ -56,7 +56,7 @@ export class EditorBusClient {
             return this.connectionPromise;
         }
         if (this.isClosing) {
-            return Promise.reject(new EditorBusError('BUS_CLOSED', 'Editor Command Bus client は終了済みです'));
+            return Promise.reject(new EditorBusError('BUS_CLOSED', 'The Editor Command Bus client is already closed.'));
         }
         this.connectionPromise = new Promise((resolve, reject) => {
             const socket = createConnection(this.endpoint);
@@ -82,7 +82,7 @@ export class EditorBusClient {
                 }
                 this.socket = undefined;
                 this.receiveBuffer = '';
-                this.FailPending(new EditorBusError('BUS_DISCONNECTED', 'Editor Command Bus との接続が切れました'));
+                this.FailPending(new EditorBusError('BUS_DISCONNECTED', 'The connection to the Editor Command Bus was lost.'));
             });
         }).finally(() => {
             this.connectionPromise = undefined;
@@ -93,7 +93,7 @@ export class EditorBusClient {
         await this.EnsureConnected();
         const socket = this.socket;
         if (socket === undefined || socket.destroyed || !socket.writable) {
-            return Promise.reject(new EditorBusError('BUS_UNAVAILABLE', 'Editor Command Bus が未接続です'));
+            return Promise.reject(new EditorBusError('BUS_UNAVAILABLE', 'The Editor Command Bus is not connected.'));
         }
         const id = randomUUID();
         const request = { protocol: EDITOR_PROTOCOL, id, kind, payload, dryRun, source: 'mcp' };
@@ -106,7 +106,7 @@ export class EditorBusClient {
                     this.receiveBuffer = '';
                 }
                 socket.destroy();
-                reject(new EditorBusError('BUS_TIMEOUT', `Editor Command Bus 応答が ${this.requestTimeoutMs}ms を超えました`));
+                reject(new EditorBusError('BUS_TIMEOUT', `The Editor Command Bus response exceeded ${this.requestTimeoutMs}ms.`));
             }, this.requestTimeoutMs);
             this.pending.set(id, { resolve, reject, timeout });
             socket.write(`${JSON.stringify(request)}\n`, (error) => {
@@ -159,7 +159,7 @@ export class EditorBusClient {
             pending.resolve(response.data.result);
         }
         else {
-            pending.reject(new EditorBusError(response.data.error?.code ?? 'ENGINE_REJECTED', response.data.error?.message ?? 'Engine が要求を拒否しました'));
+            pending.reject(new EditorBusError(response.data.error?.code ?? 'ENGINE_REJECTED', response.data.error?.message ?? 'The Engine rejected the request.'));
         }
         // 他のローカル利用者に待受を返す。
         const completedSocket = this.socket;

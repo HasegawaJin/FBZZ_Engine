@@ -9,22 +9,24 @@
 #include "Op/Asset/AssetImportOperatorsInternal.hpp"
 #include "Op/Asset/SpriteMetaOperatorsInternal.hpp"
 #include "Op/Effects/MotionVectorOperatorsInternal.hpp"
+#include "Asset/References/AssetReferenceScan.hpp"
+#include "Asset/References/StoredReferences.hpp"
 
+#include <Editor/Asset/Browser/AssetSearch.hpp>
 #include <Editor/Diagnostics/Logging/BuildConsole.hpp>
 #include <Editor/Asset/Authoring/SpriteSlicer.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Core/Util/PathUtil.hpp>
+#include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Flipbook/Atlas/FlipbookMotionVectors.hpp>
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
-#include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <stb_image.h>
 #include <miniz.h>
 
 #include <algorithm>
-#include <cctype>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -89,58 +91,29 @@ OpResult DoAssetList(editor::EditorContext& ctx, const JsonValue& payload)
     return OkJson(std::move(result));
 }
 
-bool IsTextAssetExtension(const std::string& extension)
-{
-    static const std::unordered_set<std::string> extensions = {
-        ".scene", ".prefab", ".mat", ".tex", ".terrain", ".animcontroller", ".vfx", ".fluid",
-        ".toml", ".json", ".meta", ".hpp", ".cpp", ".cs", ".csproj", ".hlsl", ".hlsli"
-    };
-    return extensions.contains(util::StringUtils::ToLowerCopy(extension));
-}
+/// @brief asset.inspect が読むファイルの大きさの上限 [byte]。返事を待つ間エディターが止まるので、巨大な地形は飛ばす。
+constexpr std::size_t MAX_INSPECT_FILE_BYTES = 2 * 1024 * 1024;
 
-bool ReadSmallTextFile(const std::filesystem::path& path, std::string& outText)
+/// @brief 保存されていた文字列が指すアセットを、プロジェクトルートからのパスで返す。
+/// @param[in] value 保存されていた文字列。
+/// @param[in] projectRoot プロジェクトルートの絶対パス。
+/// @return プロジェクトのアセットを指していなければ空。
+std::string ReferencedAssetPath(const std::string& value, const std::string& projectRoot)
 {
-    namespace fs = std::filesystem;
-    std::error_code ec;
-    const auto size = fs::file_size(path, ec);
-    if (ec || size > 2u * 1024u * 1024u || !IsTextAssetExtension(path.extension().string())) {
-        return false;
-    }
-    std::ifstream stream(path, std::ios::binary);
-    if (!stream) {
-        return false;
-    }
-    outText.assign(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
-    return true;
-}
-
-std::vector<std::string> ExtractAssetReferences(const std::string& text)
-{
-    std::vector<std::string> references;
-    const std::string lower = util::StringUtils::ToLowerCopy(text);
-    size_t position = 0;
-    while ((position = lower.find("assets/", position)) != std::string::npos) {
-        size_t end = position;
-        while (end < text.size()) {
-            const char character = text[end];
-            if (character == '"' || character == '\'' || character == '\r' || character == '\n'
-                || character == ']' || character == '}' || character == ',') {
-                break;
-            }
-            ++end;
+    std::string path = assetrefs::SplitSubAssetPath(value).base;
+    if (const auto reference = assetrefs::ParseGuidReference(value)) {
+        path = asset::AssetDatabase::PathFromGuid(reference->guid);
+        if (path.empty()) {
+            path = reference->hint;
         }
-        std::string reference = text.substr(position, end - position);
-        std::replace(reference.begin(), reference.end(), '\\', '/');
-        while (!reference.empty() && std::isspace(static_cast<unsigned char>(reference.back()))) {
-            reference.pop_back();
-        }
-        if (!reference.empty()
-            && std::find(references.begin(), references.end(), reference) == references.end()) {
-            references.push_back(std::move(reference));
-        }
-        position = end > position ? end : position + 1;
     }
-    return references;
+    path = util::path_util::NormalizePathSeparators(path);
+    const auto relative = util::path_util::FromUtf8(path).lexically_relative(util::path_util::FromUtf8(projectRoot));
+    if (!relative.empty() && *relative.begin() != "..") {
+        path = util::path_util::NormalizePathSeparators(util::path_util::ToUtf8(relative));
+    }
+    const std::string lower = util::StringUtils::ToLowerCopy(path);
+    return lower.starts_with("assets/") || lower.starts_with("library/baked/") ? path : std::string{};
 }
 
 OpResult DoAssetInspect(editor::EditorContext& ctx, const JsonValue& payload)
@@ -164,98 +137,40 @@ OpResult DoAssetInspect(editor::EditorContext& ctx, const JsonValue& payload)
     const std::string extension = util::StringUtils::ToLowerCopy(path.extension().string());
     result.Set("directThumbnail", JsonValue(extension == ".png" || extension == ".jpg" || extension == ".jpeg"));
 
-    std::string text;
+    const std::string absolutePath = util::path_util::ToUtf8(path);
     JsonValue references = JsonValue::MakeArray();
-    if (ReadSmallTextFile(path, text)) {
-        for (const std::string& reference : ExtractAssetReferences(text)) {
+    std::unordered_set<std::string> listed;
+    for (const auto& text : assetrefs::ReadStoredFile(absolutePath, MAX_INSPECT_FILE_BYTES).strings) {
+        const std::string reference = ReferencedAssetPath(text.value, ctx.projectRoot);
+        if (!reference.empty() && listed.insert(reference).second) {
             references.Push(JsonValue(reference));
         }
     }
     result.Set("references", std::move(references));
 
+    // 画面の «参照を探す» と同じ走査を、その場で最後まで進める。
+    AssetSearch::SetProjectRoot(ctx.projectRoot);
+    assetrefs::Request request;
+    request.projectRoot = ctx.projectRoot;
+    request.targetPath = absolutePath;
+    request.searchRevision = AssetSearch::Revision();
+    request.databaseRevision = asset::AssetDatabase::Revision();
+    request.entries = AssetSearch::Entries();
+    request.maxFileBytes = MAX_INSPECT_FILE_BYTES;
+    request.includeText = true;
+    assetrefs::Scan scan;
+    scan.Begin(std::move(request));
+    scan.Finish();
+
+    constexpr std::size_t MAX_REFERRERS = 100;
+    const auto& owners = scan.Result().owners;
     JsonValue referencedBy = JsonValue::MakeArray();
-    int totalReferrers = 0;
-    const std::string needle = util::StringUtils::ToLowerCopy(relative);
-    const fs::path assetsRoot = asset::ProjectAssetsDirPath(fs::path(ctx.projectRoot));
-    for (fs::recursive_directory_iterator iterator(assetsRoot, fs::directory_options::skip_permission_denied, ec), end;
-         iterator != end; iterator.increment(ec)) {
-        if (ec) {
-            ec.clear();
-            continue;
-        }
-        if (!iterator->is_regular_file(ec) || iterator->path() == path) {
-            continue;
-        }
-        std::string candidateText;
-        if (!ReadSmallTextFile(iterator->path(), candidateText)
-            || util::StringUtils::ToLowerCopy(candidateText).find(needle) == std::string::npos) {
-            continue;
-        }
-        ++totalReferrers;
-        if (referencedBy.AsArray().size() < 100) {
-            referencedBy.Push(JsonValue(fs::relative(iterator->path(), fs::path(ctx.projectRoot), ec).generic_string()));
-        }
+    for (std::size_t index = 0; index < (std::min)(owners.size(), MAX_REFERRERS); ++index) {
+        referencedBy.Push(JsonValue(ReferencedAssetPath(owners[index].path, ctx.projectRoot)));
     }
     result.Set("referencedBy", std::move(referencedBy));
-    result.Set("referrerCount", JsonValue(totalReferrers));
-    return OkJson(std::move(result));
-}
-
-OpResult DoAssetFindUnused(editor::EditorContext& ctx, const JsonValue& payload)
-{
-    namespace fs = std::filesystem;
-    if (ctx.projectRoot.empty()) {
-        return OpResult::Err("NO_PROJECT", "projectRoot is not set.");
-    }
-    const JsonValue* limitValue = payload.Find("limit");
-    const int limit = std::clamp(limitValue != nullptr && limitValue->IsNumber() ? limitValue->AsInt() : 100, 1, 500);
-    const fs::path projectRoot(ctx.projectRoot);
-    const fs::path assetsRoot = asset::ProjectAssetsDirPath(projectRoot);
-    std::error_code ec;
-    std::unordered_set<std::string> referenced;
-    std::vector<fs::path> candidates;
-    static const std::unordered_set<std::string> candidateExtensions = {
-        ".mat", ".mesh", ".tex", ".prefab", ".animcontroller", ".vfx", ".wav", ".ogg", ".fbx", ".obj", ".gltf", ".glb", ".png", ".jpg", ".dds"
-    };
-    for (fs::recursive_directory_iterator iterator(assetsRoot, fs::directory_options::skip_permission_denied, ec), end;
-         iterator != end; iterator.increment(ec)) {
-        if (ec) {
-            ec.clear();
-            continue;
-        }
-        if (!iterator->is_regular_file(ec)) {
-            continue;
-        }
-        const std::string extension = util::StringUtils::ToLowerCopy(iterator->path().extension().string());
-        if (candidateExtensions.contains(extension)) {
-            candidates.push_back(iterator->path());
-        }
-        std::string text;
-        if (!ReadSmallTextFile(iterator->path(), text)) {
-            continue;
-        }
-        for (const std::string& reference : ExtractAssetReferences(text)) {
-            referenced.insert(util::StringUtils::ToLowerCopy(reference));
-        }
-    }
-
-    JsonValue unused = JsonValue::MakeArray();
-    int total = 0;
-    for (const fs::path& candidate : candidates) {
-        const std::string relative = fs::relative(candidate, projectRoot, ec).generic_string();
-        if (referenced.contains(util::StringUtils::ToLowerCopy(relative))) {
-            continue;
-        }
-        ++total;
-        if (static_cast<int>(unused.AsArray().size()) < limit) {
-            unused.Push(JsonValue(relative));
-        }
-    }
-    JsonValue result = JsonValue::MakeObject();
-    result.Set("assets", std::move(unused));
-    result.Set("count", JsonValue(total));
-    result.Set("truncated", JsonValue(total > limit));
-    result.Set("heuristic", JsonValue(true));
+    result.Set("referrerCount", JsonValue(static_cast<int>(owners.size())));
+    result.Set("referrersLimited", JsonValue(scan.Result().limited));
     return OkJson(std::move(result));
 }
 
@@ -534,7 +449,6 @@ void RegisterAssetHandlers(BusHandlerTable& table)
 {
     table.AddQuery("asset.list", [](BusCall& call) { return DoAssetList(call.ctx, call.payload); });
     table.AddQuery("asset.inspect", [](BusCall& call) { return DoAssetInspect(call.ctx, call.payload); });
-    table.AddQuery("asset.findUnused", [](BusCall& call) { return DoAssetFindUnused(call.ctx, call.payload); });
     table.AddQuery("asset.thumbnail", [](BusCall& call) { return DoAssetThumbnail(call.ctx, call.payload); });
     table.AddQuery("sprite.list", [](BusCall& call) { return DoSpriteList(call.ctx, call.payload); });
     table.AddQuery("sprite.thumbnail", [](BusCall& call) { return DoSpriteThumbnail(call.ctx, call.payload); });

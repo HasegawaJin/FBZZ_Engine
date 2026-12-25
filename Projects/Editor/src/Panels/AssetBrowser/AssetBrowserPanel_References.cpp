@@ -3,9 +3,11 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-24
 #include "AssetBrowserCommon.hpp"
-#include "AssetReferenceScan.hpp"
+#include "Asset/References/AssetReferenceScan.hpp"
 #include <Editor/Asset/Browser/AssetSearch.hpp>
 #include <Editor/Scene/Editing/Selection.hpp>
+#include <Editor/UI/Localization.hpp>
+#include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <memory>
 #include <string>
@@ -17,16 +19,16 @@ namespace {
 void DrawImportMetadata(const assetrefs::ImportMetadata& metadata)
 {
     if (!metadata.sourceDcc.empty()) {
-        ImGui::TextDisabled("Recorded import setting: model.source_dcc = %s", metadata.sourceDcc.c_str());
+        ImGui::TextDisabled(LOCT("Recorded import setting: model.source_dcc = %s"), metadata.sourceDcc.c_str());
     }
     if (!metadata.importer.empty()) {
-        ImGui::TextDisabled("Recorded importer: %s", metadata.importer.c_str());
+        ImGui::TextDisabled(LOCT("Recorded importer: %s"), metadata.importer.c_str());
     }
     if (metadata.importerVersion >= 0) {
-        ImGui::TextDisabled("Recorded importer version: %lld", static_cast<long long>(metadata.importerVersion));
+        ImGui::TextDisabled(LOCT("Recorded importer version: %lld"), static_cast<long long>(metadata.importerVersion));
     }
     if (metadata.unreadable) {
-        ImGui::TextDisabled("Import metadata unavailable: missing access, changed, malformed or over 64 KiB.");
+        ImGui::TextDisabled("%s", LOCT("Import metadata unavailable: missing access, changed, malformed or over 64 KiB."));
     }
 }
 
@@ -55,15 +57,15 @@ void AssetBrowserPanel::DrawFindRefsPopup(EditorContext& ctx)
         return;
     }
 
-    ImGui::TextUnformatted("Find References - saved reference evidence");
-    ImGui::TextWrapped("%s", m_findRefs.targetPath.c_str());
+    ImGui::TextUnformatted(LOCT("Find References - saved reference evidence"));
+    widgets::TextWrapped("%s", m_findRefs.targetPath.c_str());
     ImGui::Separator();
     if (!m_findRefs.scan) {
-        ImGui::TextDisabled("No reference snapshot.");
+        ImGui::TextDisabled("%s", LOCT("No reference snapshot."));
     } else if (!util::path_util::SamePathText(ctx.projectRoot, m_findRefs.scan->Result().projectRoot)) {
-        ImGui::TextWrapped("The project changed. Close this window and request references for the current project.");
+        widgets::TextWrapped("%s", LOCT("The project changed. Close this window and request references for the current project."));
     } else {
-        if (ImGui::Button("Refresh saved references")) {
+        if (ImGui::Button(LOC("Refresh saved references"))) {
             StartFindReferences(ctx, m_findRefs.targetPath);
         }
         m_findRefs.scan->Advance();
@@ -71,38 +73,38 @@ void AssetBrowserPanel::DrawFindRefsPopup(EditorContext& ctx)
         const bool sameIndex = m_findRefs.scan->MatchesSnapshot(ctx.projectRoot,
             AssetSearch::Revision(), asset::AssetDatabase::Revision());
         ImGui::SameLine();
-        ImGui::TextDisabled("%s %zu / %zu", report.finished ? "Snapshot complete:" : "Reading:",
+        ImGui::TextDisabled("%s %zu / %zu", report.finished ? LOCT("Snapshot complete:") : LOCT("Reading:"),
             report.processed, report.candidates);
-        ImGui::TextDisabled("Snapshot %llu | search generation %llu | GUID generation %llu",
+        ImGui::TextDisabled(LOCT("Snapshot %llu | search generation %llu | GUID generation %llu"),
             static_cast<unsigned long long>(report.generation),
             static_cast<unsigned long long>(report.searchRevision),
             static_cast<unsigned long long>(report.databaseRevision));
         if (!sameIndex) {
-            ImGui::TextWrapped("The asset/GUID index changed. This snapshot is stale; refresh to capture it again.");
+            widgets::TextWrapped("%s", LOCT("The asset/GUID index changed. This snapshot is stale; refresh to capture it again."));
         }
-        ImGui::TextWrapped("On-demand saved-file snapshot. Content edits can occur without an index change; refresh after saving.");
-        ImGui::TextDisabled("Added source / provenance: Unknown (not recorded by existing metadata).");
-        ImGui::TextDisabled("Verification / sample / production role: Unknown (not recorded).");
+        widgets::TextWrapped("%s", LOCT("On-demand saved-file snapshot. Content edits can occur without an index change; refresh after saving."));
+        ImGui::TextDisabled("%s", LOCT("Added source / provenance: Unknown (not recorded by existing metadata)."));
+        ImGui::TextDisabled("%s", LOCT("Verification / sample / production role: Unknown (not recorded)."));
         DrawImportMetadata(report.metadata);
-        ImGui::TextWrapped("Import settings describe how an asset was imported; they do not establish who added it or its purpose.");
+        widgets::TextWrapped("%s", LOCT("Import settings describe how an asset was imported; they do not establish who added it or its purpose."));
         ImGui::Separator();
-        ImGui::TextWrapped("Direct, exact TOML string values in indexed project Assets: .scene, .mat, .prefab, .animcontroller, .vfx, .terrain, .terrainpaint, .meshinstances, .fzdata.");
-        ImGui::TextWrapped("Scripts/dynamic loading, binary/other formats, sidecar contents, external/shared owners, generated dependencies, transitive use and unsaved scenes are outside this scan. A serialized value alone does not prove runtime use.");
-        ImGui::TextDisabled("Parsed %zu | unsupported indexed files %zu | unreadable/changed %zu | over limit %zu | invalid TOML %zu",
+        widgets::TextWrapped("%s", LOCT("Exact values saved in the project's Assets: scenes, prefabs, materials, animation, effects, terrain, placement data, data assets, image-based lighting and bitmap fonts."));
+        widgets::TextWrapped("%s", LOCT("Scripts/dynamic loading, binary/other formats, sidecar contents, external/shared owners, generated dependencies, transitive use and unsaved scenes are outside this scan. A serialized value alone does not prove runtime use."));
+        ImGui::TextDisabled(LOCT("Parsed %zu | unsupported indexed files %zu | unreadable/changed %zu | over limit %zu | malformed %zu"),
             report.parsed, report.unsupported, report.unreadable, report.oversized, report.malformed);
         if (report.limited) {
-            ImGui::TextWrapped("Partial result: the candidate, byte, depth, node or evidence limit was reached.");
+            widgets::TextWrapped("%s", LOCT("Partial result: a limit on files, file size, nesting or evidence was reached."));
         }
         if (report.unresolvedHints) {
-            ImGui::TextWrapped("Unresolved GUID hints are unverified candidates, shown separately from GUID/path matches.");
+            widgets::TextWrapped("%s", LOCT("Unresolved GUID hints are unverified candidates, shown separately from GUID/path matches."));
         }
-        ImGui::TextWrapped("No detected reference does not establish safe deletion.");
+        widgets::TextWrapped("%s", LOCT("No detected reference does not establish safe deletion."));
         ImGui::Separator();
-        ImGui::TextDisabled("%zu owner file(s) with serialized evidence%s", report.owners.size(),
-            report.finished ? "" : " (partial while reading)");
+        ImGui::TextDisabled(LOCT("%zu owner file(s) with serialized evidence%s"), report.owners.size(),
+            report.finished ? "" : LOCT(" (partial while reading)"));
         ImGui::BeginChild("##refs_list", {0.0f, (std::max)(80.0f, ImGui::GetContentRegionAvail().y - 38.0f)}, true);
         if (report.owners.empty()) {
-            ImGui::TextDisabled("%s", report.finished ? "No references detected in the scanned scope." : "No references detected so far.");
+            ImGui::TextDisabled("%s", report.finished ? LOCT("No references detected in the scanned scope.") : LOCT("No references detected so far."));
         }
         for (const auto& owner : report.owners) {
             ImGui::PushID(owner.path.c_str());
@@ -117,19 +119,19 @@ void AssetBrowserPanel::DrawFindRefsPopup(EditorContext& ctx)
                 ImGui::CloseCurrentPopup();
             }
             if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("Show owner in Asset Browser\n%s", owner.path.c_str());
+                ImGui::SetTooltip(LOCT("Show owner in Asset Browser\n%s"), owner.path.c_str());
             }
             for (const auto& evidence : owner.evidence) {
-                ImGui::TextWrapped("  %s | line %u | %s", evidence.kind.c_str(), evidence.line, evidence.field.c_str());
+                widgets::TextWrapped(LOCT("  %s | line %u | %s"), evidence.kind.c_str(), evidence.line, evidence.field.c_str());
             }
-            ImGui::TextDisabled("  Added source: Unknown | Verification role: Unknown");
+            ImGui::TextDisabled("%s", LOCT("  Added source: Unknown | Verification role: Unknown"));
             DrawImportMetadata(owner.metadata);
             ImGui::Separator();
             ImGui::PopID();
         }
         ImGui::EndChild();
     }
-    if (ImGui::Button("Close")) {
+    if (ImGui::Button(LOC("Close"))) {
         ImGui::CloseCurrentPopup();
     }
     ImGui::EndPopup();

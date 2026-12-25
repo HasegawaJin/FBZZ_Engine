@@ -1,11 +1,13 @@
 /// @file    AssetReferenceScan.hpp
-/// @brief   保存済み参照の根拠と調査範囲を保持する AssetBrowser 内部スナップショット。
+/// @brief   保存済みファイルから参照元を探し、根拠と調べた範囲を持つスナップショット。
 /// @author  Hasegawa Jin
 /// @date    2026-10-24
 #pragma once
+#include "StoredReferences.hpp"
 #include <Editor/Asset/Browser/AssetSearch.hpp>
 #include <cstddef>
 #include <cstdint>
+#include <future>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -40,6 +42,8 @@ struct Request {
     uint64_t searchRevision = 0; ///< 検索索引の版。
     uint64_t databaseRevision = 0; ///< アセットデータベースの版。
     std::vector<AssetSearchEntry> entries; ///< 走査対象の候補アセット。
+    size_t maxFileBytes = MAX_STORED_FILE_BYTES; ///< 1 ファイルとして読む大きさの上限 [byte]。超えたファイルは飛ばして数える。
+    bool includeText = false; ///< スクリプトとデータファイルに書かれた文字列も調べるなら true。
 };
 
 struct ScanCoverage {
@@ -66,6 +70,28 @@ struct Report : ScanCoverage {
     size_t unresolvedHints = 0; ///< 根拠の種別が Unresolved で始まる (参照先を解決できなかった) 件数。
 };
 
+/// @brief 候補のファイルを別スレッドで順に読み、読み終えた分を順番どおりに渡す。
+/// @note 数十 MB の地形も候補になるので、読み込みと解析で画面の描画を止めない。一度に走る読み込みは 1 つだけ。
+class StoredFileReader final {
+public:
+    /// @brief 読むファイルを決める。前の一覧の読み込みが残っていれば、その結果は捨てる。
+    /// @param[in] paths 読むファイルの絶対パス。渡す順番はこの並びになる。
+    /// @param[in] maxFileBytes 1 ファイルとして読む大きさの上限 [byte]。
+    void Begin(std::vector<std::string> paths, size_t maxFileBytes);
+    /// @brief 次の maxFiles 件を読み始め、読み終えていれば受け取る。
+    /// @param[in] maxFiles 1 回にまとめて読む件数の上限。
+    /// @return 読み終えた分。まだ読んでいる間と、全て渡した後は空。
+    [[nodiscard]] std::vector<StoredFile> Take(size_t maxFiles);
+    /// @brief 今の読み込みが終わるまで待つ。読んでいなければすぐ戻る。
+    void Wait() const;
+
+private:
+    std::vector<std::string> m_paths; ///< 読むファイルの絶対パス。
+    std::future<std::vector<StoredFile>> m_batch; ///< 読んでいる分の受け取り口。読んでいなければ無効。
+    size_t m_next = 0; ///< 次に読み始めるファイルの添字。
+    size_t m_maxFileBytes = MAX_STORED_FILE_BYTES; ///< 1 ファイルとして読む大きさの上限 [byte]。
+};
+
 /// @note UI が所有する一世代の調査。Begin だけが結果を捨て、完了後の Advance は I/O しない。
 /// @note AssetSearch の候補を値で所有し、索引の再配置・ルート切替後に pointer を持ち越さない。
 /// @see Docs/design/asset-reference-visibility.md
@@ -74,16 +100,29 @@ public:
     /// @brief 走査を開始する。
     /// @param[in] request 走査の要求。
     void Begin(Request request);
-    /// @note 1 呼出しにつき最大 maxFiles 件、各ファイルは最大 2 MiB。要求がある間だけ進める。
+    /// @brief 読み終えた分を調べ、次の maxFiles 件を読み始める。要求がある間だけ進める。
+    /// @param[in] maxFiles 1 回にまとめて読む件数の上限。
+    /// @note ファイルは別スレッドで読む。読み終えていなければ、何も進めずに戻る。
     void Advance(size_t maxFiles = 4);
+    /// @brief 最後まで調べ終わるのを待つ。画面を描く間には呼ばない。
+    void Finish();
     [[nodiscard]] const Report& Result() const { return m_report; }
     /// @note 内容変更は AssetSearch の世代に含まれないため、true でも保存内容の現在性は保証しない。
     [[nodiscard]] bool MatchesSnapshot(const std::string& projectRoot,
                                        uint64_t searchRevision, uint64_t databaseRevision) const;
 
 private:
+    /// @brief ファイル 1 つに書かれた文字列を対象と照合し、対象を指していれば参照元に加える。
+    /// @param[in] entry 調べるファイル。
+    /// @param[in] file entry から取り出した文字列。
+    void Collect(const AssetSearchEntry& entry, const StoredFile& file);
+    /// @brief 文字列が対象を指すなら、その根拠の種別を返す。指さなければ nullptr。
+    /// @param[in] value 保存されていた文字列。
+    [[nodiscard]] const char* Match(const std::string& value) const;
+
     Report m_report; ///< 走査の途中経過と結果。
     std::vector<AssetSearchEntry> m_candidates; ///< 走査対象の候補アセット。
+    StoredFileReader m_reader; ///< 候補を m_candidates の順に読む。
     std::string m_targetBase; ///< 対象アセットの原本パスを正規化したキー (サブアセット指定は除く)。
     std::string m_targetSuffix; ///< 対象のサブアセットを指す接尾辞。空なら原本全体。
     std::string m_targetGuid; ///< 対象アセットの GUID。
@@ -142,18 +181,15 @@ struct GraphReport : ScanCoverage {
     GraphDirection outgoing; ///< 起点が参照している側の探索結果。
 };
 
-/// @return 正規化した 32 桁の GUID。不正な入力なら空。
-[[nodiscard]] std::string NormalizeGraphGuid(std::string_view input);
-
-/// @note 保存済み TOML と GUID 索引の一回の調査。完了時に循環を含む両方向の到達範囲を確定する。
+/// @note 保存済みファイルと GUID 索引の一回の調査。完了時に循環を含む両方向の到達範囲を確定する。
 class GraphScan final {
 public:
     /// @brief 走査を開始する。
     /// @param[in] request 走査の要求。
     /// @param[in] maxDepth 辿る深さの上限。
     void Begin(GraphRequest request, size_t maxDepth);
-    /// @brief 走査を進める。
-    /// @param[in] maxFiles 1 回の呼び出しで処理するファイル数の上限。
+    /// @brief 読み終えた分をグラフへ加え、次の maxFiles 件を読み始める。
+    /// @param[in] maxFiles 1 回にまとめて読む件数の上限。
     void Advance(size_t maxFiles);
     [[nodiscard]] const GraphReport& Result() const { return m_report; }
 
@@ -172,11 +208,21 @@ private:
     /// @param[in] node 追加するノード。
     /// @return 追加したノードの添字。
     size_t AddNode(GraphNode node);
+    /// @brief ファイル 1 つに書かれた参照を、辺としてグラフへ加える。
+    /// @param[in] path ファイルの正規化済みの絶対パス。
+    /// @param[in] file path から取り出した文字列。
+    void Collect(const std::string& path, const StoredFile& file);
+    /// @brief 文字列が指すノードを探し、無ければ登録して、辺の行き先に入れる。
+    /// @param[in] value 保存されていた文字列。
+    /// @param[in,out] edge 行き先と参照の種別を書き込む辺。
+    /// @return 参照の形をしていなければ false。edge は使わない。
+    [[nodiscard]] bool ConnectTarget(const std::string& value, GraphEdge& edge);
     /// @brief 走査を完了させ、結果を確定する。
     void Complete();
 
     GraphReport m_report; ///< 走査の途中経過と結果。
     std::vector<AssetSearchEntry> m_candidates; ///< 走査対象の候補アセット。
+    StoredFileReader m_reader; ///< 候補を m_candidates の順に読む。
     std::unordered_map<std::string, size_t> m_guidNodes; ///< GUID からノード添字を引く表。
     std::unordered_map<std::string, size_t> m_pathNodes; ///< パスからノード添字を引く表。
     std::string m_projectDirectory; ///< プロジェクトのルートディレクトリ。

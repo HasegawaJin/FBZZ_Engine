@@ -76,6 +76,7 @@ class MapEditorPanel;
 class IblBakePanel;
 class VolumeFlipbookBakePanel;
 class FluidEditorPanel;
+class AssetAuditPanel;
 class AssetMaintenancePanel;
 class NavigationPanel;
 class AiSettingsPanel;
@@ -373,6 +374,7 @@ private:
     IblBakePanel*                            m_iblBakePanel           = nullptr; ///< IBL Bake パネル。実体は m_panels が所有する。
     VolumeFlipbookBakePanel*                 m_volumeFlipbookBakePanel = nullptr; ///< Volume Flipbook Bake パネル。実体は m_panels が所有する。
     FluidEditorPanel*                        m_fluidEditorPanel       = nullptr; ///< Fluid Editor パネル。実体は m_panels が所有する。
+    AssetAuditPanel*                         m_assetAuditPanel        = nullptr; ///< Asset Audit パネル。実体は m_panels が所有する。
     AssetMaintenancePanel*                   m_assetMaintenancePanel  = nullptr; ///< Asset Maintenance パネル。実体は m_panels が所有する。
     size_t m_dismissedGuidConflicts = 0; ///< 通知バーを閉じたときの件数。これより増えたらもう一度出す。
     bool   m_guidConflictBarDismissed = false; ///< GUID 重複の通知バーを閉じていれば true。

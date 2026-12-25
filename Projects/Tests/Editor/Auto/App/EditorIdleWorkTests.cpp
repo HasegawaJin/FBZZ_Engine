@@ -30,6 +30,7 @@
 #include <imgui_internal.h>
 #include <fstream>
 #include <functional>
+#include <future>
 
 namespace fbzz::tests {
 namespace {
@@ -395,7 +396,11 @@ TEST_F(EditorIdleWorkTest, DependencyViewPublishesOnlyTheLatestSelection)
             panel.OnRender(context);
         };
         context.selectedAssetPath = first;
-        EXPECT_NE(Frame(draw).find("Scanning saved references"), std::string::npos);
+        // 1 本だけのワーカーを止めておき、参照元を読み終える前の画面を確かめる。
+        std::promise<void> gate;
+        TaskSystem::Submit([opened = gate.get_future().share()] { opened.wait(); });
+        EXPECT_NE(Frame(draw).find(LOCT("Scanning saved references...")), std::string::npos);
+        gate.set_value();
         TaskSystem::Submit([] {}).get();
         context.selectedAssetPath = second;
         EXPECT_EQ(Frame(draw).find("FirstOwner.scene"), std::string::npos);

@@ -258,6 +258,7 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Asset/Registry/AssetPartialIoTests.cpp
         Engine/Auto/Asset/Texture/TextureMipmapTests.cpp
         Engine/Auto/Asset/Texture/TextureCompressionTests.cpp
+        Engine/Auto/Asset/Texture/TextureMemoryEstimateTests.cpp
         Engine/Auto/Asset/Texture/TextureAnalysisTests.cpp
         Engine/Auto/Asset/Texture/TexDescSerializerRoundTripTests.cpp
         Engine/Auto/Asset/Animation/SequenceAssetRoundTripTests.cpp
@@ -506,6 +507,8 @@ fbzz_add_test_suite(EditorAuto
     Editor/Auto/Diagnostics/ProfilerFrameSelectionTests.cpp
     Editor/Auto/Diagnostics/CollisionCheckTests.cpp
     Editor/Auto/Diagnostics/ProfilerFrameSummaryTests.cpp
+    Editor/Auto/Asset/Audit/AssetAuditTests.cpp
+    Editor/Auto/Asset/References/StoredReferencesTests.cpp
     Editor/Auto/Asset/Browser/AssetReferenceScanTests.cpp
     Editor/Auto/Prefab/PrefabStructureMergeTests.cpp
     Editor/Auto/Prefab/PrefabEditSessionTests.cpp

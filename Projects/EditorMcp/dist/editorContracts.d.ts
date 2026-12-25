@@ -1,4 +1,5 @@
 import * as z from 'zod/v4';
+import type { BusCommandType, BusQueryType } from './generated/busRegistry.generated.js';
 export declare const EDITOR_PROTOCOL = "fbzz.editor.v1";
 export declare const NodeIdSchema: z.ZodString;
 export declare const Vec3Schema: z.ZodTuple<[z.ZodNumber, z.ZodNumber, z.ZodNumber], null>;
@@ -140,9 +141,6 @@ export type EditorQuery = {
 } | {
     t: 'asset.inspect';
     path: string;
-} | {
-    t: 'asset.findUnused';
-    limit?: number | undefined;
 } | {
     t: 'asset.thumbnail';
     path: string;
@@ -831,6 +829,13 @@ export type EditorCommand = {
     cmds: EditorCommand[];
 };
 export declare const EditorCommandSchema: z.ZodType<EditorCommand>;
+type SameNames<Contract extends string, Registered extends string> = [
+    Contract
+] extends [Registered] ? ([Registered] extends [Contract] ? true : never) : never;
+export declare const BUS_CONTRACT_MATCHES_REGISTRY: [
+    SameNames<EditorQuery['t'], BusQueryType>,
+    SameNames<EditorCommand['t'], BusCommandType>
+];
 export interface EditorBusRequest {
     protocol: typeof EDITOR_PROTOCOL;
     id: string;
@@ -992,3 +997,4 @@ export declare const SpriteThumbnailResultSchema: z.ZodObject<{
     name: z.ZodString;
     reference: z.ZodString;
 }, z.core.$strict>;
+export {};

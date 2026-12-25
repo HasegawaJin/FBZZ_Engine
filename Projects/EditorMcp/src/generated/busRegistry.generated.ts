@@ -13,7 +13,6 @@ export const BUS_QUERY_TYPES = [
     'animation.graph',
     'animation.pose',
     'animation.state',
-    'asset.findUnused',
     'asset.inspect',
     'asset.list',
     'asset.thumbnail',

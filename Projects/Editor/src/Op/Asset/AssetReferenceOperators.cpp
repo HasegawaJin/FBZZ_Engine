@@ -2,7 +2,7 @@
 /// @brief   保存済みアセット参照の共通スキャンを直接APIへ公開する。
 /// @author  Hasegawa Jin
 /// @date    2026-11-04
-#include "../../Panels/AssetBrowser/AssetReferenceScan.hpp"
+#include "Asset/References/AssetReferenceScan.hpp"
 #include <Editor/Op/OperatorGroups.hpp>
 #include <Editor/EditorContext.hpp>
 #include <Editor/Asset/Browser/AssetSearch.hpp>
@@ -249,7 +249,7 @@ void RegisterAssetReferenceOperators(OperatorRegistry& registry)
         op.label = op.id;
         op.category = "Asset References";
         op.kind = name == "scan" ? OpKind::Action : OpKind::Query;
-        op.desc = "Finds direct references in saved TOML, the same as Find References. scan returns a job, then repeat status. Unsaved, dynamic, external and transitive references are out of scope. Check the scan range and freshness with stale/limited/finished.";
+        op.desc = "Finds direct references in saved asset files, the same as Find References. scan returns a job, then repeat status until finished is true. Files are read in the background, so one status call can return without progress. Unsaved, dynamic, external and transitive references are out of scope. Check the scan range and freshness with stale/limited/finished.";
         if (name == "scan") {
             OpParam path;
             path.name = "path";

@@ -538,4 +538,38 @@ std::unique_ptr<ModelAsset> ModelAssetImporter::ImportFromReader(
     return model;
 }
 
+bool ModelAssetImporter::ReadTriangleCounts(
+    const std::string&              absPath,
+    std::vector<ModelLodTriangles>& outLods)
+{
+    outLods.clear();
+    BinaryReader r;
+    FzModelHeader hdr{};
+    if (!r.OpenStreaming(absPath) || !ReadModelHeader(r, absPath, hdr)
+        || !r.Skip(static_cast<std::size_t>(hdr.materialSlotCount) * FZMODEL_SLOT_NAME_LEN)) {
+        return false;
+    }
+
+    // 三角形数はサブメッシュのヘッダーにあるので、頂点とインデックスはシークで飛ばす。
+    const bool hasVertexColor = hdr.version > FZMODEL_VERSION_PRE_VERTEX_COLOR;
+    std::vector<ModelLodTriangles> lods;
+    for (uint32_t li = 0; li < hdr.lodCount; ++li) {
+        FzLodHeader lodHdr{};
+        if (!r.Read(lodHdr)) {
+            return false;
+        }
+        ModelLodTriangles& triangles = lods.emplace_back();
+        for (uint32_t si = 0; si < lodHdr.submeshCount; ++si) {
+            FzSubmeshHeader smHdr{};
+            FzSubmeshExtensionV3 smExtV3{};
+            if (!r.Read(smHdr) || !r.Read(smExtV3) || !SkipSubmeshPayload(r, smHdr, smExtV3, hasVertexColor)) {
+                return false;
+            }
+            triangles.submeshes.push_back(smHdr.indexCount / 3u);
+        }
+    }
+    outLods = std::move(lods);
+    return true;
+}
+
 } // namespace fbzz::asset

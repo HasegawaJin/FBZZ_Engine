@@ -109,7 +109,6 @@ export type EditorQuery =
     | { t: 'script.api.catalog'; type?: string | undefined; member?: string | undefined }
     | { t: 'asset.list'; dir?: string | undefined }
     | { t: 'asset.inspect'; path: string }
-    | { t: 'asset.findUnused'; limit?: number | undefined }
     | { t: 'asset.thumbnail'; path: string }
     /// @note ── Sprite (Texture のサブアセット) ──
     /// @note Sprite は独立したファイルではないので asset.list に出ない。一覧と切り抜き画像を
@@ -241,7 +240,6 @@ export const EditorQuerySchema: z.ZodType<EditorQuery> = z.discriminatedUnion('t
     z.object({ t: z.literal('script.api.catalog'), type: z.string().min(1).max(256).optional(), member: z.string().min(1).max(128).optional() }).strict(),
     z.object({ t: z.literal('asset.list'), dir: z.string().min(1).optional() }).strict(),
     z.object({ t: z.literal('asset.inspect'), path: z.string().min(1) }).strict(),
-    z.object({ t: z.literal('asset.findUnused'), limit: z.number().int().min(1).max(500).optional() }).strict(),
     z.object({ t: z.literal('asset.thumbnail'), path: z.string().min(1) }).strict(),
     z.object({ t: z.literal('sprite.list'), path: z.string().min(1).max(1024) }).strict(),
     z.object({ t: z.literal('sprite.thumbnail'), path: z.string().min(1).max(1024),

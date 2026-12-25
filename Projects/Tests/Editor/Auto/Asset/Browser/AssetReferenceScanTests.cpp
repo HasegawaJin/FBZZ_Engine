@@ -2,7 +2,7 @@
 /// @brief   実際の保存参照・不明な来歴・範囲外入力と明示更新の境界を検証する。
 /// @author  Hasegawa Jin
 /// @date    2026-10-24
-#include "Panels/AssetBrowser/AssetReferenceScan.hpp"
+#include "Asset/References/AssetReferenceScan.hpp"
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/References/GuidRefCodec.hpp>
 #include <Core/Util/FileIO.hpp>
@@ -301,11 +301,13 @@ TEST_F(AssetReferenceScanTest, ReportsMissingMalformedAndOversizedFilesWithoutCr
 {
     ASSERT_TRUE(Write("Assets/Boat.png", "source"));
     ASSERT_TRUE(Write("Assets/Bad.scene", "value = ["));
-    ASSERT_TRUE(Write("Assets/Huge.scene", std::string(2 * 1024 * 1024 + 1, 'x')));
+    ASSERT_TRUE(Write("Assets/Huge.scene", std::string(33, 'x')));
+    auto request = Request("Assets/Boat.png",
+        {Entry("Assets/Bad.scene"), Entry("Assets/Huge.scene"), Entry("Assets/Missing.scene")});
+    request.maxFileBytes = 32;
     editor::assetrefs::Scan scan;
 
-    scan.Begin(Request("Assets/Boat.png",
-        {Entry("Assets/Bad.scene"), Entry("Assets/Huge.scene"), Entry("Assets/Missing.scene")}));
+    scan.Begin(std::move(request));
     Finish(scan);
 
     EXPECT_EQ(scan.Result().malformed, 1u);
@@ -314,6 +316,41 @@ TEST_F(AssetReferenceScanTest, ReportsMissingMalformedAndOversizedFilesWithoutCr
     EXPECT_EQ(scan.Result().unreadable, 1u);
     EXPECT_TRUE(scan.Result().owners.empty());
     EXPECT_FALSE(util::file_io::Exists(Path("Assets/Boat.png.meta")));
+}
+
+/// @brief Finds references behind long height arrays, in image-based lighting and, only when asked, in scripts.
+TEST_F(AssetReferenceScanTest, FindsReferencesInLargeTerrainsDescriptorsAndRequestedScripts)
+{
+    ASSERT_TRUE(Write("Assets/Rock.dds", "source"));
+    std::string heights = "[";
+    while (heights.size() < 3 * 1024 * 1024) {
+        heights += "0.125, 0.25, 0.5, 1.0,\n";
+    }
+    ASSERT_TRUE(Write("Assets/Hill.terrain", "[terrain]\nheightData = " + heights + "]\ntexture = 'Assets/Rock.dds'\n"));
+    std::string descriptor("FZIBL");
+    descriptor.resize(16, '\0');
+    descriptor += "Rock.dds";
+    descriptor.resize(16 + 4 * 256, '\0');
+    ASSERT_TRUE(Write("Assets/Sky.ibl", descriptor));
+    ASSERT_TRUE(Write("Assets/Load.cs", "var value = Load(\"Assets/Rock.dds\");"));
+    auto request = Request("Assets/Rock.dds", {Entry("Assets/Hill.terrain"), Entry("Assets/Sky.ibl"), Entry("Assets/Load.cs")});
+    editor::assetrefs::Scan scan;
+    scan.Begin(request);
+    Finish(scan);
+
+    ASSERT_EQ(scan.Result().owners.size(), 2u);
+    EXPECT_FALSE(scan.Result().limited);
+    EXPECT_EQ(scan.Result().owners[0].kind, "Terrain");
+    EXPECT_EQ(scan.Result().owners[0].evidence[0].field, "terrain.texture");
+    EXPECT_EQ(scan.Result().owners[1].kind, "Image-based lighting");
+    EXPECT_EQ(scan.Result().owners[1].evidence[0].field, "envCubemapPath");
+
+    request.includeText = true;
+    scan.Begin(request);
+    scan.Finish();
+    ASSERT_EQ(scan.Result().owners.size(), 3u);
+    EXPECT_EQ(scan.Result().owners[1].kind, "Script");
+    EXPECT_EQ(scan.Result().owners[1].evidence[0].line, 1u);
 }
 
 /// @brief Uses existing derived GUID mapping for a direct generated target.

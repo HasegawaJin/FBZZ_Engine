@@ -8,6 +8,7 @@
 #include <Editor/BuildPipeline/PackagePaths.hpp>
 #include <Editor/BuildPipeline/PackageReport.hpp>
 #include <Editor/BuildPipeline/ToolchainLocator.hpp>
+#include "BuildPipeline/PackagedAssets.hpp"
 #include "Script/Managed/ManagedScriptMetadata.hpp"
 #include <Engine/Scene/Managed/Runtime/ManagedGamePackage.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp>
@@ -178,59 +179,6 @@ bool FileSha256(const std::filesystem::path& path, std::string& result)
         result.push_back(HEX[value & 15]);
     }
     return true;
-}
-
-/// @brief 配布物に入れないファイルか判定する。
-/// @param[in] relative Assets/ からの相対パス。
-/// @return 入れないなら true。
-/// @note .hlsl / .hlsli を残すのは、ShaderDependencyTracker が本体または include 先を見失うと CSO を stale と判定し、実行時の再コンパイルへ落ちるため。.meta を残すのは、AssetDatabase の GUID 索引が .meta から作られ、落とすと guid: 参照がすべて切れるため。
-bool IsEditorOnlyAsset(const std::filesystem::path& relative)
-{
-    if (relative.begin() != relative.end()) {
-        const std::string topDir = LowerUtf8(*relative.begin());
-        // EditorConfig (レイアウト/個人設定/Play退避)・Scripts (原本、ランタイムは
-        // コンパイル済みのみ読む)・Docs (孤児 meta を防ぐ) は拡張子でなく置き場ごと
-        // 落とす。.playmode_snapshot.scene のように拡張子だけでは配布可否を区別できない。
-        if (topDir == "editorconfig" || topDir == "scripts" || topDir == "docs") {
-            return true;
-        }
-    }
-
-    // "_" で始まるフォルダ/ファイルは作業用の置き場として配布から外す。DCC の原本と
-    // 退避コピーが Assets に同居し (GreenWare の Assets/_src だけで 4.5GB = 97%)、
-    // 拡張子だけでは規則が増えるたび漏れるため、置き場の名前を正の規約にする。
-    for (const std::filesystem::path& component : relative) {
-        const std::string name = LowerUtf8(component);
-        if (!name.empty() && name.front() == '_') {
-            return true;
-        }
-    }
-
-    const std::string ext = LowerUtf8(relative.extension());
-    static constexpr std::array kSourceExts = std::to_array<const char*>({
-        ".hpp", ".h", ".cpp", ".c", ".inl", ".md", ".pdb", ".ilk", ".tlog",
-        ".bat", ".cmd", ".ps1", ".py", ".sh", ".sln", ".vcxproj", ".filters", ".user",
-        // DCC の原本と作業ファイル。ランタイムが読む形式ではない。
-        ".blend", ".blend1", ".blend2", ".psd", ".xcf", ".npz",
-    });
-    if (std::find(kSourceExts.begin(), kSourceExts.end(), ext) != kSourceExts.end()) {
-        return true;
-    }
-
-    // 編集ツールが原本の隣へ残す退避コピー (Boss.fbx.bak / Stage_02.scene.bak 等)。
-    static constexpr std::array kBackupExts = std::to_array<const char*>({
-        ".bak", ".tmp", ".orig", ".rej",
-    });
-    if (std::find(kBackupExts.begin(), kBackupExts.end(), ext) != kBackupExts.end()) {
-        return true;
-    }
-
-    const std::string name = LowerUtf8(relative.filename());
-    if (name == "thumbs.db" || name == ".ds_store") {
-        return true;
-    }
-    // シェーダーコンパイルのログ (compile_log.txt / compile_ui_log.txt)
-    return ext == ".txt" && name.rfind("compile_", 0) == 0;
 }
 
 /// @brief 配布物へコピーしないファイルか判定する。.meta は本体の扱いに従う。

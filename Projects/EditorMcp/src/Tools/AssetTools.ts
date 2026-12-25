@@ -9,11 +9,11 @@ import type { PermissionMode } from '../config.js';
 import { AssetThumbnailResultSchema, SpriteThumbnailResultSchema } from '../editorContracts.js';
 import { TextResult, Safely, CreateCommandContext } from './ToolSupport.js';
 
-const DependencyResultSchema = z.object({ data: z.record(z.string(), z.unknown()) });
+const OperatorDataSchema = z.object({ data: z.record(z.string(), z.unknown()) });
 
 export function RegisterAssetQueryTools(server: McpServer, bus: EditorBus): void {
-    const dependencyQuery = (id: string, args: Record<string, unknown>) => Safely(async () => {
-        const { data } = DependencyResultSchema.parse(await bus.Query({ t: 'editor.op.query', id, args }));
+    const operatorQuery = (id: string, args: Record<string, unknown>) => Safely(async () => {
+        const { data } = OperatorDataSchema.parse(await bus.Query({ t: 'editor.op.query', id, args }));
         return { ...TextResult(data), structuredContent: data };
     });
     server.registerTool('asset_dependencies_scan', {
@@ -23,7 +23,7 @@ export function RegisterAssetQueryTools(server: McpServer, bus: EditorBus): void
             maxDepth: z.int().min(1).max(16).default(4),
         },
         annotations: { readOnlyHint: true, openWorldHint: false },
-    }, (args) => dependencyQuery('asset.dependencies.scan', args));
+    }, (args) => operatorQuery('asset.dependencies.scan', args));
 
     server.registerTool('asset_dependencies_status', {
         description: 'Advances the investigation until finished and gets the referents (outgoing) or the affected referrers (incoming).'
@@ -36,7 +36,7 @@ export function RegisterAssetQueryTools(server: McpServer, bus: EditorBus): void
             maxFiles: z.int().min(1).max(32).default(4),
         },
         annotations: { readOnlyHint: true, openWorldHint: false },
-    }, (args) => dependencyQuery('asset.dependencies.status', args));
+    }, (args) => operatorQuery('asset.dependencies.status', args));
 
     server.registerTool('asset_list', {
         description: 'Gets the list of assets in the project. Does not modify files.',
@@ -53,11 +53,26 @@ export function RegisterAssetQueryTools(server: McpServer, bus: EditorBus): void
         annotations: { readOnlyHint: true, openWorldHint: false },
     }, ({ path }) => Safely(async () => TextResult(await bus.Query({ t: 'asset.inspect', path }))));
 
-    server.registerTool('asset_find_unused', {
-        description: 'Scans text references in Scene / Prefab / Material etc. and returns unreferenced candidates. The result is heuristic.',
-        inputSchema: { limit: z.number().int().min(1).max(500).default(100) },
+    server.registerTool('asset_audit_start', {
+        description: 'Starts a read-only audit of the project assets: unused assets, files with identical content, GPU memory of textures and models placed without LOD. '
+            + 'Repeat asset_audit_status until state is finished. A large project takes tens of seconds.',
+        inputSchema: {},
         annotations: { readOnlyHint: true, openWorldHint: false },
-    }, ({ limit }) => Safely(async () => TextResult(await bus.Query({ t: 'asset.findUnused', limit }))));
+    }, () => operatorQuery('asset.audit.start', {}));
+
+    server.registerTool('asset_audit_status', {
+        description: 'Reads the progress of the asset audit, then one page of the chosen list, sorted by how much can be saved. '
+            + 'Unused means that no saved scene, script, data file or project setting leads to the asset. Names built while the game runs are not found, '
+            + 'so confirm with the user before deleting anything. If stale is true, assets changed after the audit started.',
+        inputSchema: {
+            list: z.enum(['unused', 'duplicates', 'textures', 'models']).default('unused'),
+            offset: z.int().min(0).max(1000000).default(0),
+            limit: z.int().min(1).max(200).default(50),
+            textureMinMiB: z.int().min(0).max(4096).default(32).describe('Only textures using at least this much GPU memory'),
+            minTriangles: z.int().min(0).max(100000000).default(5000).describe('Only models with at least this many triangles'),
+        },
+        annotations: { readOnlyHint: true, openWorldHint: false },
+    }, (args) => operatorQuery('asset.audit.status', args));
 
     server.registerTool('asset_thumbnail', {
         description: 'Gets a PNG/JPEG asset directly as an MCP image. Generated previews of models etc. are excluded.',

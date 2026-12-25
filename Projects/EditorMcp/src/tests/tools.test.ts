@@ -25,6 +25,10 @@ class FakeEditorBus implements EditorBus {
             return { data: { job: 7, finished: false } };
         if (query.t === 'editor.op.query' && query.id === 'asset.dependencies.status')
             return { data: { job: 7, finished: true, edges: [] } };
+        if (query.t === 'editor.op.query' && query.id === 'asset.audit.start')
+            return { data: { state: 'running' } };
+        if (query.t === 'editor.op.query' && query.id === 'asset.audit.status')
+            return { data: { state: 'finished', list: query.args?.list, page: { total: 0, offset: 0, rows: [] } } };
         if (query.t === 'viewport.capture' || query.t === 'viewport.semantic') {
             const view = query.view ?? 'scene';
             const capture = {
@@ -104,6 +108,27 @@ test('GUID dependency graph runs through read-only MCP queries', async () => {
         const invalid = await harness.client.callTool({ name: 'asset_dependencies_scan', arguments: { guid: 'Assets/Other.prefab' } });
         assert.equal(invalid.isError, true);
         assert.equal(harness.bus.queries.length, 2);
+        assert.deepEqual(harness.bus.commands, []);
+    } finally {
+        await harness.close();
+    }
+});
+
+/// @brief アセット検査は read 権限で使える。省いた引数には、画面と同じ既定のしきい値が入る。
+test('asset audit runs through read-only MCP queries', async () => {
+    const harness = await CreateHarness('read');
+    try {
+        const started = await harness.client.callTool({ name: 'asset_audit_start', arguments: {} });
+        assert.equal(CallToolResultSchema.parse(started).structuredContent?.state, 'running');
+        const status = await harness.client.callTool({ name: 'asset_audit_status', arguments: { list: 'textures', limit: 10 } });
+        assert.equal(CallToolResultSchema.parse(status).structuredContent?.list, 'textures');
+        assert.deepEqual(harness.bus.queries, [
+            { t: 'editor.op.query', id: 'asset.audit.start', args: {} },
+            { t: 'editor.op.query', id: 'asset.audit.status',
+                args: { list: 'textures', offset: 0, limit: 10, textureMinMiB: 32, minTriangles: 5000 } },
+        ]);
+        const invalid = await harness.client.callTool({ name: 'asset_audit_status', arguments: { list: 'everything' } });
+        assert.equal(invalid.isError, true);
         assert.deepEqual(harness.bus.commands, []);
     } finally {
         await harness.close();

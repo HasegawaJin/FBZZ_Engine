@@ -73,6 +73,7 @@
 #include <Editor/Panels/Authoring/WorldAuthoringPanel.hpp>
 #include <Editor/Panels/Tools/IblBakePanel.hpp>
 #include <Editor/Panels/FluidEditor/VolumeFlipbookBakePanel.hpp>
+#include <Editor/Panels/AssetBrowser/AssetAuditPanel.hpp>
 #include <Editor/Panels/AssetBrowser/AssetMaintenancePanel.hpp>
 #include <Editor/Panels/Authoring/NavigationPanel.hpp>
 #include <Editor/Panels/Project/AiSettingsPanel.hpp>
@@ -580,6 +581,11 @@ bool EditorApp::Init(renderer::IRenderer& renderer, renderer::IImGuiRenderer& im
         auto navigation = std::make_unique<NavigationPanel>();
         m_navigationPanel = navigation.get();
         m_panels.push_back(std::move(navigation));
+    }
+    {
+        auto audit = std::make_unique<AssetAuditPanel>();
+        m_assetAuditPanel = audit.get();
+        m_panels.push_back(std::move(audit));
     }
     {
         auto maintenance = std::make_unique<AssetMaintenancePanel>();

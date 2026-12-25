@@ -31,7 +31,8 @@
 | `asset.move_batch.preview/apply` | Prefab を含む複数の GUID 付きファイルについて、移動・改名前に本体と meta の新旧パスを確認する。実行中の失敗では、移動済みファイルを逆順に戻す。 |
 | `asset.guid.inspect/repair` | Asset Maintenance と同じグループと修復規則を使う。最古の meta を保持し、生成物と import fingerprint も追従させる。 |
 | `asset.migrate.inspect/apply` | Assets 配下の旧形式の `.scene` / `.prefab` / `.vfx` / `.terrain` / `.meta` (FBX の旧 import 記録 `[cache]`) を一覧し (inspect)、現行形式で書き直す (apply)。旧拡張子 `.animctrl` は `.meta` ごと `.animcontroller` へ改名する。旧キーは移行時に取り除かれ、読み込み側は旧キーを読まない。設定ファイルの旧キーは `Projects/DevTools/SettingsMigrate` が移行する。 |
-| `asset.references.scan/status` | Find References と同じ保存済み TOML の直接参照を、根拠のフィールド・行番号付きで返す。 |
+| `asset.audit.start/status` | 使っていない素材・同じ中身のファイル・テクスチャの GPU 使用量・LOD の無いモデルを、画面と同じ検査で調べる。ファイルは書き換えない。判定の決まりは [アセット検査](asset-audit.md)。 |
+| `asset.references.scan/status` | Find References と同じ保存済みの直接参照を、根拠のフィールド・行番号付きで返す。ファイルは別スレッドで読むので、`finished` になるまで `status` を繰り返す。 |
 | `asset.dependencies.scan/status` | GUID 起点の保存済み参照を双方向にたどり、間接的な影響範囲・参照切れ・根拠を返す。詳しくは [参照調査](asset-reference-visibility.md#guid-を起点にたどる-mcp-操作)。 |
 | `project.settings.inspect/configure/reset/reload/save` | プロジェクト設定を部分編集する。編集・初期化・再読込は共通 Undo に載る。 |
 | `input.bindings.inspect/configure/reset/reload/save/rebind/cancel_rebind/preview` | 入力設定の編集・保存とリバインドを扱う。編集・初期化・再読込は共通 Undo に載る。 |
@@ -41,7 +42,8 @@
 | `animation.preview.inspect/open/control/analyze/capture/status` | 単体クリップ・遷移のプレビュー、再生位置、ルートモーション解析、PNG 撮影を扱う。 |
 | `ibl.inspect/configure/bake/cancel` | HDRI ベイクの設定・要求・進捗・完了結果を扱う。DDS の書き出しが始まる前に中止できる。 |
 | `renderpass.inspect/configure/capture` | パネル非表示でも描画パス・資源・途中画像を捕捉できる。 |
-| `viewport.overlays.inspect/configure` | Scene View の Overlays にあるコライダー・物理・アニメーション・VFX・ナビゲーション等の表示を照会し、指定した項目だけ変更する。 |
+| `viewport.overlays.inspect/configure` | Scene View の Overlays にあるコライダー・物理・アニメーション・VFX・ナビゲーション等の表示を照会し、指定した項目だけ変更する。当たり判定は `colliderStatic` / `colliderMoving` / `colliderSleeping` / `colliderTriggers` / `colliderCharacters` (扱われ方) と `colliderPrimitives` / `colliderHulls` / `colliderMeshes` / `colliderTerrain` / `colliderWheels` (形)、`colliderSelectedOnly` で絞り込む。 |
+| `physics.explain_collision` | 2 つの GameObject が当たる・当たらない理由を 1 つ返す (`verdict` / `reason` / `remedy`)。`a` と `b` に instanceId を渡す。省略すると選択中の 2 つを調べる。形・レイヤー・間隔・食い込み・すり抜けの恐れも返す。 |
 | `viewport.game.inspect/configure` | Game View の比率、Play表示・実行方式、一時カーソル設定、明示的な最大化を名前付きの選択肢で扱う。 |
 | `sfx.editor.inspect/configure` | SFX Editor の自動試聴を照会・変更し、個人設定へ保存する。 |
 | `volume.flipbook.inspect/configure/reset_look/control/bake/cancel/apply/preview_vfx` | 解析 puff の全設定・再生・比較・ベイク・材質適用をパネルと共有する。 |
@@ -99,9 +101,9 @@
 | Hotkeys | ワークスペース設定のキー割当、`hotkey.capture.*` の待受・競合表示 |
 | Project Settings | `project.settings.*`、`input.bindings.*` |
 | Build Settings | 配布の検査・実行・状態・停止・起動、シーン一覧と設定 |
-| Script Profiler | 計測履歴・固定・取得・選択・消去 |
-| Memory Debug | 履歴・記録・基準・差分、`profiler.memory.view.*` のタグと軸範囲 |
-| Performance Profiler | 履歴・描画計画・出力、`profiler.performance.view.*` の検出閾値とカテゴリ表示 |
+| Profiler | 履歴・固定・取得・消去、描画計画・出力、`profiler.performance.view.*` の表示方法・分類・検出閾値 |
+| Profiler > Scripts | 計測履歴・固定・取得・選択・消去 |
+| Profiler > Memory | 履歴・記録・基準・差分、`profiler.memory.view.*` の軸範囲 |
 | Render Pass Viewer | パス照会・設定・捕捉 |
 | Map Editor | 編集モード・グリッド・セル選択とフォーカス・`map.grid.cell(action=create)` の地形追加・`workspace.settings` の `terrain_tool` ブラシ設定 |
 | Dependency View | 保存済み参照のスキャン、`asset.reveal(select=true)` で参照元へ移動 |
@@ -167,6 +169,7 @@ Sequence の履歴はドキュメント固有なので `sequence.undo/redo` を�
 `colliders: false` で非表示にする。`terrainCollision` や `navMesh` なども同時に指定でき、
 省略した項目は現在値を保つ。対応する項目は `editor_op_list` の `search: "viewport.overlays"` で確認できる。
 描画結果は `viewport_capture` の `view: "scene"` で確認できる。
+物理が最後に解決した接触点は `contacts` で表示する。
 NavMesh の描画モードは `render.set_navmesh_draw_mode`、物理の Broadphase は
 `render.get_spatial_debug` と `render.set_spatial_debug` で扱う。
 

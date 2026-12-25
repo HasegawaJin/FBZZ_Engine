@@ -606,7 +606,7 @@ ImGui 製。主なパネルは以下のとおり。
 | SfxEditor / SpriteEditor / IblBake | 手続き SFX・スプライトスライス・IBL ベイク |
 | MapEditor | マップレイアウト編集 (オーバーレイ表示) |
 | Navigation | NavMesh ベイク設定と可視化 |
-| DependencyView / AssetMaintenance | アセット依存関係の可視化と、GUID 重複などの修復 |
+| DependencyView / AssetAudit / AssetMaintenance | アセット依存関係の可視化、使っていない素材・重複・重いテクスチャ・LOD の無いモデルの検査、GUID 重複などの修復 |
 | Console / BuildOutput | ログ表示と、`file:line` へジャンプできるビルド出力 |
 | Analysis / StatusBar / UndoHistory / HotkeyEditor | プロファイル分析・ツールバー・Undo 履歴・キーバインド編集 |
 | BuildSettings / ProjectSettings / AiSettings | ビルド・プロジェクト・AI 連携の設定 |
