@@ -16,7 +16,7 @@ namespace fbzz::renderer {
 /// @brief 実行完了時に結果を返す資源生成・読み戻しを、RenderCommandTransport の同期で実デバイスへ転送する ThreadedRenderer の基底。
 /// @note 同期処理中は入力・出力への参照が有効。描画命令のキューには参照を持ち越さない。
 /// @note スレッド親和性: 全メソッドが生産側スレッドから呼ばれ、描画スレッドの完了を待つ。描画スレッド上なら直接実行する。
-/// @note 表で WHILE_IDLE の生成だけは、積んだ命令を実行させず、描画スレッドが空くのを待って生産側スレッドで作る。
+/// @note 表で WHILE_IDLE の生成だけは、積んだ命令を実行させず、描画スレッドが空くのを待って生産側スレッドで作る。LOCAL の準備は、何も待たずに呼んだスレッドで済ませる。
 class ThreadedRendererResources : public IRenderer {
 protected:
     /// @param[in] transport 同期の入口。派生クラス (ThreadedRenderer) のメンバーを借用するため、構築中は参照するだけで使わない。
@@ -54,6 +54,15 @@ private:
         return created;
     }
 
+    /// @brief 描画スレッドを待たずに、呼んだスレッドで実デバイスを呼ぶ。
+    /// @tparam CallId 呼び出しを表す表の行。表で LOCAL と宣言されていなければコンパイルエラー。
+    template<RendererCall CallId, typename Method, typename... Args>
+    std::invoke_result_t<Method, IRenderer&, Args&...> CallHere(Method method, Args&... args) const
+    {
+        static_assert(KindOf(CallId) == RendererCallKind::LOCAL, "Only calls declared LOCAL in the table may use CallHere");
+        return std::invoke(method, *m_native, args...);
+    }
+
     bool BakeSkyLight(ResourceHandle<RenderTargetTag> target, ResourceManager& resources,
         const SkyLightBakeParams& params,
         std::unique_ptr<ITexture>& irradiance, std::unique_ptr<ITexture>& prefilter) override
@@ -80,17 +89,17 @@ private:
 
     std::unique_ptr<IBuffer> CreateNativeVertexBuffer(const void* data, size_t bytes, uint32_t stride) override
     {
-        return Call<RendererCall::CreateNativeVertexBuffer>(&IBufferFactory::CreateNativeVertexBuffer, Where::current(), data, bytes, stride);
+        return CreateWhileIdle<RendererCall::CreateNativeVertexBuffer>(&IBufferFactory::CreateNativeVertexBuffer, data, bytes, stride);
     }
 
     std::unique_ptr<IBuffer> CreateNativeGpuWritableVertexBuffer(size_t bytes, uint32_t stride) override
     {
-        return Call<RendererCall::CreateNativeGpuWritableVertexBuffer>(&IBufferFactory::CreateNativeGpuWritableVertexBuffer, Where::current(), bytes, stride);
+        return CreateWhileIdle<RendererCall::CreateNativeGpuWritableVertexBuffer>(&IBufferFactory::CreateNativeGpuWritableVertexBuffer, bytes, stride);
     }
 
     std::unique_ptr<IBuffer> CreateNativeIndexBuffer(const void* data, uint32_t count) override
     {
-        return Call<RendererCall::CreateNativeIndexBuffer>(&IBufferFactory::CreateNativeIndexBuffer, Where::current(), data, count);
+        return CreateWhileIdle<RendererCall::CreateNativeIndexBuffer>(&IBufferFactory::CreateNativeIndexBuffer, data, count);
     }
 
     std::unique_ptr<IConstantBuffer> CreateNativeConstantBuffer(size_t bytes) override
@@ -101,6 +110,11 @@ private:
     std::unique_ptr<IShader> CreateNativeShader(const std::string& path) override
     {
         return Call<RendererCall::CreateNativeShader>(&IShaderFactory::CreateNativeShader, Where::current(), path);
+    }
+
+    std::unique_ptr<IShader> LoadCompiledShader(const std::string& path) override
+    {
+        return CallHere<RendererCall::LoadCompiledShader>(&IShaderFactory::LoadCompiledShader, path);
     }
 
     std::unique_ptr<ITexture> CreateNativeTexture(const std::string& path) override
@@ -121,6 +135,21 @@ private:
     std::unique_ptr<ITexture> CreateNativeTextureFromDataMipsAsync(const TextureMipData* data, uint32_t count, uint64_t& token) override
     {
         return Call<RendererCall::CreateNativeTextureFromDataMipsAsync>(&ITextureFactory::CreateNativeTextureFromDataMipsAsync, Where::current(), data, count, token);
+    }
+
+    bool CanStageTextures() const override
+    {
+        return CallHere<RendererCall::CanStageTextures>(&ITextureFactory::CanStageTextures);
+    }
+
+    std::unique_ptr<IStagedTexture> StageNativeTexture(const TextureMipData* data, uint32_t count) override
+    {
+        return CallHere<RendererCall::StageNativeTexture>(&ITextureFactory::StageNativeTexture, data, count);
+    }
+
+    std::unique_ptr<ITexture> CreateNativeTextureFromStaged(IStagedTexture& staged, uint64_t& token) override
+    {
+        return Call<RendererCall::CreateNativeTextureFromStaged>(&ITextureFactory::CreateNativeTextureFromStaged, Where::current(), staged, token);
     }
 
     bool IsUploadComplete(uint64_t token) const override
@@ -181,7 +210,7 @@ private:
 
     PlacedAllocationInfo QueryNativeRenderTargetAllocation(uint32_t width, uint32_t height, const RenderTargetDesc& desc) const override
     {
-        return Call<RendererCall::QueryNativeRenderTargetAllocation>(&IRenderTargetFactory::QueryNativeRenderTargetAllocation, Where::current(), width, height, desc);
+        return CallHere<RendererCall::QueryNativeRenderTargetAllocation>(&IRenderTargetFactory::QueryNativeRenderTargetAllocation, width, height, desc);
     }
 
     std::unique_ptr<ITexture> CreateNativePlacedComputeTexture(uint32_t width, uint32_t height, IResourceHeap& heap, uint64_t offset) override
@@ -191,7 +220,7 @@ private:
 
     PlacedAllocationInfo QueryNativeComputeTextureAllocation(uint32_t width, uint32_t height) const override
     {
-        return Call<RendererCall::QueryNativeComputeTextureAllocation>(&ITextureFactory::QueryNativeComputeTextureAllocation, Where::current(), width, height);
+        return CallHere<RendererCall::QueryNativeComputeTextureAllocation>(&ITextureFactory::QueryNativeComputeTextureAllocation, width, height);
     }
 
     std::unique_ptr<ITexture> CreateNativeComputeTexture3D(uint32_t width, uint32_t height, uint32_t depth) override
@@ -201,7 +230,7 @@ private:
 
     std::unique_ptr<ITexture> CreateNativeDynamicTexture(uint32_t width, uint32_t height, DynamicTextureFormat format) override
     {
-        return Call<RendererCall::CreateNativeDynamicTexture>(&ITextureFactory::CreateNativeDynamicTexture, Where::current(), width, height, format);
+        return CreateWhileIdle<RendererCall::CreateNativeDynamicTexture>(&ITextureFactory::CreateNativeDynamicTexture, width, height, format);
     }
 
     std::unique_ptr<IStructuredBuffer> CreateNativeStructuredBuffer(const void* data, uint32_t count, uint32_t stride) override

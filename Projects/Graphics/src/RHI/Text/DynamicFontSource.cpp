@@ -18,8 +18,13 @@
 #include <stb_truetype.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <filesystem>
+#include <mutex>
+#include <system_error>
+#include <thread>
+#include <unordered_set>
 
 namespace fbzz::renderer {
 
@@ -68,6 +73,91 @@ int ResolveAtlasSize(float pixelHeight)
     return std::clamp(desired, ATLAS_SIZE_MIN, ATLAS_SIZE_MAX);
 }
 
+using FontBytes = std::vector<std::uint8_t>;
+
+/// @brief フォントファイルを読む。いま使っているフォントが同じファイルを開いていれば、その中身を共有する。
+/// @param[in] path フォントファイルのパス。
+/// @return ファイルの中身。読めないか空なら nullptr。
+/// @note 日本語フォントは 1 つ数 MB あり、画面は同じ書体を何種類もの大きさで使う。大きさごとに読むと、初めて出した画面で数 ms ずつ止まる。
+/// @note 共有するのは、大きさと更新時刻が読んだときと同じ間だけ。使うフォントが無くなれば、中身も手放す。
+std::shared_ptr<const FontBytes> ShareFontBytes(const std::filesystem::path& path)
+{
+    struct OpenFile {
+        std::weak_ptr<const FontBytes> bytes; ///< 使っているフォントがある間だけ引ける中身。
+        std::uintmax_t size = 0; ///< 読んだときの大きさ [byte]。
+        std::filesystem::file_time_type writeTime; ///< 読んだときの更新時刻。
+    };
+    static std::mutex mutex;
+    static std::unordered_map<std::string, OpenFile> openFiles;
+
+    // Windows では、大きさと更新時刻を 1 回の問い合わせで得られる。
+    std::error_code error;
+    const std::filesystem::directory_entry entry(path, error);
+    const std::uintmax_t size = entry.file_size(error);
+    const auto writeTime = entry.last_write_time(error);
+
+    const std::lock_guard lock(mutex);
+    OpenFile& openFile = openFiles[util::path_util::ToUtf8(path)];
+    if (auto shared = openFile.bytes.lock(); shared && openFile.size == size && openFile.writeTime == writeTime) {
+        return shared;
+    }
+    auto bytes = std::make_shared<FontBytes>();
+    if (!util::file_io::ReadBinary(path, *bytes) || bytes->empty()) {
+        return nullptr;
+    }
+    openFile = {bytes, size, writeTime};
+    return bytes;
+}
+
+/// @brief 文字 1 つぶんの SDF 画像。
+struct GlyphBitmap {
+    struct SdfDeleter {
+        void operator()(unsigned char* sdf) const { stbtt_FreeSDF(sdf, nullptr); }
+    };
+    std::unique_ptr<unsigned char, SdfDeleter> pixels; ///< 距離場の画素。図形を持たない文字 (スペースなど) では空。
+    int width = 0; ///< 幅 [px]。
+    int height = 0; ///< 高さ [px]。
+    int offsetX = 0; ///< ベースラインの原点から見た左端 [px]。
+    int offsetY = 0; ///< ベースラインの原点から見た上端 [px]。上方向が負。
+};
+
+/// @note 手伝いのスレッド 1 本に任せる文字の数。スレッドを起こす時間 (約 0.1 ms) より、焼く時間 (1 字 0.3 ms 前後) が十分に長くなる数。
+constexpr std::size_t GLYPHS_PER_HELPER = 4;
+constexpr std::size_t MAX_GLYPH_HELPERS = 7; ///< 手伝いのスレッドの上限。描画やゲームが使うコアを残す。
+
+/// @brief 文字の SDF 画像を、複数のスレッドで手分けして作る。
+/// @param[in] font 読み込んだフォント。呼び出しの間、書き換えない。
+/// @param[in] scale フォント単位 → px の変換係数。
+/// @param[in] codes 作る文字。
+/// @return codes と同じ順の画像。何本で作っても、中身と順番は変わらない。
+std::vector<GlyphBitmap> RasterizeGlyphs(const stbtt_fontinfo& font, float scale, const std::vector<char32_t>& codes)
+{
+    // 呼ばれるスレッド: AddGlyphs を呼んだスレッド。手伝いのスレッドを足し、自分も同じ仕事をする。
+    // フォントは読むだけで、画像は文字ごとに別の場所へ書くので、ロックは要らない。
+    std::vector<GlyphBitmap> bitmaps(codes.size());
+    // 次に作る文字の番号。画数の多い漢字ほど時間がかかるので、手の空いたスレッドが次を取る。
+    std::atomic<std::size_t> next = 0;
+    const auto rasterize = [&] {
+        for (std::size_t index = next.fetch_add(1, std::memory_order_relaxed); index < codes.size();
+             index = next.fetch_add(1, std::memory_order_relaxed)) {
+            GlyphBitmap& bitmap = bitmaps[index];
+            bitmap.pixels.reset(stbtt_GetCodepointSDF(&font, scale, static_cast<int>(codes[index]),
+                SDF_PADDING, SDF_ONEDGE_VALUE, SDF_PIXEL_DIST_SCALE,
+                &bitmap.width, &bitmap.height, &bitmap.offsetX, &bitmap.offsetY));
+        }
+    };
+    {
+        // helpers を破棄すると、jthread が各スレッドの終了を待つ。この括弧を抜けた時点で、画像はすべて出来ている。
+        std::vector<std::jthread> helpers;
+        const std::size_t helperCount = (std::min)(codes.size() / GLYPHS_PER_HELPER, MAX_GLYPH_HELPERS);
+        for (std::size_t index = 0; index < helperCount; ++index) {
+            helpers.emplace_back(rasterize);
+        }
+        rasterize();
+    }
+    return bitmaps;
+}
+
 } // namespace
 
 /// @name 内部実装
@@ -109,7 +199,7 @@ struct DynamicFontSource::Impl {
         }
     };
 
-    std::vector<std::uint8_t>           fontData;   ///< TTF/TTC の生バイト (font が参照し続ける)
+    std::shared_ptr<const FontBytes>    fontData;   ///< TTF/TTC の生バイト (font が参照し続ける)
     stbtt_fontinfo                      font{};
     bool                                valid = false;
 
@@ -242,8 +332,8 @@ bool DynamicFontSource::Load(const std::string& fontPath, float pixelHeight)
 
     // PathFromUtf8 を通す理由: Windows の filesystem::path は std::string を ANSI
     // コードページとして解釈するため、日本語パスは直接渡すと開けない。
-    const std::filesystem::path fsPath = util::path_util::FromUtf8(fontPath);
-    if (!util::file_io::ReadBinary(fsPath, m_impl->fontData) || m_impl->fontData.empty()) {
+    m_impl->fontData = ShareFontBytes(util::path_util::FromUtf8(fontPath));
+    if (!m_impl->fontData) {
         FBZZ_LOG_ERROR("DynamicFontSource: cannot read font file: %s", fontPath.c_str());
         return false;
     }
@@ -251,10 +341,10 @@ bool DynamicFontSource::Load(const std::string& fontPath, float pixelHeight)
     // .ttc (TrueType Collection) は複数フォントを内包するため、先頭フォントのオフセットを引く。
     // 単体 .ttf/.otf でも 0 が返るので分岐は不要。
     // フォントデータの解析を始める。
-    const int offset = stbtt_GetFontOffsetForIndex(m_impl->fontData.data(), 0);
-    if (offset < 0 || !stbtt_InitFont(&m_impl->font, m_impl->fontData.data(), offset)) {
+    const int offset = stbtt_GetFontOffsetForIndex(m_impl->fontData->data(), 0);
+    if (offset < 0 || !stbtt_InitFont(&m_impl->font, m_impl->fontData->data(), offset)) {
         FBZZ_LOG_ERROR("DynamicFontSource: cannot parse font: %s", fontPath.c_str());
-        m_impl->fontData.clear();
+        m_impl->fontData.reset();
         return false;
     }
 
@@ -340,7 +430,7 @@ float DynamicFontSource::GetAdvance(char32_t code) const
 
 // 指定された文字 (コードポイント) のうち、まだ無いものの SDF 画像を作ってアトラスに追加する。何か追加できれば true。
 // SDF (符号付き距離場: 各画素に輪郭までの距離を記録した画像) は、拡大しても輪郭がぼやけにくいので、サイズを変えて描く文字に向く。
-// 処理の順: 文字ごとにアトラスへ配置 → ページごとに GPU テクスチャを用意 → 書き換えた範囲だけをページごとに 1 回転送する。
+// 処理の順: SDF 画像を手分けして作る → 文字ごとにアトラスへ配置 → ページごとに GPU テクスチャを用意 → 書き換えた範囲だけをページごとに 1 回転送する。
 bool DynamicFontSource::AddGlyphs(const std::vector<char32_t>&             codePoints,
                                   std::unordered_map<char32_t, FontGlyph>& glyphTable,
                                   std::vector<ResourceHandle<TextureTag>>& pages,
@@ -350,13 +440,23 @@ bool DynamicFontSource::AddGlyphs(const std::vector<char32_t>&             codeP
         return false;
     }
 
-    bool addedAny = false;
-
-    // 文字を 1 つずつ処理する。登録済みならスキップ。
+    // 登録済みの文字と、同じ文字の 2 回目以降を除く。
+    std::vector<char32_t> newCodes;
+    std::unordered_set<char32_t> collected;
     for (const char32_t code : codePoints) {
-        if (glyphTable.contains(code)) {
-            continue;
+        if (!glyphTable.contains(code) && collected.insert(code).second) {
+            newCodes.push_back(code);
         }
+    }
+    if (newCodes.empty()) {
+        return false;
+    }
+
+    // 画像を作るのは手分けし、アトラスへ並べるのは渡された順に 1 つずつ行う。並びは、1 文字ずつ足したときと変わらない。
+    const std::vector<GlyphBitmap> bitmaps = RasterizeGlyphs(m_impl->font, m_impl->scale, newCodes);
+    for (std::size_t glyphIndex = 0; glyphIndex < newCodes.size(); ++glyphIndex) {
+        const char32_t code = newCodes[glyphIndex];
+        const GlyphBitmap& bitmap = bitmaps[glyphIndex];
 
         // 送り幅はビットマップの有無に関わらず必要 (スペースなど図形を持たない文字がある)。
         int rawAdvance = 0, rawLsb = 0;
@@ -365,29 +465,19 @@ bool DynamicFontSource::AddGlyphs(const std::vector<char32_t>&             codeP
         FontGlyph glyph{};
         glyph.advance = static_cast<float>(rawAdvance) * m_impl->scale;
 
-        // 符号付き距離場を生成する。図形を持たない文字 (スペース等) では nullptr が返る。
-        int width = 0, height = 0, xoff = 0, yoff = 0;
-        unsigned char* sdf = stbtt_GetCodepointSDF(
-            &m_impl->font, m_impl->scale, static_cast<int>(code),
-            SDF_PADDING, SDF_ONEDGE_VALUE, SDF_PIXEL_DIST_SCALE,
-            &width, &height, &xoff, &yoff);
-
         // 図形を持たない文字、または配置できない文字は、送り幅だけ持つ空グリフとして登録し、次フレーム以降の再試行を防ぐ。
+        const int width = bitmap.width;
+        const int height = bitmap.height;
         stbrp_rect rect{};
-        const bool hasShape = sdf && width > 0 && height > 0;
+        const bool hasShape = bitmap.pixels && width > 0 && height > 0;
         Impl::Page* target = hasShape ? m_impl->PackGlyph(rect, code, width, height) : nullptr;
         if (!target) {
-            if (sdf) {
-                stbtt_FreeSDF(sdf, nullptr);
-            }
             glyphTable[code] = glyph;
-            addedAny = true;
             continue;
         }
 
         // CPU バッファへ 1 行ずつ転写する。
-        m_impl->BlitGlyph(*target, rect, sdf, width, height);
-        stbtt_FreeSDF(sdf, nullptr);
+        m_impl->BlitGlyph(*target, rect, bitmap.pixels.get(), width, height);
         const auto destX = static_cast<std::uint32_t>(rect.x);
         const auto destY = static_cast<std::uint32_t>(rect.y);
 
@@ -408,18 +498,12 @@ bool DynamicFontSource::AddGlyphs(const std::vector<char32_t>&             codeP
         glyph.v1 = static_cast<float>(destY + height) / atlasSizeF;
         glyph.width   = static_cast<float>(width);
         glyph.height  = static_cast<float>(height);
-        // stbtt の xoff/yoff はベースライン原点からの相対値 (yoff は上方向が負)。
-        // レイアウトは行の上端を基準に組むため、yOffset へは base を足して変換する。
-        glyph.xOffset = static_cast<float>(xoff);
-        glyph.yOffset = m_impl->base + static_cast<float>(yoff);
+        // 画像の位置はベースライン原点からの相対値で、レイアウトは行の上端を基準に組む。yOffset へは base を足して変換する。
+        glyph.xOffset = static_cast<float>(bitmap.offsetX);
+        glyph.yOffset = m_impl->base + static_cast<float>(bitmap.offsetY);
         glyph.page    = pageIndex;
 
         glyphTable[code] = glyph;
-        addedAny = true;
-    }
-
-    if (!addedAny) {
-        return false;
     }
 
     // ページのテクスチャを必要なぶんだけ作り、FontAtlas 側の配列と長さを揃える。

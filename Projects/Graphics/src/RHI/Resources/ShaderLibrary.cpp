@@ -5,6 +5,7 @@
 /// @note 実体を作って登録簿のプールへ入れ、パス → ハンドルの表と能力表を更新する。返却時の掃除は登録簿 (`ResourceTraits<ShaderTag>::Release`) が行う。
 #include <Graphics/RHI/Resources/ShaderLibrary.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include "../Commands/RenderThreadBoundary.hpp"
 #include <Graphics/RHI/Materials/Material.hpp>
 #include <Graphics/RHI/Resources/AssetPathService.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
@@ -162,24 +163,28 @@ ResourceHandle<ShaderTag> ShaderLibrary::LoadCached(std::string_view path, bool 
     if (source.empty()) {
         return ResourceHandle<ShaderTag>::Null();
     }
-    auto shader = m_registry.m_renderer.CreateNativeShader(source);
+    // 前にコンパイルした結果が使えれば、積んだ描画の実行を待たずに読む。数秒かかるコンパイルが要るときだけ、描画スレッドに任せて待つ。
+    auto shader = m_registry.m_renderer.LoadCompiledShader(source);
+    if (!shader) {
+        shader = m_registry.m_renderer.CreateNativeShader(source);
+    }
     if (!shader) {
         FBZZ_LOG_ERROR("Shader load failed: %s", key.c_str());
         return ResourceHandle<ShaderTag>::Null();
     }
 
-    // 0 バイトとして登録: シェーダーバイトコードの実サイズはバックエンドの内側にあり、
-    // ITexture/IBuffer のように寸法から復元することもできない。
-    // 作ったシェーダーの能力情報を確定し、登録簿のプールへ入れる。
+    // 作ったシェーダーの能力情報を確定し、登録簿のプールと、パス・ハンドルから引く表へ載せる。描画スレッドも引くので、止まっている間に書き換える。
     // 0 バイトとして登録: シェーダーバイトコードの実サイズはバックエンドの内側にあり、ITexture/IBuffer のように寸法から復元することもできない。
-    // 最後に、パスからの検索表と、ハンドルから能力を引く表を更新する。
     const auto capabilities = LoadedShaderCapabilities(*shader, key);
-    ResourceHandle<ShaderTag> handle = m_registry.m_shaders.Insert(std::move(shader), 0, "Shader", __FILE__, __LINE__);
-    m_registry.m_shaderCache[key] = handle;
+    ResourceHandle<ShaderTag> handle;
+    render_thread_boundary::RunWhileIdle(m_registry.m_renderer, [&] {
+        handle = m_registry.m_shaders.Insert(std::move(shader), 0, "Shader", __FILE__, __LINE__);
+        m_registry.m_shaderCache[key] = handle;
+        m_registry.m_shaderCapabilities[(static_cast<uint64_t>(handle.gen) << 32) | handle.id] = capabilities;
+    });
     if (sceneOnly && m_transientScene && handle.IsValid()) {
         m_transientShaders.push_back(handle);
     }
-    m_registry.m_shaderCapabilities[(static_cast<uint64_t>(handle.gen) << 32) | handle.id] = capabilities;
     return handle;
 }
 

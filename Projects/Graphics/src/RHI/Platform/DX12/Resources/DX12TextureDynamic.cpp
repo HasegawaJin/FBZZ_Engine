@@ -62,24 +62,42 @@ bool DX12Texture::InitDynamic(DX12Context* context, DX12StateTracker* tracker,
     m_width  = width;
     m_height = height;
 
-    // 生成直後は COPY_DEST。ゼロクリアを 1 回流してから PIXEL_SHADER_RESOURCE へ移す
-    // (DEFAULT ヒープの中身は未定義で、まだ焼いていない領域のゴミがフォントアトラスでは
-    // 「字の周りの謎の模様」として見えてしまう)。
     RegisterState(tracker, D3D12_RESOURCE_STATE_COPY_DEST);
-    // 全面ゼロの画素を用意して、最初に 1 回書き込む。
-    const std::vector<uint8_t> zeros(
-        static_cast<size_t>(width) * height * m_bytesPerPixel, 0u);
-    if (!UploadRegionInternal({0, 0, width, height}, zeros.data(),
-                              width * m_bytesPerPixel,
-                              D3D12_RESOURCE_STATE_COPY_DEST)) {
-        return false;
-    }
-
     if (!CreateSrv(context, m_format)) {
         return false;
     }
     m_contentVersion = 1;
-    return true;
+    // 描画スレッドの外では、まだ登録していない実体への命令を積めない。登録した窓口が、後で ClearDynamicContents を呼ぶ。
+    const IRenderer* const executor = context->GetCpuExecutor();
+    const bool clearsLater = executor && !executor->IsRenderThread();
+    return clearsLater || ClearDynamicContents();
+}
+
+/// @brief 作ったばかりの動的テクスチャの中身を 0 にする。
+/// @note DEFAULT ヒープの中身は未定義で、まだ焼いていない領域のゴミが、フォントアトラスでは「字の周りの謎の模様」として見える。
+bool DX12Texture::ClearDynamicContents()
+{
+    if (!m_isDynamic || std::exchange(m_isCleared, true)) {
+        return m_isDynamic;
+    }
+    IRenderer* const executor = m_context->GetCpuExecutor();
+    if (!executor || executor->IsRenderThread()) {
+        return ClearOnRenderThread();
+    }
+    const buffer_state_detail::BufferStatePreservingTransferScope preserving(*executor);
+    return executor->RecordResourceUpdate([this] {
+        if (!ClearOnRenderThread()) {
+            FBZZ_LOG_ERROR("DX12Texture::ClearDynamicContents: failed to clear %ux%u", m_width, m_height);
+        }
+    });
+}
+
+/// @brief 描画スレッドで全面へ 0 を送り、コピー先だった状態を、シェーダーが読む状態へ移す。
+bool DX12Texture::ClearOnRenderThread()
+{
+    const uint32_t rowPitch = m_width * m_bytesPerPixel;
+    const std::vector<uint8_t> zeros(static_cast<size_t>(rowPitch) * m_height, 0u);
+    return UploadRegionInternal({0, 0, m_width, m_height}, zeros.data(), rowPitch, D3D12_RESOURCE_STATE_COPY_DEST);
 }
 
 /// @brief 動的テクスチャの一部分 (x, y から width x height) を新しい画素で書き換える。

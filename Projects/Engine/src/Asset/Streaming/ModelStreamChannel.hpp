@@ -7,7 +7,10 @@
 #include <Engine/Asset/Streaming/AssetStreaming.hpp>
 #include <memory>
 
-namespace fbzz::renderer { class ResourceManager; }
+namespace fbzz::renderer {
+class ResourceManager;
+struct Mesh;
+}
 
 namespace fbzz::asset {
 
@@ -22,5 +25,13 @@ namespace fbzz::asset {
 /// @brief MaterialAsset (.mat) の経路。参照するテクスチャを任意依存として一緒に要求する。
 /// @note 任意依存なので、テクスチャが欠けても .mat 自体は完成する (描画側はテクスチャ無しで描く)。
 [[nodiscard]] FBZZ_ENGINE_API std::shared_ptr<IAssetStreamChannel> CreateMaterialStreamChannel();
+
+namespace detail {
+
+/// @brief CPU で読み終えたメッシュの頂点と添字から、GPU バッファを作る。
+/// @note 同期の .mesh の読み込みと、非同期の経路が同じ作り方を使う。
+void CreateMeshBuffers(renderer::ResourceManager& resources, renderer::Mesh& mesh);
+
+} // namespace detail
 
 } // namespace fbzz::asset

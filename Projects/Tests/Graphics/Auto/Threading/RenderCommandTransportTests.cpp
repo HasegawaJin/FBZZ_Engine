@@ -495,6 +495,20 @@ TEST_F(RenderCommandTransportTest, RunWhileWorkerIsIdleWaitsForSentPacketsAndKee
     EXPECT_EQ(m_log.Snapshot(), (std::vector<int>{1, 2, 3, 4}));
 }
 
+/// @brief RunWhileWorkerIsIdle の処理は、バッファーの状態を変えうる。前に読んだ値を使い回せないように、読み取り境界の版が進む。
+TEST_F(RenderCommandTransportTest, RunWhileWorkerIsIdleEndsTheReuseOfObservedStates)
+{
+    uint64_t submission = 0;
+    uint64_t before = 0;
+    ASSERT_TRUE(m_transport.TryObserveIdleReadBoundary(submission, before));
+
+    m_transport.RunWhileWorkerIsIdle([] {});
+
+    uint64_t after = 0;
+    ASSERT_TRUE(m_transport.TryObserveIdleReadBoundary(submission, after));
+    EXPECT_GT(after, before);
+}
+
 /// @brief CPU フレームが閉じていれば、PublishPendingCommands は何もしない。
 TEST_F(RenderCommandTransportTest, PublishPendingCommandsDoesNothingWhileFrameIsClosed)
 {

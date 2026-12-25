@@ -6,6 +6,7 @@
 #include <Graphics/RHI/Resources/RenderTargetStore.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/RHI/Resources/TextureStore.hpp>
+#include "../Commands/RenderThreadBoundary.hpp"
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/Resources/Textures/IRenderTarget.hpp>
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
@@ -195,24 +196,27 @@ ResourceHandle<TextureTag> RenderTargetStore::CreateComputeTexture3D(
     return m_registry.m_textures.Insert(std::move(texture), bytes, "ComputeTexture3D", where.file_name(), static_cast<int>(where.line()));
 }
 
-// CPU から内容を更新できるテクスチャ (文字のアトラスなど) を作る。形式は R8 (1 画素 1 バイト) か 4 バイト形式。
-// 作成時の初期クリアが GPU への転送を記録するため、描画スレッド上で同期して実行する。
+/// @brief CPU から内容を更新できるテクスチャ (文字のアトラスなど) を作る。形式は R8 (1 画素 1 バイト) か 4 バイト形式。中身は 0。
+/// @note 積んだ命令の実行を待たずに作れる。登録簿は描画スレッドも引くので、載せる間だけは止まっているのを待つ。
 ResourceHandle<TextureTag> RenderTargetStore::CreateDynamicTexture(
     uint32_t width, uint32_t height, DynamicTextureFormat format, Where where)
 {
-    // 描画スレッドで実行される処理の中で作り、結果をここへ受け取る。
-    ResourceHandle<TextureTag> result;
-    // Initial clearing records a transfer, so creation obeys the same synchronous render-thread boundary as updates.
-    m_registry.m_renderer.ExecuteResourceOperation([&] {
-        auto texture = m_registry.m_renderer.CreateNativeDynamicTexture(width, height, format);
-        if (!texture) {
-            FBZZ_LOG_WARN("CreateDynamicTexture: backend does not support dynamic textures (%ux%u)", width, height);
-            return;
-        }
-        const std::size_t bytes = TextureStore::EstimateBytes(*texture, format == DynamicTextureFormat::R8 ? 1u : 4u);
-        result = m_registry.m_textures.Insert(std::move(texture), bytes, "DynamicTexture", where.file_name(), static_cast<int>(where.line()));
+    auto texture = m_registry.m_renderer.CreateNativeDynamicTexture(width, height, format);
+    if (!texture) {
+        FBZZ_LOG_WARN("CreateDynamicTexture: backend does not support dynamic textures (%ux%u)", width, height);
+        return ResourceHandle<TextureTag>::Null();
+    }
+    const std::size_t bytes = TextureStore::EstimateBytes(*texture, format == DynamicTextureFormat::R8 ? 1u : 4u);
+    ITexture& created = *texture;
+    ResourceHandle<TextureTag> handle;
+    render_thread_boundary::RunWhileIdle(m_registry.m_renderer, [&] {
+        handle = m_registry.m_textures.Insert(std::move(texture), bytes, "DynamicTexture", where.file_name(), static_cast<int>(where.line()));
     });
-    return result;
+    // 0 を書く命令は実体を借りる。登録した後なら、解放は命令の後ろへ回るので、命令より先に実体が消えない。
+    if (!created.ClearDynamicContents()) {
+        FBZZ_LOG_ERROR("CreateDynamicTexture: failed to clear the new texture (%ux%u)", width, height);
+    }
+    return handle;
 }
 
 // レンダーターゲットの index 番目の色を、シェーダーから読むためのテクスチャとして返す。登録がなければ null ハンドル。

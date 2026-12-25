@@ -13,12 +13,14 @@
 #include <chrono>
 #include <cstring>
 #include <functional>
+#include <map>
 #include <memory>
 #include <semaphore>
 #include <set>
 #include <span>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace fbzz::tests {
@@ -63,6 +65,47 @@ public:
 private:
     uint32_t m_count; ///< 要素の数。
     uint32_t m_stride; ///< 要素 1 つの大きさ [byte]。
+};
+
+/// @brief 大きさだけを持つ頂点・索引バッファー。
+class SizedBuffer final : public renderer::IBuffer {
+public:
+    SizedBuffer(size_t bytes, uint32_t stride) : m_bytes(bytes), m_stride(stride) {}
+    void Update(const void*, size_t) override {}
+    size_t GetSize() const override { return m_bytes; }
+    uint32_t GetStride() const override { return m_stride; }
+
+private:
+    size_t m_bytes; ///< 大きさ [byte]。
+    uint32_t m_stride; ///< 要素 1 つの大きさ [byte]。
+};
+
+/// @brief パスだけを持つシェーダー。
+class NamedShader final : public renderer::IShader {
+public:
+    explicit NamedShader(std::string path) : m_path(std::move(path)) {}
+    const std::string& GetPath() const override { return m_path; }
+    const renderer::ShaderDescriptor& GetDescriptor() const override { return m_descriptor; }
+
+private:
+    std::string m_path; ///< 読み込んだ HLSL のパス。
+    renderer::ShaderDescriptor m_descriptor; ///< 定数を持たない記述。
+};
+
+/// @brief 中身を 0 にする依頼を数える動的テクスチャ。
+class ClearableTexture final : public renderer::ITexture {
+public:
+    explicit ClearableTexture(int& clears) : m_clears(clears) {}
+    uint32_t GetWidth() const override { return 4; }
+    uint32_t GetHeight() const override { return 4; }
+    bool ClearDynamicContents() override
+    {
+        ++m_clears;
+        return true;
+    }
+
+private:
+    int& m_clears; ///< 依頼の回数の記録先。
 };
 
 class CountingRhi final : public renderer::IRenderer {
@@ -151,17 +194,57 @@ public:
         return true;
     }
     renderer::DrawTargetBinding lastPrecompileTarget; ///< 最後に PrecompileDraw へ渡った描画先。生産側スレッドで書く。
-    std::array<std::thread::id, 2> bufferThreads; ///< 最後に定数バッファー (0) と構造化バッファー (1) を作ったスレッド。
+    mutable std::map<RendererCall, std::thread::id> creationThreads; ///< 生成と問い合わせを、最後に実行したスレッド。
+    bool compiledShadersAreCurrent = true; ///< 偽なら、コンパイル済みのシェーダーが古いものとして振る舞う。
+    int dynamicTextureClears = 0; ///< 動的テクスチャの中身を 0 にする依頼の回数。
 
 private:
-    std::unique_ptr<renderer::IBuffer> CreateNativeVertexBuffer(const void*, size_t, uint32_t) override { return {}; }
-    std::unique_ptr<renderer::IBuffer> CreateNativeIndexBuffer(const void*, uint32_t) override { return {}; }
+    void Remember(RendererCall call) const { creationThreads[call] = std::this_thread::get_id(); }
+    std::unique_ptr<renderer::IBuffer> CreateNativeVertexBuffer(const void*, size_t bytes, uint32_t stride) override
+    {
+        Remember(RendererCall::CreateNativeVertexBuffer);
+        return std::make_unique<SizedBuffer>(bytes, stride);
+    }
+    std::unique_ptr<renderer::IBuffer> CreateNativeGpuWritableVertexBuffer(size_t bytes, uint32_t stride) override
+    {
+        Remember(RendererCall::CreateNativeGpuWritableVertexBuffer);
+        return std::make_unique<SizedBuffer>(bytes, stride);
+    }
+    std::unique_ptr<renderer::IBuffer> CreateNativeIndexBuffer(const void*, uint32_t count) override
+    {
+        Remember(RendererCall::CreateNativeIndexBuffer);
+        return std::make_unique<SizedBuffer>(count * sizeof(uint32_t), static_cast<uint32_t>(sizeof(uint32_t)));
+    }
     std::unique_ptr<renderer::IConstantBuffer> CreateNativeConstantBuffer(size_t bytes) override
     {
-        bufferThreads[0] = std::this_thread::get_id();
+        Remember(RendererCall::CreateNativeConstantBuffer);
         return std::make_unique<SizedConstantBuffer>(bytes);
     }
-    std::unique_ptr<renderer::IShader> CreateNativeShader(const std::string&) override { return {}; }
+    std::unique_ptr<renderer::IShader> CreateNativeShader(const std::string& path) override
+    {
+        Remember(RendererCall::CreateNativeShader);
+        return std::make_unique<NamedShader>(path);
+    }
+    std::unique_ptr<renderer::IShader> LoadCompiledShader(const std::string& path) override
+    {
+        Remember(RendererCall::LoadCompiledShader);
+        return compiledShadersAreCurrent ? std::make_unique<NamedShader>(path) : nullptr;
+    }
+    std::unique_ptr<renderer::ITexture> CreateNativeDynamicTexture(uint32_t, uint32_t, renderer::DynamicTextureFormat) override
+    {
+        Remember(RendererCall::CreateNativeDynamicTexture);
+        return std::make_unique<ClearableTexture>(dynamicTextureClears);
+    }
+    renderer::PlacedAllocationInfo QueryNativeRenderTargetAllocation(uint32_t, uint32_t, const renderer::RenderTargetDesc&) const override
+    {
+        Remember(RendererCall::QueryNativeRenderTargetAllocation);
+        return {};
+    }
+    renderer::PlacedAllocationInfo QueryNativeComputeTextureAllocation(uint32_t, uint32_t) const override
+    {
+        Remember(RendererCall::QueryNativeComputeTextureAllocation);
+        return {};
+    }
     std::unique_ptr<renderer::ITexture> CreateNativeTexture(const std::string&) override { return {}; }
     std::unique_ptr<renderer::ITexture> CreateNativeTextureFromData(const uint8_t*, uint32_t, uint32_t) override { return {}; }
     std::unique_ptr<renderer::ITexture> CreateNativeTexture3DFromData(const uint8_t*, uint32_t, uint32_t, uint32_t) override { return {}; }
@@ -171,7 +254,7 @@ private:
     std::unique_ptr<renderer::ITexture> CreateNativeComputeTexture(uint32_t, uint32_t) override { return {}; }
     std::unique_ptr<renderer::IStructuredBuffer> CreateNativeStructuredBuffer(const void*, uint32_t count, uint32_t stride) override
     {
-        bufferThreads[1] = std::this_thread::get_id();
+        Remember(RendererCall::CreateNativeStructuredBuffer);
         return std::make_unique<SizedStructuredBuffer>(count, stride);
     }
     std::unique_ptr<renderer::IStructuredBuffer> CreateNativeRWStructuredBuffer(const void*, uint32_t, uint32_t) override { return {}; }
@@ -262,6 +345,45 @@ protected:
     CountingRhi* m_rhi = nullptr; ///< 描画スレッド付きの描画器が所有する実デバイス。先回りの描画先を読む。
     renderer::RendererBundle m_bundle; ///< 描画スレッド付きの描画器。
     std::unique_ptr<renderer::ResourceManager> m_resources; ///< 描画器へ紐づく資源管理者。
+    uint64_t m_serial = 0; ///< WaitsForThePacketInFlight が開いたフレームの番号。
+
+    /// @brief 命令を 1 つ積んだまま operation を実行し、call が、その命令を流さずに、呼んだスレッドで済んだことを確かめる。
+    template<typename Operation>
+    void ExpectNoFlush(RendererCall call, Operation operation)
+    {
+        SCOPED_TRACE(renderer::RENDERER_CALLS[static_cast<size_t>(call)].name);
+        const int before = m_hits.Get(RendererCall::ClearDepth);
+        m_bundle.renderer->ClearDepth();
+        operation();
+        EXPECT_EQ(m_rhi->creationThreads[call], std::this_thread::get_id());
+        EXPECT_EQ(m_hits.Get(RendererCall::ClearDepth), before) << "積んだ命令の完了まで待った";
+    }
+    /// @brief 描画スレッドを塞いだまま operation を実行し、operation が描画スレッドの完了を待ったかを返す。
+    /// @note 塞いだ命令は少し待って諦める。待つ実装でもテストは止まらず、待ったことが分かる。
+    template<typename Operation>
+    bool WaitsForThePacketInFlight(Operation operation)
+    {
+        auto& renderer = *m_bundle.renderer;
+        std::binary_semaphore entered{0};
+        std::binary_semaphore returned{0};
+        bool waited = false;
+        renderer.BeginCpuFrame(++m_serial);
+        renderer.BeginFrame();
+        EXPECT_TRUE(renderer.RecordResourceUpdate([&] {
+            entered.release();
+            waited = !returned.try_acquire_for(std::chrono::milliseconds(300));
+        }));
+        renderer.EndFrame();
+        entered.acquire();
+
+        renderer.BeginCpuFrame(++m_serial);
+        operation();
+        returned.release();
+        renderer.BeginFrame();
+        renderer.EndFrame();
+        renderer.WaitForCpuFrame();
+        return waited;
+    }
 };
 
 class RendererCallTableTest : public testkit::Fixture {};
@@ -321,54 +443,106 @@ TEST_F(ThreadedRendererCallKindTest, ProbedCallsFollowTheirDeclaredKind)
 TEST_F(ThreadedRendererCallKindTest, BuffersAreCreatedWithoutRunningPendingCommands)
 {
     auto& renderer = *m_bundle.renderer;
+    auto& buffers = m_resources->Buffers();
     renderer.BeginCpuFrame(1);
     renderer.BeginFrame();
     const int before = m_hits.Get(RendererCall::ClearDepth);
-    renderer.ClearDepth();
-
-    const auto constants = m_resources->Buffers().CreateConstant(256);
-    const auto structured = m_resources->Buffers().CreateStructured(nullptr, 4, sizeof(uint32_t));
+    const std::array<uint32_t, 3> indices{0, 1, 2};
+    renderer::ResourceHandle<renderer::BufferTag> vertices;
+    renderer::ResourceHandle<renderer::BufferTag> writable;
+    renderer::ResourceHandle<renderer::BufferTag> index;
+    renderer::ResourceHandle<renderer::ConstantBufferTag> constants;
+    renderer::ResourceHandle<renderer::StructuredBufferTag> structured;
+    // 1 種類ごとに積んだ命令は、後の種類でも残っている。数が増えていないことを、毎回確かめる。
+    ExpectNoFlush(RendererCall::CreateNativeVertexBuffer, [&] { vertices = buffers.CreateVertex(indices.data(), sizeof(indices), 4); });
+    ExpectNoFlush(RendererCall::CreateNativeGpuWritableVertexBuffer, [&] { writable = buffers.CreateGpuWritableVertex(64, 16); });
+    ExpectNoFlush(RendererCall::CreateNativeIndexBuffer, [&] { index = buffers.CreateIndex(indices.data(), 3); });
+    ExpectNoFlush(RendererCall::CreateNativeConstantBuffer, [&] { constants = buffers.CreateConstant(256); });
+    ExpectNoFlush(RendererCall::CreateNativeStructuredBuffer, [&] { structured = buffers.CreateStructured(nullptr, 4, sizeof(uint32_t)); });
 
     EXPECT_NE(m_resources->Get(constants), nullptr);
     EXPECT_NE(m_resources->Get(structured), nullptr);
-    EXPECT_EQ(m_rhi->bufferThreads[0], std::this_thread::get_id());
-    EXPECT_EQ(m_rhi->bufferThreads[1], std::this_thread::get_id());
-    EXPECT_EQ(m_hits.Get(RendererCall::ClearDepth), before) << "バッファーを作るために、積んだ命令の完了まで待った";
+    renderer::BufferResourceMetadata metadata;
+    ASSERT_TRUE(buffers.GetMetadata(vertices, metadata));
+    EXPECT_EQ(metadata.sizeBytes, sizeof(indices));
+    EXPECT_TRUE(metadata.cpuReadable);
+    ASSERT_TRUE(buffers.GetMetadata(writable, metadata));
+    EXPECT_TRUE(metadata.gpuWritable);
+    ASSERT_TRUE(buffers.GetMetadata(index, metadata));
+    EXPECT_TRUE(metadata.indexBuffer);
 
     renderer.EndFrame();
     renderer.WaitForCpuFrame();
-    EXPECT_EQ(m_hits.Get(RendererCall::ClearDepth), before + 1);
-    m_resources->Release(constants);
-    m_resources->Release(structured);
+    EXPECT_EQ(m_hits.Get(RendererCall::ClearDepth), before + 5);
 }
 
 /// @brief WHILE_IDLE の生成も、渡し済みのパケットが終わるまでは待つ。描画スレッドが引いている最中の表は書き換えない。
 TEST_F(ThreadedRendererCallKindTest, BufferCreationWaitsForThePacketInFlight)
 {
+    renderer::ResourceHandle<renderer::ConstantBufferTag> constants;
+    EXPECT_TRUE(WaitsForThePacketInFlight([&] { constants = m_resources->Buffers().CreateConstant(256); }));
+    EXPECT_NE(m_resources->Get(constants), nullptr);
+
+    renderer::ResourceHandle<renderer::BufferTag> vertices;
+    EXPECT_TRUE(WaitsForThePacketInFlight([&] { vertices = m_resources->Buffers().CreateVertex(nullptr, 64, 16); }));
+    EXPECT_NE(m_resources->Get(vertices), nullptr);
+}
+
+/// @brief コンパイル済みのシェーダーは、積んだ命令を流さずに読む。古ければ、描画スレッドに任せて作り直す。
+TEST_F(ThreadedRendererCallKindTest, CompiledShadersAreLoadedWithoutRunningPendingCommands)
+{
     auto& renderer = *m_bundle.renderer;
-    std::binary_semaphore entered{0};
-    std::binary_semaphore returned{0};
-    bool waited = false;
     renderer.BeginCpuFrame(1);
     renderer.BeginFrame();
-    EXPECT_TRUE(renderer.RecordResourceUpdate([&] {
-        entered.release();
-        // 待たない実装なら、すぐに作り終えて合図が来る。待つ実装でも、テストが止まらないように諦める。
-        waited = !returned.try_acquire_for(std::chrono::milliseconds(300));
-    }));
-    renderer.EndFrame();
-    entered.acquire();
+    renderer::ResourceHandle<renderer::ShaderTag> current;
+    ExpectNoFlush(RendererCall::LoadCompiledShader, [&] { current = m_resources->Shaders().Load("Shaders/Current.hlsl"); });
+    ASSERT_NE(m_resources->Get(current), nullptr);
+    EXPECT_EQ(m_resources->Get(current)->GetPath(), "Shaders/Current.hlsl");
+    EXPECT_FALSE(m_rhi->creationThreads.contains(RendererCall::CreateNativeShader)) << "読めたのに作り直した";
 
-    renderer.BeginCpuFrame(2);
-    const auto constants = m_resources->Buffers().CreateConstant(256);
-    returned.release();
-    renderer.BeginFrame();
+    m_rhi->compiledShadersAreCurrent = false;
+    EXPECT_EQ(m_resources->Shaders().Load("Shaders/Current.hlsl"), current) << "載っているシェーダーは読み直さない";
+    const auto stale = m_resources->Shaders().Load("Shaders/Stale.hlsl");
+    EXPECT_NE(m_resources->Get(stale), nullptr);
+    EXPECT_NE(m_rhi->creationThreads[RendererCall::CreateNativeShader], std::this_thread::get_id());
+    EXPECT_EQ(m_resources->Shaders().Find("Shaders/Stale.hlsl"), stale);
     renderer.EndFrame();
     renderer.WaitForCpuFrame();
+}
 
-    EXPECT_TRUE(waited);
-    EXPECT_NE(m_resources->Get(constants), nullptr);
-    m_resources->Release(constants);
+/// @brief シェーダーの表は描画スレッドも引くので、渡し済みのパケットが終わってから書き換える。
+TEST_F(ThreadedRendererCallKindTest, ShaderRegistrationWaitsForThePacketInFlight)
+{
+    renderer::ResourceHandle<renderer::ShaderTag> shader;
+    EXPECT_TRUE(WaitsForThePacketInFlight([&] { shader = m_resources->Shaders().Load("Shaders/Late.hlsl"); }));
+    EXPECT_NE(m_resources->Get(shader), nullptr);
+}
+
+/// @brief 動的テクスチャは、積んだ命令を流さずに作って登録し、その後で 1 度だけ中身を 0 にする。
+TEST_F(ThreadedRendererCallKindTest, DynamicTexturesAreClearedOnceAfterRegistration)
+{
+    auto& renderer = *m_bundle.renderer;
+    renderer.BeginCpuFrame(1);
+    renderer.BeginFrame();
+    renderer::ResourceHandle<renderer::TextureTag> texture;
+    ExpectNoFlush(RendererCall::CreateNativeDynamicTexture, [&] {
+        texture = m_resources->RenderTargets().CreateDynamicTexture(4, 4, renderer::DynamicTextureFormat::R8);
+    });
+    EXPECT_NE(m_resources->Get(texture), nullptr);
+    EXPECT_EQ(m_rhi->dynamicTextureClears, 1);
+    renderer.EndFrame();
+    renderer.WaitForCpuFrame();
+}
+
+/// @brief 置く場所の大きさの問い合わせは、描画スレッドが忙しくても待たない。
+TEST_F(ThreadedRendererCallKindTest, AllocationQueriesDoNotWaitForTheRenderThread)
+{
+    EXPECT_FALSE(WaitsForThePacketInFlight([&] {
+        (void)m_resources->RenderTargets().QueryRenderTargetAllocation(8, 8, {});
+        (void)m_resources->RenderTargets().QueryComputeTextureAllocation(8, 8);
+    }));
+    EXPECT_EQ(m_rhi->creationThreads[RendererCall::QueryNativeRenderTargetAllocation], std::this_thread::get_id());
+    EXPECT_EQ(m_rhi->creationThreads[RendererCall::QueryNativeComputeTextureAllocation], std::this_thread::get_id());
 }
 
 /// @brief 表示結果は描画スレッドの EndFrame 後に更新され、問い合わせでは実デバイスに同期しない。

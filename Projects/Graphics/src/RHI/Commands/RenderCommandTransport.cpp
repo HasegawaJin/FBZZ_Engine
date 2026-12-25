@@ -245,6 +245,8 @@ void RenderCommandTransport::RunWhileWorkerIsIdle(util::FunctionRef<void()> oper
     if (!m_thread.IsIdle()) {
         WaitForSubmissionSlot();
     }
+    // 処理は、記録側が控えているバッファーの状態を変えうる。前に読んだ値を使い回させない。
+    m_bufferReadRevision.fetch_add(1, std::memory_order_relaxed);
     operation();
 }
 

@@ -228,6 +228,42 @@ bool DX12Texture::InitDdsCube(DX12Context* context, const std::string& path)
     return true;
 }
 
+/// @brief ミップ付きのテクスチャを GPU へ送る準備のうち、時間のかかる確保と画素のコピーだけを済ませる。
+std::unique_ptr<DX12StagedTexture> DX12Texture::Stage(const DX12Context& context, const TextureMipData* mips, uint32_t mipCount)
+{
+    std::vector<DX12UploadQueue::TextureMip> levels;
+    if (!mips || mipCount == 0 || !PackMipLevels(mips, mipCount, levels)) {
+        return nullptr;
+    }
+    auto staged = std::make_unique<DX12StagedTexture>();
+    staged->width = mips[0].width;
+    staged->height = mips[0].height;
+    staged->mipLevels = mipCount;
+    staged->format = ToDxgiFormat(mips[0].format);
+    return context.GetUploads().StageTexture2DMips(levels, staged->format, staged->upload) ? std::move(staged) : nullptr;
+}
+
+/// @brief 準備を終えた転送をコピーキューへ投入し、シェーダーが読むための SRV を作る。
+bool DX12Texture::InitFromStaged(DX12Context* context, DX12StagedTexture& staged, uint64_t& outUploadFence)
+{
+    outUploadFence = 0;
+    if (!context || !context->GetUploads().SubmitStagedTexture(staged.upload, m_resource, outUploadFence)) {
+        FBZZ_LOG_ERROR("DX12Texture: failed to submit the staged texture (%ux%u, %u mip levels)",
+                       staged.width, staged.height, staged.mipLevels);
+        return false;
+    }
+    m_context = context;
+    m_width = staged.width;
+    m_height = staged.height;
+    m_mipLevels = staged.mipLevels;
+    m_format = staged.format;
+    if (!CreateSrv(context, m_format)) {
+        return false;
+    }
+    m_contentVersion = 1;
+    return true;
+}
+
 /// @brief ミップ付きのテクスチャ (RGBA8 か BC7) を、非同期 (専用のコピーキュー) で転送する。
 /// @note 読み込みスレッドから呼べ、GPU が転送を終えたことを示すフェンス値を outUploadFence に返す。
 bool DX12Texture::InitFromDataMipsAsync(DX12Context* context, const TextureMipData* mips, uint32_t mipCount,

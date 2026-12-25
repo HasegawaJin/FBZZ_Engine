@@ -9,6 +9,7 @@
 #include "SceneLoadWork.hpp"
 #include "SceneAnimationCodec.hpp"
 #include "SceneCodecSupport.hpp"
+#include "SceneDocument.hpp"
 #include "SceneScriptCodec.hpp"
 #include "SceneRigCodec.hpp"
 #include "SceneTerrainWaterCodec.hpp"
@@ -16,6 +17,7 @@
 #include "SceneFlowFieldCodec.hpp"
 #include "SceneNavigationCodec.hpp"
 #include "ScenePhysicsCodec.hpp"
+#include "../../Asset/Model/MeshFilePreload.hpp"
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/References/GuidRefCodec.hpp>
 #include <Core/Memory/Allocators/MakeUnique.hpp>
@@ -396,6 +398,9 @@ std::unique_ptr<Scene> LoadSceneFromText(const std::string& tomlText, renderer::
     const std::string& sourcePath, bool passiveScripts, PlayTerrainSnapshots* playTerrains = nullptr);
 
 std::unique_ptr<Scene> RestoreSceneDocument(toml::parse_result result, renderer::ResourceManager* resources,
+    const std::string& sourcePath, bool passiveScripts, PlayTerrainSnapshots* playTerrains, void (*pump)());
+
+std::unique_ptr<Scene> RestoreSceneObjects(const toml::table& doc, renderer::ResourceManager* resources,
     const std::string& sourcePath, bool passiveScripts, PlayTerrainSnapshots* playTerrains, void (*pump)());
 
 /// @brief 保存中に集める、TOML の外へ書き出す地形と材質。
@@ -1046,11 +1051,55 @@ std::unique_ptr<Scene> RestoreSceneDocument(toml::parse_result result, renderer:
         LogSceneParseError(result, sourcePath);
         return nullptr;
     }
-    auto& doc = result.table();
+    scene_codec::DecodeSceneAssetRefs(result.table());
+    return RestoreSceneObjects(result.table(), resources, sourcePath, passiveScripts, playTerrains, pump);
+}
 
-    // guid: 参照を "Assets/..." パスへ戻す。以降の全コンポーネント読み込みはパス前提で動く。
-    TransformSceneAssetRefs(doc, asset::DecodeGuidRefs);
+/// @brief 文書の個体が読むメッシュと配置データの参照を、読む順に集める。
+asset::detail::MeshPreloadRequest CollectMeshPreload(const toml::array& objects)
+{
+    asset::detail::MeshPreloadRequest request;
+    for (const auto& object : objects) {
+        const auto* saved = object.as_table();
+        if (!saved) {
+            continue;
+        }
+        if (auto mesh = (*saved)["MeshRenderer"]["mesh"].value<std::string>()) {
+            request.meshes.push_back(std::move(*mesh));
+        }
+        if (auto placements = (*saved)["InstancedMeshComponent"]["instanceSetRef"].value<std::string>()) {
+            request.instanceSets.push_back(std::move(*placements));
+        }
+    }
+    return request;
+}
 
+/// @brief 保存値から全個体を作る。ここで親や骨を検索すると、ファイルの後ろにある個体を取りこぼす。
+/// @return 作れない個体があったら false。
+bool CreateSavedObjects(SceneRestoreState& st, const toml::array& savedObjects, void (*pump)())
+{
+    // メッシュは個体ごとに 1 本ずつ読む。描かない復元 (資源なし) では読まないので、先読みもしない。
+    const asset::detail::MeshFilePreload preload(
+        st.resources ? CollectMeshPreload(savedObjects) : asset::detail::MeshPreloadRequest{});
+    for (size_t objectIndex = 0; objectIndex < savedObjects.size(); ++objectIndex) {
+        if (pump) {
+            pump();
+        }
+        const auto* savedObject = savedObjects[objectIndex].as_table();
+        if (savedObject && !RestoreSavedObject(st, *savedObject, objectIndex)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// @brief アセット参照をパスへ戻した文書から、Scene を組み立てる。
+/// @param[in] playTerrains Play 用に採取した地形配列。無ければ null。
+/// @param[in] pump 読み込み中の UI 更新。不要なら null。
+/// @return 容量不足、スクリプトの ID の重複、地形の復元の失敗では null。
+std::unique_ptr<Scene> RestoreSceneObjects(const toml::table& doc, renderer::ResourceManager* resources,
+    const std::string& sourcePath, bool passiveScripts, PlayTerrainSnapshots* playTerrains, void (*pump)())
+{
     auto scene = std::make_unique<Scene>();
     scene->SetResourceManager(resources);
 
@@ -1066,7 +1115,7 @@ std::unique_ptr<Scene> RestoreSceneDocument(toml::parse_result result, renderer:
         DeserializeReflected(*environmentTbl, scene->Environment());
     }
 
-    auto* savedObjects = doc["gameobjects"].as_array();
+    const auto* savedObjects = doc["gameobjects"].as_array();
     if (!savedObjects) {
         return scene;
     }
@@ -1079,15 +1128,8 @@ std::unique_ptr<Scene> RestoreSceneDocument(toml::parse_result result, renderer:
     }
     SceneRestoreState state{*scene, resources, sourcePath, passiveScripts, playTerrains, pump, {}, {}};
 
-    // まず保存値から全個体を作る。ここで親や骨を検索すると、ファイルの後ろにある個体を取りこぼす。
-    for (size_t objectIndex = 0; objectIndex < savedObjects->size(); ++objectIndex) {
-        if (pump) {
-            pump();
-        }
-        auto* savedObject = (*savedObjects)[objectIndex].as_table();
-        if (savedObject && !RestoreSavedObject(state, *savedObject, objectIndex)) {
-            return nullptr;
-        }
+    if (!CreateSavedObjects(state, *savedObjects, pump)) {
+        return nullptr;
     }
 
     // 以降の解決パスはすべてこの索引を引く。全 GameObject 生成後に一度だけ作る。
@@ -1275,28 +1317,42 @@ bool SceneSerializer::AppendObjects(
     renderer::ResourceManager* resources,
     std::vector<EntityID>& outRoots)
 {
-    // 追加分の GO と Component を揃え、階層と参照を解決してから Script とルート一覧を公開する。
     outRoots.clear();
     if (tomlText.empty()) {
         return false;
     }
-
     auto result = toml::parse(tomlText);
     if (!result) {
         return false;
     }
-    auto& doc = result.table();
+    scene_codec::DecodeSceneAssetRefs(result.table());
+    return scene_codec::AppendDecodedObjects(scene, result.table(), resources, outRoots);
+}
+
+void scene_codec::DecodeSceneAssetRefs(toml::table& document)
+{
+    TransformSceneAssetRefs(document, asset::DecodeGuidRefs);
+}
+
+std::unique_ptr<Scene> scene_codec::RestoreDecodedScene(
+    const toml::table& document, renderer::ResourceManager* resources, const std::string& sourcePath)
+{
+    return RestoreSceneObjects(document, resources, sourcePath, false, nullptr, nullptr);
+}
+
+bool scene_codec::AppendDecodedObjects(
+    Scene& scene, const toml::table& document, renderer::ResourceManager* resources, std::vector<EntityID>& outRoots)
+{
+    // 追加分の GO と Component を揃え、階層と参照を解決してから Script とルート一覧を公開する。
+    outRoots.clear();
 
     // 旧形式は読まない。追記 (Prefab / クリップボード) でも未移行の文書は旧キーが無視されるので知らせる。
-    if (SceneDocumentNeedsMigration(doc, SceneDocumentKind::Fragment)) {
+    if (SceneDocumentNeedsMigration(document, SceneDocumentKind::Fragment)) {
         FBZZ_LOG_ERROR("SceneSerializer: legacy-format fragment. Legacy keys are not read. "
                        "Migrate the project with asset.migrate.apply in the Editor.");
     }
 
-    // Prefab 等の TOML 断片にも guid: 参照が含まれるため Load と同じくデコードする。
-    TransformSceneAssetRefs(doc, asset::DecodeGuidRefs);
-
-    auto* goArr = doc["gameobjects"].as_array();
+    const auto* goArr = document["gameobjects"].as_array();
     if (!goArr || goArr->empty()) {
         return false;
     }
@@ -1318,7 +1374,7 @@ bool SceneSerializer::AppendObjects(
     }
 
     // 以降の解決パスはすべてこの索引を引く。全 GameObject 生成後に一度だけ作る。
-    const GuidIndex guids(scene);
+    const GuidIndex guids(scene, createdEntities);
 
     // Pass 2: 親子関係の解決。Pass 3: EntityID 参照の解決。
     RestoreParentLinks(*goArr, guids, nullptr);

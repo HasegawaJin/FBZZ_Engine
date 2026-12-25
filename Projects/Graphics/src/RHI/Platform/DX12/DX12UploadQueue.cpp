@@ -10,6 +10,7 @@
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
 #include <algorithm>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 namespace fbzz::renderer {
@@ -372,23 +373,67 @@ bool DX12UploadQueue::SubmitPreferredTextureUpload(
     // コピーキューで投入した後に Signal (完了の目印) だけ失敗した場合は、資源を保持したまま失敗として返す。
     texture.Reset();
     // コピーキューを使える設定なら、まずそちらで試す。
-    if (UsesCopyQueue() && SubmitTextureUpload(textureDesc, sources, texture, upload, true)) {
-        // コピーキューに「ここまで終わったらフェンスをこの値に」と頼み、完了の目印にする。
-        upload.fenceValue = m_nextCopyFenceValue++;
-        if (CheckResult(m_copyQueue->Signal(m_copyFence.Get(), upload.fenceValue), "Signal (texture copy)")) {
-            return true;
+    if (UsesCopyQueue() && RecordTextureUpload(textureDesc, sources, upload, true)) {
+        if (!ExecuteOnCopyQueue(upload)) {
+            return false;
         }
-        // コピーはすでに投入済み。同じキューの後続 Signal かデバイス破棄まで資源を保持する。
-        m_pendingUploads.push_back(std::move(upload));
-        texture.Reset();
-        return false;
-    }
-    texture.Reset();
-    if (SubmitTextureUpload(textureDesc, sources, texture, upload, false)) {
+        texture = upload.destination;
         return true;
     }
-    texture.Reset();
+    upload = {};
+    if (!m_frameSync->GetCommandQueue() || !RecordTextureUpload(textureDesc, sources, upload, false)) {
+        return false;
+    }
+    ID3D12CommandList* lists[] = {upload.list.Get()};
+    m_frameSync->GetCommandQueue()->ExecuteCommandLists(1, lists);
+    texture = upload.destination;
+    return true;
+}
+
+bool DX12UploadQueue::ExecuteOnCopyQueue(PendingUpload& upload)
+{
+    ID3D12CommandList* lists[] = {upload.list.Get()};
+    m_copyQueue->ExecuteCommandLists(1, lists);
+    // コピーキューに「ここまで終わったらフェンスをこの値に」と頼み、完了の目印にする。
+    upload.fenceValue = m_nextCopyFenceValue++;
+    if (CheckResult(m_copyQueue->Signal(m_copyFence.Get(), upload.fenceValue), "Signal (texture copy)")) {
+        return true;
+    }
+    // コピーはすでに投入済み。同じキューの後続 Signal かデバイス破棄まで資源を保持する。
+    m_pendingUploads.push_back(std::move(upload));
     return false;
+}
+
+uint64_t DX12UploadQueue::RetainCopyUpload(PendingUpload upload)
+{
+    // コピーキューは読み取り状態へ切り替えられないので、完了後のバリアを次のフレームの先頭で記録するよう予約する。
+    m_pendingPostCopyBarriers.push_back({upload.destination, upload.fenceValue});
+    // トークンの最上位ビットで、コピーキューのフェンスか描画キューのフェンスかを区別する。
+    const uint64_t token = upload.fenceValue | kCopyQueueTokenBit;
+    m_pendingUploads.push_back(std::move(upload));
+    return token;
+}
+
+bool DX12UploadQueue::StageTexture2DMips(std::span<const TextureMip> mips, DXGI_FORMAT format, StagedTexture& staged) const
+{
+    D3D12_RESOURCE_DESC description{};
+    std::vector<D3D12_SUBRESOURCE_DATA> sources;
+    return UsesCopyQueue() && DescribeTextureMips(mips, format, description, sources)
+        && RecordTextureUpload(description, sources, staged.m_upload, true);
+}
+
+bool DX12UploadQueue::SubmitStagedTexture(StagedTexture& staged, Microsoft::WRL::ComPtr<ID3D12Resource>& texture,
+                                          uint64_t& outFenceValue)
+{
+    outFenceValue = 0;
+    texture.Reset();
+    PendingUpload upload = std::exchange(staged.m_upload, {});
+    if (!upload.list || !m_copyQueue || !ExecuteOnCopyQueue(upload)) {
+        return false;
+    }
+    texture = upload.destination;
+    outFenceValue = RetainCopyUpload(std::move(upload));
+    return true;
 }
 
 bool DX12UploadQueue::UploadTexture2DMipsAsync(std::span<const TextureMip> mips, DXGI_FORMAT format,
@@ -410,11 +455,7 @@ bool DX12UploadQueue::UploadTexture2DMipsAsync(std::span<const TextureMip> mips,
     }
 
     if (upload.onCopyQueue) {
-        // コピーキューで投入した場合は、完了後に読み取り状態へ切り替えるバリアを、次のフレームの先頭で記録するよう予約する。
-        m_pendingPostCopyBarriers.push_back({texture, upload.fenceValue});
-        // トークンの最上位ビットで、コピーキューのフェンスか描画キューのフェンスかを区別する。
-        outFenceValue = upload.fenceValue | kCopyQueueTokenBit;
-        m_pendingUploads.push_back(std::move(upload));
+        outFenceValue = RetainCopyUpload(std::move(upload));
         return true;
     }
 
@@ -495,15 +536,15 @@ UploadStatus DX12UploadQueue::GetUploadStatus(uint64_t token) const
     return needsFrameBarrier ? UploadStatus::PENDING : UploadStatus::COMPLETE;
 }
 
-bool DX12UploadQueue::SubmitTextureUpload(
+bool DX12UploadQueue::RecordTextureUpload(
     const D3D12_RESOURCE_DESC& textureDesc, std::span<const D3D12_SUBRESOURCE_DATA> sources,
-    Microsoft::WRL::ComPtr<ID3D12Resource>& texture, PendingUpload& outUpload, bool onCopyQueue)
+    PendingUpload& outUpload, bool onCopyQueue) const
 {
-    // テクスチャ資源を GPU 専用メモリに作り、アップロードバッファから CopyTextureRegion で全ミップをコピーする命令を投入する。
-    // onCopyQueue ならコピー専用キュー、そうでなければ描画キューで実行する。
+    // テクスチャ資源を GPU 専用メモリに作り、アップロードバッファから CopyTextureRegion で全ミップをコピーする命令を記録する。
+    // onCopyQueue ならコピー専用キュー、そうでなければ描画キューで実行するリストになる。
     // ミップ数 × 配列数 だけのサブリソース (転送データ) が揃っていなければ転送できない。3D テクスチャは配列ではないので 1 とする。
     const size_t arraySize = textureDesc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D ? 1 : textureDesc.DepthOrArraySize;
-    if (sources.empty() || sources.size() != arraySize * textureDesc.MipLevels || !m_device || !m_frameSync->GetCommandQueue()) {
+    if (sources.empty() || sources.size() != arraySize * textureDesc.MipLevels || !m_device) {
         return false;
     }
     if (onCopyQueue && !m_copyQueue) {
@@ -518,6 +559,7 @@ bool DX12UploadQueue::SubmitTextureUpload(
     const UINT count = static_cast<UINT>(sources.size());
     // DEFAULT ヒープ (GPU 専用メモリ) にテクスチャを作る。GPU から最速で読めるが CPU からは直接書けないので、アップロードバッファ経由でコピーする。
     D3D12_HEAP_PROPERTIES defaultHeap = HeapProps(D3D12_HEAP_TYPE_DEFAULT);
+    Microsoft::WRL::ComPtr<ID3D12Resource> texture;
     if (FAILED(m_device->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &textureDesc,
             initialState, nullptr, IID_PPV_ARGS(&texture)))) {
         return false;
@@ -557,17 +599,14 @@ bool DX12UploadQueue::SubmitTextureUpload(
     if (FAILED(list->Close())) {
         return false;
     }
-    ID3D12CommandList* lists[] = {list.Get()};
-    // 記録したリストを GPU のキューへ投入する。実行は GPU 側で非同期に進む。
-    (onCopyQueue ? m_copyQueue.Get() : m_frameSync->GetCommandQueue())->ExecuteCommandLists(1, lists);
-    // アロケーター・upload バッファ・転送先は GPU が読み書きし終えるまで生かす。呼び出し側がフェンスを決める。
+    // アロケーター・upload バッファ・転送先は GPU が読み書きし終えるまで生かす。投入する側がフェンスを決める。
     // 転送先まで持つのは、転送中に候補が捨てられても (DeferRelease は描画キューのフェンスしか見ない)
     // コピーキューが書き終えるまで実体を消さないため。
     /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d12/fence-based-resource-management Fence-Based Resource Management
     outUpload.allocator = std::move(allocator);
     outUpload.list = std::move(list);
     outUpload.upload = std::move(upload);
-    outUpload.destination = texture;
+    outUpload.destination = std::move(texture);
     outUpload.onCopyQueue = onCopyQueue;
     return true;
 }

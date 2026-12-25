@@ -4,6 +4,7 @@
 /// @date    2026-08-26
 #include <Engine/Scene/Prefab/PrefabInstantiate.hpp>
 #include "PrefabWarmup.hpp"
+#include "../Serialization/SceneDocument.hpp"
 #include <vector>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Scene/Geometry/MeshResolver.hpp>
@@ -31,6 +32,7 @@
 #include <memory>
 #include <span>
 #include <sstream>
+#include <string_view>
 #include <system_error>
 #include <unordered_map>
 #include <unordered_set>
@@ -617,6 +619,13 @@ bool CollectReplacementTarget(PrefabInstantiation& st)
     return true;
 }
 
+/// @brief UniqueName が付ける " (1)" の形の連番を外した名前を返す。無ければ、そのまま返す。
+std::string_view WithoutNumber(std::string_view name)
+{
+    const std::size_t open = name.ends_with(')') ? name.rfind(" (") : std::string_view::npos;
+    return name.substr(0, open);
+}
+
 /// @brief 既存のエンティティと名前の集合を用意する。バッチなら、前の結果を使い回す。
 void PrepareSceneNames(PrefabInstantiation& st)
 {
@@ -628,19 +637,22 @@ void PrepareSceneNames(PrefabInstantiation& st)
     if (st.reuseScene && batch->scenePrepared) {
         return;
     }
-    // 単体の生成で UniqueName が調べるのは、元の名前とそれに連番を付けた名前だけ。
-    // バッチの索引は次のプレハブでも使うので全名を保持する。
-    std::string prefix;
-    if (!st.reuseScene && st.prefabObjects->size() == 1) {
-        if (const auto* only = st.prefabObjects->front().as_table()) {
-            prefix = (*only)["name"].value_or(std::string{"GameObject"});
+    // UniqueName が調べるのは、プレハブの中の名前と、それに連番を付けた名前だけ。生成のたびに数千個の名前を写さず、関係する名前だけを集める。
+    // バッチの索引は次のプレハブでも使うので、全部の名前を保持する。
+    std::unordered_set<std::string> prefabNames;
+    for (const auto& item : *st.prefabObjects) {
+        if (const auto* source = item.as_table()) {
+            prefabNames.insert((*source)["name"].value_or(std::string{"GameObject"}));
         }
     }
+    const auto isRelevant = [&](const std::string& name) {
+        return st.reuseScene || prefabNames.contains(name) || prefabNames.contains(std::string(WithoutNumber(name)));
+    };
     st.existingEntities->assign(st.scene.EntitySlotCount(), 0);
     st.usedNames->clear();
     for (auto& gameObject : st.scene.GameObjects()) {
         (*st.existingEntities)[gameObject.GetID().index] = 1;
-        if (gameObject.name.starts_with(prefix) && !st.replacedGuids.contains(gameObject.instanceId)) {
+        if (isRelevant(gameObject.name) && !st.replacedGuids.contains(gameObject.instanceId)) {
             st.usedNames->insert(gameObject.name);
         }
     }
@@ -852,7 +864,7 @@ void RollBackFailedAppend(PrefabInstantiation& st)
 
 /// @brief 旧階層の識別子を退避し、新しい階層をシーンへ追加する。旧階層は追加が成功するまで生かす。
 /// @return 追加に失敗したら、巻き戻して false。
-bool AppendInstanceHierarchy(PrefabInstantiation& st, const std::string& text)
+bool AppendInstanceHierarchy(PrefabInstantiation& st, const toml::table& doc)
 {
     FBZZ_PROFILE_SCOPE("Prefab::AppendHierarchy");
     for (const auto& identity : st.replacedIdentities) {
@@ -861,7 +873,7 @@ bool AppendInstanceHierarchy(PrefabInstantiation& st, const std::string& text)
             object->name = "__PrefabReplacement_" + object->instanceId;
         }
     }
-    if (SceneSerializer::AppendObjects(st.scene, text, st.scene.GetResourceManager(), st.request.outRootEntities)) {
+    if (scene_codec::AppendDecodedObjects(st.scene, doc, st.scene.GetResourceManager(), st.request.outRootEntities)) {
         return true;
     }
     RollBackFailedAppend(st);
@@ -1074,20 +1086,18 @@ bool InstantiatePrefabAssetImpl(const PrefabInstantiateRequest& request)
     PrepareSceneNames(st);
     BuildRemapTables(st);
 
-    const toml::table doc = BuildInstanceDocument(st);
-    std::ostringstream stream;
-    stream << doc;
-    const std::string text = stream.str();
+    toml::table doc = BuildInstanceDocument(st);
+    scene_codec::DecodeSceneAssetRefs(doc);
 
     // 全コンポーネントの復元まで済ませ、旧階層は追加が成功するまで生かす。
     auto prefabScene = [&] {
         FBZZ_PROFILE_SCOPE("Prefab::LoadTemporaryScene");
-        return SceneSerializer::LoadFromText(text, st.scene.GetResourceManager(), st.diskPath);
+        return scene_codec::RestoreDecodedScene(doc, st.scene.GetResourceManager(), st.diskPath);
     }();
     if (!prefabScene || prefabScene->GameObjectCount() != st.prefabObjects->size()) {
         return false;
     }
-    if (!AppendInstanceHierarchy(st, text)) {
+    if (!AppendInstanceHierarchy(st, doc)) {
         return false;
     }
     const CreatedObjects created(st.scene, request.outRootEntities);

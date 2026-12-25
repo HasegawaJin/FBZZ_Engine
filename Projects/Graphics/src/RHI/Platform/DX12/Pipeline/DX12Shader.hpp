@@ -17,9 +17,19 @@ namespace shader_dependency {
 struct SourceState;
 }
 
+/// @brief コンパイル済みの結果 (CSO) が古いか、無いときの動き。
+enum class StaleShaderPolicy : uint8_t {
+    COMPILE, ///< HLSL からコンパイルし直す。1 つに数秒かかることがある。
+    REFUSE,  ///< コンパイルせずに、読み込みを諦める。
+};
+
 class DX12Shader final : public IShader {
 public:
-    FBZZ_GRAPHICS_API bool Init(const std::string& path);
+    /// @brief シェーダーを使える状態にする。
+    /// @param[in] path HLSL のパス。
+    /// @param[in] stale コンパイル済みの結果が古いか、無いときの動き。
+    /// @return 使えるようになったら true。
+    FBZZ_GRAPHICS_API bool Init(const std::string& path, StaleShaderPolicy stale = StaleShaderPolicy::COMPILE);
     /// @note Process-unique bytecode generation; allocator address reuse and reinitialization must never select a previous shader's PSO.
     uint64_t GetCacheIdentity() const { return m_cacheIdentity; }
     /// @brief 頂点・ピクセル・メッシュのバイトコードと入力レイアウトから作る、起動をまたいで変わらないハッシュ。
@@ -46,28 +56,34 @@ public:
     uint32_t GetReflectedStride() const { return m_reflectedStride; }
 
 private:
+    /// @brief 1 つのシェーダーが持つステージの読み込みで使い回す入力。
+    struct StageSource {
+        const std::string& path; ///< HLSL のパス。
+        const shader_dependency::SourceState& state; ///< include も含めた HLSL の状態。
+        std::string base; ///< CSO の置き場所。拡張子なし。
+        StaleShaderPolicy stale; ///< CSO が古いか、無いときの動き。
+    };
     FBZZ_GRAPHICS_API static std::string CompiledBase(const std::string& path);
     FBZZ_GRAPHICS_API static std::vector<uint8_t> LoadBinary(const std::string& path);
     /// @note PS バイトコード (DXBC / DXIL) から定数とテクスチャバインドをリフレクションする。
     FBZZ_GRAPHICS_API static ShaderDescriptor BuildDescriptor(const std::vector<uint8_t>& psBlob);
     FBZZ_GRAPHICS_API bool ReflectVertexInput();
-    /// @brief CSO が新しければ読み、古いか無ければ HLSL からコンパイルし直す。compiled にコンパイルしたかを返す。
-    /// @param[in] source include も含めた HLSL の状態。1 つのシェーダーが持つステージで使い回す。
-    FBZZ_GRAPHICS_API static std::vector<uint8_t> LoadOrCompile(const std::string& path,
-        const shader_dependency::SourceState& source, const std::string& csoPath,
+    /// @brief CSO が新しければ読む。古いか無ければ、source の指定に従って HLSL からコンパイルし直す。compiled にコンパイルしたかを返す。
+    /// @return DXIL のバイト列。読めず、コンパイルもしなかったか、できなかったら空。
+    FBZZ_GRAPHICS_API static std::vector<uint8_t> LoadOrCompile(const StageSource& source, const std::string& csoPath,
         const char* entry, const char* profile, bool warnWhenCompiling, bool& compiled);
     /// @brief 種類 (メッシュ・コンピュート・頂点 + ピクセル・エラー表示) ごとの読み込みを振り分ける。Init の本体。
-    bool LoadStages(const std::string& path);
+    bool LoadStages(const std::string& path, StaleShaderPolicy stale);
     /// @brief 読み込んだバイトコードと入力レイアウトから m_contentHash を作る。
     void ComputeContentHash();
     /// @brief エラー表示用シェーダー (埋め込みバイトコード) を設定する。
     void InitErrorShader(const std::string& path);
     /// @brief メッシュシェーダー + ピクセルシェーダー (.ms.hlsl) を用意する。
-    bool InitMeshShader(const std::string& path, const shader_dependency::SourceState& source, const std::string& base);
+    bool InitMeshShader(const StageSource& source);
     /// @brief コンピュートシェーダー (.cs.hlsl) を用意する。
-    bool InitComputeShader(const std::string& path, const shader_dependency::SourceState& source, const std::string& base);
+    bool InitComputeShader(const StageSource& source);
     /// @brief 頂点シェーダー + ピクセルシェーダーを用意し、入力レイアウトとマテリアル情報を作る。
-    bool InitVertexPixelShader(const std::string& path, const shader_dependency::SourceState& source, const std::string& base);
+    bool InitVertexPixelShader(const StageSource& source);
 
     std::string m_path;  ///< 読み込んだシェーダーのパス。
     std::shared_ptr<const ShaderDescriptor> m_descriptor; ///< ピクセルシェーダーから公開した不変のレイアウト。リロード前の抽出が所有を継続できる。

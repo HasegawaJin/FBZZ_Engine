@@ -9,6 +9,7 @@
 #include "RenderSceneMaterialResolver.hpp"
 #include "../../Scene/Geometry/MeshReference.hpp"
 #include "../Passes/Debug/SelectionPasses.hpp"
+#include "../../Asset/Model/MeshFilePreload.hpp"
 
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Asset/AssetCacheStamp.hpp>
@@ -25,6 +26,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -77,6 +79,7 @@ void PublishInstancePhases(const InstancePhaseTimes& phases)
 struct InstancePartBinding {
     ResolvedMeshReference mesh; ///< 解決済みのメッシュ参照。組み込み形状と、まだ解決していない参照では無効。
     MaterialComponent* material = nullptr; ///< InstanceBindingCache::materials が持つ、このパーツの材質。まだ引いていなければ nullptr。
+    bool preloaded = false; ///< メッシュの先読みを頼んだか。読めない参照を、毎フレーム頼み直さないための印。
 };
 
 /// @brief 配置定義 1 つの、パーツの解決結果。
@@ -217,7 +220,26 @@ struct InstanceBuildContext {
     RenderMaterialResolver& materialResolver;  ///< 材質の解決器。
     InstanceBindingCache& bindings;            ///< 配置パーツの参照を解決した結果。
     InstancePhaseTimes& phases;                ///< 工程別の経過時間。
+    const std::vector<InstanceSourceView>& sources; ///< この収集で組み立てる入力元のすべて。
+    std::optional<asset::detail::MeshFilePreload>& preload; ///< 初めて使うメッシュが現れたときに始める先読み。
 };
+
+/// @brief 初めて使うメッシュを、これから組み立てる入力元の分までまとめて先読みに頼む。
+/// @note シーンを開いた直後は、数十個の配置セットが同じフレームに現れる。1 つずつ解決すると、ファイルを開く待ちがその数だけ並ぶ。
+void PreloadNewMeshes(const InstanceBuildContext& build)
+{
+    asset::detail::MeshPreloadRequest request;
+    for (const auto& source : build.sources) {
+        auto& bindings = BindInstanceParts(build.bindings, *source.definition);
+        const auto parts = source.definition->Parts();
+        for (size_t index = 0; index < bindings.size(); ++index) {
+            if (!std::exchange(bindings[index].preloaded, true)) {
+                request.meshes.push_back(parts[index].meshPath);
+            }
+        }
+    }
+    build.preload.emplace(request);
+}
 
 /// @brief パーツの材質を解決して part.mesh.material へ写す。
 void ResolveInstancePartMaterial(const InstanceBuildContext& build, MaterialComponent& partMaterialComponent,
@@ -244,6 +266,9 @@ bool AppendInstancePart(const InstanceBuildContext& build, const InstanceSourceV
     detail::RenderPhaseTimer<> meshTimer(phases.meshAndBoundsNs, phases.collect);
     auto* mesh = FindResolvedMesh(binding.mesh);
     if (!mesh) {
+        if (!binding.preloaded) {
+            PreloadNewMeshes(build);
+        }
         mesh = ResolveMeshPath(sourcePart.meshPath, build.context.resources);
         binding.mesh = FindMeshReference(sourcePart.meshPath);
     }
@@ -340,7 +365,8 @@ void CollectViewInstanceInputs(const RenderViewInputs& context, renderer::MeshVi
     AppendPreviewInstanceSources(context, sources);
     // 入力元ごとの組み立て (3/3): LOD の高さを写し、パーツのメッシュ・材質を解決する。
     // 不透明でない・解決できない・スキン付きのパーツがあれば、その入力は描かない。
-    const InstanceBuildContext build{ context, materialResolver, bindings, phases };
+    std::optional<asset::detail::MeshFilePreload> preload;
+    const InstanceBuildContext build{ context, materialResolver, bindings, phases, sources, preload };
     for (auto& sourceView : sources) {
         renderer::RenderInstanceInput input;
         if (BuildInstanceInput(build, sourceView, input)) {

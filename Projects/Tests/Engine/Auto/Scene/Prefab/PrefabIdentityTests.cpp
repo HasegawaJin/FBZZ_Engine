@@ -6,6 +6,7 @@
 #include <TestKit/Engine/EngineFixture.hpp>
 
 #include <Engine/Asset/AssetDatabase.hpp>
+#include <Engine/Asset/References/GuidRefCodec.hpp>
 #include <Engine/Scene/Components/Animation/BoneComponent.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/GameObject.hpp>
@@ -148,6 +149,79 @@ TEST_F(PrefabIdentityTest, InstancesResolveReferencesToObjectsAlreadyInTheScene)
     const auto* strap = armor->GetChild(0)->GetComponent<scene::BoneComponent>();
     ASSERT_NE(strap, nullptr);
     EXPECT_EQ(strap->skinnedMeshEntity, sharedRigId);
+}
+
+/// @brief 追記する個体と同じ instanceId が前からシーンにあれば、その id への参照は前からある方へ解決する。
+TEST_F(PrefabIdentityTest, AppendedIdsAlreadyInTheSceneResolveToTheExistingObject)
+{
+    scene::Scene destination;
+    auto& existing = destination.CreateGameObject("Existing");
+    existing.instanceId = "shared";
+    const auto existingId = existing.GetID();
+    const auto outsideId = [&] {
+        auto& outside = destination.CreateGameObject("Outside");
+        outside.instanceId = "outside";
+        return outside.GetID();
+    }();
+
+    std::vector<scene::EntityID> roots;
+    ASSERT_TRUE(scene::SceneSerializer::AppendObjects(destination,
+        "[[gameobjects]]\nname = 'Duplicate'\ninstanceId = 'shared'\nparentInstanceId = ''\n"
+        "[[gameobjects]]\nname = 'Child'\ninstanceId = 'child'\nparent = 'Duplicate'\nparentInstanceId = 'shared'\n"
+        "[[gameobjects]]\nname = 'Guest'\ninstanceId = 'guest'\nparent = 'Outside'\nparentInstanceId = 'outside'\n"
+        "[[gameobjects]]\nname = 'Lost'\ninstanceId = 'lost'\nparent = 'Nobody'\nparentInstanceId = 'nobody'\n",
+        nullptr, roots));
+
+    const auto parentOf = [&](const char* guid) {
+        const auto* object = destination.FindByGuid(guid);
+        const auto* parent = object ? object->GetParent() : nullptr;
+        return parent ? parent->GetID() : scene::EntityID::INVALID;
+    };
+    EXPECT_EQ(parentOf("child"), existingId);
+    EXPECT_EQ(parentOf("guest"), outsideId);
+    EXPECT_EQ(parentOf("lost"), scene::EntityID::INVALID);
+    ASSERT_NE(destination.Find("Duplicate"), nullptr);
+    EXPECT_EQ(destination.Find("Duplicate")->GetChildCount(), 0);
+}
+
+/// @brief 連番は、シーンで使われていない最初の番号になる。プレハブの中の名前が、すでに連番の形でも同じ。
+TEST_F(PrefabIdentityTest, InstanceNamesSkipNumbersUsedInTheScene)
+{
+    ASSERT_TRUE(util::file_io::WriteText(m_path,
+        "version = 1\n"
+        "[[gameobjects]]\nname = 'Wheel'\ninstanceId = 'front'\nparentInstanceId = ''\n"
+        "[[gameobjects]]\nname = 'Wheel (1)'\ninstanceId = 'rear'\nparent = 'Wheel'\nparentInstanceId = 'front'\n"));
+    scene::Scene destination;
+    for (const char* name : {"Wheel (1)", "Wheel (2)", "Wheel (1) (1)", "Wheels", "(1)", ")"}) {
+        destination.CreateGameObject(name);
+    }
+
+    const auto instantiate = [&] {
+        std::vector<scene::EntityID> roots;
+        EXPECT_TRUE(scene::InstantiatePrefabAsset(destination, m_path, roots));
+        const auto* root = roots.size() == 1 ? destination.GetGameObject(roots.front()) : nullptr;
+        const bool complete = root && root->GetChildCount() == 1;
+        return complete ? root->name + " > " + root->GetChild(0)->name : std::string{};
+    };
+    EXPECT_EQ(instantiate(), "Wheel > Wheel (1) (2)");
+    EXPECT_EQ(instantiate(), "Wheel (3) > Wheel (1) (3)");
+}
+
+/// @brief プレハブの中の guid: 参照は、生成した個体ではパスへ戻っている。
+TEST_F(PrefabIdentityTest, InstancesUseAssetPathsInsteadOfGuidReferences)
+{
+    const auto prefab = m_temp.File("Assets/Holder.prefab").generic_string();
+    ASSERT_TRUE(util::file_io::WriteText(prefab,
+        "version = 1\n[[gameobjects]]\nname = 'Holder'\ninstanceId = 'holder'\nparentInstanceId = ''\n"
+        "tag = '" + m_reference + "'\n"));
+    scene::Scene destination;
+    std::vector<scene::EntityID> roots;
+    ASSERT_TRUE(scene::InstantiatePrefabAsset(destination, prefab, roots));
+    ASSERT_EQ(roots.size(), 1u);
+    const auto* holder = destination.GetGameObject(roots.front());
+    ASSERT_NE(holder, nullptr);
+    EXPECT_EQ(holder->tag, asset::DecodeGuidRef(m_reference));
+    EXPECT_FALSE(asset::AssetDatabase::IsGuidRef(holder->tag));
 }
 
 /// @brief Append preserves prefab metadata and unrelated objects.

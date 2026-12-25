@@ -15,12 +15,18 @@
 
 namespace fbzz::renderer {
 
-
 /// @note RenderTarget 内部 SRV のどちらを TextureTag 化するかを表す。
 /// @note bool 引数では Color / Depth の意味が呼び出し側から読めず、誤指定に気づきにくいため。
 enum class RenderTargetTextureKind : uint8_t {
     Color,
     Depth,
+};
+
+/// @brief GPU メモリの確保と画素のコピーだけを終えた、まだ描画に使えないテクスチャ。中身は、作った描画器だけが知る。
+/// @note GPU へ何も投入していないので、テクスチャにしないまま、どのスレッドで捨ててもよい。
+class IStagedTexture {
+public:
+    virtual ~IStagedTexture() = default;
 };
 
 class ITextureFactory {
@@ -51,6 +57,23 @@ private:
     {
         outUploadToken = 0;
         return CreateNativeTextureFromDataMips(mips, mipCount);
+    }
+    /// @brief CreateNativeTextureFromDataMipsAsync を、StageNativeTexture と CreateNativeTextureFromStaged の 2 段に分けられるか。
+    /// @note 描画器を作った後は変わらない。
+    [[nodiscard]] virtual bool CanStageTextures() const { return false; }
+    /// @brief 非同期転送のうち、GPU メモリの確保と画素のコピーだけを先に済ませる。
+    /// @param[in] mips 0 段目から順。戻った時点で手放してよい。
+    /// @return 下準備を終えた実体。失敗したら nullptr で、CreateNativeTextureFromDataMipsAsync を使う。
+    /// @note どのスレッドから呼んでもよい。大きな画像の確保は OS のメモリ管理を 10 ms 以上待つことがあるので、描画スレッドの外で呼ぶ。
+    virtual std::unique_ptr<IStagedTexture> StageNativeTexture(const TextureMipData* /*mips*/, uint32_t /*mipCount*/) { return nullptr; }
+    /// @brief 下準備を終えたテクスチャの転送を投入し、テクスチャにする。
+    /// @param[in,out] staged 同じ描画器の StageNativeTexture が返した実体。中身を引き取る。
+    /// @param[out] outUploadToken CreateNativeTextureFromDataMipsAsync と同じ、転送完了の判定に使う値。
+    /// @return 作ったテクスチャ。投入できなければ nullptr。
+    virtual std::unique_ptr<ITexture> CreateNativeTextureFromStaged(IStagedTexture& /*staged*/, uint64_t& outUploadToken)
+    {
+        outUploadToken = 0;
+        return nullptr;
     }
     /// @note 非同期転送が GPU 上で完了したか。CPU は待たない。
     virtual bool IsUploadComplete(uint64_t) const { return true; }
@@ -84,7 +107,7 @@ private:
     virtual std::unique_ptr<ITexture> CreateNativeComputeTexture3D(
         uint32_t, uint32_t, uint32_t) { return nullptr; }
     /// @note CPU から矩形単位で書き換えられるテクスチャ。ITexture::UpdateRegion と対で使う。
-    /// @note 中身は未初期化ではなくゼロクリアされた状態で返すこと。
+    /// @note 描画スレッドの外で作る間は命令を記録できないので、中身は不定のままでよい。作った窓口が、登録した後に ITexture::ClearDynamicContents で 0 にする。
     /// @note フォントの動的アトラス (使われたグリフだけを実行時にラスタライズして貼る) が要求する。
     /// @note       Immutable な CreateNativeTextureFromData だと 1 グリフ増えるたびに全体を作り直し
     /// @note       ハンドルも毎回変わる。未対応バックエンドは nullptr でよい (呼び出し側は静的アトラスへ縮退)。

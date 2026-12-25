@@ -217,6 +217,39 @@ TEST_F(ThreadedRenderingTest, DynamicTextureUpdateTakesItsPixelsWithoutWaitingFo
     EXPECT_EQ(texture->GetContentVersion(), version + 1);
 }
 
+/// @brief フレームの途中で作った動的テクスチャは、書き込む前は 0 を、書き込んだ後はその画素を読ませる。
+TEST_F(ThreadedRenderingTest, DynamicTextureCreatedInsideAFrameStartsAsZero)
+{
+    const auto copy = m_resources->Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
+        / "PostProcess/Color/CopyColor.hlsl").generic_string());
+    const auto state = m_resources->Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
+        renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
+    ASSERT_TRUE(copy && state);
+    renderer::DrawCall draw;
+    draw.shader = copy;
+    draw.pipelineState = state;
+    draw.vertexCount = 3;
+
+    Begin(1);
+    m_bundle.renderer->Clear({1, 1, 1, 1});
+    draw.textures[5] = m_resources->RenderTargets().CreateDynamicTexture(64, 64, renderer::DynamicTextureFormat::RGBA8);
+    ASSERT_NE(m_resources->Get(draw.textures[5]), nullptr);
+    m_bundle.renderer->Submit(draw, *m_resources);
+    End();
+    const auto empty = Read();
+    EXPECT_NEAR(empty.x, 0.0f, 0.02f);
+    EXPECT_NEAR(empty.y, 0.0f, 0.02f);
+
+    // 作った直後の書き込みが、0 にする命令に消されない。
+    Begin(2);
+    draw.textures[5] = m_resources->RenderTargets().CreateDynamicTexture(64, 64, renderer::DynamicTextureFormat::RGBA8);
+    const std::vector<uint8_t> white(static_cast<size_t>(64) * 64 * 4, 255);
+    ASSERT_TRUE(m_resources->Get(draw.textures[5])->UpdateRegion(0, 0, 64, 64, white.data(), 64 * 4));
+    m_bundle.renderer->Submit(draw, *m_resources);
+    End();
+    EXPECT_NEAR(Read().x, 1.0f, 0.02f);
+}
+
 /// @brief 描画スレッドで作ったテクスチャを、描画の間に差し替えても、実行中の描画は前の画素を、次の描画は新しい画素を読む。
 TEST_F(ThreadedRenderingTest, QueuedTextureUploadReplacesTheContentsBetweenFrames)
 {

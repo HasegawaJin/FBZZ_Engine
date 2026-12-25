@@ -65,7 +65,7 @@ Win32 の入力と OS ウィンドウ操作はメインスレッドで行う。R
 
 ### 受け渡しと代行の分担
 
-`ThreadedRenderer` は IRenderer の代行だけを持つ。表の分類どおりに、実デバイスへ渡す処理を値で捕まえて `RenderCommandTransport` へ積む。資源生成・読み戻しは基底の `ThreadedRendererResources` が `Call<RendererCall::X>` で同期に変える。定数バッファーと、CPU から書く構造化バッファーの生成だけは `CreateWhileIdle<RendererCall::X>` を使う。
+`ThreadedRenderer` は IRenderer の代行だけを持つ。表の分類どおりに、実デバイスへ渡す処理を値で捕まえて `RenderCommandTransport` へ積む。資源生成・読み戻しは基底の `ThreadedRendererResources` が `Call<RendererCall::X>` で同期に変える。CPU から中身を決めるバッファーと動的テクスチャの生成は `CreateWhileIdle<RendererCall::X>`、描画スレッドの表に触れない準備と問い合わせは `CallHere<RendererCall::X>` を使う。
 
 `RenderCommandTransport` (`RenderCommandTransport.hpp` / `.cpp`) は実デバイスを知らず、次を持つ。
 
@@ -80,11 +80,13 @@ Win32 の入力と OS ウィンドウ操作はメインスレッドで行う。R
 
 他の責務は次の型に分けた。ImGui の描画データの複製と描画側コンテキストは `ThreadedImGuiRenderer` (`OwnedImGuiDrawData` を使う)。パス側の `IRenderer&` から窓口を引く登録簿は `RenderFacadeRegistry`、その登録簿を使う他モジュール向けのフックは `ThreadedRendererHooks.cpp`。実デバイスへ直接出す CullDraw・連続ディスパッチ・計算と合成の組は `NativeCommandExecution`。フックは `ThreadedRenderer::Transport()` から受け渡し口を直接呼ぶ。表の所属が `TRANSPORT_ONLY` の行がその入口で、`RenderCommandTransportTests` が GPU なしで順序・同期・終了を確かめる。
 
-表の 3 列目は、その呼び出しを宣言するインターフェースである。`IRenderer` は `IRenderContext` (描画・Compute の記録)・`IRenderResourceOperations` (読み戻し・空の畳み込み・資源更新の直列化)・資源の種類ごとの生成 (`IBufferFactory`・`ITextureFactory`・`IRenderTargetFactory`・`IShaderFactory`・`IPipelineStateFactory`)・`IGpuProfiler` (GpuProf*)・`IRenderFrameControl` (フレームの境界・同期・設定)・`IRendererInfo` (読み取り専用の能力) を継承する束ねで、宣言との一致は `RendererInterfaceSplitTests` がコンパイル時に確かめる。資源生成・読み戻しは `ThreadedRendererResources` が `Call<RendererCall::X>` (SYNC の行) か `CreateWhileIdle<RendererCall::X>` (WHILE_IDLE の行) で転送し、表と食い違えばコンパイルエラーになる。
+表の 3 列目は、その呼び出しを宣言するインターフェースである。`IRenderer` は `IRenderContext` (描画・Compute の記録)・`IRenderResourceOperations` (読み戻し・空の畳み込み・資源更新の直列化)・資源の種類ごとの生成 (`IBufferFactory`・`ITextureFactory`・`IRenderTargetFactory`・`IShaderFactory`・`IPipelineStateFactory`)・`IGpuProfiler` (GpuProf*)・`IRenderFrameControl` (フレームの境界・同期・設定)・`IRendererInfo` (読み取り専用の能力) を継承する束ねで、宣言との一致は `RendererInterfaceSplitTests` がコンパイル時に確かめる。資源生成・読み戻しは `ThreadedRendererResources` が `Call<RendererCall::X>` (SYNC の行)・`CreateWhileIdle<RendererCall::X>` (WHILE_IDLE の行)・`CallHere<RendererCall::X>` (LOCAL の行) のどれかで転送し、表と食い違えばコンパイルエラーになる。
 
 `TryDispatch`、加速構造構築、リソース生成、読み戻しは実際の処理結果を返す同期境界とする。CPU shadow や native の内容版を読む Buffer 解決も保留中の更新を確定する。GPU 成功 receipt を、単なる非同期受付として返さない。
 
-定数バッファーと、CPU から書く構造化バッファーの生成は、積んだ命令を流さない (WHILE_IDLE)。DX12 では UPLOAD ヒープの確保とディスクリプタの作成だけで済み、コマンドリストも、積んだ命令の結果も使わない。渡し済みのパケットが終わるのを待ってメインスレッドで作り、登録簿へ載せる。同期にすると、バッファー 1 つのために、そのフレームで積んだ全命令 (大きなテクスチャの転送を含む) の完了までゲームが止まる (Formula の実測で 1 回 29〜41 ms)。
+頂点・インデックス・定数バッファーと、CPU から書く構造化バッファー、動的テクスチャの生成は、積んだ命令を流さない (WHILE_IDLE)。DX12 では確保とディスクリプタの作成だけで済み、コマンドリストも、積んだ命令の結果も使わない。渡し済みのパケットが終わるのを待ってメインスレッドで作り、登録簿へ載せる。同期にすると、バッファー 1 つのために、そのフレームで積んだ全命令 (大きなテクスチャの転送を含む) の完了までゲームが止まる (Formula の実測で 1 回 16〜46 ms)。動的テクスチャに最初の 0 を書く命令だけは、登録した後に `ITexture::ClearDynamicContents` が積む。
+
+シェーダーは、前にコンパイルした結果が使えるなら `LoadCompiledShader` (LOCAL) がメインスレッドで読む。使えるかの判定は、これまでの読み込みと同じく、include も含めた HLSL の状態で行う。古いか、無いときだけ `CreateNativeShader` (SYNC) がコンパイルする。配置型の資源の大きさの問い合わせも、デバイスに聞くだけなので LOCAL で答える。
 
 `SetRenderTargetColors` は記録で済ませる。受け付けられる組かは `CanSetRenderTargetColors` が、描画先の作成後に変わらない属性 (寸法・形式・資源の有無と重複) だけで答えるため、生産側で確かめてから積めばよい。実デバイスも同じ関数で検証する。TAA が毎フレーム使うので、ここを同期にすると積んだ全命令の完了までゲームが止まる。
 

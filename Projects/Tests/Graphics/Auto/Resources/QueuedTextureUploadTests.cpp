@@ -10,9 +10,11 @@
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
 #include <Graphics/RHI/Resources/Textures/TextureFileDecoder.hpp>
 #include <Graphics/RHI/Shaders/IShader.hpp>
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <semaphore>
@@ -33,11 +35,27 @@ struct UploadLog {
     std::vector<std::pair<char, std::thread::id>> threads; ///< 起きた順の、生成 ('c') か破棄 ('d') と、そのスレッド。
     std::atomic<UploadStatus> status{UploadStatus::COMPLETE}; ///< 描画器が答える転送の状況。
     std::atomic<bool> failCreation{false}; ///< 真なら、テクスチャの生成に失敗する。
+    std::atomic<bool> supportsStaging{false}; ///< 真なら、描画器は下準備と投入を分けられる。
+    std::atomic<bool> failStaging{false}; ///< 真なら、下準備に失敗する。
+    std::function<void()> duringStaging; ///< 下準備の途中で呼ぶ。空なら呼ばない。預ける前に設定する。
 
     void Add(char kind)
     {
         std::lock_guard lock(mutex);
         threads.emplace_back(kind, std::this_thread::get_id());
+    }
+    /// @brief kind の回数。
+    int Count(char kind)
+    {
+        std::lock_guard lock(mutex);
+        return static_cast<int>(std::count_if(threads.begin(), threads.end(), [kind](const auto& entry) { return entry.first == kind; }));
+    }
+    /// @brief kind が最後に起きたスレッド。
+    std::thread::id ThreadOf(char kind)
+    {
+        std::lock_guard lock(mutex);
+        const auto last = std::find_if(threads.rbegin(), threads.rend(), [kind](const auto& entry) { return entry.first == kind; });
+        return last != threads.rend() ? last->second : std::thread::id{};
     }
     /// @brief kind の回数。すべてが caller 以外のスレッドで起きたことも確かめる。
     int CountAwayFrom(char kind, std::thread::id caller)
@@ -69,6 +87,18 @@ private:
     uint32_t m_width; ///< 横幅 [texel]。
     uint32_t m_height; ///< 縦幅 [texel]。
     uint64_t m_version = 1; ///< 内容の版。
+};
+
+/// @brief 投入を待つ実体。下準備 ('s') と、投入の後か取り消しで捨てられたこと ('x') を記録する。
+class LoggedStagedTexture final : public renderer::IStagedTexture {
+public:
+    LoggedStagedTexture(UploadLog& log, uint32_t imageWidth, uint32_t imageHeight) : width(imageWidth), height(imageHeight), m_log(log) { m_log.Add('s'); }
+    ~LoggedStagedTexture() override { m_log.Add('x'); }
+    uint32_t width; ///< 横幅 [texel]。
+    uint32_t height; ///< 縦幅 [texel]。
+
+private:
+    UploadLog& m_log; ///< 記録先。
 };
 
 /// @brief ミップ列からの非同期生成だけに応える描画器。
@@ -113,7 +143,22 @@ private:
             return {};
         }
         outUploadToken = 7;
+        m_log.Add('p');
         return std::make_unique<LoggedTexture>(m_log, mips[0].width, mips[0].height);
+    }
+    bool CanStageTextures() const override { return m_log.supportsStaging; }
+    std::unique_ptr<renderer::IStagedTexture> StageNativeTexture(const renderer::TextureMipData* mips, uint32_t) override
+    {
+        if (m_log.duringStaging) {
+            m_log.duringStaging();
+        }
+        return m_log.failStaging ? nullptr : std::make_unique<LoggedStagedTexture>(m_log, mips[0].width, mips[0].height);
+    }
+    std::unique_ptr<renderer::ITexture> CreateNativeTextureFromStaged(renderer::IStagedTexture& staged, uint64_t& outUploadToken) override
+    {
+        const auto& prepared = static_cast<LoggedStagedTexture&>(staged);
+        outUploadToken = 7;
+        return std::make_unique<LoggedTexture>(m_log, prepared.width, prepared.height);
     }
 
     UploadLog& m_log; ///< 生成と破棄の記録先。
@@ -189,6 +234,17 @@ protected:
         m_bundle.renderer->EndFrame();
         m_bundle.renderer->WaitForCpuFrame();
         m_bundle.renderer->BeginCpuFrame(++m_serial);
+    }
+    /// @brief 転送が終わるか失敗するまで、フレームを進める。
+    UploadStatus RunUntilSettled(uint64_t ticket)
+    {
+        auto status = Textures().GetUploadStatus(ticket);
+        for (int frame = 0; frame < 2000 && status == UploadStatus::PENDING; ++frame) {
+            FinishFrame();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            status = Textures().GetUploadStatus(ticket);
+        }
+        return status;
     }
     /// @brief 1 枚を預け、完了するまで進めて番号を返す。
     uint64_t UploadToCompletion(uint32_t size)
@@ -370,9 +426,135 @@ TEST_F(QueuedTextureUploadTest, ResetDropsQueuedUploads)
     EXPECT_EQ(m_log.CountAwayFrom('d', m_caller), 1);
 }
 
+/// @brief 下準備はゲームでも描画でもないスレッドで行い、描画スレッドは投入だけをする。画素からの作り直しはしない。
+TEST_F(QueuedTextureUploadTest, StagesTheTextureAwayFromTheGameAndTheRenderThread)
+{
+    m_log.supportsStaging = true;
+    m_bundle.renderer->BeginCpuFrame(++m_serial);
+    const uint64_t ticket = Textures().QueueUpload(MakePixels(8, 32));
+    ASSERT_NE(ticket, 0u);
+    ASSERT_EQ(RunUntilSettled(ticket), UploadStatus::COMPLETE);
+
+    EXPECT_EQ(m_log.CountAwayFrom('s', m_caller), 1);
+    EXPECT_EQ(m_log.CountAwayFrom('c', m_caller), 1);
+    EXPECT_NE(m_log.ThreadOf('s'), m_log.ThreadOf('c')) << "描画スレッドで下準備をした";
+    EXPECT_EQ(m_log.Count('x'), 1) << "投入した後も、下準備の実体が残っている";
+    EXPECT_EQ(m_log.Count('p'), 0);
+
+    bool adopted = false;
+    const auto handle = Textures().PublishQueued(ticket, TextureHandle::Null(), "Textures/a.png", false, adopted);
+    ASSERT_NE(m_resources->Get(handle), nullptr);
+    EXPECT_EQ(m_resources->Get(handle)->GetWidth(), 8u);
+    EXPECT_EQ(m_resources->Get(handle)->GetSourceWidth(), 32u);
+}
+
+/// @brief 下準備が長引いても、受付・状況の確認・フレームは止まらない。描画スレッドは、終わるまで何もしない。
+TEST_F(QueuedTextureUploadTest, FramesContinueWhileTheTextureIsBeingStaged)
+{
+    std::binary_semaphore entered{0};
+    std::binary_semaphore resume{0};
+    m_log.supportsStaging = true;
+    m_log.duringStaging = [&] {
+        entered.release();
+        resume.acquire();
+    };
+    m_bundle.renderer->BeginCpuFrame(++m_serial);
+    const uint64_t ticket = Textures().QueueUpload(MakePixels(4, 4));
+    entered.acquire();
+    for (int frame = 0; frame < 3; ++frame) {
+        Textures().SubmitQueuedUploads();
+        EXPECT_EQ(Textures().GetUploadStatus(ticket), UploadStatus::PENDING);
+        FinishFrame();
+    }
+    EXPECT_EQ(m_log.Count('c'), 0);
+    resume.release();
+    EXPECT_EQ(RunUntilSettled(ticket), UploadStatus::COMPLETE);
+    EXPECT_EQ(m_log.Count('c'), 1);
+}
+
+/// @brief 下準備に失敗しても、画素から描画スレッドで作り直す。
+TEST_F(QueuedTextureUploadTest, FailedStagingFallsBackToTheRenderThread)
+{
+    m_log.supportsStaging = true;
+    m_log.failStaging = true;
+    m_bundle.renderer->BeginCpuFrame(++m_serial);
+    EXPECT_EQ(RunUntilSettled(Textures().QueueUpload(MakePixels(4, 4))), UploadStatus::COMPLETE);
+    EXPECT_EQ(m_log.CountAwayFrom('p', m_caller), 1);
+
+    // 下準備の途中の例外も、その 1 枚の失敗として扱う。次の 1 枚は、また下準備から始まる。
+    m_log.failStaging = false;
+    int calls = 0;
+    m_log.duringStaging = [&] {
+        if (++calls == 1) {
+            (void)std::vector<int>{}.at(0);
+        }
+    };
+    EXPECT_EQ(RunUntilSettled(Textures().QueueUpload(MakePixels(4, 4))), UploadStatus::COMPLETE);
+    EXPECT_EQ(m_log.Count('p'), 2);
+    EXPECT_EQ(RunUntilSettled(Textures().QueueUpload(MakePixels(4, 4))), UploadStatus::COMPLETE);
+    EXPECT_EQ(m_log.Count('p'), 2);
+    EXPECT_EQ(m_log.Count('s'), 1);
+}
+
+/// @brief 下準備の途中で取り消すと、出来た実体は投入せずに捨てる。始めていない下準備は、始めない。
+TEST_F(QueuedTextureUploadTest, CancelingDuringStagingSubmitsNothing)
+{
+    std::binary_semaphore entered{0};
+    std::binary_semaphore resume{0};
+    std::atomic<int> started{0};
+    m_log.supportsStaging = true;
+    m_log.duringStaging = [&] {
+        if (++started == 1) {
+            entered.release();
+            resume.acquire();
+        }
+    };
+    m_bundle.renderer->BeginCpuFrame(++m_serial);
+    const uint64_t staging = Textures().QueueUpload(MakePixels(4, 4));
+    const uint64_t waiting = Textures().QueueUpload(MakePixels(4, 4));
+    entered.acquire();
+    Textures().CancelQueued(staging);
+    Textures().CancelQueued(waiting);
+    EXPECT_EQ(Textures().GetUploadStatus(staging), UploadStatus::FAILED);
+    FinishFrame();
+    resume.release();
+
+    // 後から預けた 1 枚が終われば、前の 2 枚の仕事も終わっている。
+    EXPECT_EQ(RunUntilSettled(Textures().QueueUpload(MakePixels(4, 4))), UploadStatus::COMPLETE);
+    EXPECT_EQ(started, 2) << "取り消した転送の下準備を始めた";
+    EXPECT_EQ(m_log.Count('s'), 2);
+    EXPECT_EQ(m_log.Count('x'), 2);
+    EXPECT_EQ(m_log.Count('c'), 1);
+}
+
+/// @brief 全体のリセットは、途中の下準備が終わるのを待ち、始めていない分は捨てる。戻った後に、下準備の実体は残らない。
+TEST_F(QueuedTextureUploadTest, ResetWaitsForTheStagingInProgress)
+{
+    std::binary_semaphore entered{0};
+    std::atomic<bool> finished{false};
+    m_log.supportsStaging = true;
+    m_log.duringStaging = [&] {
+        entered.release();
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        finished = true;
+    };
+    m_bundle.renderer->BeginCpuFrame(++m_serial);
+    const uint64_t staging = Textures().QueueUpload(MakePixels(4, 4));
+    const uint64_t waiting = Textures().QueueUpload(MakePixels(4, 4));
+    entered.acquire();
+    m_resources->Lifetime().Reset();
+    EXPECT_TRUE(finished);
+    EXPECT_EQ(Textures().GetUploadStatus(staging), UploadStatus::FAILED);
+    EXPECT_EQ(Textures().GetUploadStatus(waiting), UploadStatus::FAILED);
+    EXPECT_EQ(m_log.Count('s'), 1);
+    EXPECT_EQ(m_log.Count('x'), 1);
+    EXPECT_EQ(m_log.Count('c'), 0);
+}
+
 /// @brief 描画スレッドの無い構成では受け付けない。呼び出し側は BeginUpload を使う。
 TEST_F(QueuedTextureUploadTest, RendererWithoutARenderThreadRefusesQueuedUploads)
 {
+    m_log.supportsStaging = true;
     UploadRenderer native(m_log);
     renderer::ResourceManager resources(native);
     EXPECT_EQ(resources.Textures().QueueUpload(MakePixels(4, 4)), 0u);

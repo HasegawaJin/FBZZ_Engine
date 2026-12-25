@@ -24,6 +24,28 @@
 
 namespace fbzz::asset {
 
+/// @brief 同期 importer (ModelAssetImporter) と同じ作り方で頂点・インデックスバッファを作る。
+/// @note バッファは UPLOAD ヒープへの書き込みで、GPU の完了を待つ必要が無い (転送トークンは 0)。
+void detail::CreateMeshBuffers(renderer::ResourceManager& resources, renderer::Mesh& mesh)
+{
+    if (mesh.isSkinned && !mesh.cpuSkinnedVertices.empty()) {
+        mesh.vertexBuffer = resources.Buffers().CreateVertex(
+            mesh.cpuSkinnedVertices.data(),
+            mesh.cpuSkinnedVertices.size() * sizeof(renderer::SkinnedVertex),
+            sizeof(renderer::SkinnedVertex));
+    } else if (!mesh.cpuVertices.empty()) {
+        mesh.vertexBuffer = resources.Buffers().CreateVertex(
+            mesh.cpuVertices.data(),
+            mesh.cpuVertices.size() * sizeof(renderer::Vertex),
+            sizeof(renderer::Vertex));
+    }
+    if (!mesh.cpuIndices.empty()) {
+        mesh.indexBuffer = resources.Buffers().CreateIndex(mesh.cpuIndices.data(),
+                                                       static_cast<uint32_t>(mesh.cpuIndices.size()));
+    }
+    resources.Buffers().ShareMeshContent(mesh);
+}
+
 namespace {
 
 /// @note 落とせる品質段。実際の段数は LOD の数で頭打ちになる。
@@ -60,28 +82,6 @@ std::uint64_t MeshBytes(const renderer::Mesh& mesh)
          + mesh.cpuSkinnedVertices.size() * sizeof(renderer::SkinnedVertex)
          + mesh.cpuIndices.size() * sizeof(uint32_t)
          + clusterBytes;
-}
-
-/// @brief 同期 importer (ModelAssetImporter) と同じ作り方で頂点・インデックスバッファを作る。
-/// @note バッファは UPLOAD ヒープへの書き込みで、GPU の完了を待つ必要が無い (転送トークンは 0)。
-void CreateMeshBuffers(renderer::ResourceManager& resources, renderer::Mesh& mesh)
-{
-    if (mesh.isSkinned && !mesh.cpuSkinnedVertices.empty()) {
-        mesh.vertexBuffer = resources.Buffers().CreateVertex(
-            mesh.cpuSkinnedVertices.data(),
-            mesh.cpuSkinnedVertices.size() * sizeof(renderer::SkinnedVertex),
-            sizeof(renderer::SkinnedVertex));
-    } else if (!mesh.cpuVertices.empty()) {
-        mesh.vertexBuffer = resources.Buffers().CreateVertex(
-            mesh.cpuVertices.data(),
-            mesh.cpuVertices.size() * sizeof(renderer::Vertex),
-            sizeof(renderer::Vertex));
-    }
-    if (!mesh.cpuIndices.empty()) {
-        mesh.indexBuffer = resources.Buffers().CreateIndex(mesh.cpuIndices.data(),
-                                                       static_cast<uint32_t>(mesh.cpuIndices.size()));
-    }
-    resources.Buffers().ShareMeshContent(mesh);
 }
 
 /// @brief 同期でしか読めない形式 (.mesh / DCC 直読み) かどうかを、メインスレッドで決めて渡す。
@@ -163,7 +163,7 @@ public:
             ForEachMesh(*model.asset, [&](renderer::Mesh& mesh) {
                 mesh.vertexBuffer = {};
                 mesh.indexBuffer = {};
-                CreateMeshBuffers(m_resources, mesh);
+                detail::CreateMeshBuffers(m_resources, mesh);
             });
             candidate->asset = std::move(model.asset);
         }

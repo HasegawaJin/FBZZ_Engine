@@ -263,6 +263,7 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Scene/Managed/ManagedScriptAssetPersistenceTests.cpp
         Engine/Auto/Asset/Registry/AssetPartialIoTests.cpp
         Engine/Auto/Asset/Model/MeshArraySharingTests.cpp
+        Engine/Auto/Asset/Model/MeshFilePreloadTests.cpp
         Engine/Auto/Asset/Texture/TextureMipmapTests.cpp
         Engine/Auto/Asset/Texture/TextureCompressionTests.cpp
         Engine/Auto/Asset/Texture/TextureMemoryEstimateTests.cpp

@@ -10,6 +10,7 @@
 #include <Engine/Asset/Streaming/CellAssetStreaming.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include "Model/BundledModel.hpp"
+#include "Model/MeshFilePreload.hpp"
 #include "Streaming/ModelStreamChannel.hpp"
 #include <Engine/Asset/Animation/Clips/AnimationClip.hpp>
 #include <Engine/Asset/Animation/Clips/AnimationImporter.hpp>
@@ -19,10 +20,7 @@
 #include <Engine/Asset/Animation/Controllers/AnimatorControllerImporter.hpp>
 #include <Engine/Asset/Animation/Sequences/SequenceAsset.hpp>
 #include <Engine/Asset/Animation/Sequences/SequenceImporter.hpp>
-#include <Engine/Asset/Storage/BinaryReader.hpp>
-#include <Engine/Format/FzAssetFormat.hpp>
 #include <Engine/Asset/Terrain/FzTerrainSerializer.hpp>
-#include <Engine/Asset/Model/Format/FzVertexCompat.hpp>
 #include <Engine/Asset/Lighting/IblAsset.hpp>
 #include <Engine/Asset/Lighting/IblImporter.hpp>
 #include <Engine/Asset/Texture/ImageImporter.hpp>
@@ -165,126 +163,25 @@ std::unique_ptr<Model> BuildBundledModelImpl(std::unique_ptr<ModelAsset> asset)
     return model;
 }
 
-/// @brief .mesh のヘッダーを読み、マジック・版・UV2 の組み合わせを検証する。
-/// @param[in,out] reader 先頭から読むリーダー。
-/// @param[in] absPath ログに出すファイルパス。
-/// @param[out] hdr 読んだヘッダー。
-/// @return 有効なら true。
-bool ReadFzMeshHeader(BinaryReader& reader, const std::string& absPath, FzMeshHeader& hdr)
-{
-    if (!reader.Read(hdr) ||
-        hdr.magic[0] != 'F' || hdr.magic[1] != 'Z' ||
-        hdr.magic[2] != 'M' || hdr.magic[3] != 'H') {
-        FBZZ_LOG_ERROR("AssetManager: bad .mesh magic [%s]", absPath.c_str());
-        return false;
-    }
-    if (hdr.version == 0 || hdr.version > FZMESH_VERSION
-        || hdr.vertexCount == 0 || hdr.indexCount == 0) {
-        FBZZ_LOG_ERROR("AssetManager: unsupported .mesh header version=%u vertices=%u indices=%u [%s]",
-                       hdr.version, hdr.vertexCount, hdr.indexCount, absPath.c_str());
-        return false;
-    }
-    const bool hasLightmapUvs = (hdr.flags & FZMESH_FLAG_UV2) != 0u;
-    const bool skinned = (hdr.flags & FZMESH_FLAG_SKINNED) != 0u;
-    if (hasLightmapUvs && (skinned || hdr.version != FZMESH_VERSION)) {
-        FBZZ_LOG_ERROR("AssetManager: invalid .mesh UV2 header [%s]", absPath.c_str());
-        return false;
-    }
-    return true;
-}
-
-/// @brief .mesh の頂点を読み、スキン付きか静的かに合わせて頂点バッファを作る。
-/// @param[in,out] reader ヘッダーの直後まで読んだリーダー。
-/// @param[in] hdr ヘッダー。
-/// @param[in] absPath ログに出すファイルパス。
-/// @param[in,out] resources バッファを作るリソース管理。
-/// @param[in,out] mesh 頂点と頂点バッファの書き込み先。
-/// @return 読めたら true。
-bool ReadFzMeshVertices(BinaryReader& reader, const FzMeshHeader& hdr, const std::string& absPath,
-                        renderer::ResourceManager& resources, renderer::Mesh& mesh)
-{
-    const bool hasVertexColor = hdr.version >= FZMESH_VERSION_VERTEX_COLOR;
-    if (mesh.isSkinned) {
-        auto& vertices = mesh.cpuSkinnedVertices.Edit();
-        vertices.resize(hdr.vertexCount);
-        if (!reader.ReadBytes(vertices.data(), hdr.vertexCount * sizeof(renderer::SkinnedVertex))) {
-            FBZZ_LOG_ERROR("AssetManager: truncated .mesh skinned vertices [%s]", absPath.c_str());
-            return false;
-        }
-        mesh.vertexBuffer = resources.Buffers().CreateVertex(
-            mesh.cpuSkinnedVertices.data(),
-            mesh.cpuSkinnedVertices.size() * sizeof(renderer::SkinnedVertex),
-            sizeof(renderer::SkinnedVertex));
-        return true;
-    }
-    if (!ReadStaticVertices(reader, hdr.vertexCount, hasVertexColor, mesh.cpuVertices.Edit())) {
-        FBZZ_LOG_ERROR("AssetManager: truncated .mesh vertices [%s]", absPath.c_str());
-        return false;
-    }
-    mesh.vertexBuffer = resources.Buffers().CreateVertex(
-        mesh.cpuVertices.data(),
-        mesh.cpuVertices.size() * sizeof(renderer::Vertex),
-        sizeof(renderer::Vertex));
-    return true;
-}
-
-/// @brief .mesh のインデックスと任意の UV2 を読み、インデックスバッファと境界を仕上げる。
-/// @param[in,out] reader 頂点の直後まで読んだリーダー。
-/// @param[in] hdr ヘッダー。
-/// @param[in] absPath ログに出すファイルパス。
-/// @param[in,out] resources バッファを作るリソース管理。
-/// @param[in,out] mesh インデックスなどの書き込み先。
-/// @return 読めたら true。
-bool ReadFzMeshIndices(BinaryReader& reader, const FzMeshHeader& hdr, const std::string& absPath,
-                       renderer::ResourceManager& resources, renderer::Mesh& mesh)
-{
-    auto& indices = mesh.cpuIndices.Edit();
-    indices.resize(hdr.indexCount);
-    if (!reader.ReadBytes(indices.data(), hdr.indexCount * sizeof(uint32_t))) {
-        FBZZ_LOG_ERROR("AssetManager: truncated .mesh indices [%s]", absPath.c_str());
-        return false;
-    }
-    // UV2 は別配列で保持し、既存の頂点ストライドと通常の材質 UV を保つ。
-    if ((hdr.flags & FZMESH_FLAG_UV2) != 0u) {
-        mesh.cpuLightmapUvs.resize(hdr.vertexCount);
-        if (!reader.ReadBytes(mesh.cpuLightmapUvs.data(), mesh.cpuLightmapUvs.size() * sizeof(math::Vector2))) {
-            FBZZ_LOG_WARN("AssetManager: truncated .mesh UV2, using the original material UV [%s]", absPath.c_str());
-            mesh.cpuLightmapUvs.clear();
-        }
-    }
-    mesh.indexBuffer = resources.Buffers().CreateIndex(mesh.cpuIndices.data(), hdr.indexCount);
-    resources.Buffers().ShareMeshContent(mesh);
-    // ヘッダーは球しか持たないので AABB だけ頂点から補う (遮蔽者に使えるかの判定材料)。
-    mesh.ComputeBoundsExtents();
-    mesh.PublishCpuGeometry();
-    return true;
-}
-
+/// @brief .mesh 1 本を読み、頂点と添字のバッファを作って Model にする。
+/// @note 先読みが済んでいれば、その結果を使う。ファイルを読むのはどちらか一方だけ。
 std::unique_ptr<Model> LoadFzMeshModel(
     const std::string& absPath,
     renderer::ResourceManager& resources)
 {
-    BinaryReader reader;
-    if (!reader.Open(absPath)) {
-        FBZZ_LOG_ERROR("AssetManager: cannot open .mesh [%s]", absPath.c_str());
+    auto decoded = detail::MeshFilePreload::Take(absPath);
+    if (!decoded) {
+        decoded = detail::DecodeMeshFile(absPath);
+    }
+    if (!decoded->warning.empty()) {
+        FBZZ_LOG_WARN("%s", decoded->warning.c_str());
+    }
+    if (!decoded->mesh) {
+        FBZZ_LOG_ERROR("%s", decoded->error.c_str());
         return nullptr;
     }
-
-    FzMeshHeader hdr{};
-    if (!ReadFzMeshHeader(reader, absPath, hdr)) {
-        return nullptr;
-    }
-
-    auto mesh = std::make_unique<renderer::Mesh>();
-    mesh->vertexCount = hdr.vertexCount;
-    mesh->indexCount = hdr.indexCount;
-    mesh->boundsCenter = { hdr.boundsCenter[0], hdr.boundsCenter[1], hdr.boundsCenter[2] };
-    mesh->boundsRadius = hdr.boundsRadius;
-    mesh->isSkinned = (hdr.flags & FZMESH_FLAG_SKINNED) != 0u;
-    if (!ReadFzMeshVertices(reader, hdr, absPath, resources, *mesh)
-        || !ReadFzMeshIndices(reader, hdr, absPath, resources, *mesh)) {
-        return nullptr;
-    }
+    auto mesh = std::move(decoded->mesh);
+    detail::CreateMeshBuffers(resources, *mesh);
 
     auto model = std::make_unique<Model>();
     model->meshes.push_back(std::move(mesh));

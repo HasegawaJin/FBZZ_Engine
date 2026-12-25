@@ -25,6 +25,7 @@ class IRenderer;
 class ResourceLifetime;
 class ResourceManager;
 class ResourceRegistry;
+class TextureStagingThread;
 struct DecodedTextureMips;
 
 /// @brief TextureStore を通る同期テクスチャ読み込みの累積時間と直近の対象。
@@ -44,6 +45,7 @@ class TextureStore {
 public:
     /// @param[in] manager この窓口を持つ ResourceManager。構築中でもよい (登録簿の参照を引くだけ)。
     FBZZ_GRAPHICS_API explicit TextureStore(ResourceManager& manager);
+    FBZZ_GRAPHICS_API ~TextureStore();
     TextureStore(const TextureStore&) = delete;
     TextureStore& operator=(const TextureStore&) = delete;
 
@@ -134,9 +136,10 @@ public:
 
     /// @name 描画スレッドで作る非同期転送
     /// @note BeginUpload は、作り終わるまで呼び出し元を待たせる。こちらは描画スレッドへ預けて、待たずに戻る。
+    /// @note 描画器が対応していれば、GPU メモリの確保と画素のコピーは専用のスレッドで済ませ、描画スレッドは投入だけを行う。
     /// @{
     /// @brief 画素からテクスチャを作る仕事を、描画スレッドへ預ける。
-    /// @param[in] pixels 作る元の画素。描画スレッドが作り終えるまで共有するので、渡した後は書き換えない。
+    /// @param[in] pixels 作る元の画素。作り終えるまで共有するので、渡した後は書き換えない。
     /// @return GetUploadStatus・PublishQueued・CancelQueued へ渡す番号。描画スレッドの無い構成では 0 で、BeginUpload を使う。
     /// @note 番号は PublishQueued か CancelQueued で必ず手放す。GetUploadStatus を呼ぶたびに、必要なら続きの仕事を 1 つ預ける。
     [[nodiscard]] FBZZ_GRAPHICS_API uint64_t QueueUpload(std::shared_ptr<const DecodedTextureMips> pixels);
@@ -186,6 +189,9 @@ private:
     void ClearPathCache();
     /// @brief 描画スレッドへ預けた 1 枚分の転送。
     struct QueuedUpload;
+    /// @brief GPU メモリの確保と画素のコピーを、専用のスレッドへ任せる。
+    /// @return 任せたら true。描画器が対応していないか、描画スレッドの無い構成では false。
+    bool StageAhead(const std::shared_ptr<QueuedUpload>& upload);
     /// @brief 転送を 1 段進める命令を、描画スレッドへ預ける。
     /// @return 預けられたら true。描画スレッドの無い構成では false。
     bool RecordAdvance(const std::shared_ptr<QueuedUpload>& upload) const;
@@ -202,6 +208,7 @@ private:
     ResourceHandle<TextureTag> m_whiteTexture; ///< 1x1 白テクスチャ。Reset で世代が進むので、生死を見て作り直す。
     std::unordered_map<uint64_t, std::shared_ptr<QueuedUpload>> m_queuedUploads; ///< 番号から引く、描画スレッドへ預けた転送。
     uint64_t m_queuedUploadCount = 0; ///< 預けた転送の累計。番号の元にする。
+    std::unique_ptr<TextureStagingThread> m_stagingThread; ///< 転送の下準備をするスレッド。最初に使うときに作り、ほかのメンバーより先に止める。
 };
 
 } // namespace fbzz::renderer

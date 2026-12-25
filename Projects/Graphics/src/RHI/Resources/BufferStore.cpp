@@ -43,38 +43,50 @@ BufferStore::BufferStore(ResourceManager& manager)
 {
 }
 
-// 頂点バッファー (頂点の位置などを GPU に置く領域) を作る。data が null なら中身は未初期化で、後から書き込む。
-// 描画 API に実体を作らせて登録し、サイズ・ストライド (1 頂点あたりのバイト数) などの情報を併せて記録する。
+/// @brief 頂点バッファー (頂点の位置などを GPU に置く領域) を作る。data が null なら中身は未初期化で、後から書き込む。
+/// @note 描画 API に実体を作らせて登録し、サイズ・ストライド (1 頂点あたりのバイト数) などの情報を併せて記録する。
+/// @note 待ち方は CreateConstant と同じ。初めて現れるモデルが多いフレームでも、積んだ描画の実行を待たない。
 ResourceHandle<BufferTag> BufferStore::CreateVertex(const void* data, size_t bytes, uint32_t stride,
                                                               Where where)
 {
-    ResourceHandle<BufferTag> handle = m_registry.m_buffers.Insert(
-        m_registry.m_renderer.CreateNativeVertexBuffer(data, bytes, stride), bytes,
-        "VertexBuffer", where.file_name(), static_cast<int>(where.line()));
-    m_registry.RegisterBufferMetadata(handle, bytes, stride, {.cpuReadable = data != nullptr && bytes != 0});
+    auto buffer = m_registry.m_renderer.CreateNativeVertexBuffer(data, bytes, stride);
+    ResourceHandle<BufferTag> handle;
+    render_thread_boundary::RunWhileIdle(m_registry.m_renderer, [&] {
+        handle = m_registry.m_buffers.Insert(std::move(buffer), bytes,
+            "VertexBuffer", where.file_name(), static_cast<int>(where.line()));
+        m_registry.RegisterBufferMetadata(handle, bytes, stride, {.cpuReadable = data != nullptr && bytes != 0});
+    });
     return handle;
 }
 
-// GPU の計算シェーダーが書き込める頂点バッファーを作る (スキニングなど、GPU で頂点を作り出す用途)。
+/// @brief GPU の計算シェーダーが書き込める頂点バッファーを作る (スキニングなど、GPU で頂点を作り出す用途)。
+/// @note 待ち方は CreateConstant と同じ。
 ResourceHandle<BufferTag> BufferStore::CreateGpuWritableVertex(size_t bytes, uint32_t stride,
                                                                          Where where)
 {
-    ResourceHandle<BufferTag> handle = m_registry.m_buffers.Insert(
-        m_registry.m_renderer.CreateNativeGpuWritableVertexBuffer(bytes, stride), bytes,
-        "GpuWritableVertexBuffer", where.file_name(), static_cast<int>(where.line()));
-    m_registry.RegisterBufferMetadata(handle, bytes, stride, {.gpuWritable = true});
+    auto buffer = m_registry.m_renderer.CreateNativeGpuWritableVertexBuffer(bytes, stride);
+    ResourceHandle<BufferTag> handle;
+    render_thread_boundary::RunWhileIdle(m_registry.m_renderer, [&] {
+        handle = m_registry.m_buffers.Insert(std::move(buffer), bytes,
+            "GpuWritableVertexBuffer", where.file_name(), static_cast<int>(where.line()));
+        m_registry.RegisterBufferMetadata(handle, bytes, stride, {.gpuWritable = true});
+    });
     return handle;
 }
 
-// インデックスバッファー (頂点を何番目の順で結ぶかの番号の配列) を作る。1 つの番号は 32 ビット (4 バイト)。
+/// @brief インデックスバッファー (頂点を何番目の順で結ぶかの番号の配列) を作る。1 つの番号は 32 ビット (4 バイト)。
+/// @note 待ち方は CreateConstant と同じ。
 ResourceHandle<BufferTag> BufferStore::CreateIndex(const void* data, uint32_t count, Where where)
 {
     const size_t sizeBytes = static_cast<size_t>(count) * sizeof(uint32_t);
-    ResourceHandle<BufferTag> handle = m_registry.m_buffers.Insert(
-        m_registry.m_renderer.CreateNativeIndexBuffer(data, count), sizeBytes,
-        "IndexBuffer", where.file_name(), static_cast<int>(where.line()));
-    m_registry.RegisterBufferMetadata(handle, sizeBytes, sizeof(uint32_t),
-                                       {.cpuReadable = data != nullptr && count != 0, .indexBuffer = true});
+    auto buffer = m_registry.m_renderer.CreateNativeIndexBuffer(data, count);
+    ResourceHandle<BufferTag> handle;
+    render_thread_boundary::RunWhileIdle(m_registry.m_renderer, [&] {
+        handle = m_registry.m_buffers.Insert(std::move(buffer), sizeBytes,
+            "IndexBuffer", where.file_name(), static_cast<int>(where.line()));
+        m_registry.RegisterBufferMetadata(handle, sizeBytes, sizeof(uint32_t),
+                                           {.cpuReadable = data != nullptr && count != 0, .indexBuffer = true});
+    });
     return handle;
 }
 

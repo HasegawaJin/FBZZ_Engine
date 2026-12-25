@@ -123,11 +123,15 @@ private:
     FBZZ_GRAPHICS_API std::unique_ptr<IBuffer> CreateNativeIndexBuffer(const void*, uint32_t) override;
     FBZZ_GRAPHICS_API std::unique_ptr<IConstantBuffer> CreateNativeConstantBuffer(size_t) override;
     FBZZ_GRAPHICS_API std::unique_ptr<IShader> CreateNativeShader(const std::string&) override;
+    FBZZ_GRAPHICS_API std::unique_ptr<IShader> LoadCompiledShader(const std::string&) override;
     FBZZ_GRAPHICS_API std::unique_ptr<ITexture> CreateNativeTexture(const std::string&) override;
     FBZZ_GRAPHICS_API std::unique_ptr<ITexture> CreateNativeTextureFromData(const uint8_t*, uint32_t, uint32_t) override;
     FBZZ_GRAPHICS_API std::unique_ptr<ITexture> CreateNativeTextureFromDataMips(const TextureMipData*, uint32_t) override;
     FBZZ_GRAPHICS_API std::unique_ptr<ITexture> CreateNativeTextureFromDataMipsAsync(const TextureMipData*, uint32_t,
                                                                    uint64_t& outUploadToken) override;
+    [[nodiscard]] FBZZ_GRAPHICS_API bool CanStageTextures() const override;
+    FBZZ_GRAPHICS_API std::unique_ptr<IStagedTexture> StageNativeTexture(const TextureMipData*, uint32_t) override;
+    FBZZ_GRAPHICS_API std::unique_ptr<ITexture> CreateNativeTextureFromStaged(IStagedTexture&, uint64_t& outUploadToken) override;
     FBZZ_GRAPHICS_API bool IsUploadComplete(uint64_t uploadToken) const override;
     FBZZ_GRAPHICS_API UploadStatus GetUploadStatus(uint64_t uploadToken) const override;
     FBZZ_GRAPHICS_API std::unique_ptr<ITexture> CreateNativeTexture3DFromData(const uint8_t*, uint32_t, uint32_t, uint32_t) override;

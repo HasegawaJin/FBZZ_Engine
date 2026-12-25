@@ -15,8 +15,11 @@
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <cstdint>
+#include <span>
 #include <string>
+#include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 #include <toml++/toml.hpp>
@@ -63,37 +66,75 @@ public:
     /// @note ロード後に索引を作り直す場面 (複製など) で出し直すと、同じ 1 件が操作のたびに
     /// @note 並ぶだけで、新しいことは何も判らない。
     explicit GuidIndex(Scene& scene, bool reportDuplicates = true)
-        : m_sceneGeneration(scene.GetRenderSceneGeneration())
+        : m_scene(scene), m_sceneGeneration(scene.GetRenderSceneGeneration())
     {
-        for (GameObject& go : scene.GameObjects()) {
-            if (go.instanceId.empty()) {
-                continue;
-            }
+        AddRemaining(reportDuplicates);
+    }
 
-            // emplace は先勝ちなので、重複した id の GameObject は辿れなくなり、
-            // その id への参照はすべて先頭のオブジェクトへ解決される。
-            // 新しい id を振って直しはしない — 参照は既に先頭を指しており、読み込みの
-            // 副作用でシーンを書き換えると事故がそのまま保存される。両方の名前を出すまで。
-            const auto [it, inserted] = m_objects.emplace(go.instanceId, &go);
-            if (!inserted && reportDuplicates) {
-                FBZZ_LOG_ERROR("SceneSerializer: duplicate instanceId %s "
-                               "('%s' and '%s'). Every reference to it resolves to '%s'.",
-                               go.instanceId.c_str(), it->second->name.c_str(),
-                               go.name.c_str(), it->second->name.c_str());
+    /// @brief 追記した個体だけの索引を作る。ほかの個体は、参照に出てきたときに初めてまとめて入れる。
+    /// @param[in] added 追記した個体。
+    /// @note プレハブの参照は、ほとんどが自分の中で閉じている。1 つ生成するたびに数千個の GUID を表へ写すと、場面の始まりが数百 ms 延びる。
+    /// @note 同じ instanceId の個体が前から居れば、全体の索引と同じく、そちらへ解決して報告する。
+    GuidIndex(Scene& scene, std::span<const EntityID> added)
+        : m_scene(scene), m_sceneGeneration(scene.GetRenderSceneGeneration())
+    {
+        std::unordered_set<std::string_view> addedIds;
+        for (const EntityID id : added) {
+            if (const GameObject* object = scene.GetGameObject(id)) {
+                addedIds.insert(object->instanceId);
+            }
+        }
+        for (GameObject& go : scene.GameObjects()) {
+            if (addedIds.contains(go.instanceId)) {
+                Add(go, true);
             }
         }
     }
 
     [[nodiscard]] GameObject* Find(const std::string& guid) const
     {
-        const auto it = m_objects.find(guid);
+        auto it = m_objects.find(guid);
+        if (it == m_objects.end() && !m_isComplete && !guid.empty()) {
+            AddRemaining(false);
+            it = m_objects.find(guid);
+        }
         return it == m_objects.end() ? nullptr : it->second;
     }
 
     [[nodiscard]] uint64_t SceneGeneration() const { return m_sceneGeneration; }
 
 private:
-    std::unordered_map<std::string, GameObject*> m_objects;
+    /// @brief 1 個体を入れる。
+    void Add(GameObject& go, bool reportDuplicates) const
+    {
+        if (go.instanceId.empty()) {
+            return;
+        }
+        // emplace は先勝ちなので、重複した id の GameObject は辿れなくなり、
+        // その id への参照はすべて先頭のオブジェクトへ解決される。
+        // 新しい id を振って直しはしない — 参照は既に先頭を指しており、読み込みの
+        // 副作用でシーンを書き換えると事故がそのまま保存される。両方の名前を出すまで。
+        const auto [it, inserted] = m_objects.emplace(go.instanceId, &go);
+        if (!inserted && reportDuplicates) {
+            FBZZ_LOG_ERROR("SceneSerializer: duplicate instanceId %s "
+                           "('%s' and '%s'). Every reference to it resolves to '%s'.",
+                           go.instanceId.c_str(), it->second->name.c_str(),
+                           go.name.c_str(), it->second->name.c_str());
+        }
+    }
+
+    /// @brief まだ入れていない個体も含めて、シーンの全個体を入れる。
+    void AddRemaining(bool reportDuplicates) const
+    {
+        m_isComplete = true;
+        for (GameObject& go : m_scene.GameObjects()) {
+            Add(go, reportDuplicates);
+        }
+    }
+
+    Scene& m_scene; ///< 索引の元のシーン。
+    mutable std::unordered_map<std::string, GameObject*> m_objects; ///< instanceId から引く個体。
+    mutable bool m_isComplete = false; ///< シーンの全個体を入れ終えたか。
     uint64_t m_sceneGeneration = 0;
 };
 

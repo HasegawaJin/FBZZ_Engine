@@ -8,6 +8,7 @@
 #include "../Commands/RenderThreadBoundary.hpp"
 #include "Buffers/BufferStateReadScope.hpp"
 #include "SkyLightingTextureBit.hpp"
+#include "Textures/TextureStagingThread.hpp"
 #include <Graphics/RHI/Resources/AssetPathService.hpp>
 #include <Graphics/RHI/Resources/Textures/TextureFileDecoder.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
@@ -60,10 +61,12 @@ std::string TextureCacheKey(std::string_view path, bool flipGreen = false)
 }
 } // namespace
 
-/// @brief 描画スレッドへ預けた 1 枚分の転送。記録側の表と、描画スレッドへ渡した命令の 2 か所が共有する。
-/// @note status 以外は描画スレッドだけが触る。記録側が texture を引き取るのは、status が COMPLETE になった後。
+/// @brief 描画スレッドへ預けた 1 枚分の転送。記録側の表と、下準備の仕事か描画スレッドへ渡した命令が共有する。
+/// @note 下準備のスレッドは staged だけを書く。描画スレッドへ命令を渡すのは、その仕事が終わった後。
+/// @note ほかは、status を除いて描画スレッドだけが触る。記録側が texture を引き取るのは、status が COMPLETE になった後。
 struct TextureStore::QueuedUpload {
     std::shared_ptr<const DecodedTextureMips> pixels; ///< 作る元の画素。作り終えたら手放す。
+    std::unique_ptr<IStagedTexture> staged; ///< 確保とコピーを終え、投入を待つ実体。先に準備しなかったか、できなければ空。
     std::unique_ptr<ITexture> texture; ///< 描画スレッドが作った実体。
     uint64_t token = 0; ///< 描画器が返した転送番号。0 は完了済み。
     std::atomic<UploadStatus> status{ UploadStatus::PENDING }; ///< 転送の状況。描画スレッドが書き、記録側が読む。
@@ -74,6 +77,8 @@ TextureStore::TextureStore(ResourceManager& manager)
     : m_registry(manager)
 {
 }
+
+TextureStore::~TextureStore() = default;
 
 /// @brief テクスチャのメモリ使用量の見積もり (幅 x 高さ x 奥行き x 1 画素のバイト数)。
 /// @note ミップ分は含まない簡易値で、診断用。
@@ -299,9 +304,14 @@ void TextureStore::ClearPathCache()
 {
     m_entries.clear();
     m_pinnedKeys.clear();
+    // 下準備の仕事は、描画器のデバイスを使い、転送へ書き込む。終わらせてから片付ける。
+    if (m_stagingThread) {
+        m_stagingThread->Drain();
+    }
     // 預けた転送の実体も、プールの実体と同じ時点で壊す。後から来る命令は、画素も実体も無い転送を見て失敗を控えるだけになる。
     for (const auto& [ticket, upload] : m_queuedUploads) {
         upload->pixels.reset();
+        upload->staged.reset();
         upload->texture.reset();
     }
     m_queuedUploads.clear();
@@ -405,7 +415,7 @@ UploadStatus TextureStore::GetUploadStatus(uint64_t uploadToken) const
     if (status != UploadStatus::PENDING || it->second.use_count() > 1) {
         return status;
     }
-    // 渡した命令が生きている間は、命令も転送を共有している。表だけになったら、前の仕事は終わったか、フレームごと捨てられている。
+    // 下準備の仕事や渡した命令が生きている間は、それらも転送を共有している。表だけになったら、前の仕事は終わったか、フレームごと捨てられている。
     // 読んだ直後に終わった仕事の結果を取りこぼさないよう、もう一度読む。完了した転送へ仕事を預けると、公開と同時に触ってしまう。
     std::atomic_thread_fence(std::memory_order_acquire);
     status = it->second->status.load(std::memory_order_acquire);
@@ -423,12 +433,34 @@ uint64_t TextureStore::QueueUpload(std::shared_ptr<const DecodedTextureMips> pix
     }
     auto upload = std::make_shared<QueuedUpload>();
     upload->pixels = std::move(pixels);
-    if (!RecordAdvance(upload)) {
+    if (!StageAhead(upload) && !RecordAdvance(upload)) {
         return 0;
     }
     const uint64_t ticket = ++m_queuedUploadCount | QUEUED_UPLOAD_BIT;
     m_queuedUploads.emplace(ticket, std::move(upload));
     return ticket;
+}
+
+/// @brief GPU メモリの確保と画素のコピーを、専用のスレッドへ任せる。
+/// @note 大きな画像の確保は、OS が GPU メモリを用意するのを 10 ms 以上待つことがある。描画スレッドで待つと、その間の画面が止まる。
+/// @note 仕事が終わると、次に状況を聞かれたときに、投入の命令を描画スレッドへ預ける。
+bool TextureStore::StageAhead(const std::shared_ptr<QueuedUpload>& upload)
+{
+    IRenderer& renderer = m_registry.m_renderer;
+    if (renderer.IsRenderThread() || !renderer.CanStageTextures()) {
+        return false;
+    }
+    if (!m_stagingThread) {
+        m_stagingThread = std::make_unique<TextureStagingThread>();
+    }
+    // 取り消しは描画スレッドで画素を手放すので、仕事の側でも画素を共有しておく。
+    m_stagingThread->Push([&renderer, upload, pixels = upload->pixels] {
+        std::vector<TextureMipData> mips;
+        if (upload->status.load(std::memory_order_acquire) == UploadStatus::PENDING && pixels->ToMipData(mips)) {
+            upload->staged = renderer.StageNativeTexture(mips.data(), static_cast<uint32_t>(mips.size()));
+        }
+    });
+    return true;
 }
 
 /// @brief 転送を 1 段進める命令を、描画スレッドへ預ける。
@@ -446,7 +478,10 @@ void TextureStore::Advance(IRenderer& renderer, QueuedUpload& upload)
     // 初回は実体を作って転送を始める。画素は転送用のメモリへ写し終えているので、ここで手放す。
     if (const auto pixels = std::exchange(upload.pixels, nullptr)) {
         std::vector<TextureMipData> mips;
-        if (pixels->ToMipData(mips)) {
+        if (const auto staged = std::exchange(upload.staged, nullptr)) {
+            upload.texture = renderer.CreateNativeTextureFromStaged(*staged, upload.token);
+        }
+        else if (pixels->ToMipData(mips)) {
             upload.texture = renderer.CreateNativeTextureFromDataMipsAsync(mips.data(), static_cast<uint32_t>(mips.size()), upload.token);
         }
         if (upload.texture) {
@@ -528,6 +563,8 @@ void TextureStore::CancelQueued(uint64_t ticket)
     if (it == m_queuedUploads.end()) {
         return;
     }
+    // まだ始めていない下準備は、状況を見て飛ばす。始めた後なら、出来た実体は最後の共有者が壊す。GPU は知らない実体なので、どのスレッドでもよい。
+    it->second->status.store(UploadStatus::FAILED, std::memory_order_release);
     // 作っている途中でもよいように、作る命令の後ろへ、壊す命令を並べる。
     IRenderer& renderer = m_registry.m_renderer;
     const buffer_state_detail::BufferStatePreservingTransferScope transfer(renderer);

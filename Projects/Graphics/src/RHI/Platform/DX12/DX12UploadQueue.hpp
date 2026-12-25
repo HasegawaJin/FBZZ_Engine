@@ -23,8 +23,18 @@ namespace fbzz::renderer {
 /// @note       フレームスロットごとの保持資源、バッファ転送の常駐アリーナ。
 /// @note 描画キューの提出・フェンス値・記録中のリストは DX12FrameSync を借用して使う (転送の退役は描画フェンスと同じ時間軸で行う)。
 /// @note 転送の GPU 実行を待つ処理 (同期転送) はデバイス上でしか意味を持たないため、GPU なしの単体テストは無い。
-/// @note 描画スレッド専用。
+/// @note 描画スレッド専用。StageTexture2DMips だけは、どのスレッドから呼んでもよい。
 class DX12UploadQueue final {
+    /// @note 投入済みで GPU がまだ読んでいるかもしれない転送 1 件。
+    struct PendingUpload {
+        Microsoft::WRL::ComPtr<ID3D12CommandAllocator> allocator; ///< この提出で使ったコマンド用メモリ。
+        Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> list; ///< GPU に提出したコマンド列。
+        Microsoft::WRL::ComPtr<ID3D12Resource> upload; ///< GPU が転送元を読み取るステージングバッファ。
+        Microsoft::WRL::ComPtr<ID3D12Resource> destination; ///< 転送または読み取り遷移の完了まで保持する転送先。
+        uint64_t fenceValue = 0; ///< 選択したキューでこの提出を回収できる最小の値。
+        bool onCopyQueue = false; ///< コピーキューに提出した場合に true。
+    };
+
 public:
     /// @note 転送する 1 段ぶん。BC7 の 1 行は縦 4 画素ぶんのブロックの並び。
     struct TextureMip {
@@ -32,6 +42,12 @@ public:
         uint32_t width = 0; ///< この段の横幅 [px]。
         uint32_t height = 0; ///< この段の高さ [px]。
         std::size_t rowPitch = 0; ///< 入力の隣接する行の先頭間隔 [byte]。
+    };
+    /// @brief 確保・画素のコピー・命令の記録まで終えて、投入だけを残したコピーキュー用の転送。
+    /// @note GPU はまだ何も知らないので、投入しないまま、どのスレッドで捨ててもよい。
+    class StagedTexture {
+        friend class DX12UploadQueue;
+        PendingUpload m_upload; ///< 閉じたコマンド列と、転送元・転送先。
     };
     /// @note UploadTexture2DMipsAsync が返す値のうち、コピーキューで転送したことを表す印。
     static constexpr uint64_t kCopyQueueTokenBit = 1ull << 63;
@@ -72,6 +88,20 @@ public:
     FBZZ_GRAPHICS_API bool UploadTexture2DMipsAsync(std::span<const TextureMip> mips, DXGI_FORMAT format,
                                   Microsoft::WRL::ComPtr<ID3D12Resource>& texture,
                                   uint64_t& outFenceValue);
+    /// @brief UploadTexture2DMipsAsync のうち、時間のかかる確保と画素のコピーを先に済ませる。コピーキューの転送だけに使える。
+    /// @param[in] mips 0 段目から順。戻った時点で手放してよい。
+    /// @param[out] staged SubmitStagedTexture へ渡す転送。
+    /// @return 準備できたら true。
+    /// @note 使うのは、どのスレッドから呼んでもよいデバイスの生成だけ。描画スレッドが転送を投入している間に呼んでよい。
+    /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nn-d3d12-id3d12device ID3D12Device はスレッドセーフ
+    [[nodiscard]] FBZZ_GRAPHICS_API bool StageTexture2DMips(std::span<const TextureMip> mips, DXGI_FORMAT format,
+                                                            StagedTexture& staged) const;
+    /// @brief 準備を終えた転送をコピーキューへ投入する。待たずに戻る。
+    /// @param[in,out] staged StageTexture2DMips の結果。中身を引き取る。
+    /// @param[out] texture 所有権を渡す転送先。失敗時は空。
+    /// @param[out] outFenceValue UploadTexture2DMipsAsync と同じ、転送完了の判定に使う値。
+    [[nodiscard]] FBZZ_GRAPHICS_API bool SubmitStagedTexture(StagedTexture& staged, Microsoft::WRL::ComPtr<ID3D12Resource>& texture,
+                                                             uint64_t& outFenceValue);
     /// @brief デバイス削除を失敗として返す。フレームの途中は読み取り遷移が記録済みになるまで保留する。
     [[nodiscard]] FBZZ_GRAPHICS_API UploadStatus GetUploadStatus(uint64_t token) const;
 
@@ -101,15 +131,6 @@ public:
         Microsoft::WRL::ComPtr<ID3D12Resource> destination);
 
 private:
-    /// @note 投入済みで GPU がまだ読んでいるかもしれない転送 1 件。
-    struct PendingUpload {
-        Microsoft::WRL::ComPtr<ID3D12CommandAllocator> allocator; ///< この提出で使ったコマンド用メモリ。
-        Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> list; ///< GPU に提出したコマンド列。
-        Microsoft::WRL::ComPtr<ID3D12Resource> upload; ///< GPU が転送元を読み取るステージングバッファ。
-        Microsoft::WRL::ComPtr<ID3D12Resource> destination; ///< 転送または読み取り遷移の完了まで保持する転送先。
-        uint64_t fenceValue = 0; ///< 選択したキューでこの提出を回収できる最小の値。
-        bool onCopyQueue = false; ///< コピーキューに提出した場合に true。
-    };
     /// @brief コピー完了後に描画側で読み取り状態へ移すテクスチャ。
     struct PostCopyBarrier {
         Microsoft::WRL::ComPtr<ID3D12Resource> resource; ///< 遷移を記録するフレームへ所有権を渡す転送先。
@@ -127,11 +148,18 @@ private:
     /// @param[out] transfer 転送先と提出に使った資源。成功時は呼び出し側が完了まで保持する。
     [[nodiscard]] bool SubmitInitialBuffer(const void* data, size_t sizeBytes, D3D12_RESOURCE_FLAGS flags,
         PendingUpload& transfer);
-    /// @brief 転送を記録してキューへ投入する。待機もフェンスの Signal もしない。
-    /// @param[in] onCopyQueue true ならコピーキューへ (遷移は記録しない)。コピーキューが無ければ失敗する。
-    bool SubmitTextureUpload(const D3D12_RESOURCE_DESC& textureDesc,
-        std::span<const D3D12_SUBRESOURCE_DATA> sources, Microsoft::WRL::ComPtr<ID3D12Resource>& texture,
-        PendingUpload& outUpload, bool onCopyQueue);
+    /// @brief 転送先と転送元を確保し、画素を写し、コピーの命令を記録して閉じる。キューへは投入しない。
+    /// @param[in] onCopyQueue true ならコピーキュー用に記録する (遷移は記録しない)。コピーキューが無ければ失敗する。
+    /// @note デバイスの生成だけを使い、メンバーを書き換えないので、どのスレッドから呼んでもよい。
+    bool RecordTextureUpload(const D3D12_RESOURCE_DESC& textureDesc,
+        std::span<const D3D12_SUBRESOURCE_DATA> sources, PendingUpload& outUpload, bool onCopyQueue) const;
+    /// @brief 記録を終えた転送をコピーキューへ投入し、完了の目印を積む。
+    /// @param[in,out] upload 投入する転送。目印の値を書く。目印を積めなければ、中身を退役待ちへ移す。
+    /// @return 投入と目印の両方ができたら true。
+    bool ExecuteOnCopyQueue(PendingUpload& upload);
+    /// @brief コピーキューへ投入した転送を完了まで保持し、完了後に読み取り状態へ移す予約をする。
+    /// @return 完了の判定に使う値。
+    uint64_t RetainCopyUpload(PendingUpload upload);
     /// @brief 専用コピーキューを優先し、投入前に利用できなかった場合のみ描画キューで転送する。
     bool SubmitPreferredTextureUpload(const D3D12_RESOURCE_DESC& textureDesc,
         std::span<const D3D12_SUBRESOURCE_DATA> sources, Microsoft::WRL::ComPtr<ID3D12Resource>& texture,

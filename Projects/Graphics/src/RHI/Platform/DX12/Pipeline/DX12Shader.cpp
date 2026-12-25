@@ -125,14 +125,14 @@ std::vector<uint8_t> DX12Shader::LoadBinary(const std::string& path)
 
 /// @brief CSO (前回のコンパイル結果) が新しければ読み込み、古い (HLSL や include より古い、またはコンパイラーの署名が違う) か無ければ HLSL からコンパイルし直す。
 /// compiled には、コンパイルし直したかを返す。warnWhenCompiling なら、コンパイルし直す前に警告を出す。
-std::vector<uint8_t> DX12Shader::LoadOrCompile(const std::string& path,
-    const shader_dependency::SourceState& source, const std::string& csoPath,
+/// コンパイルを断る指定なら、使える CSO が無いときに空を返す。
+std::vector<uint8_t> DX12Shader::LoadOrCompile(const StageSource& source, const std::string& csoPath,
     const char* entry, const char* profile, bool warnWhenCompiling, bool& compiled)
 {
     // 同梱のバイナリを優先し、再生成が必要なときだけユーザー側のキャッシュも照合する。
     // どちらもソースと include の更新時刻、コンパイラー署名が一致するものだけを使う。
     const auto readCurrent = [&](const std::string& candidate) {
-        if (shader_dependency::IsBinaryStale(source, util::path_util::FromUtf8(candidate))
+        if (shader_dependency::IsBinaryStale(source.state, util::path_util::FromUtf8(candidate))
             || !shader_detail::HasCompilerSignature(candidate, entry, profile)) {
             return std::vector<uint8_t>{};
         }
@@ -145,12 +145,12 @@ std::vector<uint8_t> DX12Shader::LoadOrCompile(const std::string& path,
             blob = readCurrent(cache);
         }
     }
-    compiled = blob.empty();
+    compiled = blob.empty() && source.stale == StaleShaderPolicy::COMPILE;
     if (compiled) {
         if (warnWhenCompiling) {
-            FBZZ_LOG_WARN("DX12Shader: CSO missing or stale, compiling from HLSL: %s", path.c_str());
+            FBZZ_LOG_WARN("DX12Shader: CSO missing or stale, compiling from HLSL: %s", source.path.c_str());
         }
-        blob = shader_detail::CompileShader(path, entry, profile, csoPath);
+        blob = shader_detail::CompileShader(source.path, entry, profile, csoPath);
     }
     return blob;
 }
@@ -180,14 +180,13 @@ void DX12Shader::InitErrorShader(const std::string& path)
 }
 
 /// @brief .ms.hlsl: メッシュシェーダー + ピクセルシェーダー。
-bool DX12Shader::InitMeshShader(const std::string& path, const shader_dependency::SourceState& source,
-    const std::string& base)
+bool DX12Shader::InitMeshShader(const StageSource& source)
 {
     // ジオメトリ処理とピクセル処理の両方で ResourceDescriptorHeap を使えるよう、MS も VS・PS・CS と同じ SM 6.8 でコンパイルする。
     /// @see https://github.com/microsoft/DirectX-Specs/blob/master/d3d/MeshShader.md Mesh Shader DXIL pipeline.
     bool compiled = false;
-    m_meshBlob = LoadOrCompile(path, source, base + ".cso", "MSMain", "ms_6_8", false, compiled);
-    m_pixelBlob = LoadOrCompile(path, source, base + ".ps.cso", "PSMain", "ps_6_8", false, compiled);
+    m_meshBlob = LoadOrCompile(source, source.base + ".cso", "MSMain", "ms_6_8", false, compiled);
+    m_pixelBlob = LoadOrCompile(source, source.base + ".ps.cso", "PSMain", "ps_6_8", false, compiled);
     if (m_meshBlob.empty() || m_pixelBlob.empty()) {
         return false;
     }
@@ -196,58 +195,56 @@ bool DX12Shader::InitMeshShader(const std::string& path, const shader_dependency
     m_inputElements.clear();
     m_reflectedStride = 0;
     FBZZ_LOG_DEBUG("DX12Shader: MS/PS ready [%s] ms=%zu ps=%zu",
-                  path.c_str(), m_meshBlob.size(), m_pixelBlob.size());
+                  source.path.c_str(), m_meshBlob.size(), m_pixelBlob.size());
     return true;
 }
 
 /// @brief .cs.hlsl: コンピュートシェーダー。
-bool DX12Shader::InitComputeShader(const std::string& path, const shader_dependency::SourceState& source,
-    const std::string& base)
+bool DX12Shader::InitComputeShader(const StageSource& source)
 {
     bool compiled = false;
-    m_computeBlob = LoadOrCompile(path, source, base + ".cso", "CSMain", "cs_6_8", true, compiled);
+    m_computeBlob = LoadOrCompile(source, source.base + ".cso", "CSMain", "cs_6_8", true, compiled);
     if (!m_computeBlob.empty()) {
         FBZZ_LOG_DEBUG("DX12Shader: CS ready [%s] source=%s bytes=%zu",
-                      path.c_str(), compiled ? "runtime" : "compiled_dx12", m_computeBlob.size());
+                      source.path.c_str(), compiled ? "runtime" : "compiled_dx12", m_computeBlob.size());
     }
     return !m_computeBlob.empty();
 }
 
 /// @brief それ以外: 頂点シェーダー + ピクセルシェーダー。
-bool DX12Shader::InitVertexPixelShader(const std::string& path, const shader_dependency::SourceState& source,
-    const std::string& base)
+bool DX12Shader::InitVertexPixelShader(const StageSource& source)
 {
     bool vsCompiled = false;
     bool psCompiled = false;
-    m_vertexBlob = LoadOrCompile(path, source, base + ".vs.cso", "VSMain", "vs_6_8", false, vsCompiled);
-    m_pixelBlob = LoadOrCompile(path, source, base + ".ps.cso", "PSMain", "ps_6_8", false, psCompiled);
+    m_vertexBlob = LoadOrCompile(source, source.base + ".vs.cso", "VSMain", "vs_6_8", false, vsCompiled);
+    m_pixelBlob = LoadOrCompile(source, source.base + ".ps.cso", "PSMain", "ps_6_8", false, psCompiled);
     if (m_vertexBlob.empty() || m_pixelBlob.empty()) {
         return false;
     }
     FBZZ_LOG_DEBUG("DX12Shader: VS/PS ready [%s] source=%s vs=%zu ps=%zu",
-                  path.c_str(), (vsCompiled || psCompiled) ? "runtime" : "compiled_dx12",
+                  source.path.c_str(), (vsCompiled || psCompiled) ? "runtime" : "compiled_dx12",
                   m_vertexBlob.size(), m_pixelBlob.size());
     // PS バイトコードから MaterialConstants とテクスチャバインドを取得する。Material Inspector・
     // SyncMaterialSlotPrepared・AssetBrowser サムネイルは ShaderDescriptor を頼りに Material CB を構築するため、
     // 省くとマテリアル値が反映されずプレビューも生成できない (DX11 と同じ処理が必須)。
     // 頂点シェーダーのバイトコードから、入力レイアウト (頂点バッファの並び) を読み取る。
     if (!ReflectVertexInput()) {
-        FBZZ_LOG_ERROR("DX12Shader: vertex input reflection failed [%s]", path.c_str());
+        FBZZ_LOG_ERROR("DX12Shader: vertex input reflection failed [%s]", source.path.c_str());
         return false;
     }
     // ピクセルシェーダーのバイトコードから、マテリアルの情報を作る。
     m_descriptor = std::make_shared<const ShaderDescriptor>(BuildDescriptor(m_pixelBlob));
     FBZZ_LOG_DEBUG("DX12Shader: vertex input reflection done [%s] elements=%zu",
-                  path.c_str(), m_inputElements.size());
+                  source.path.c_str(), m_inputElements.size());
     return true;
 }
 
-// シェーダーを使える状態にする。前回のコンパイル結果 (CSO) が新しければそれを読み、古いか無ければ HLSL からコンパイルし直す。
+// シェーダーを使える状態にする。前回のコンパイル結果 (CSO) が新しければそれを読み、古いか無ければ、stale に従って HLSL からコンパイルし直す。
 // ファイル名で種類が分かれる。.ms.hlsl はメッシュシェーダー + ピクセル、.cs.hlsl はコンピュート、それ以外は頂点 + ピクセル。
-bool DX12Shader::Init(const std::string& path)
+bool DX12Shader::Init(const std::string& path, StaleShaderPolicy stale)
 {
     // 読み込みの成否に関わらず、残った中身からハッシュを作り直す。古い中身のハッシュが残ると、別の中身の PSO を引いてしまう。
-    const bool loaded = LoadStages(path);
+    const bool loaded = LoadStages(path, stale);
     ComputeContentHash();
     return loaded;
 }
@@ -284,7 +281,7 @@ void DX12Shader::ComputeContentHash()
     m_contentHash = hash;
 }
 
-bool DX12Shader::LoadStages(const std::string& path)
+bool DX12Shader::LoadStages(const std::string& path, StaleShaderPolicy stale)
 {
     // 読み込みのたびに新しい識別子にして、古い PSO を使い回さないようにする。
     m_cacheIdentity = NextShaderCacheIdentity();
@@ -299,16 +296,16 @@ bool DX12Shader::LoadStages(const std::string& path)
         return true;
     }
     // ここから先は通常のシェーダー。CSO の置き場所を決める。
-    const std::string base = CompiledBase(path);
     // include は 100 個を超えることがあるので、ステージごとに調べ直さず 1 回で済ませる。
-    const auto source = shader_dependency::InspectSource(util::path_util::FromUtf8(path));
+    const auto state = shader_dependency::InspectSource(util::path_util::FromUtf8(path));
+    const StageSource source{path, state, CompiledBase(path), stale};
     if (path.ends_with(".ms.hlsl")) {
-        return InitMeshShader(path, source, base);
+        return InitMeshShader(source);
     }
     if (path.ends_with(".cs.hlsl")) {
-        return InitComputeShader(path, source, base);
+        return InitComputeShader(source);
     }
-    return InitVertexPixelShader(path, source, base);
+    return InitVertexPixelShader(source);
 }
 
 // PSO を作るためのバイトコード (ポインターと大きさ) を返す。以下の 4 つは種類ごとで同じ形。

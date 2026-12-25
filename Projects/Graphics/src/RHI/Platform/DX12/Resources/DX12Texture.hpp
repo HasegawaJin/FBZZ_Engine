@@ -5,7 +5,9 @@
 #pragma once
 #include <Graphics/Api.hpp>
 
+#include "../DX12UploadQueue.hpp"
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
+#include <Graphics/RHI/Resources/Textures/ITextureFactory.hpp>
 #include <d3d12.h>
 #include <wrl/client.h>
 #include <string>
@@ -30,6 +32,16 @@ struct DX12TextureRegionUpload {
     Microsoft::WRL::ComPtr<ID3D12Resource> upload; ///< 転送元の Upload バッファ。
 };
 
+/// @brief 転送の投入だけを残した 2D テクスチャ。DX12Texture::Stage が作り、InitFromStaged が受け取る。
+class DX12StagedTexture final : public IStagedTexture {
+public:
+    DX12UploadQueue::StagedTexture upload; ///< 投入を待つ転送。
+    uint32_t width = 0; ///< 0 段目の幅 [px]。
+    uint32_t height = 0; ///< 0 段目の高さ [px]。
+    uint32_t mipLevels = 0; ///< ミップの段数。
+    DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN; ///< GPU のテクスチャの形式。
+};
+
 class DX12Texture final : public ITexture {
 public:
     FBZZ_GRAPHICS_API ~DX12Texture() override;
@@ -43,6 +55,14 @@ public:
     /// @note 同じキューの後続コマンドは転送の後に実行されるので、状態は生成直後から PIXEL_SHADER_RESOURCE として扱える。
     FBZZ_GRAPHICS_API bool InitFromDataMipsAsync(DX12Context* context, const TextureMipData* mips, uint32_t mipCount,
                                uint64_t& outUploadFence);
+    /// @brief InitFromDataMipsAsync のうち、確保と画素のコピーだけを先に済ませる。どのスレッドから呼んでもよい。
+    /// @return 投入を待つ実体。失敗したら nullptr。
+    FBZZ_GRAPHICS_API static std::unique_ptr<DX12StagedTexture> Stage(const DX12Context& context,
+                                                                      const TextureMipData* mips, uint32_t mipCount);
+    /// @brief 準備を終えた転送を投入して、テクスチャにする。
+    /// @param[in,out] staged Stage が作った実体。転送を引き取る。
+    /// @param[out] outUploadFence InitFromDataMipsAsync と同じ、転送完了の判定に使う値。
+    FBZZ_GRAPHICS_API bool InitFromStaged(DX12Context* context, DX12StagedTexture& staged, uint64_t& outUploadFence);
     /// @note 3D テクスチャ (R8G8B8A8_UNORM)。ボリューメトリック雲ノイズ / 3D カラー LUT 用 (DX11 の Init3DFromData 相当)。
     /// @note 未実装だと 3D テクスチャが null になり、シェーダーの Texture3D スロットへ null Texture2D SRV が
     /// @note       バインドされて次元不一致の検証エラーになる。
@@ -69,7 +89,8 @@ public:
     FBZZ_GRAPHICS_API bool InitForCompute3D(DX12Context* context, DX12StateTracker* tracker,
                           uint32_t width, uint32_t height, uint32_t depth);
     /// @note CPU から矩形単位で書き換えられるテクスチャ (フォントの動的アトラス用)。
-    /// @note DEFAULT ヒープにゼロ初期化して作り、PIXEL_SHADER_RESOURCE 状態で待機する。
+    /// @note DEFAULT ヒープに作る。描画スレッドで作るときは、ここで 0 にして PIXEL_SHADER_RESOURCE 状態で待機する。
+    /// @note 描画スレッドの外では命令を記録できない。その場合は中身が不定のままなので、登録した後に ClearDynamicContents を呼ぶ。
     FBZZ_GRAPHICS_API bool InitDynamic(DX12Context* context, DX12StateTracker* tracker,
                      uint32_t width, uint32_t height, DynamicTextureFormat format);
     FBZZ_GRAPHICS_API void RegisterState(DX12StateTracker* tracker, D3D12_RESOURCE_STATES state);
@@ -113,6 +134,8 @@ public:
     /// @note 内容の版は受け付けた時点で進む。版を読むのも進めるのも、描画を記録するスレッドだけ。
     FBZZ_GRAPHICS_API bool UpdateRegion(uint32_t x, uint32_t y, uint32_t width, uint32_t height,
                       const void* pixels, uint32_t srcRowPitch) override;
+    /// @note 描画スレッドの外から呼ぶと、命令列へ積んで戻る。既に 0 にした後は何もしない。
+    FBZZ_GRAPHICS_API bool ClearDynamicContents() override;
     FBZZ_GRAPHICS_API D3D12_CPU_DESCRIPTOR_HANDLE GetSrvCpu() const;
     FBZZ_GRAPHICS_API D3D12_CPU_DESCRIPTOR_HANDLE GetUavCpu() const;
     ID3D12Resource* GetResource() const { return m_resource.Get(); }
@@ -128,6 +151,8 @@ private:
     FBZZ_GRAPHICS_API bool UploadRegionInternal(const DX12TextureRegion& region,
                               const void* pixels, uint32_t srcRowPitch,
                               D3D12_RESOURCE_STATES currentState);
+    /// @brief 描画スレッドで、作ったばかりの動的テクスチャの全面へ 0 を送る。
+    bool ClearOnRenderThread();
     /// @brief 矩形の画素を写し、描画スレッドの命令列へ転送を積む。
     /// @param[in,out] executor 命令を積む描画スレッドの窓口。
     /// @param[in] region 更新する矩形。テクスチャの中に収まっていること。
@@ -167,6 +192,7 @@ private:
     bool m_hasUav = false;  ///< UAV を持つか。
     /// @note InitDynamic で作られたときだけ true。UpdateRegion はこれを見て可否を判断する。
     bool m_isDynamic = false;
+    bool m_isCleared = false;  ///< 動的テクスチャの中身を 0 にしたか、その命令を積んだか。
     bool m_isCube = false;  ///< キューブマップか。
     uint32_t m_bytesPerPixel = 0;  ///< 1 ピクセルのバイト数。
     DXGI_FORMAT m_format = DXGI_FORMAT_R8G8B8A8_UNORM;  ///< テクスチャのフォーマット。

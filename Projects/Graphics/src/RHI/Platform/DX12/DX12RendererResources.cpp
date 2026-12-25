@@ -196,6 +196,16 @@ std::unique_ptr<IShader> DX12Renderer::CreateNativeShader(const std::string& pat
     return shader;
 }
 
+std::unique_ptr<IShader> DX12Renderer::LoadCompiledShader(const std::string& path)
+{
+    // コンパイル済みの結果が使えるときだけ、シェーダー資源を作る。ファイルを読むだけで、描画の状態には触れない。
+    auto shader = std::make_unique<DX12Shader>();
+    if (!shader->Init(path, StaleShaderPolicy::REFUSE)) {
+        return nullptr;
+    }
+    return shader;
+}
+
 std::unique_ptr<ITexture> DX12Renderer::CreateNativeTexture(const std::string& path)
 {
     // 画像ファイルからテクスチャを作る。作ったらバリアの状態追跡へ登録する。
@@ -238,6 +248,29 @@ std::unique_ptr<ITexture> DX12Renderer::CreateNativeTextureFromDataMipsAsync(
     // ミップ付きテクスチャを、非同期のアップロードで作る。GPU への転送完了は outUploadToken で後から確認する。
     auto texture = std::make_unique<DX12Texture>();
     if (!texture->InitFromDataMipsAsync(&m_context, mips, mipCount, outUploadToken)) {
+        return nullptr;
+    }
+    texture->RegisterState(&m_stateTracker, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    return texture;
+}
+
+bool DX12Renderer::CanStageTextures() const
+{
+    // 準備と投入を分けられるのは、専用のコピーキューで転送するときだけ。
+    return m_context.GetUploads().UsesCopyQueue();
+}
+
+std::unique_ptr<IStagedTexture> DX12Renderer::StageNativeTexture(const TextureMipData* mips, uint32_t mipCount)
+{
+    // 転送先と転送元の確保、画素のコピーを、呼んだスレッドで済ませる。
+    return DX12Texture::Stage(m_context, mips, mipCount);
+}
+
+std::unique_ptr<ITexture> DX12Renderer::CreateNativeTextureFromStaged(IStagedTexture& staged, uint64_t& outUploadToken)
+{
+    // 準備を終えた転送を投入する。準備した実体は、この描画器の StageNativeTexture が作ったものだけが届く。
+    auto texture = std::make_unique<DX12Texture>();
+    if (!texture->InitFromStaged(&m_context, static_cast<DX12StagedTexture&>(staged), outUploadToken)) {
         return nullptr;
     }
     texture->RegisterState(&m_stateTracker, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);

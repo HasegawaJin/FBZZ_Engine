@@ -26,6 +26,7 @@
 #include <Graphics/RHI/Commands/DrawCall.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Core/Logger/ILogSink.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -33,6 +34,7 @@
 #include <Windows.h>
 #include "../../../../Graphics/src/RHI/Platform/DX12/DX12Context.hpp"
 #include "../../../../Graphics/src/RHI/Platform/DX12/Commands/DX12UploadArena.hpp"
+#include "../../../../Graphics/src/RHI/Platform/DX12/Pipeline/DX12Shader.hpp"
 #include "../../../../Graphics/src/RHI/Platform/DX12/Resources/DX12Buffer.hpp"
 #include "../../../../Graphics/src/RHI/Platform/DX12/Resources/DX12Texture.hpp"
 #include <objbase.h>
@@ -74,6 +76,47 @@ protected:
     }
     HWND m_window = nullptr; ///< このテストでスワップチェーンを作成するウィンドウ。
 };
+
+/// @brief 前にコンパイルした結果があるときだけ、コンパイルを断る読み込みが成功し、同じバイトコードになる。HLSL が新しくなると、また断る。
+TEST_F(GraphicsStandaloneTest, CompiledShadersLoadWithoutCompilingUntilTheSourceChanges)
+{
+    using renderer::DX12Shader;
+    using renderer::StaleShaderPolicy;
+    struct Source {
+        const char* name; ///< ファイル名。拡張子が、シェーダーの種類を決める。
+        const char* text; ///< HLSL。
+    };
+    constexpr std::array<Source, 2> SOURCES{{
+        {"Fill.cs.hlsl", "[numthreads(1, 1, 1)]\nvoid CSMain() {}\n"},
+        {"Plain.hlsl", "float4 VSMain(float3 position : POSITION) : SV_Position { return float4(position, 1.0f); }\n"
+                       "float4 PSMain() : SV_Target { return 1.0f; }\n"},
+    }};
+    // コンパイルした結果は Shaders の下の compiled_dx12 へ置かれるため、ソースも同じ名前のフォルダーへ置く。
+    const testkit::TempDir directory{"compiled-shader"};
+    const auto folder = directory.File("Shaders");
+    ASSERT_TRUE(std::filesystem::create_directories(folder));
+    const auto bytesOf = [](const DX12Shader& shader) {
+        return shader.GetComputeBytecode().BytecodeLength + shader.GetVertexBytecode().BytecodeLength + shader.GetPixelBytecode().BytecodeLength;
+    };
+    for (const auto& source : SOURCES) {
+        SCOPED_TRACE(source.name);
+        const auto file = folder / source.name;
+        ASSERT_TRUE(util::file_io::WriteText(file.generic_string(), source.text));
+        DX12Shader refused;
+        EXPECT_FALSE(refused.Init(file.generic_string(), StaleShaderPolicy::REFUSE));
+
+        DX12Shader compiled;
+        ASSERT_TRUE(compiled.Init(file.generic_string()));
+        DX12Shader loaded;
+        EXPECT_TRUE(loaded.Init(file.generic_string(), StaleShaderPolicy::REFUSE));
+        EXPECT_GT(bytesOf(compiled), 0u);
+        EXPECT_EQ(bytesOf(loaded), bytesOf(compiled));
+        EXPECT_EQ(loaded.GetContentHash(), compiled.GetContentHash());
+
+        std::filesystem::last_write_time(file, std::filesystem::file_time_type::clock::now() + std::chrono::minutes(1));
+        EXPECT_FALSE(refused.Init(file.generic_string(), StaleShaderPolicy::REFUSE));
+    }
+}
 
 /// @brief 頂点と索引の初期値は GPU_UPLOAD がない場合も DEFAULT に置き、部分更新で元のアドレスを上書きしない。
 TEST_F(DX12RecordingTest, MeshBuffersKeepInitialDataResidentUntilFirstUpdate)
@@ -467,31 +510,37 @@ TEST_F(DX12RecordingTest, SynchronousTextureRegistrationPrefersCopyQueue)
     ASSERT_TRUE(context.GetUploads().UploadTexture2DMips(levels, DXGI_FORMAT_R8G8B8A8_UNORM, immediate));
 }
 
-/// @brief BC7 のミップ列を、4 画素に満たない段まで GPU へ転送し、同じバイト列を読み戻せる。
-TEST_F(DX12RecordingTest, UploadsBlockCompressedMipsWithoutChangingTheirBytes)
-{
-    renderer::DX12Context context;
-    ASSERT_TRUE(context.Initialize(m_window, WINDOW_SIZE, WINDOW_SIZE));
-    context.GetSwapChain().SetRenderWhenOccluded(true);
+constexpr size_t BLOCK_BYTES = 16; ///< BC7 の 4x4 画素ぶんのブロック 1 つの大きさ [byte]。
+using BlockLevels = std::array<std::array<uint8_t, 4 * BLOCK_BYTES>, 4>; ///< 段ごとに最大 2x2 ブロック。
 
-    // 8x8 は横 2 x 縦 2 ブロック、4x4 以下の 3 段は 1 ブロックずつ。段や行の取り違えを見つけられるよう、すべて違う値で埋める。
-    constexpr size_t BLOCK_BYTES = 16;
-    std::array<std::array<uint8_t, 4 * BLOCK_BYTES>, 4> blocks{};
+/// @brief 8x8 の BC7 の 4 段。8x8 は横 2 x 縦 2 ブロック、4x4 以下の 3 段は 1 ブロックずつ。
+/// @note 段や行の取り違えを見つけられるよう、すべて違う値で埋める。
+BlockLevels MakeBlockLevels()
+{
+    BlockLevels blocks{};
     for (size_t level = 0; level < blocks.size(); ++level) {
         for (size_t byte = 0; byte < blocks[level].size(); ++byte) {
             blocks[level][byte] = static_cast<uint8_t>(level * 64 + byte);
         }
     }
+    return blocks;
+}
+
+/// @brief blocks の画素を借りるミップ列。
+std::array<renderer::TextureMipData, 4> DescribeBlockLevels(const BlockLevels& blocks)
+{
     constexpr auto BC7 = renderer::TexturePixelFormat::BC7;
-    const std::array<renderer::TextureMipData, 4> mips{{{blocks[0].data(), 8, 8, BC7},
-        {blocks[1].data(), 4, 4, BC7}, {blocks[2].data(), 2, 2, BC7}, {blocks[3].data(), 1, 1, BC7}}};
-    renderer::DX12Texture texture;
-    ASSERT_TRUE(texture.InitFromDataMips(&context, mips.data(), static_cast<uint32_t>(mips.size())));
+    return {{{blocks[0].data(), 8, 8, BC7}, {blocks[1].data(), 4, 4, BC7}, {blocks[2].data(), 2, 2, BC7}, {blocks[3].data(), 1, 1, BC7}}};
+}
+
+/// @brief 読み取り状態のテクスチャを GPU から読み戻し、全段が blocks と同じことを確かめる。
+void ExpectBlockLevels(renderer::DX12Context& context, renderer::DX12Texture& texture, const BlockLevels& blocks)
+{
     EXPECT_EQ(texture.GetBytesPerTexel(), 1u);
     EXPECT_TRUE(texture.IsRayMaterialTexture());
     const auto description = texture.GetResource()->GetDesc();
     ASSERT_EQ(description.Format, DXGI_FORMAT_BC7_UNORM);
-    ASSERT_EQ(description.MipLevels, mips.size());
+    ASSERT_EQ(description.MipLevels, blocks.size());
 
     // 全段を 1 つの読み戻し用バッファへ並べて写す。
     std::array<D3D12_PLACED_SUBRESOURCE_FOOTPRINT, 4> layouts{};
@@ -546,6 +595,57 @@ TEST_F(DX12RecordingTest, UploadsBlockCompressedMipsWithoutChangingTheirBytes)
     }
     const D3D12_RANGE noWrite{0, 0};
     readback->Unmap(0, &noWrite);
+}
+
+/// @brief BC7 のミップ列を、4 画素に満たない段まで GPU へ転送し、同じバイト列を読み戻せる。
+TEST_F(DX12RecordingTest, UploadsBlockCompressedMipsWithoutChangingTheirBytes)
+{
+    renderer::DX12Context context;
+    ASSERT_TRUE(context.Initialize(m_window, WINDOW_SIZE, WINDOW_SIZE));
+    context.GetSwapChain().SetRenderWhenOccluded(true);
+    const auto blocks = MakeBlockLevels();
+    const auto mips = DescribeBlockLevels(blocks);
+    renderer::DX12Texture texture;
+    ASSERT_TRUE(texture.InitFromDataMips(&context, mips.data(), static_cast<uint32_t>(mips.size())));
+    ExpectBlockLevels(context, texture, blocks);
+}
+
+/// @brief 確保と画素のコピーを別のスレッドで済ませた転送も、投入すれば同じバイト列になる。準備だけで捨てても、後の転送は続けられる。
+TEST_F(DX12RecordingTest, StagedTexturesAreSubmittedLaterWithoutChangingTheirBytes)
+{
+    renderer::DX12Context context;
+    ASSERT_TRUE(context.Initialize(m_window, WINDOW_SIZE, WINDOW_SIZE));
+    context.GetUploads().SetUseCopyQueue(true);
+    if (!context.GetUploads().UsesCopyQueue()) {
+        GTEST_SKIP() << "専用コピーキューを利用できません";
+    }
+    context.GetSwapChain().SetRenderWhenOccluded(true);
+    auto blocks = MakeBlockLevels();
+    const auto mips = DescribeBlockLevels(blocks);
+    const auto stage = [&] { return renderer::DX12Texture::Stage(context, mips.data(), static_cast<uint32_t>(mips.size())); };
+    EXPECT_NE(std::async(std::launch::async, stage).get(), nullptr);
+    const auto staged = std::async(std::launch::async, stage).get();
+    ASSERT_NE(staged, nullptr);
+
+    // 準備から戻った後は、元の画素を使わない。
+    const auto expected = blocks;
+    for (auto& level : blocks) {
+        level.fill(0);
+    }
+    renderer::DX12Texture texture;
+    uint64_t token = 0;
+    ASSERT_TRUE(texture.InitFromStaged(&context, *staged, token));
+    EXPECT_NE(token & renderer::DX12UploadQueue::kCopyQueueTokenBit, 0u);
+    EXPECT_EQ(texture.GetWidth(), 8u);
+    EXPECT_FALSE(renderer::DX12Texture().InitFromStaged(&context, *staged, token)) << "引き取った後の実体を、もう一度投入した";
+    // 同期転送は、先に積んだコピーが終わった後に戻る。次のフレームの先頭で、読み取り状態へ移る。
+    Microsoft::WRL::ComPtr<ID3D12Resource> synchronous;
+    const std::array<uint8_t, 4> pixel{};
+    ASSERT_TRUE(context.GetUploads().UploadTexture2D(pixel.data(), 1, 1, synchronous));
+    ExpectBlockLevels(context, texture, expected);
+
+    context.GetUploads().SetUseCopyQueue(false);
+    EXPECT_EQ(stage(), nullptr) << "描画キューで転送する構成では、下準備を分けられない";
 }
 
 /// @brief 0 段目が 4 の倍数でない BC7 と、形式の混ざったミップ列は、デバイスへ渡す前に断る。

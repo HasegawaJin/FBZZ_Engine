@@ -8,6 +8,7 @@
 #include "../../../../Graphics/src/RHI/Commands/ThreadedRenderer.hpp"
 #include "../../../../Graphics/src/RHI/Commands/ThreadedRendererCalls.hpp"
 #include <array>
+#include <set>
 #include <string>
 #include <type_traits>
 
@@ -125,23 +126,28 @@ TEST_F(RendererInterfaceSplitTest, RepresentativeCallsBelongToTheirPurpose)
     EXPECT_EQ(static_cast<int>(renderer::InterfaceOf(RendererCall::TrySubmitPendingCommands)), static_cast<int>(RendererInterface::TRANSPORT_ONLY));
 }
 
-/// @brief 資源生成・読み戻しの行は同期で、描画スレッドの完了を待って結果を返す。コマンドリストを使わない 2 つの生成だけは、空くのを待って呼んだスレッドで作る。
+/// @brief 資源生成・読み戻しの行は同期で、描画スレッドの完了を待って結果を返す。例外は、下に挙げた名前だけ。
+/// @note コマンドリストを使わない生成は、空くのを待って呼んだスレッドで作る。デバイスやファイルだけを使う準備は、何も待たない。
 TEST_F(RendererInterfaceSplitTest, ResourceFactoryRowsAreSynchronousExceptResourceUpdateRecording)
 {
+    using renderer::RendererCallKind;
+    const std::set<std::string> whileIdle{"CreateNativeVertexBuffer", "CreateNativeGpuWritableVertexBuffer", "CreateNativeIndexBuffer",
+        "CreateNativeConstantBuffer", "CreateNativeStructuredBuffer", "CreateNativeDynamicTexture"};
+    const std::set<std::string> local{"LoadCompiledShader", "CanStageTextures", "StageNativeTexture",
+        "QueryNativeRenderTargetAllocation", "QueryNativeComputeTextureAllocation"};
+    const auto expectedKind = [&](const std::string& name) {
+        if (whileIdle.contains(name)) {
+            return RendererCallKind::WHILE_IDLE;
+        }
+        if (local.contains(name)) {
+            return RendererCallKind::LOCAL;
+        }
+        return name == "RecordResourceUpdate" ? RendererCallKind::RECORD : RendererCallKind::SYNC;
+    };
     for (const auto& info : renderer::RENDERER_CALLS) {
-        if (!IsResourceInterface(info.owner)) {
-            continue;
+        if (IsResourceInterface(info.owner)) {
+            EXPECT_EQ(static_cast<int>(info.kind), static_cast<int>(expectedKind(info.name))) << info.name;
         }
-        if (info.kind == renderer::RendererCallKind::RECORD) {
-            EXPECT_EQ(std::string(info.name), "RecordResourceUpdate") << info.name << " は同期のはず";
-            continue;
-        }
-        if (info.kind == renderer::RendererCallKind::WHILE_IDLE) {
-            const std::string name = info.name;
-            EXPECT_TRUE(name == "CreateNativeConstantBuffer" || name == "CreateNativeStructuredBuffer") << name << " は同期のはず";
-            continue;
-        }
-        EXPECT_EQ(static_cast<int>(info.kind), static_cast<int>(renderer::RendererCallKind::SYNC)) << info.name;
     }
 }
 

@@ -57,6 +57,7 @@
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/ScriptProxy/Assets/ScriptMaterialProxy.hpp>
 #include <Engine/Rendering/Extraction/ViewRenderInputs.hpp>
+#include <Engine/Core/Concurrency/TaskSystem.hpp>
 #include <Engine/Rendering/RenderSceneSync.hpp>
 #include <Engine/Reflection/References/Entity.hpp>
 #include <Engine/Rendering/RenderSystem.hpp>
@@ -3552,6 +3553,49 @@ TEST_F(MaterialExtractionSharingTest, InstancePartsFollowTheReloadedMeshFile)
     asset::AssetManager::Unload<asset::Model>(reference);
     EXPECT_EQ(drawnIndexCount(), 6u);
     EXPECT_EQ(drawnIndexCount(), 6u);
+}
+
+/// @brief 初めて描く配置セットのメッシュは、まとめて 1 度だけ先読みに頼む。読めないメッシュが残っても、毎フレームは頼み直さない。
+TEST_F(MaterialExtractionSharingTest, NewInstancePartsArePreloadedOnlyOnce)
+{
+    struct Workers {
+        Workers() { TaskSystem::Init(2); }
+        ~Workers() { TaskSystem::Shutdown(); }
+    } const workers;
+    const auto submitted = [] {
+        const auto stats = TaskSystem::GetStats();
+        return stats.completedCount + static_cast<uint64_t>(stats.queuedCount) + static_cast<uint64_t>(stats.activeCount);
+    };
+    struct MeshFile {
+        asset::FzMeshHeader header{{'F', 'Z', 'M', 'H'}, 1u, 0u, 3u, 3u, {}, 1.0f}; ///< 三角形 1 枚のヘッダー。
+        std::array<asset::FzVertexV1, 3> vertices{}; ///< 三角形 1 枚の頂点。
+        std::array<uint32_t, 3> indices{0, 1, 2}; ///< 三角形 1 枚の添字。
+    } mesh;
+    mesh.vertices[1].position[0] = 1.0f;
+    mesh.vertices[2].position[1] = 1.0f;
+    const std::array<const char*, 4> names{"First.mesh", "Second.mesh", "Third.mesh", "Missing.mesh"};
+    for (size_t index = 0; index < names.size(); ++index) {
+        if (index != 3) {
+            ASSERT_TRUE(util::file_io::WriteBinary(m_temp.File(names[index]), &mesh, sizeof(mesh)));
+        }
+        const auto file = m_temp.File(std::string(names[index]) + ".fzdata").generic_string();
+        ASSERT_TRUE(asset::DataAssetRegistry::Create(file, asset::InstanceSetAsset::TYPE_NAME));
+        auto* definition = static_cast<asset::InstanceSetAsset*>(asset::DataAssetRegistry::Resolve(file));
+        ASSERT_NE(definition, nullptr);
+        const std::array<asset::InstanceMeshPart, 1> parts{{{std::string("Assets/") + names[index], m_materialPath, 0}}};
+        const std::array<float, 1> heights{0.0f};
+        const std::array<r::InstancePlacement, 1> placements{{{7, {1, 2, 3}, {}, {1, 1, 1}, true}}};
+        ASSERT_TRUE(definition->Replace(parts, heights, placements));
+        m_scene.CreateGameObject(names[index]).AddComponent<scene::InstancedMeshComponent>().m_instanceSetRef.path = file;
+    }
+    const uint64_t before = submitted();
+
+    EXPECT_EQ(Extract()->View().instances.size(), 3u);
+
+    const uint64_t afterFirst = submitted();
+    EXPECT_GT(afterFirst, before);
+    EXPECT_EQ(Extract()->View().instances.size(), 3u);
+    EXPECT_EQ(submitted(), afterFirst);
 }
 
 /// @brief Paint preview is view local and leaves scene and shared geometry unchanged.

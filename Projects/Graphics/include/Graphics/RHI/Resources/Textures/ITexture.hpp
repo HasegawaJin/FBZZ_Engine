@@ -121,6 +121,10 @@ namespace fbzz::renderer
         {
             return false;
         }
+        /// @brief 作ったばかりの動的テクスチャの中身を 0 にする。RenderTargetStore::CreateDynamicTexture が、登録した後に 1 度だけ呼ぶ。
+        /// @return 0 にできたか、その命令を積めたら true。
+        /// @note 前後に記録した命令との順序は UpdateRegion と同じ。中身が 0 の状態で作る実装は、何もしなくてよい。
+        virtual bool ClearDynamicContents() { return true; }
         /// @note Stable CPU-authored content version, or 0 for GPU-writable/unsupported provenance. Replacement handles retain generation identity.
         virtual std::uint64_t GetContentVersion() const { return 0; }
         /// @note Ray material decoding requires immutable encoded UNORM 2D RGBA views; cube, render targets and dynamic uploads fail closed.
