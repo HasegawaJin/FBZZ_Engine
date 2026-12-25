@@ -41,6 +41,18 @@ TEST_F(AABBTest, OverlapsTreatsTouchingFacesAsOverlapping)
     EXPECT_TRUE(a.Overlaps(b));
 }
 
+/// @brief Overlaps can be evaluated at compile time.
+TEST_F(AABBTest, OverlapsCanBeEvaluatedAtCompileTime)
+{
+    // 判定の本体が DLL の中にあると、BVH の節ごとに関数呼び出しの重さが乗る。定数式で使えることを、本体がヘッダーにある証拠とする。
+    constexpr physics::AABB box{math::Vector3(-1.0f, -1.0f, -1.0f), math::Vector3(1.0f, 1.0f, 1.0f)};
+    constexpr physics::AABB touching{math::Vector3(1.0f, 1.0f, 1.0f), math::Vector3(2.0f, 2.0f, 2.0f)};
+    constexpr physics::AABB apart{math::Vector3(1.1f, 1.0f, 1.0f), math::Vector3(2.0f, 2.0f, 2.0f)};
+
+    static_assert(box.Overlaps(touching));
+    static_assert(!box.Overlaps(apart));
+}
+
 /// @brief Overlaps is `false` when separated on the X axis.
 TEST_F(AABBTest, OverlapsIsFalseWhenSeparatedOnTheXAxis)
 {

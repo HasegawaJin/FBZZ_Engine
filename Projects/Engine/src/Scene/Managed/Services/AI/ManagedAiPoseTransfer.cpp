@@ -3,25 +3,41 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-11
 #include "ManagedAiPoseTransfer.hpp"
-#include "../../../Systems/Transform/WorldPoseHelpers.hpp"
 #include <Core/Profiler/ProfileScope.hpp>
 #include "Engine/Scene/Components/Physics/RigidBodyComponent.hpp"
 #include "Engine/Scene/Scene.hpp"
-#include "Engine/Scene/Systems/Transform/TransformSystem.hpp"
 #include "Math/Scalar/MathUtils.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <functional>
+#include <utility>
 
 namespace fbzz::scene::managed_detail {
 namespace {
-constexpr uint32_t HEADER_BYTES = 4, ROW_BYTES = 44, STATUS_BYTES = 4, MAX_AGENTS = 4096;
+using world_pose_detail::ComposedPose;
+using world_pose_detail::ComposePose;
+using world_pose_detail::HasFinitePositionAndScale;
+using world_pose_detail::IsNormalizableLength;
+using world_pose_detail::LoadLocalPose;
+using world_pose_detail::PoseLanes;
+using world_pose_detail::PREFETCH_DISTANCE;
+using world_pose_detail::PrefetchPose;
+using world_pose_detail::RotationLength;
+using world_pose_detail::SamePoseBits;
+using world_pose_detail::StoreWorldPose;
+using world_pose_detail::ToQuaternion;
+using world_pose_detail::ToVector3;
 
-bool IsFinite(const Transform& value)
+constexpr uint32_t HEADER_BYTES = 4, ROW_BYTES = 44, STATUS_BYTES = 4, MAX_AGENTS = 4096;
+constexpr uint32_t TARGET_SLOT = UINT32_MAX - 1; ///< 並べる途中の印。対象だが、まだ m_nodes に並べていない。
+constexpr uint32_t PATH_SLOT = UINT32_MAX - 2; ///< 並べる途中の印。いま親をたどっている道の上にある。
+
+/// @brief 計算結果に影響する浮動小数点の設定 (丸めの向き・非正規化数・例外マスク) を返す。
+uint32_t FloatControl()
 {
-    return IsFinite(value.position) && IsFinite(value.rotation) && IsFinite(value.scale)
-        && IsFinite(value.worldPosition) && IsFinite(value.worldRotation) && IsFinite(value.worldScale);
+    constexpr uint32_t CONTROL_MASK = 0xFFC0u;
+    return _mm_getcsr() & CONTROL_MASK;
 }
 /// @note Math の契約を呼び出す前に、Quaternion の正規化と逆元の前提条件を確認する。
 /// @see Projects/Math/src/Quaternion.cpp Quaternion::Normalized / Quaternion::Inverse.
@@ -102,12 +118,12 @@ bool OverlapsStatusOutput(const ManagedBridgeRequest& request, uint32_t outputBy
 }
 
 /// 解決した対象が、この Scene の有効な非物理オブジェクトかを確かめる。動的ボディなど Physics が管理する対象は PHYSICS_BODY。
-ManagedBridgeStatus CheckPoseTarget(Scene& scene, GameObject& object, size_t shadowSlots)
+ManagedBridgeStatus CheckPoseTarget(Scene& scene, GameObject& object)
 {
     if (object.GetScene() != &scene) {
         return ManagedBridgeStatus::SCENE_MISMATCH;
     }
-    if (scene.GetGameObject(object.GetID()) != &object || object.GetID().index >= shadowSlots) {
+    if (scene.GetGameObject(object.GetID()) != &object) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     const auto* body = object.GetComponent<RigidBodyComponent>();
@@ -120,186 +136,218 @@ ManagedBridgeStatus CheckPoseTarget(Scene& scene, GameObject& object, size_t sha
 }
 }
 
-void ManagedAiPoseTransfer::BeginEpoch(const Scene& scene)
+/// @brief 前のパケットの並びを使えるかを、並びを変え得る条件がすべて同じかで決める。
+/// @note GameObject は Scene が 1 個ずつ確保して持つのでアドレスは動かず、作成・破棄・親の付け替えは必ず階層の版を進める。
+bool ManagedAiPoseTransfer::MatchesTopology(const Scene& scene) const
 {
-    m_publish.clear();
-    m_roots.clear();
-    m_ancestorOrder.clear();
-    m_queue.clear();
-    const size_t slots = scene.EntitySlotCount();
-    m_shadow.resize(slots);
-    world_pose_detail::ReserveAiWorldMath(slots);
-    m_cloneEpoch.resize(slots);
-    m_targetEpoch.resize(slots);
-    m_ancestorEpoch.resize(slots);
-    m_pathEpoch.resize(slots);
-    m_subtreeEpoch.resize(slots);
-    m_subtreeBegin.resize(slots);
-    m_subtreeEnd.resize(slots);
-    if (++m_epoch == 0) {
-        std::fill(m_cloneEpoch.begin(), m_cloneEpoch.end(), 0);
-        std::fill(m_targetEpoch.begin(), m_targetEpoch.end(), 0);
-        std::fill(m_ancestorEpoch.begin(), m_ancestorEpoch.end(), 0);
-        std::fill(m_pathEpoch.begin(), m_pathEpoch.end(), 0);
-        std::fill(m_subtreeEpoch.begin(), m_subtreeEpoch.end(), 0);
-        m_epoch = 1;
-    }
+    return m_topologyScene == &scene && m_topologyGeneration == scene.GetRenderSceneGeneration()
+        && m_topologyRevision == scene.GetHierarchyRevision()
+        && std::equal(m_topologyTargets.begin(), m_topologyTargets.end(), m_entries.begin(), m_entries.end(),
+            [](const GameObject* target, const Entry& entry) { return target == entry.object; });
 }
 
-Transform* ManagedAiPoseTransfer::Shadow(GameObject& object)
+/// @brief 階層の検証と並べ替えを、対象の解決がすべて終わってから行う。
+bool ManagedAiPoseTransfer::BuildTopology(const Scene& scene)
 {
-    const uint32_t index = object.GetID().index;
-    if (index >= m_shadow.size()) {
-        return nullptr;
+    FBZZ_PROFILE_SCOPE("NativePoseTransfer::BuildTopology");
+    m_topologyScene = nullptr;
+    m_nodes.clear();
+    m_topologyTargets.clear();
+    m_entryNodes.assign(m_entries.size(), NO_NODE);
+    m_nodeBySlot.assign(scene.EntitySlotCount(), NO_NODE);
+    // 先に全対象へ印を付け、祖先や子孫が別の対象になっていないかを調べられるようにする。
+    for (const Entry& entry : m_entries) {
+        m_topologyTargets.push_back(entry.object);
+        if (entry.object) {
+            m_nodeBySlot[entry.object->GetID().index] = TARGET_SLOT;
+        }
     }
-    if (m_cloneEpoch[index] != m_epoch) {
-        m_shadow[index] = object.transform;
-        m_cloneEpoch[index] = m_epoch;
-        m_publish.push_back(&object);
+
+    // 祖先は複数の対象で共有するので、どの対象の子孫よりも先に並べる。親の位置は m_entryNodes に控えておく。
+    for (std::size_t row = 0; row < m_entries.size(); ++row) {
+        if (m_entries[row].object && !AppendAncestors(scene, *m_entries[row].object, m_entryNodes[row])) {
+            return false;
+        }
     }
-    return &m_shadow[index];
+    m_ancestorCount = static_cast<uint32_t>(m_nodes.size());
+
+    // 祖先と子孫がともに対象になる組は拒否するので、別々の対象の子孫は重ならない。
+    for (std::size_t row = 0; row < m_entries.size(); ++row) {
+        GameObject* const target = m_entries[row].object;
+        if (!target) {
+            continue;
+        }
+        const uint32_t slot = target->GetID().index;
+        // 同じ対象の 2 行目以降は、1 行目で並べた範囲を使う。
+        if (m_nodeBySlot[slot] == TARGET_SLOT && !AppendSubtree(scene, *target, m_entryNodes[row])) {
+            return false;
+        }
+        m_entryNodes[row] = m_nodeBySlot[slot];
+    }
+
+    m_topologyScene = &scene;
+    m_topologyGeneration = scene.GetRenderSceneGeneration();
+    m_topologyRevision = scene.GetHierarchyRevision();
+    return true;
 }
 
-bool ManagedAiPoseTransfer::Update(GameObject& object)
+/// @brief 並べ終えた祖先に着くまで親をたどり、上から順に並べる。
+bool ManagedAiPoseTransfer::AppendAncestors(const Scene& scene, const GameObject& target, uint32_t& parent)
 {
-    Transform* transform = Shadow(object);
-    GameObject* parent = object.GetParent();
-    const Transform* parentTransform = parent ? Shadow(*parent) : nullptr;
-    if (!transform || (parent && !parentTransform)) {
+    parent = NO_NODE;
+    m_ancestors.clear();
+    for (GameObject* current = target.GetParent(); current; current = current->GetParent()) {
+        const uint32_t slot = current->GetID().index;
+        if (current->GetScene() != &scene || scene.GetGameObject(current->GetID()) != current || slot >= m_nodeBySlot.size()) {
+            return false;
+        }
+        // 祖先が別の対象なら計算の順序が決まらない。たどってきた道へ戻ったなら階層が循環している。
+        const uint32_t known = m_nodeBySlot[slot];
+        if (known == TARGET_SLOT || known == PATH_SLOT) {
+            return false;
+        }
+        if (known != NO_NODE) {
+            parent = known;
+            break;
+        }
+        m_nodeBySlot[slot] = PATH_SLOT;
+        m_ancestors.push_back(current);
+    }
+    for (auto it = m_ancestors.rbegin(); it != m_ancestors.rend(); ++it) {
+        const auto index = static_cast<uint32_t>(m_nodes.size());
+        m_nodeBySlot[(*it)->GetID().index] = index;
+        m_nodes.push_back({*it, parent});
+        parent = index;
+    }
+    return true;
+}
+
+/// @brief 並べた個体の子を末尾へ足し続け、親が必ず子より前に来る並びにする。
+bool ManagedAiPoseTransfer::AppendSubtree(const Scene& scene, GameObject& target, uint32_t parent)
+{
+    const std::size_t slots = m_nodeBySlot.size();
+    const std::size_t begin = m_nodes.size();
+    if (begin >= slots) {
         return false;
     }
-    if (world_pose_detail::TryReuseAiWorldMath(object.GetID().index, *transform, parentTransform)) {
+    m_nodes.push_back({&target, parent});
+    for (std::size_t index = begin; index < m_nodes.size(); ++index) {
+        GameObject& object = *m_nodes[index].object;
+        if (object.GetScene() != &scene || scene.GetGameObject(object.GetID()) != &object) {
+            return false;
+        }
+        for (int childIndex = 0; childIndex < object.GetChildCount(); ++childIndex) {
+            GameObject* const child = object.GetChild(childIndex);
+            if (!child) {
+                continue;
+            }
+            // 並びが個体の総数を超えたら、同じ個体が 2 回現れている。
+            if (m_nodes.size() >= slots || child->GetParent() != &object) {
+                return false;
+            }
+            m_nodes.push_back({child, static_cast<uint32_t>(index)});
+        }
+    }
+    m_nodes[begin].end = static_cast<uint32_t>(m_nodes.size());
+    m_nodeBySlot[target.GetID().index] = static_cast<uint32_t>(begin);
+    return true;
+}
+
+/// @brief 前のパケットとローカル姿勢が同じ個体は写さず、前の計算結果を残す。
+bool ManagedAiPoseTransfer::LoadRows(bool reuse)
+{
+    FBZZ_PROFILE_SCOPE("NativePoseTransfer::LoadRows");
+    const std::size_t count = m_nodes.size();
+    m_rows.resize(count);
+    m_stale.resize(count);
+    for (std::size_t index = 0; index < count; ++index) {
+        if (index + PREFETCH_DISTANCE < count) {
+            PrefetchPose(m_nodes[index + PREFETCH_DISTANCE].object->transform);
+        }
+        const PoseLanes local = LoadLocalPose(m_nodes[index].object->transform);
+        Row& row = m_rows[index];
+        const bool unchanged = reuse && SamePoseBits(row.local, local);
+        m_stale[index] = unchanged ? 0 : 1;
+        if (unchanged) {
+            continue;
+        }
+        if (!HasFinitePositionAndScale(local) || !IsNormalizableLength(RotationLength(local.rotation))) {
+            return false;
+        }
+        row.local = local;
+    }
+    return true;
+}
+
+/// @brief 親が計算し直されたら、その子にも印を移しながら進む。
+bool ManagedAiPoseTransfer::RefreshRows(uint32_t begin, uint32_t end)
+{
+    for (uint32_t index = begin; index < end; ++index) {
+        const uint32_t parent = m_nodes[index].parent;
+        if (parent != NO_NODE && m_stale[parent]) {
+            m_stale[index] = 1;
+        }
+        if (m_stale[index] && !UpdateRow(index)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// @brief ローカル姿勢は LoadRows と MoveTarget で検証済みなので、計算結果だけを調べる。
+bool ManagedAiPoseTransfer::UpdateRow(uint32_t index)
+{
+    Row& row = m_rows[index];
+    const uint32_t parent = m_nodes[index].parent;
+    if (parent == NO_NODE) {
+        // ルートはローカルの値がそのままワールドの値になる。回転も正規化しない。
+        row.world = row.local;
         return true;
     }
-    if (!IsFinite(transform->position)
-        || !IsFinite(transform->scale) || !Normalizable(transform->rotation)) {
+    const ComposedPose composed = ComposePose(m_rows[parent].world, row.local);
+    if (!IsNormalizableLength(composed.rotationLength) || !HasFinitePositionAndScale(composed.world)) {
         return false;
     }
-    // 保持した階層順は、検証済みの祖先を子より先に処理できる。コールバックの呼び出しと対象の入れ子はない。
-    // 親のワールド変換が有限で、回転を正規化できることは、直前に成功した Update で検証済み。
-    math::Quaternion worldRotation;
-    float rotationLength = 0.0f;
-    if (parentTransform) {
-        worldRotation = parentTransform->worldRotation * transform->rotation;
-        rotationLength = worldRotation.Length();
-        if (!IsFinite(worldRotation) || !std::isfinite(rotationLength) || math::NearlyZero(rotationLength)) {
-            return false;
-        }
-    }
-    if (parentTransform) {
-        // 検証済みの積と長さを使い、Quaternion::Normalized と同じ逆数計算・乗算の順を保つ。
-        /// @see Projects/Math/src/Quaternion.cpp Quaternion::Normalized.
-        transform->worldRotation = NormalizeValidated(worldRotation, rotationLength);
-        const math::Vector3 scaledLocal = {transform->position.x * parentTransform->worldScale.x,
-            transform->position.y * parentTransform->worldScale.y, transform->position.z * parentTransform->worldScale.z};
-        transform->worldPosition = parentTransform->worldPosition + parentTransform->worldRotation * scaledLocal;
-        transform->worldScale = {parentTransform->worldScale.x * transform->scale.x,
-            parentTransform->worldScale.y * transform->scale.y, parentTransform->worldScale.z * transform->scale.z};
-    } else {
-        UpdateWorldTransform(*transform, nullptr);
-    }
-    // UpdateWorldTransform はワールド値だけを書き込む。ローカル入力はこの前に検証済み。
-    if (!IsFinite(transform->worldPosition) || !IsFinite(transform->worldRotation)
-        || !IsFinite(transform->worldScale)) {
-        return false;
-    }
-    world_pose_detail::RememberAiWorldMath(object.GetID().index, *transform, parentTransform);
+    row.world = composed.world;
     return true;
 }
 
-bool ManagedAiPoseTransfer::ValidateHierarchy(const Scene& scene)
+/// @brief 移動の前と後の両方を子孫まで計算し、どちらかで値があふれたらパケット全体を拒否する。
+/// @note 同じ対象が何行も続く場合も、行ごとに計算する。後の行が、途中で起きたあふれを隠すことはない。
+bool ManagedAiPoseTransfer::Stage(const Entry& entry, uint32_t node)
 {
-    FBZZ_PROFILE_SCOPE("NativePoseTransfer::ValidateHierarchy");
-    const size_t slots = scene.EntitySlotCount();
-    // 階層の検証結果は、解決関数の呼び出しと全対象への印付けが終わってから保持する。
-    // 検証済みの祖先経路に対象が含まれないため、後続の経路は検証済みの点で打ち切れる。
-    for (const Entry& entry : m_entries) {
-        if (!entry.object) {
-            continue;
-        }
-        const uint32_t target = entry.object->GetID().index;
-        if (m_subtreeEpoch[target] == m_epoch) {
-            continue;
-        }
-        m_subtreeEpoch[target] = m_epoch;
-        m_roots.push_back(entry.object);
-        m_ancestors.clear();
-        for (GameObject* parent = entry.object->GetParent(); parent; parent = parent->GetParent()) {
-            const uint32_t index = parent->GetID().index;
-            if (parent->GetScene() != &scene || scene.GetGameObject(parent->GetID()) != parent
-                || index >= m_targetEpoch.size() || m_targetEpoch[index] == m_epoch) {
-                return false;
-            }
-            if (m_ancestorEpoch[index] == m_epoch) {
-                break;
-            }
-            if (m_pathEpoch[index] == m_epoch || m_ancestors.size() >= slots) {
-                return false;
-            }
-            m_pathEpoch[index] = m_epoch;
-            m_ancestors.push_back(parent);
-        }
-        for (auto it = m_ancestors.rbegin(); it != m_ancestors.rend(); ++it) {
-            m_ancestorOrder.push_back(*it);
-            m_ancestorEpoch[(*it)->GetID().index] = m_epoch;
-        }
+    const uint32_t end = m_nodes[node].end;
+    if (!RefreshRows(node, end) || !MoveTarget(entry, node)) {
+        return false;
     }
-    // 祖先と子孫がともに対象である場合を拒否するので、別の対象の部分木は重ならない。
-    // 非アクティブな子孫も含めて幅優先順の各範囲を 1 回だけ保持する。この段階以降にコールバックはない。
-    for (GameObject* root : m_roots) {
-        const uint32_t slot = root->GetID().index;
-        const size_t begin = m_queue.size();
-        if (begin >= slots) {
+    for (uint32_t index = node; index < end; ++index) {
+        if (!UpdateRow(index)) {
             return false;
         }
-        m_queue.push_back(root);
-        for (size_t index = begin; index < m_queue.size(); ++index) {
-            GameObject& object = *m_queue[index];
-            if (object.GetScene() != &scene || scene.GetGameObject(object.GetID()) != &object) {
-                return false;
-            }
-            for (int childIndex = 0; childIndex < object.GetChildCount(); ++childIndex) {
-                if (GameObject* child = object.GetChild(childIndex)) {
-                    if (m_queue.size() >= slots || child->GetParent() != &object) {
-                        return false;
-                    }
-                    m_queue.push_back(child);
-                }
-            }
-        }
-        m_subtreeBegin[slot] = begin;
-        m_subtreeEnd[slot] = m_queue.size();
     }
     return true;
 }
 
-bool ManagedAiPoseTransfer::Stage(Entry& entry)
+/// @brief SetWorldPose と同じ順の計算で、親から見たローカル姿勢を求める。倍率は元の値を残す。
+bool ManagedAiPoseTransfer::MoveTarget(const Entry& entry, uint32_t node)
 {
-    GameObject& object = *entry.object;
-    const uint32_t slot = object.GetID().index;
-    const size_t begin = m_subtreeBegin[slot], end = m_subtreeEnd[slot];
-    // 同じ対象が複数回現れる場合も、途中の適用前後の演算をパケット順にすべて実行する。
-    // 後続の同一対象が、先行したオーバーフローや無効な子孫を隠すことはできない。
-    for (size_t index = begin; index < end; ++index)
-        if (!Update(*m_queue[index])) {
-            return false;
-        }
-    Transform* transform = Shadow(object);
-    GameObject* parent = object.GetParent();
-    const Transform* parentTransform = parent ? Shadow(*parent) : nullptr;
-    if (!transform || (parent && !parentTransform)) {
-        return false;
-    }
+    Row& row = m_rows[node];
+    const uint32_t parentNode = m_nodes[node].parent;
+    const bool hasParent = parentNode != NO_NODE;
     math::Vector3 parentSpace;
+    math::Vector3 parentScale;
     math::Quaternion localRotation;
     float localRotationLength = 0.0f;
-    if (parentTransform) {
+    if (hasParent) {
+        const PoseLanes& parent = m_rows[parentNode].world;
+        const math::Quaternion parentRotation = ToQuaternion(parent.rotation);
+        parentScale = ToVector3(parent.scale);
         float squared = 0.0f;
-        if (!Invertible(parentTransform->worldRotation, squared)) {
+        if (!Invertible(parentRotation, squared)) {
             return false;
         }
-        const math::Quaternion inverse = InverseValidated(parentTransform->worldRotation, squared);
-        const math::Vector3 offset = entry.position - parentTransform->worldPosition;
+        const math::Quaternion inverse = InverseValidated(parentRotation, squared);
+        const math::Vector3 offset = entry.position - ToVector3(parent.position);
         if (!IsFinite(inverse) || !IsFinite(offset)) {
             return false;
         }
@@ -319,28 +367,16 @@ bool ManagedAiPoseTransfer::Stage(Entry& entry)
         return false;
     }
     const math::Quaternion worldRotation = NormalizeValidated(entry.rotation, worldRotationLength);
-    const math::Vector3 localScale = transform->scale, worldScale = transform->worldScale;
-    transform->worldPosition = entry.position;
-    transform->worldRotation = worldRotation;
-    transform->worldScale = worldScale;
-    if (parentTransform) {
-        transform->position = DividePoseScale(parentSpace, parentTransform->worldScale);
-        transform->rotation = NormalizeValidated(localRotation, localRotationLength);
-        transform->scale = DividePoseScale(worldScale, parentTransform->worldScale);
-    } else {
-        transform->position = entry.position;
-        transform->rotation = worldRotation;
-        transform->scale = worldScale;
-    }
-    // 元のローカルスケールを戻す前に、投影した一時スケールに対して SetWorldPose と同じ有限性チェックを行う。
-    if (!IsFinite(*transform)) {
+    const math::Vector3 worldScale = ToVector3(row.world.scale);
+    const math::Vector3 position = hasParent ? DividePoseScale(parentSpace, parentScale) : entry.position;
+    const math::Quaternion rotation = hasParent ? NormalizeValidated(localRotation, localRotationLength) : worldRotation;
+    // SetWorldPose が一時的に作る倍率も有限かを調べる。元の倍率は書き換えない。
+    const math::Vector3 projectedScale = hasParent ? DividePoseScale(worldScale, parentScale) : worldScale;
+    if (!IsFinite(position) || !IsFinite(rotation) || !IsFinite(projectedScale) || !IsFinite(worldRotation)) {
         return false;
     }
-    transform->scale = localScale;
-    for (size_t index = begin; index < end; ++index)
-        if (!Update(*m_queue[index])) {
-            return false;
-        }
+    row.local.position = _mm_setr_ps(position.x, position.y, position.z, 0.0f);
+    row.local.rotation = math::simd::Load4(&rotation.x);
     return true;
 }
 
@@ -366,7 +402,7 @@ ManagedBridgeStatus ManagedAiPoseTransfer::LoadEntry(Scene& scene, Entry& entry,
     if (!entry.object) {
         return ManagedBridgeStatus::OK;
     }
-    const ManagedBridgeStatus targetStatus = CheckPoseTarget(scene, *entry.object, m_shadow.size());
+    const ManagedBridgeStatus targetStatus = CheckPoseTarget(scene, *entry.object);
     if (targetStatus != ManagedBridgeStatus::OK) {
         return targetStatus;
     }
@@ -385,28 +421,33 @@ ManagedBridgeStatus ManagedAiPoseTransfer::LoadPose(Entry& entry, const char* ro
     if (!Normalizable(entry.rotation)) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
-    m_targetEpoch[entry.object->GetID().index] = m_epoch;
     entry.status = ManagedObjectStatus::VALID;
     return ManagedBridgeStatus::OK;
 }
 
 bool ManagedAiPoseTransfer::StageAll(const Scene& scene)
 {
-    world_pose_detail::PrepareAiWorldMath();
-    if (!ValidateHierarchy(scene)) {
+    // 途中で失敗したパケットの計算結果は、次のパケットで使わない。
+    const bool rowsReady = std::exchange(m_rowsReady, false);
+    const bool sameTopology = MatchesTopology(scene);
+    if (!sameTopology && !BuildTopology(scene)) {
         return false;
     }
-    for (GameObject* ancestor : m_ancestorOrder) {
-        if (!Update(*ancestor)) {
-            return false;
-        }
+    // 丸めの向きなどが変わると、同じ入力でも計算結果が変わる。
+    const uint32_t previousControl = std::exchange(m_floatControl, FloatControl());
+    if (!LoadRows(rowsReady && sameTopology && previousControl == m_floatControl)) {
+        return false;
+    }
+    if (!RefreshRows(0, m_ancestorCount)) {
+        return false;
     }
     FBZZ_PROFILE_SCOPE("NativePoseTransfer::StageSubtrees");
-    for (Entry& entry : m_entries) {
-        if (entry.object && !Stage(entry)) {
+    for (std::size_t row = 0; row < m_entries.size(); ++row) {
+        if (m_entries[row].object && !Stage(m_entries[row], m_entryNodes[row])) {
             return false;
         }
     }
+    m_rowsReady = true;
     return true;
 }
 
@@ -416,8 +457,20 @@ void ManagedAiPoseTransfer::PublishEntries(const ManagedBridgeRequest& request, 
     // 検証後にコールバックや解決関数の呼び出しはなく、準備段階の階層計算はすべて成功している。
     // 確定した作業領域には、検証済みの祖先と子孫のワールド姿勢がすべて入っている。
     // その値を一度だけ公開する。階層を三度目に計算しても同じ演算を繰り返すことになる。
-    for (GameObject* object : m_publish) {
-        object->transform = m_shadow[object->GetID().index];
+    const std::size_t nodeCount = m_nodes.size();
+    for (std::size_t index = 0; index < nodeCount; ++index) {
+        if (index + PREFETCH_DISTANCE < nodeCount) {
+            PrefetchPose(m_nodes[index + PREFETCH_DISTANCE].object->transform);
+        }
+        StoreWorldPose(m_rows[index].world, m_nodes[index].object->transform);
+    }
+    // ローカル姿勢が変わるのは対象だけ。倍率は元の値を保つ。
+    for (std::size_t row = 0; row < m_entries.size(); ++row) {
+        if (GameObject* const target = m_entries[row].object) {
+            const PoseLanes& local = m_rows[m_entryNodes[row]].local;
+            target->transform.position = ToVector3(local.position);
+            target->transform.rotation = ToQuaternion(local.rotation);
+        }
     }
     for (uint32_t index = 0; index < count; ++index) {
         const uint32_t status = static_cast<uint32_t>(m_entries[index].status);
@@ -445,10 +498,6 @@ ManagedBridgeStatus ManagedAiPoseTransfer::Run(Scene& scene, const ManagedBridge
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     // 全行の対象と姿勢を解決し、階層を検証してから作業領域へ反映する。
-    {
-        FBZZ_PROFILE_SCOPE("NativePoseTransfer::BeginEpoch");
-        BeginEpoch(scene);
-    }
     m_entries.resize(count);
     const uint64_t lifetime = scene.GetRenderSceneGeneration();
     uint32_t applied = 0;

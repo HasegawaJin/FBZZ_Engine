@@ -37,16 +37,16 @@ struct Vector3 {
     /// @brief 正規化したベクトルを返す。
     /// @pre 長さが 0 でないこと。
     /// @note 契約違反時は ZERO を返し、MathContract.hpp が発生位置つきで 1 度だけ報告する。
-    FBZZ_MATH_API Vector3 Normalized() const;
+    Vector3 Normalized() const;
     /// @brief 正規化を試み、長さがほぼ 0 なら代わりの値を返す。
     /// @param[in] fallback 長さがほぼ 0 のときに使う値。この値は正規化せずそのまま返す。
     /// @note 接触法線・進行方向・視線ベクトルなど退化入力が正常系に含まれる箇所で使う。契約違反として報告しない。
     Vector3 NormalizedOr(const Vector3& fallback) const;
 
     /// @brief 内積。b が長さ 1 なら、a が b の方向へどれだけ進むかを符号付きで返す。
-    FBZZ_MATH_API static float   Dot(const Vector3& a, const Vector3& b);
+    static float   Dot(const Vector3& a, const Vector3& b);
     /// @brief 外積。両方に垂直なベクトルを返す。二つの辺を渡すと、その長さが三角形の面積の 2 倍になる。
-    FBZZ_MATH_API static Vector3 Cross(const Vector3& a, const Vector3& b);
+    static Vector3 Cross(const Vector3& a, const Vector3& b);
     /// @brief 2 点を結ぶ直線上の位置を求める。
     /// @param[in] a t = 0 に対応する始点。
     /// @param[in] b t = 1 に対応する終点。a と同じ座標系を使う。
@@ -58,6 +58,11 @@ struct Vector3 {
     static const Vector3 UP; ///< 正の Y 軸を向く単位ベクトル。
     static const Vector3 RIGHT; ///< 正の X 軸を向く単位ベクトル。
     static const Vector3 FORWARD; ///< @note DirectX 左手系: +Z が画面奥方向 (OpenGL は -Z)。
+
+private:
+    /// @brief 長さ 0 のベクトルを正規化した契約違反を報告し、代わりの値を返す。
+    /// @return ZERO。
+    FBZZ_MATH_API static Vector3 NormalizeZeroLength();
 };
 
 inline const Vector3 Vector3::ZERO    = {0.0f, 0.0f, 0.0f};
@@ -66,7 +71,7 @@ inline const Vector3 Vector3::UP      = {0.0f, 1.0f, 0.0f};
 inline const Vector3 Vector3::RIGHT   = {1.0f, 0.0f, 0.0f};
 inline const Vector3 Vector3::FORWARD = {0.0f, 0.0f, 1.0f};
 
-/// @brief FBZZMath は DLL のため、.cpp に置くと呼び出しごとに DLL 境界を越えてインライン化されない。契約を報告しない小関数はヘッダーで定義する。
+/// @brief FBZZMath は DLL のため、.cpp に置くと呼び出しごとに DLL 境界を越えてインライン化されない。小関数はヘッダーで定義し、契約違反の報告だけを .cpp に置く。
 inline Vector3 Vector3::operator+(const Vector3& rhs) const { return {x + rhs.x, y + rhs.y, z + rhs.z}; }
 inline Vector3 Vector3::operator-(const Vector3& rhs) const { return {x - rhs.x, y - rhs.y, z - rhs.z}; }
 inline Vector3 Vector3::operator*(float s)            const { return {x * s, y * s, z * s}; }
@@ -94,6 +99,14 @@ inline bool Vector3::operator!=(const Vector3& rhs) const { return !(*this == rh
 
 inline float Vector3::LengthSq() const { return x * x + y * y + z * z; }
 inline float Vector3::Length()   const { return std::sqrt(LengthSq()); }
+
+inline Vector3 Vector3::Normalized() const {
+    const float len = Length();
+    if (NearlyZero(len)) {
+        return NormalizeZeroLength();
+    }
+    return *this / len;
+}
 
 inline Vector3 Vector3::NormalizedOr(const Vector3& fallback) const {
     float len = Length();

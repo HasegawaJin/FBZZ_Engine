@@ -5,7 +5,8 @@
 #pragma once
 #include <Engine/Api.hpp>
 #include "../../Objects/ManagedTransformBatch.hpp"
-#include <cstddef>
+#include "../../../Systems/Transform/WorldTransformMath.hpp"
+#include <cstdint>
 #include <vector>
 
 namespace fbzz::scene::managed_detail {
@@ -22,18 +23,70 @@ public:
         ManagedBridgeReply& reply, ObjectResolver resolver, void* resolverState);
 
 private:
+    static constexpr uint32_t NO_NODE = UINT32_MAX; ///< m_nodes のどこにも並んでいない。
+
+    /// @brief パケットの 1 行を検証した結果。
     struct Entry {
-        GameObject* object = nullptr;
-        ManagedObjectStatus status = ManagedObjectStatus::UNSET;
-        math::Vector3 position = math::Vector3::ZERO;
-        math::Quaternion rotation = math::Quaternion::Identity();
+        GameObject* object = nullptr; ///< 動かす対象。空行と失効した行は null。
+        ManagedObjectStatus status = ManagedObjectStatus::UNSET; ///< 行ごとに返す状態。
+        math::Vector3 position = math::Vector3::ZERO; ///< 対象の新しいワールド位置。
+        math::Quaternion rotation = math::Quaternion::Identity(); ///< 対象の新しいワールド回転。正規化済み。
     };
-    FBZZ_ENGINE_API void BeginEpoch(const Scene& scene);
-    FBZZ_ENGINE_API Transform* Shadow(GameObject& object);
-    /// @note 階層の構造はパケットごとに一度検証し、途中の姿勢はすべて演算を検証する。
-    FBZZ_ENGINE_API bool Update(GameObject& object);
-    FBZZ_ENGINE_API bool Stage(Entry& entry);
-    FBZZ_ENGINE_API bool ValidateHierarchy(const Scene& scene);
+    /// @brief 姿勢を計算する個体。m_rows と同じ添字で、親は必ず子より前に並ぶ。
+    struct Node {
+        GameObject* object = nullptr; ///< 計算する個体。
+        uint32_t parent = NO_NODE; ///< 親の m_nodes 上の位置。ルートは NO_NODE。
+        uint32_t end = 0; ///< 対象なら、最後の子孫の次の位置。対象でなければ 0。
+    };
+    /// @brief 1 個体ぶんの作業用の姿勢。
+    struct Row {
+        world_pose_detail::PoseLanes local; ///< ローカル姿勢。
+        world_pose_detail::PoseLanes world; ///< local と親から計算したワールド姿勢。
+    };
+
+    /// @brief 前のパケットで作った m_nodes を、そのまま使えるか。
+    /// @param[in] scene 今のパケットの Scene。
+    /// @return Scene・世代・階層の版・行ごとの対象がすべて同じなら true。
+    [[nodiscard]] bool MatchesTopology(const Scene& scene) const;
+    /// @brief 対象の祖先と子孫を、親から子の順に m_nodes へ並べる。
+    /// @param[in] scene 対象が属する Scene。
+    /// @return 対象同士が祖先と子孫の関係にあるか、階層が壊れていれば false。
+    [[nodiscard]] bool BuildTopology(const Scene& scene);
+    /// @brief 対象の祖先を、ルートに近い側から m_nodes へ並べる。
+    /// @param[in] scene 対象が属する Scene。
+    /// @param[in] target 祖先を並べる対象。
+    /// @param[out] parent 対象の親の m_nodes 上の位置。ルートなら NO_NODE。
+    /// @return 祖先が別の対象か、階層が循環していれば false。
+    [[nodiscard]] bool AppendAncestors(const Scene& scene, const GameObject& target, uint32_t& parent);
+    /// @brief 対象とその子孫を、階層の浅い側から m_nodes へ並べる。非アクティブな子孫も含める。
+    /// @param[in] scene 対象が属する Scene。
+    /// @param[in] target 並べる対象。
+    /// @param[in] parent 対象の親の m_nodes 上の位置。
+    /// @return 階層が壊れていれば false。
+    [[nodiscard]] bool AppendSubtree(const Scene& scene, GameObject& target, uint32_t parent);
+    /// @brief 全個体のローカル姿勢を m_rows へ写す。
+    /// @param[in] reuse 前のパケットの計算結果を使えるか。使えるなら、値が変わった個体だけに計算し直す印を付ける。
+    /// @return 使えない値 (NaN・無限大・長さ 0 の回転) があれば false。
+    [[nodiscard]] bool LoadRows(bool reuse);
+    /// @brief 印の付いた個体とその子孫だけを計算し直す。
+    /// @param[in] begin 最初の位置。
+    /// @param[in] end 最後の次の位置。
+    /// @return 計算結果が有限でなければ false。
+    [[nodiscard]] bool RefreshRows(uint32_t begin, uint32_t end);
+    /// @brief 1 個体のワールド姿勢を、ローカル姿勢と親から計算する。
+    /// @param[in] index m_nodes 上の位置。
+    /// @return 計算結果が有限でなければ false。
+    [[nodiscard]] bool UpdateRow(uint32_t index);
+    /// @brief 対象を新しい姿勢へ動かし、子孫まで計算し直す。
+    /// @param[in] entry 対象と新しい姿勢。
+    /// @param[in] node 対象の m_nodes 上の位置。
+    /// @return 移動の前後どちらかで、計算結果が有限でなければ false。
+    [[nodiscard]] bool Stage(const Entry& entry, uint32_t node);
+    /// @brief 新しいワールド姿勢になるように、対象のローカル姿勢を書き換える。
+    /// @param[in] entry 対象と新しい姿勢。
+    /// @param[in] node 対象の m_nodes 上の位置。
+    /// @return 計算の途中か結果が有限でなければ false。
+    [[nodiscard]] bool MoveTarget(const Entry& entry, uint32_t node);
     /// @brief パケットの 1 行を読み、対象の解決と姿勢の検証を済ませて entry へ書く。空行と失効した行は対象なしのまま OK を返す。
     /// @param[in] row 行の先頭。識別情報と寿命に続き、位置 3 値と回転 4 値が並ぶ。
     /// @param[in] lifetime 現在の Scene の世代。行の寿命と一致しなければ SCENE_MISMATCH。
@@ -45,13 +98,20 @@ private:
     bool StageAll(const Scene& scene);
     /// @brief 検証済みの作業領域を実体へ公開し、行ごとの状態を出力バッファへ書く。
     void PublishEntries(const ManagedBridgeRequest& request, uint32_t count);
-    std::vector<Entry> m_entries;
-    std::vector<Transform> m_shadow;
-    std::vector<uint32_t> m_cloneEpoch, m_targetEpoch, m_ancestorEpoch, m_pathEpoch, m_subtreeEpoch;
-    /// @note スロット別の範囲は、パケット内の不変な部分木の作業領域を親から子の順で参照する。
-    std::vector<std::size_t> m_subtreeBegin, m_subtreeEnd;
-    std::vector<GameObject*> m_publish, m_ancestors, m_ancestorOrder, m_roots, m_queue;
-    uint32_t m_epoch = 0;
+    std::vector<Entry> m_entries; ///< 今のパケットの行。
+    std::vector<Node> m_nodes; ///< 計算する個体。先頭が祖先、その後に対象ごとの子孫が続く。
+    std::vector<Row> m_rows; ///< m_nodes と同じ並びの作業用の姿勢。
+    std::vector<uint8_t> m_stale; ///< m_nodes と同じ並びで、移動の前に計算し直すなら 1。
+    std::vector<uint32_t> m_entryNodes; ///< m_entries と同じ並びで、対象の m_nodes 上の位置。対象がなければ NO_NODE。
+    std::vector<GameObject*> m_topologyTargets; ///< m_nodes を作ったときの、行ごとの対象。
+    const Scene* m_topologyScene = nullptr; ///< m_nodes を作ったときの Scene。作っていなければ null。
+    uint64_t m_topologyGeneration = 0; ///< m_nodes を作ったときの Scene の世代。
+    uint64_t m_topologyRevision = 0; ///< m_nodes を作ったときの階層の版。
+    uint32_t m_ancestorCount = 0; ///< m_nodes の先頭にある祖先の数。
+    uint32_t m_floatControl = 0; ///< m_rows を計算したときの浮動小数点の設定 (丸めの向きなど)。
+    bool m_rowsReady = false; ///< m_rows に、直前のパケットで最後まで計算できた姿勢が入っているか。
+    std::vector<uint32_t> m_nodeBySlot; ///< 並べる途中の、Entity の添字から m_nodes 上の位置。
+    std::vector<GameObject*> m_ancestors; ///< 並べる途中の、まだ並べていない祖先。
 };
 
 }

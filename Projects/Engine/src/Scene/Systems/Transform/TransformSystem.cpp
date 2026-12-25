@@ -11,8 +11,8 @@
 #include "Engine/Scene/Systems/Gameplay/GameplayComponentSystems.hpp"
 #include <cmath>
 #include <vector>
-#include "WorldPoseHelpers.hpp"
 #include "TransformWorklist.hpp"
+#include "WorldTransformMath.hpp"
 
 namespace fbzz::scene {
 
@@ -29,28 +29,20 @@ static math::Vector3 ComputeWorldScale(const Transform& local, const Transform* 
 }
 
 void UpdateWorldTransform(Transform& transform, const Transform* parent) {
-    if (parent) {
-        // 子の位置は親から見た距離。親の各軸の倍率を掛け、親の向きに回してから、世界空間での親の位置を足す。
-        const math::Vector3 scaledLocal = {
-            transform.position.x * parent->worldScale.x,
-            transform.position.y * parent->worldScale.y,
-            transform.position.z * parent->worldScale.z
-        };
-        transform.worldRotation   = (parent->worldRotation * transform.rotation).Normalized();
-        transform.worldPosition   = parent->worldPosition + parent->worldRotation * scaledLocal;
-    } else {
-        transform.worldRotation   = transform.rotation;
-        transform.worldPosition   = transform.position;
+    if (!parent) {
+        transform.worldRotation = transform.rotation;
+        transform.worldPosition = transform.position;
+        transform.worldScale    = transform.scale;
+        return;
     }
-    transform.worldScale = ComputeWorldScale(transform, parent);
-}
-
-static void UpdateWorldTransform(GameObject& go, const Transform* parentTransform)
-{
-    // AI サービスで検証済みの演算だけをローカル姿勢と親行列のビット列で再利用し、走査と結果の公開は即時に行う。
-    if (!world_pose_detail::TryReuseAiWorldMath(go.GetID().index, go.transform, parentTransform)) {
-        UpdateWorldTransform(go.transform, parentTransform);
+    auto composed = world_pose_detail::ComposePose(
+        world_pose_detail::LoadWorldPose(*parent), world_pose_detail::LoadLocalPose(transform));
+    if (math::NearlyZero(composed.rotationLength)) {
+        // 長さがほぼ 0 の回転は正規化できない。報告と代わりの値は、Quaternion の契約に任せる。
+        const math::Quaternion fallback = (parent->worldRotation * transform.rotation).Normalized();
+        composed.world.rotation = math::simd::Load4(&fallback.x);
     }
+    world_pose_detail::StoreWorldPose(composed.world, transform);
 }
 
 namespace {
@@ -59,6 +51,7 @@ namespace {
 struct TransformTraversalWorkspace {
     std::vector<GameObject*> pending;
     std::vector<GameObject*> ancestors;
+    std::vector<const RigidBodyComponent*> interpolatedBodies; ///< Entity の添字から引く、描画用に補間する剛体。
     transform_detail::Worklist sceneWorklist;
 };
 
@@ -81,7 +74,7 @@ static void UpdateWorldTransformQueue(std::vector<GameObject*>& pending)
         auto& object = *pending[index];
         // 起点の値コピーや破棄中の操作で、子一覧のリンクとシーン内の親が一致しない場合がある。
         const auto* parent = object.GetParent();
-        UpdateWorldTransform(object, parent ? &parent->transform : nullptr);
+        UpdateWorldTransform(object.transform, parent ? &parent->transform : nullptr);
         AppendChildren(object, pending);
     }
     pending.clear();
@@ -90,7 +83,6 @@ static void UpdateWorldTransformQueue(std::vector<GameObject*>& pending)
 template<typename Update>
 static void CollectAndPropagateScene(Scene& scene, const char* collectMarker, const char* propagateMarker, Update update)
 {
-    world_pose_detail::PrepareAiWorldMath();
     auto& worklist = s_transformTraversal.sceneWorklist;
     {
         const profiler::ProfileScope profile{profiler::ProfilerMarker(collectMarker)};
@@ -102,32 +94,65 @@ static void CollectAndPropagateScene(Scene& scene, const char* collectMarker, co
     }
 }
 
-static void UpdateInterpolatedWorldTransform(GameObject& object, const Transform* parent, float alpha)
+/// @brief 剛体の前回と今回の姿勢の間を、描画用のワールド姿勢にする。
+/// @param[in,out] pose 書き込む姿勢。ローカルの値は変えない。
+/// @param[in] parent 親の姿勢。ルートなら nullptr。
+/// @param[in] body 姿勢の履歴を持つ剛体。
+/// @param[in] alpha 前回から今回への割合 (0〜1)。
+static void InterpolateWorldTransform(Transform& pose, const Transform* parent, const RigidBodyComponent& body, float alpha)
 {
-    const auto* body = object.GetComponent<RigidBodyComponent>();
-    if (!body || !body->enabled || !body->rigidBody || body->rigidBody->IsStatic() ||
-        !body->hasPhysicsPoseHistory) {
-        UpdateWorldTransform(object, parent);
-        return;
-    }
-
     // 物理履歴はワールド座標なので位置と回転は直接補間し、子がこの描画用の姿勢を親として読む。
-    Transform& pose = object.transform;
     const float inverseAlpha = 1.0f - alpha;
-    pose.worldPosition = body->previousPhysicsPosition * inverseAlpha + body->lastPhysicsPosition * alpha;
+    pose.worldPosition = body.previousPhysicsPosition * inverseAlpha + body.lastPhysicsPosition * alpha;
     pose.worldRotation = math::Quaternion::Slerp(
-        body->previousPhysicsRotation, body->lastPhysicsRotation, alpha).Normalized();
+        body.previousPhysicsRotation, body.lastPhysicsRotation, alpha).Normalized();
     pose.worldScale = ComputeWorldScale(pose, parent);
+}
+
+/// @brief 描画用に補間する剛体を、個体から引けるように集める。
+/// @param[in] scene 集める Scene。
+/// @param[out] bodies Entity の添字ごとの剛体。補間しない個体は null。1 つもなければ空。
+/// @note 剛体を持つ個体はシーンの一部だけなので、全個体で 1 個ずつコンポーネントを探すより速い。
+static void CollectInterpolatedBodies(const Scene& scene, std::vector<const RigidBodyComponent*>& bodies)
+{
+    bodies.clear();
+    scene.ForEachComponentChunk<RigidBodyComponent>([&](auto ids, auto components) {
+        for (std::size_t index = 0; index < ids.size(); ++index) {
+            const RigidBodyComponent& body = components[index];
+            if (!body.enabled || !body.rigidBody || body.rigidBody->IsStatic() || !body.hasPhysicsPoseHistory) {
+                continue;
+            }
+            if (bodies.empty()) {
+                bodies.assign(scene.EntitySlotCount(), nullptr);
+            }
+            bodies[ids[index].index] = &body;
+        }
+    });
 }
 
 static void ApplyPhysicsInterpolation(Scene& scene, float alpha)
 {
     FBZZ_PROFILE_SCOPE("Transform::InterpolateScene");
-    // 物理の確定姿勢を変更しないため、描画補間は world だけへ適用する。
-    CollectAndPropagateScene(scene, "Transform::CollectInterpolationRoots", "Transform::PropagateInterpolation",
-        [alpha](GameObject& object, const Transform* parent) {
-            UpdateInterpolatedWorldTransform(object, parent, alpha);
+    constexpr const char* COLLECT_MARKER = "Transform::CollectInterpolationRoots";
+    constexpr const char* PROPAGATE_MARKER = "Transform::PropagateInterpolation";
+    auto& bodies = s_transformTraversal.interpolatedBodies;
+    CollectInterpolatedBodies(scene, bodies);
+    if (bodies.empty()) {
+        CollectAndPropagateScene(scene, COLLECT_MARKER, PROPAGATE_MARKER, [](GameObject& object, const Transform* parent) {
+            UpdateWorldTransform(object.transform, parent);
         });
+        return;
+    }
+    // 物理の確定姿勢を変更しないため、描画補間は world だけへ適用する。
+    CollectAndPropagateScene(scene, COLLECT_MARKER, PROPAGATE_MARKER, [&bodies, alpha](GameObject& object, const Transform* parent) {
+        if (const RigidBodyComponent* const body = bodies[object.GetID().index]) {
+            InterpolateWorldTransform(object.transform, parent, *body, alpha);
+        } else {
+            UpdateWorldTransform(object.transform, parent);
+        }
+    });
+    // 剛体はこの後で破棄され得る。次の走査まで参照を残さない。
+    bodies.clear();
 }
 
 ComponentAccess TransformSystem::GetAccess() const
@@ -176,14 +201,13 @@ void FlushWorldTransforms(Scene& scene)
     FBZZ_PROFILE_SCOPE("Transform::FlushScene");
     CollectAndPropagateScene(scene, "Transform::CollectRoots", "Transform::PropagateScene",
         [](GameObject& object, const Transform* parent) {
-            UpdateWorldTransform(object, parent);
+            UpdateWorldTransform(object.transform, parent);
         });
 }
 
 void FlushWorldTransforms(GameObject& root)
 {
     FBZZ_PROFILE_SCOPE("Transform::FlushSubtree");
-    world_pose_detail::PrepareAiWorldMath();
     const auto ancestorsProfile = profiler::Profiler::BeginScope(
         profiler::ProfilerMarker("Transform::ResolveAncestors"));
     auto& ancestors = s_transformTraversal.ancestors;
@@ -196,13 +220,13 @@ void FlushWorldTransforms(GameObject& root)
     const Transform* parent = nullptr;
     for (auto it = ancestors.rbegin(); it != ancestors.rend(); ++it) {
         GameObject& ancestor = **it;
-        UpdateWorldTransform(ancestor, parent);
+        UpdateWorldTransform(ancestor.transform, parent);
         parent = &ancestor.transform;
     }
     ancestors.clear();
     profiler::Profiler::EndScope(ancestorsProfile);
     FBZZ_PROFILE_SCOPE("Transform::PropagateSubtree");
-    UpdateWorldTransform(root, parent);
+    UpdateWorldTransform(root.transform, parent);
     if (root.GetChildCount() == 0) {
         return;
     }

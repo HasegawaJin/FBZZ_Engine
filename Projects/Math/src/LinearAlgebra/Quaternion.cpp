@@ -99,15 +99,10 @@ Quaternion Quaternion::FromMatrix4(const Matrix4& matrix) {
     return FromDominantDiagonal(right, up, forward);
 }
 
-Quaternion Quaternion::Normalized() const {
-    const float length = Length();
-    FBZZ_MATH_CONTRACT(!NearlyZero(length),
+Quaternion Quaternion::NormalizeZeroLength() {
+    FBZZ_MATH_CONTRACT(false,
                        "zero-length quaternion normalized; returning identity");
-    if (NearlyZero(length)) {
-        return Identity();
-    }
-    const float inverseLength = 1.0f / length;
-    return {x * inverseLength, y * inverseLength, z * inverseLength, w * inverseLength};
+    return Identity();
 }
 
 Quaternion Quaternion::Inverse() const {

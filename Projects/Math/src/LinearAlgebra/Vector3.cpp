@@ -9,16 +9,12 @@
 
 namespace fbzz::math {
 
-Vector3 Vector3::Normalized() const {
-    float len = Length();
+Vector3 Vector3::NormalizeZeroLength() {
     // 契約違反でも実行は止めない。0 は NaN と違い、伝播しても検出できる値のため。
-    FBZZ_MATH_CONTRACT(!NearlyZero(len),
+    FBZZ_MATH_CONTRACT(false,
                        "zero-length vector normalized; returning (0,0,0). "
                        "use NormalizedOr(fallback) where degenerate input is normal");
-    if (NearlyZero(len)) {
-        return ZERO;
-    }
-    return *this / len;
+    return ZERO;
 }
 
 } // namespace fbzz::math

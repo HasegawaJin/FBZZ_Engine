@@ -60,7 +60,7 @@ struct Quaternion {
     float      Length()     const;
     /// @brief 単位長にしたクォータニオンを返す。
     /// @note 長さがほぼ 0 なら契約違反を報告して単位クォータニオンを返す。
-    FBZZ_MATH_API Quaternion Normalized() const;
+    Quaternion Normalized() const;
     /// @brief 共役 (ベクトル部の符号反転) を返す。単位クォータニオンでは逆回転になる。
     Quaternion Conjugate()  const;
     /// @brief 逆回転を返す。単位長でなくても使える。
@@ -82,9 +82,14 @@ struct Quaternion {
     FBZZ_MATH_API static Quaternion Slerp(const Quaternion& a, const Quaternion& b, float t);
     /// @brief 4 成分の内積を返す。単位クォータニオンでは、2 つの回転の近さ（1 で同じ向き）を表す。
     static float      Dot(const Quaternion& a, const Quaternion& b);
+
+private:
+    /// @brief 長さ 0 のクォータニオンを正規化した契約違反を報告し、代わりの値を返す。
+    /// @return 単位クォータニオン。
+    FBZZ_MATH_API static Quaternion NormalizeZeroLength();
 };
 
-/// @note FBZZMath は DLL のため、.cpp に置くと呼び出しごとに DLL 境界を越えてインライン化されない。契約を報告しない小関数はヘッダーで定義する。
+/// @note FBZZMath は DLL のため、.cpp に置くと呼び出しごとに DLL 境界を越えてインライン化されない。小関数はヘッダーで定義し、契約違反の報告だけを .cpp に置く。
 inline Quaternion Quaternion::Identity() { return {0.0f, 0.0f, 0.0f, 1.0f}; }
 
 inline Quaternion Quaternion::operator*(const Quaternion& rhs) const {
@@ -115,6 +120,15 @@ inline bool Quaternion::operator==(const Quaternion& rhs) const {
 
 inline float Quaternion::Length() const {
     return std::sqrt(x * x + y * y + z * z + w * w);
+}
+
+inline Quaternion Quaternion::Normalized() const {
+    const float length = Length();
+    if (NearlyZero(length)) {
+        return NormalizeZeroLength();
+    }
+    const float inverseLength = 1.0f / length;
+    return {x * inverseLength, y * inverseLength, z * inverseLength, w * inverseLength};
 }
 
 inline Quaternion Quaternion::Conjugate() const { return {-x, -y, -z, w}; }

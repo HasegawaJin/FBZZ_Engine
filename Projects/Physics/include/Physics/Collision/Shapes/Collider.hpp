@@ -17,7 +17,13 @@ namespace fbzz::physics
 
         /// @brief 2 つの AABB が重なっているかを返す。
         /// @param[in] other 判定する相手の AABB。
-        FBZZ_PHYSICS_API bool          Overlaps(const AABB& other) const;
+        /// @note レイや重なりの候補を絞るとき、BVH の節ごとに呼ばれる。FBZZPhysics は DLL なので、.cpp に置くと比較そのものより呼び出しの方が重い。
+        constexpr bool Overlaps(const AABB& other) const
+        {
+            return (min.x <= other.max.x && max.x >= other.min.x) &&
+                (min.y <= other.max.y && max.y >= other.min.y) &&
+                (min.z <= other.max.z && max.z >= other.min.z);
+        }
         /// @brief 両方を含む最小の AABB を返す。
         /// @param[in] other 結合する相手の AABB。
         FBZZ_PHYSICS_API AABB          Merge(const AABB& other)    const;

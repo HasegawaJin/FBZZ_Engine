@@ -4,6 +4,7 @@
 /// @date    2026-10-18
 #pragma once
 #include <Engine/Scene/Scene.hpp>
+#include "WorldTransformMath.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -74,7 +75,13 @@ public:
     /// @see Docs/design/script-transform-contract.md
     template<class Update> void Propagate(Update&& update)
     {
-        for (const Entry& entry : m_order) {
+        const std::size_t count = m_order.size();
+        for (std::size_t index = 0; index < count; ++index) {
+            // 1 個ぶんの時間の半分近くが、離れた場所にある姿勢の読み込み待ちになる。計算の間に、先の個体を読み始めておく。
+            if (index + world_pose_detail::PREFETCH_DISTANCE < count) {
+                world_pose_detail::PrefetchPose(m_order[index + world_pose_detail::PREFETCH_DISTANCE].object->transform);
+            }
+            const Entry& entry = m_order[index];
             update(*entry.object, entry.parentOrder == NO_PARENT ? nullptr : &m_order[entry.parentOrder].object->transform);
         }
     }

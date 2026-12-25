@@ -55,6 +55,7 @@ physics::ColliderInstance Instance(physics::Collider& collider, physics::RigidBo
 
 class WorldSceneSyncTest : public testkit::Fixture {
 protected:
+    int aliveVolumes = 0; ///< 生存中の TrackingVolume の数。残った Volume は World の破棄が数え直すので、World より先に宣言して後まで残す。
     physics::World world;
 };
 
@@ -301,39 +302,35 @@ TEST_F(WorldSceneSyncTest, SyncVolumeRejectsANullVolume)
 /// @brief End scene sync destroys volumes that stopped syncing.
 TEST_F(WorldSceneSyncTest, EndSceneSyncDestroysVolumesThatStoppedSyncing)
 {
-    int alive = 0;
-
     world.BeginSceneSync();
-    world.Registry().SyncVolume({}, std::make_unique<TrackingVolume>(alive));
+    world.Registry().SyncVolume({}, std::make_unique<TrackingVolume>(aliveVolumes));
     world.EndSceneSync();
-    ASSERT_EQ(alive, 1);
+    ASSERT_EQ(aliveVolumes, 1);
 
     world.BeginSceneSync();
     world.EndSceneSync();
 
     // Volume は PhysicsSystem が毎フレーム作り直す使い捨て。流れて来なくなった時点で
     // World が捨てないと、消えた VolumeComponent の効果が世界に残り続ける。
-    EXPECT_EQ(alive, 0);
+    EXPECT_EQ(aliveVolumes, 0);
 }
 
 /// @brief Sync volume replaces the instance in that slot without leaking.
 TEST_F(WorldSceneSyncTest, SyncVolumeReplacesTheInstanceInThatSlotWithoutLeaking)
 {
-    int alive = 0;
-
     world.BeginSceneSync();
-    const physics::VolumeHandle first = world.Registry().SyncVolume({}, std::make_unique<TrackingVolume>(alive));
+    const physics::VolumeHandle first = world.Registry().SyncVolume({}, std::make_unique<TrackingVolume>(aliveVolumes));
     world.EndSceneSync();
 
     world.BeginSceneSync();
     const physics::VolumeHandle second =
-        world.Registry().SyncVolume(first, std::make_unique<TrackingVolume>(alive));
+        world.Registry().SyncVolume(first, std::make_unique<TrackingVolume>(aliveVolumes));
     world.EndSceneSync();
 
     EXPECT_EQ(second.slot, first.slot);
     EXPECT_EQ(second.generation, first.generation);
     // 毎フレーム作り直しても生存数は 1 のまま。増えるなら前フレームぶんが捨てられていない。
-    EXPECT_EQ(alive, 1);
+    EXPECT_EQ(aliveVolumes, 1);
 }
 
 /// @name 制約

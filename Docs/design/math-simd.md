@@ -75,7 +75,7 @@ Math の演算を SSE4.1 の intrinsics で書き直す。前段の «小関数�
 
 - `/arch:AVX2` と FMA: 丸めがビルド全体で変わる。配布先の CPU の下限も上がる
 - 実行時の命令セット切り替え: 関数ポインタ越しになり、1 回が小さい演算では遅くなる
-- `Vector3` / `Quaternion` の 1 個ずつの演算の SIMD 化: ロード・ストアの往復で伸びない。`Normalized` は sqrt の待ち時間が支配的
+- `Vector3` / `Quaternion` の 1 個ずつの演算の SIMD 化: ロード・ストアの往復で伸びない。`Normalized` は sqrt の待ち時間が支配的。親子の姿勢の合成のように、位置・回転・倍率を続けて求める所は、計算のまとまりごと 1 つの関数にする ([下記](#親子の姿勢の合成2026-12-24))
 - ARM (NEON): Windows x64 だけが対象
 
 ## 参考
@@ -84,6 +84,14 @@ Math の演算を SSE4.1 の intrinsics で書き直す。前段の «小関数�
 - DirectXMath «Code Optimization with the DirectXMath Library»: https://learn.microsoft.com/windows/win32/dxmath/pg-xnamath-optimizing
 - Fabian Giesen «View frustum culling»: https://fgiesen.wordpress.com/2010/10/17/view-frustum-culling/
 - 計測と比較の手順: [benchmark-report.md](benchmark-report.md)
+
+## 親子の姿勢の合成（2026-12-24）
+
+`TransformSystem` が 1 フレームに何度も全個体へ行う «親のワールド姿勢 × 子のローカル姿勢» を、`WorldTransformMath.hpp` (Engine 内部) の `ComposePose` にまとめた。位置・回転・倍率をレジスターに置いたまま続けて計算し、書き込みは最後に 1 回だけ行う。
+
+- 演算の順序・丸め・符号は `Vector3` / `Quaternion` の演算子と同じで、結果はビット単位で一致する。4 通りの丸めモードと約 160 万組の乱数で突き合わせ、`TransformSystemTests` にも同じ比較を置いた
+- 個体は 1 個ずつ別々に確保されていて並びに規則がないため、8 個先の姿勢を先読みする。計算を速くしても、メモリを待つ時間が残ると効果が出ない
+- 9,480 個体の 1 巡で、1 個体あたり 16〜18 ns → 10.2 ns (i7-14700F、Release)
 
 ## C# SDK の SIMD 化と接続側の改善（2026-10-20）
 

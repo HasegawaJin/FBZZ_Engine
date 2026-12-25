@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <string>
@@ -98,6 +99,81 @@ protected:
     void ExpectUnpublished()
     {
         EXPECT_TRUE(std::all_of(m_output.begin(), m_output.end(), [](char byte) { return byte == '\x7f'; }));
+    }
+
+    /// @brief One target row. A null object stands for a skipped row.
+    struct PoseInput {
+        scene::GameObject* object = nullptr;
+        math::Vector3 position = math::Vector3::ZERO;
+        math::Quaternion rotation = math::Quaternion::Identity();
+    };
+
+    /// @brief Moves the rows one by one with SetWorldPose and returns every resulting transform by entity slot.
+    /// @note The Scene itself is not modified.
+    std::vector<scene::Transform> SequentialResult(const std::vector<PoseInput>& rows)
+    {
+        std::vector<scene::Transform> expected(m_scene.EntitySlotCount());
+        for (const auto& object : m_scene.GameObjects()) {
+            expected[object.GetID().index] = object.transform;
+        }
+        const auto parentPose = [&](const scene::GameObject& object) -> const scene::Transform* {
+            const auto* parent = object.GetParent();
+            return parent ? &expected[parent->GetID().index] : nullptr;
+        };
+        const std::function<void(const scene::GameObject&)> updateSubtree = [&](const scene::GameObject& object) {
+            scene::UpdateWorldTransform(expected[object.GetID().index], parentPose(object));
+            for (int index = 0; index < object.GetChildCount(); ++index) {
+                updateSubtree(*object.GetChild(index));
+            }
+        };
+        for (const auto& row : rows) {
+            std::vector<const scene::GameObject*> ancestors;
+            for (const auto* parent = row.object ? row.object->GetParent() : nullptr; parent; parent = parent->GetParent()) {
+                ancestors.push_back(parent);
+            }
+            for (auto it = ancestors.rbegin(); it != ancestors.rend(); ++it) {
+                scene::UpdateWorldTransform(expected[(*it)->GetID().index], parentPose(**it));
+            }
+        }
+        for (const auto& row : rows) {
+            if (!row.object) {
+                continue;
+            }
+            updateSubtree(*row.object);
+            auto& transform = expected[row.object->GetID().index];
+            const math::Vector3 localScale = transform.scale;
+            scene::SetWorldPose(transform, parentPose(*row.object), row.position, row.rotation.Normalized(), transform.worldScale);
+            transform.scale = localScale;
+            updateSubtree(*row.object);
+        }
+        return expected;
+    }
+
+    /// @brief Sends the rows as one packet and compares every object bit by bit with the sequential result.
+    void CommitAndExpectSequentialResult(const std::vector<PoseInput>& rows)
+    {
+        const auto expected = SequentialResult(rows);
+        Begin();
+        for (const auto& row : rows) {
+            Add(row.object, row.position, row.rotation);
+        }
+        Prepare();
+        ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
+        for (const auto& object : m_scene.GameObjects()) {
+            EXPECT_EQ(std::memcmp(&expected[object.GetID().index], &object.transform, sizeof(scene::Transform)), 0) << object.name;
+        }
+    }
+
+    /// @brief Creates an object with a rotated and scaled local pose.
+    /// @param[in] seed Makes the local pose differ between objects.
+    scene::GameObject& CreatePart(const char* name, scene::GameObject* parent, float seed)
+    {
+        auto& object = m_scene.CreateGameObject(name);
+        EXPECT_TRUE(!parent || object.SetParent(parent));
+        object.transform.position = {seed, -seed * 0.5f, seed * 0.25f};
+        object.transform.rotation = {seed * 0.1f, -seed * 0.2f, seed * 0.3f, 1.3f};
+        object.transform.scale = {1.0f + seed * 0.1f, 1.5f, -0.75f};
+        return object;
     }
 };
 
@@ -1095,6 +1171,106 @@ TEST_F(ManagedAiPoseTransferTest, QuaternionFactorsDoNotCrossResolverFloatingPoi
     scene::UpdateWorldTransform(secondExpected, nullptr);
     EXPECT_EQ(std::memcmp(&firstExpected, &first.transform, sizeof(scene::Transform)), 0);
     EXPECT_EQ(std::memcmp(&secondExpected, &second.transform, sizeof(scene::Transform)), 0);
+}
+
+/// @brief Retained topology follows created, reparented and destroyed descendants.
+TEST_F(ManagedAiPoseTransferTest, RetainedTopologyFollowsCreatedReparentedAndDestroyedDescendants)
+{
+    auto& ancestor = CreatePart("Ancestor", nullptr, 0.4f);
+    auto& first = CreatePart("First", &ancestor, 0.7f);
+    auto& second = CreatePart("Second", &ancestor, 1.1f);
+    auto& child = CreatePart("Child", &first, 0.3f);
+    const std::vector<PoseInput> rows{{&first, {1, 2, 3}, {0.1f, 0.2f, 0.3f, 1.0f}}, {&second, {-4, 5, 6}, {-0.2f, 0.1f, 0.4f, 1.0f}}};
+    CommitAndExpectSequentialResult(rows);
+    auto& leaf = CreatePart("Leaf", &child, 0.9f);
+    CommitAndExpectSequentialResult(rows);
+    ASSERT_TRUE(child.SetParent(&second));
+    CommitAndExpectSequentialResult(rows);
+    ASSERT_TRUE(leaf.SetParent(&first));
+    CommitAndExpectSequentialResult(rows);
+    m_scene.DestroyGameObject(child.GetID());
+    CommitAndExpectSequentialResult(rows);
+    ASSERT_TRUE(first.ClearParent());
+    CommitAndExpectSequentialResult(rows);
+}
+
+/// @brief Retained rows observe an edit of each local value on every level of the hierarchy.
+TEST_F(ManagedAiPoseTransferTest, RetainedRowsObserveEveryLocalValueOnEveryLevel)
+{
+    auto& ancestor = CreatePart("Ancestor", nullptr, 0.4f);
+    auto& target = CreatePart("Target", &ancestor, 0.7f);
+    auto& child = CreatePart("Child", &target, 0.3f);
+    auto& leaf = CreatePart("Leaf", &child, 0.9f);
+    const std::vector<PoseInput> rows{{&target, {1, 2, 3}, {0.1f, 0.2f, 0.3f, 1.0f}}};
+    CommitAndExpectSequentialResult(rows);
+    for (auto* object : {&ancestor, &target, &child, &leaf}) {
+        auto& local = object->transform;
+        for (float* value : {&local.position.x, &local.position.y, &local.position.z, &local.rotation.x, &local.rotation.y,
+                 &local.rotation.z, &local.rotation.w, &local.scale.x, &local.scale.y, &local.scale.z}) {
+            *value += 0.125f;
+            CommitAndExpectSequentialResult(rows);
+        }
+    }
+}
+
+/// @brief A rejected packet leaves no half-loaded ancestor pose for the next packet.
+TEST_F(ManagedAiPoseTransferTest, RejectedPacketLeavesNoAncestorPoseForTheNextPacket)
+{
+    auto& ancestor = CreatePart("Ancestor", nullptr, 0.4f);
+    auto& target = CreatePart("Target", &ancestor, 0.7f);
+    auto& child = CreatePart("Child", &target, 0.3f);
+    const std::vector<PoseInput> rows{{&target, {1, 2, 3}, {0.1f, 0.2f, 0.3f, 1.0f}}};
+    CommitAndExpectSequentialResult(rows);
+    const math::Quaternion childRotation = child.transform.rotation;
+    ancestor.transform.position = {30, -20, 10};
+    child.transform.rotation = {0, 0, 0, 0};
+    Begin();
+    Add(&target, {1, 2, 3});
+    Prepare();
+    ASSERT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
+    ExpectUnpublished();
+    child.transform.rotation = childRotation;
+    CommitAndExpectSequentialResult(rows);
+}
+
+/// @brief Retained rows are recomputed when the rounding direction changes between packets.
+TEST_F(ManagedAiPoseTransferTest, RetainedRowsAreRecomputedWhenTheRoundingDirectionChanges)
+{
+    const uint32_t saved = _mm_getcsr();
+    struct RestoreControl {
+        uint32_t value;
+        ~RestoreControl() { _mm_setcsr(value); }
+    } restore{saved};
+    auto& root = CreatePart("Root", nullptr, 0.4f);
+    auto& ancestor = CreatePart("Ancestor", &root, 0.6f);
+    auto& target = CreatePart("Target", &ancestor, 0.7f);
+    CreatePart("Child", &target, 0.3f);
+    const std::vector<PoseInput> rows{{&target, {1, 2, 3}, {0.1f, 0.2f, 0.3f, 1.0f}}};
+    _mm_setcsr((saved & ~_MM_ROUND_MASK) | _MM_ROUND_NEAREST);
+    CommitAndExpectSequentialResult(rows);
+    const math::Vector3 nearest = ancestor.transform.worldPosition;
+    _mm_setcsr((saved & ~_MM_ROUND_MASK) | _MM_ROUND_UP);
+    CommitAndExpectSequentialResult(rows);
+    const math::Vector3 upward = ancestor.transform.worldPosition;
+    EXPECT_NE(std::memcmp(&nearest, &upward, sizeof(nearest)), 0);
+}
+
+/// @brief Retained topology follows the targets of each packet.
+TEST_F(ManagedAiPoseTransferTest, RetainedTopologyFollowsTheTargetsOfEachPacket)
+{
+    auto& ancestor = CreatePart("Ancestor", nullptr, 0.4f);
+    auto& first = CreatePart("First", &ancestor, 0.7f);
+    auto& second = CreatePart("Second", &ancestor, 1.1f);
+    CreatePart("FirstChild", &first, 0.3f);
+    CreatePart("SecondChild", &second, 0.9f);
+    const PoseInput firstRow{&first, {1, 2, 3}, {0.1f, 0.2f, 0.3f, 1.0f}};
+    const PoseInput secondRow{&second, {-4, 5, 6}, {-0.2f, 0.1f, 0.4f, 1.0f}};
+    CommitAndExpectSequentialResult({firstRow, secondRow});
+    CommitAndExpectSequentialResult({secondRow, firstRow});
+    CommitAndExpectSequentialResult({secondRow});
+    CommitAndExpectSequentialResult({PoseInput{}, firstRow});
+    CommitAndExpectSequentialResult({firstRow, PoseInput{}});
+    CommitAndExpectSequentialResult({firstRow, secondRow, {&first, {7, 8, 9}, {0.3f, -0.1f, 0.2f, 1.0f}}});
 }
 
 } /// @note namespace fbzz::tests

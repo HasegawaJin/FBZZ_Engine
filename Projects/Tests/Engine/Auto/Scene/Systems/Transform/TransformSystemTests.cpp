@@ -32,8 +32,12 @@
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <Physics/World/World.hpp>
+#include <cstdint>
+#include <cstring>
 #include <memory>
 #include <utility>
+#include <vector>
+#include <xmmintrin.h>
 
 namespace fbzz::tests {
 namespace {
@@ -605,6 +609,120 @@ TEST_F(TransformSystemTest, ParentFirstPropagationIgnoresFlatStorageOrderAndTrac
     replacement.transform.position = {-7, 0, 0};
     scene::FlushWorldTransforms(m_scene);
     EXPECT_FLOAT_EQ(replacement.transform.worldPosition.x, -7.0f);
+}
+
+/// @brief 4 成分ずつの計算は、丸めの向きによらず 1 成分ずつの計算とビット単位で一致する。
+TEST_F(TransformSystemTest, WorldPoseMatchesScalarArithmeticBitwiseInEveryRoundingDirection)
+{
+    const uint32_t saved = _mm_getcsr();
+    struct RestoreControl {
+        uint32_t value;
+        ~RestoreControl() { _mm_setcsr(value); }
+    } restore{saved};
+    // Quaternion と Vector3 の演算だけで書いた、同じ順序の計算。
+    const auto scalar = [](scene::Transform value, const scene::Transform& parent) {
+        const math::Vector3 scaledLocal{value.position.x * parent.worldScale.x,
+            value.position.y * parent.worldScale.y, value.position.z * parent.worldScale.z};
+        value.worldRotation = (parent.worldRotation * value.rotation).Normalized();
+        value.worldPosition = parent.worldPosition + parent.worldRotation * scaledLocal;
+        value.worldScale = {parent.worldScale.x * value.scale.x,
+            parent.worldScale.y * value.scale.y, parent.worldScale.z * value.scale.z};
+        return value;
+    };
+    const float edges[] = {0.0f, -0.0f, 1e-7f, -1e-7f, 1e-38f, -1e-38f, 1.0f, -1.0f, 1e15f};
+    const auto next = [&] { return Rng().NextInt(0, 6) == 0 ? edges[Rng().NextInt(0, 8)] : Rng().NextFloat(-3.0f, 3.0f); };
+
+    int compared = 0;
+    for (const uint32_t rounding : {0x0000u, 0x2000u, 0x4000u, 0x6000u}) {
+        _mm_setcsr((saved & ~0x6000u) | rounding);
+        for (int index = 0; index < 4000; ++index) {
+            scene::Transform parent;
+            parent.worldPosition = {next(), next(), next()};
+            parent.worldRotation = {next(), next(), next(), next()};
+            parent.worldScale = {next(), next(), next()};
+            scene::Transform child;
+            child.position = {next(), next(), next()};
+            child.rotation = {next(), next(), next(), next()};
+            child.scale = {next(), next(), next()};
+            // 正規化できない回転は、代わりの値を返す別の経路なのでここでは比べない。
+            if (math::NearlyZero((parent.worldRotation * child.rotation).Length())) {
+                continue;
+            }
+            const scene::Transform expected = scalar(child, parent);
+            scene::UpdateWorldTransform(child, &parent);
+            ASSERT_EQ(std::memcmp(&expected, &child, sizeof(expected)), 0) << "rounding " << rounding << " index " << index;
+            ++compared;
+        }
+    }
+    EXPECT_GT(compared, 15000);
+}
+
+/// @brief 長さ 0 の回転は回転なしに置き換え、位置と倍率は計算する。
+TEST_F(TransformSystemTest, ZeroLengthRotationKeepsTheIdentityFallback)
+{
+    scene::Transform parent;
+    parent.worldPosition = {1.0f, 2.0f, 3.0f};
+    parent.worldScale = {2.0f, 3.0f, 4.0f};
+    scene::Transform child;
+    child.position = {1.0f, 1.0f, 1.0f};
+    child.rotation = {0.0f, 0.0f, 0.0f, 0.0f};
+
+    scene::UpdateWorldTransform(child, &parent);
+
+    EXPECT_QUAT_NEAR(child.worldRotation, math::Quaternion::Identity(), testkit::kTolerance);
+    EXPECT_VEC3_NEAR(child.worldPosition, (math::Vector3{3.0f, 5.0f, 7.0f}), testkit::kTolerance);
+    EXPECT_VEC3_NEAR(child.worldScale, (math::Vector3{2.0f, 3.0f, 4.0f}), testkit::kTolerance);
+}
+
+/// @brief 描画補間は動く剛体だけに働き、剛体を外すか個体を消した次の更新から止まる。
+TEST_F(TransformSystemTest, InterpolationAppliesOnlyToMovingBodiesAndStopsWhenTheyAreRemoved)
+{
+    constexpr int COUNT = 40;
+    constexpr int MOVING = 5;
+    std::vector<scene::GameObject*> objects;
+    for (int index = 0; index < COUNT; ++index) {
+        auto& object = m_scene.CreateGameObject("Object");
+        object.transform.position = {static_cast<float>(index), 0.0f, 0.0f};
+        objects.push_back(&object);
+    }
+    const auto addBody = [&](int index) -> scene::RigidBodyComponent& {
+        scene::RigidBodyComponent body;
+        body.rigidBody = std::make_unique<physics::RigidBody>();
+        body.ResetPhysicsSyncState({0.0f, 10.0f, 0.0f}, math::Quaternion::Identity());
+        body.CommitPhysicsSyncState({0.0f, 20.0f, 0.0f}, math::Quaternion::Identity());
+        return objects[index]->AddComponent<scene::RigidBodyComponent>(std::move(body));
+    };
+    addBody(MOVING);
+    addBody(11).enabled = false;
+    addBody(17).rigidBody->m_isStatic = true;
+    addBody(23).hasPhysicsPoseHistory = false;
+    auto& child = m_scene.CreateGameObject("Child");
+    child.SetParent(*objects[MOVING]);
+    child.transform.position = {1.0f, 0.0f, 0.0f};
+    const auto expectPoses = [&](bool interpolated) {
+        auto context = Context();
+        scene::TransformLateUpdate{}.Update(context);
+        for (int index = 0; index < COUNT; ++index) {
+            if (!objects[index]) {
+                continue;
+            }
+            const math::Vector3 resting{static_cast<float>(index), 0.0f, 0.0f};
+            const math::Vector3 expected = interpolated && index == MOVING ? math::Vector3{0.0f, 15.0f, 0.0f} : resting;
+            EXPECT_VEC3_NEAR(objects[index]->transform.worldPosition, expected, testkit::kTolerance);
+        }
+    };
+
+    expectPoses(true);
+    EXPECT_VEC3_NEAR(child.transform.worldPosition, (math::Vector3{1.0f, 15.0f, 0.0f}), testkit::kTolerance);
+    objects[MOVING]->RemoveComponent<scene::RigidBodyComponent>();
+    expectPoses(false);
+    EXPECT_VEC3_NEAR(child.transform.worldPosition, (math::Vector3{6.0f, 0.0f, 0.0f}), testkit::kTolerance);
+
+    addBody(MOVING);
+    expectPoses(true);
+    m_scene.DestroyGameObject(objects[MOVING]->GetID());
+    objects[MOVING] = nullptr;
+    expectPoses(false);
 }
 
 } /// @note namespace fbzz::tests
