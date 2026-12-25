@@ -701,6 +701,41 @@ TEST_F(ProfilerBenchmarkTest, KeepsMergedCpuSeriesAcrossThousandsOfFramesDescrip
     EXPECT_EQ(projected.cursor.serial, captures.selected->applicationFrameSerial);
 }
 
+/// @brief A capped projection continues where it stopped, without skipping or repeating a frame.
+TEST_F(ProfilerBenchmarkTest, CappedProjectionContinuesWhereItStoppedWithoutSkippingOrRepeatingFrames)
+{
+    editor::PerformanceHistory captures;
+    for (uint64_t serial = 1; serial <= 10; ++serial) {
+        auto frame = std::make_shared<editor::PerformanceCapture>();
+        frame->captureSessionId = 7;
+        frame->applicationFrameSerial = serial;
+        captures.frames.push_back(std::move(frame));
+    }
+    captures.selected = captures.frames[7];
+    editor::detail::DerivedHistoryCursor cursor;
+    std::vector<uint64_t> projected;
+    size_t resets = 0;
+    const auto project = [&] {
+        return editor::detail::ProjectSelectedHistory(captures, cursor, size_t{6},
+            [&](const editor::PerformanceCapture& frame) { projected.push_back(frame.applicationFrameSerial); },
+            [&] {
+                projected.clear();
+                ++resets;
+            }, size_t{4});
+    };
+
+    EXPECT_TRUE(project());
+    EXPECT_EQ(projected, (std::vector<uint64_t>{3, 4, 5, 6})) << "範囲の古い方から、上限の枚数だけ";
+    EXPECT_TRUE(project());
+    EXPECT_EQ(projected, (std::vector<uint64_t>{3, 4, 5, 6, 7, 8}));
+    EXPECT_FALSE(project()) << "選択中のフレームまで届いたら、反映する物は無い";
+
+    captures.selected = captures.frames[9];
+    EXPECT_TRUE(project());
+    EXPECT_EQ(projected, (std::vector<uint64_t>{3, 4, 5, 6, 7, 8, 9, 10}));
+    EXPECT_EQ(resets, 1u);
+}
+
 /// @brief Distinguishes measured zero absent complete scope missing range and unfinished intervals.
 TEST_F(ProfilerBenchmarkTest, DistinguishesMeasuredZeroAbsentCompleteScopeMissingRangeAndUnfinishedIntervals)
 {

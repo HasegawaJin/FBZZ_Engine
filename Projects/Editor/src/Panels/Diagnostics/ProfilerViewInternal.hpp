@@ -199,6 +199,7 @@ struct ProfilerViewState {
     MemoryHistory memory; ///< 画面が読むメモリの履歴。
     double nextLiveUpdateMs = 0.0; ///< 固定していない間、次に表示フレームを替えてよい時刻 [ms]。
     bool holdLiveFrames = false; ///< true なら、次の更新で画面用の履歴を進めない。帯を指している間、流れて押せなくなるのを防ぐ。
+    bool drawnSinceTick = false; ///< 直前の TickProfilerWidgets の後に、画面を描いたか。描いていなければ、画面用の写しと系列を手放す。
     std::optional<ProfilerTab> requestedTab; ///< 次の描画で開くタブ。無ければ今のタブのまま。
     profilerview::ProfilerDisplayState display; ///< 表示範囲と重いフレームの基準。
     profilerview::ProfilerFilterState filter; ///< CPU タブの絞り込みと選択。
@@ -241,6 +242,11 @@ namespace profilerview {
 void ClearDisplayRows(ProfilerViewState& st);
 /// @brief 収集側の履歴を画面用へ写し、CPU・GPU・メモリの表示用データを更新する。
 void SyncProfilerViews(ProfilerViewState& st, const ProfilerHistoryStore& store);
+/// @brief 画面を描く直前に呼ぶ。描いている印を付けて、表示用データを更新する。
+void SyncDrawnProfilerViews(ProfilerViewState& st, const ProfilerHistoryStore& store);
+/// @brief 画面用の履歴の写しと、そこから作った系列を手放す。次に描くとき、保持している履歴から作り直す。
+/// @pre 収集側の履歴がどれも固定中でないこと。固定した時点の列は、写しにしか残っていない場合がある。
+void ReleaseHiddenProfilerViews(ProfilerViewState& st);
 /// @brief 全ての履歴と、そこから作った表示を消す。
 void ClearProfilerViews(ProfilerViewState& st, ProfilerHistoryStore& store);
 

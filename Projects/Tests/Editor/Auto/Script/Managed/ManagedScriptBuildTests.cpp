@@ -165,6 +165,48 @@ TEST_F(ManagedScriptBuildTest, ContentFingerprintIgnoresOutputAndDetectsSameTime
     EXPECT_NE(initial, changed);
 }
 
+/// @brief Linked folders stay outside the fingerprint while real folders and sources stay inside it.
+TEST_F(ManagedScriptBuildTest, LinkedFoldersStayOutsideTheFingerprint)
+{
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(File("Game/Assets/Scripts")));
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(File("Shared")));
+    const auto project = File("Game/Fixture.Scripts.csproj");
+    ASSERT_TRUE(util::file_io::WriteText(project, "<Project />"));
+    ASSERT_TRUE(util::file_io::WriteText(File("Shared/Linked.cs"), "class Linked {}"));
+    std::uint64_t before = 0;
+    ASSERT_TRUE(editor::ComputeManagedSourceFingerprint(project, File("inputs.txt"), before));
+
+    // リンクを置いても、リンク先を書き換えても、指紋は変わらない。
+    std::error_code error;
+    std::filesystem::create_directory_symlink(File("Shared"), File("Game/Assets/Alias"), error);
+    if (error) {
+        GTEST_SKIP() << "directory links are not available: " << error.message();
+    }
+    std::uint64_t linked = 0;
+    ASSERT_TRUE(editor::ComputeManagedSourceFingerprint(project, File("inputs.txt"), linked));
+    EXPECT_EQ(before, linked);
+    ASSERT_TRUE(util::file_io::WriteText(File("Shared/Linked.cs"), "class Changed {}"));
+    std::uint64_t changedBehindTheLink = 0;
+    ASSERT_TRUE(editor::ComputeManagedSourceFingerprint(project, File("inputs.txt"), changedBehindTheLink));
+    EXPECT_EQ(before, changedBehindTheLink);
+
+    // リンクより後に並ぶ本物のフォルダーは、これまでどおり中まで調べる。
+    ASSERT_TRUE(util::file_io::WriteText(File("Game/Assets/Scripts/Real.CS"), "class Real {}"));
+    std::uint64_t added = 0;
+    ASSERT_TRUE(editor::ComputeManagedSourceFingerprint(project, File("inputs.txt"), added));
+    EXPECT_NE(before, added);
+
+    // 評価済みの入力一覧から再帰で調べるフォルダーでも、リンクの先は数えない。
+    const std::string manifest = "R|" + util::path_util::ToUtf8(File("Game/Assets")) + "\n";
+    ASSERT_TRUE(util::file_io::WriteText(File("inputs.txt"), manifest));
+    std::uint64_t imported = 0;
+    ASSERT_TRUE(editor::ComputeManagedSourceFingerprint(project, File("inputs.txt"), imported));
+    ASSERT_TRUE(util::file_io::WriteText(File("Shared/Behind.props"), "<Project />"));
+    std::uint64_t importedBehindTheLink = 0;
+    ASSERT_TRUE(editor::ComputeManagedSourceFingerprint(project, File("inputs.txt"), importedBehindTheLink));
+    EXPECT_EQ(imported, importedBehindTheLink);
+}
+
 /// @brief Evaluated reference sources and imported props invalidate the fingerprint.
 TEST_F(ManagedScriptBuildTest, EvaluatedReferenceSourcesAndImportedPropsInvalidateTheFingerprint)
 {

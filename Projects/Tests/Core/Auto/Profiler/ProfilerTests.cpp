@@ -267,6 +267,55 @@ TEST_F(ProfilerTest, PreservesOwnedDescriptorsWhenConsecutiveFramesShareOnlyPart
     EXPECT_EQ(original.descriptors[2].name, last.name);
 }
 
+/// @brief 同じ置き場所の文字列が書き換わっても、前に引いた計測対象と取り違えない。
+TEST_F(ProfilerTest, TellsMarkersApartWhenTheTextBehindTheSameAddressChanges)
+{
+    // スクリプトの名前のように、使い回す領域から名前・分類・色のどれかだけを変えて渡す。
+    std::array<char, 8> name{"first"};
+    std::array<char, 8> category{"alpha"};
+    const auto push = [&](uint32_t color) { Profiler::PushSample(ProfilerMarker(name.data(), category.data(), color), 1.0); };
+    const auto rename = [](std::array<char, 8>& text, std::string_view value) {
+        text.fill('\0');
+        value.copy(text.data(), text.size() - 1);
+    };
+
+    Profiler::BeginFrame();
+    push(1u);
+    rename(name, "second");
+    push(1u);
+    rename(category, "beta");
+    push(1u);
+    push(2u);
+    rename(name, "first");
+    rename(category, "alpha");
+    push(1u);
+    Profiler::EndFrame();
+
+    const auto& samples = Profiler::GetSnapshot().samples;
+    ASSERT_EQ(samples.size(), 5u);
+    for (size_t index = 1; index < 4; ++index) {
+        EXPECT_NE(samples[index].sampleKey, samples[index - 1].sampleKey) << index;
+        EXPECT_NE(samples[index].sampleKey, samples[0].sampleKey) << index;
+    }
+    EXPECT_EQ(samples[4].sampleKey, samples[0].sampleKey) << "元の名前へ戻れば、同じ計測対象";
+    const auto& records = Profiler::GetLastFrameRecords();
+    ASSERT_EQ(records.size(), 5u);
+    EXPECT_STREQ(records[1].name, "second");
+    EXPECT_STREQ(records[1].category, "alpha");
+    EXPECT_STREQ(records[3].category, "beta");
+    EXPECT_EQ(records[3].color, 2u);
+
+    // 登録を消した後は、前の答えを使わずに登録し直す。
+    Profiler::SetEnabled(false);
+    Profiler::SetEnabled(true);
+    Profiler::BeginFrame();
+    Profiler::PushSample(ProfilerMarker("filler"), 1.0);
+    push(1u);
+    Profiler::EndFrame();
+    ASSERT_EQ(Profiler::GetLastFrameRecords().size(), 2u);
+    EXPECT_STREQ(Profiler::GetLastFrameRecords()[1].name, "first");
+}
+
 /// @brief Keeps capacity loss visible when legacy reads skip a full frame.
 TEST_F(ProfilerTest, KeepsCapacityLossVisibleWhenLegacyReadsSkipAFullFrame)
 {

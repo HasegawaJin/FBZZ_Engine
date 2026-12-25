@@ -105,6 +105,7 @@ void ProfilerPanel::OnSaveSettings(EditorSettings& settings) const
 void ProfilerPanel::OnRenderContent(EditorContext& ctx)
 {
     ProfilerViewState& st = *ctx.profilerView;
+    profilerview::SyncDrawnProfilerViews(st, *ctx.profilerHistory);
     profilerview::DrawProfilerToolbar(ctx);
     profilerview::DrawProfilerFrameStrip(ctx);
     profilerview::DrawProfilerVerdict(ctx);

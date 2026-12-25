@@ -19,7 +19,8 @@ enum class ProfilerTab {
     RENDER_STATS, ///< 描画数・カリング・描画グラフの構成。
 };
 
-/// @note 所有履歴を差分投影する。非表示でもスパイク検出を続け、フレームを固定している間は派生表示を固定する。
+/// @note 非表示でもスパイク検出を続ける。画面用の木と系列は、画面を描くときだけ所有履歴から差分投影する。
+/// @note フレームを固定している間は、非表示でも固定した時点の列を画面側へ残す。
 /// @see Docs/design/profiler.md 履歴と CPU/GPU の対応契約。
 void TickProfilerWidgets(EditorContext& ctx);
 /// @brief 診断表示の UI 状態を作る。EditorApp が所有し、EditorContext::profilerView へ渡す。

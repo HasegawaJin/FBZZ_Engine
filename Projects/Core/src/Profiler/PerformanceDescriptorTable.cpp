@@ -5,6 +5,7 @@
 
 #include "PerformanceDescriptorTable.hpp"
 #include <algorithm>
+#include <bit>
 #include <utility>
 
 namespace fbzz::profiler::detail {
@@ -45,17 +46,36 @@ size_t PerformanceDescriptorTable::DescriptorHash::operator()(const DescriptorKe
     return nameHash ^ (categoryHash << 1) ^ key.color;
 }
 
+uint32_t& PerformanceDescriptorTable::RecentIndex(const char* name)
+{
+    // 近い場所に並ぶ文字列リテラルも別々の枠へ散るように、黄金比の乗算で上位ビットへ広げる。
+    constexpr uint64_t GOLDEN_RATIO = 0x9E3779B97F4A7C15ull;
+    const uint64_t spread = static_cast<uint64_t>(std::bit_cast<uintptr_t>(name)) * GOLDEN_RATIO;
+    return m_recentIndices[static_cast<size_t>(spread >> (64 - RECENT_INDEX_BITS))];
+}
+
 uint64_t PerformanceDescriptorTable::Resolve(const ProfilerMarker& marker)
 {
-    // 同じ名前・分類・色を繰り返し計測する通常経路では、文字列をコピーせず既存 ID を返す。
     constexpr ProfilerMarker DEFAULT_MARKER{};
     const DescriptorKey key{
         marker.name ? marker.name : DEFAULT_MARKER.name,
         marker.category ? marker.category : DEFAULT_MARKER.category,
         marker.color
     };
+
+    // 計測の区間は毎回同じ文字列リテラルを渡す。前回引いた登録と内容が同じなら、文字列のハッシュを取らずに答える。
+    uint32_t& recentIndex = RecentIndex(key.name.data());
+    if (recentIndex < m_descriptors.size()) {
+        const auto& recent = m_descriptors[recentIndex];
+        if (recent.color == key.color && recent.name == key.name && recent.category == key.category) {
+            return recent.sampleKey;
+        }
+    }
+
+    // 同じ名前・分類・色を繰り返し計測する通常経路では、文字列をコピーせず既存 ID を返す。
     const auto knownMarker = m_sampleKeysByMarker.find(key);
     if (knownMarker != m_sampleKeysByMarker.end()) {
+        recentIndex = FindIndex(knownMarker->second);
         return knownMarker->second;
     }
 
@@ -92,6 +112,7 @@ uint64_t PerformanceDescriptorTable::Resolve(const ProfilerMarker& marker)
     const DescriptorKey storedKey{descriptor.name, descriptor.category, descriptor.color};
     m_ownedStringBytes += ownedBytes;
     m_sampleKeysByMarker.emplace(storedKey, descriptor.sampleKey);
+    recentIndex = static_cast<uint32_t>(m_descriptors.size() - 1);
     return descriptor.sampleKey;
 }
 

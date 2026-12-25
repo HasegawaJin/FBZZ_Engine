@@ -32,6 +32,8 @@ constexpr double BASELINE_REFRESH_MS = 500.0; ///< 計測中に «普段» を�
 constexpr double SPIKE_BUDGET_RATIO = 1.5; ///< 目標フレーム時間のこの倍率を超えたフレームを重いとみなす。
 constexpr double LIVE_REFRESH_MS = 200.0; ///< 固定していない間、表示するフレームを替える間隔 [ms]。数字を読めるようにするため。
 constexpr size_t LIVE_DELAY_FRAMES = 4; ///< 固定していない間、最新から何フレーム前を出すか。GPU の結果と所要時間が揃うのを待つ。
+/// @note 表示フレームは LIVE_REFRESH_MS ごとに進むので、溜まった十数フレームを一度に集計すると、そのフレームだけ 10 ms ほど延びる。
+constexpr size_t MAX_LIVE_CPU_FRAMES = 4; ///< 固定していない間、CPU の系列へ 1 回に反映するフレーム数の上限。
 
 ProfilerCategory ClassifyRecord(const profiler::ProfileRecord& record)
 {
@@ -252,7 +254,8 @@ void SyncCpuView(ProfilerViewState& st)
         st.profHistory = {};
         st.profHistory.cursor = cursor;
     };
-    const bool changed = detail::ProjectSelectedHistory(history, st.profHistory.cursor, limit, append, reset);
+    const size_t maxFrames = history.frozen ? (std::numeric_limits<size_t>::max)() : MAX_LIVE_CPU_FRAMES;
+    const bool changed = detail::ProjectSelectedHistory(history, st.profHistory.cursor, limit, append, reset, maxFrames);
     if (changed) {
         detail::UpdateAnalysisProfStats(st.profHistory);
     }
@@ -451,6 +454,29 @@ void SyncProfilerViews(ProfilerViewState& st, const ProfilerHistoryStore& store)
     SyncDisplayRows(st);
 }
 
+void SyncDrawnProfilerViews(ProfilerViewState& st, const ProfilerHistoryStore& store)
+{
+    st.drawnSinceTick = true;
+    SyncProfilerViews(st, store);
+}
+
+void ReleaseHiddenProfilerViews(ProfilerViewState& st)
+{
+    if (st.performance.frames.empty() && st.script.frames.empty() && st.memory.frames.empty()) {
+        return;
+    }
+
+    // 写しは、収集側から退役したフレームも所有し続ける。隠れている間も持つと、履歴の予算を超えて残る。
+    st.performance = {};
+    st.script = {};
+    st.memory = {};
+    st.holdLiveFrames = false;
+
+    // 系列は、隠れていた間のフレームを含む直近の履歴から作り直す。古い続きへ足すと、間が抜けた系列になる。
+    st.profHistory = {};
+    st.renderHistory.cursor = {};
+}
+
 void ClearProfilerViews(ProfilerViewState& st, ProfilerHistoryStore& store)
 {
     store.ClearPerformance();
@@ -621,7 +647,17 @@ void TickProfilerWidgets(EditorContext& ctx)
             st.display.worstFrameMs = durationMs;
         }
     }
-    profilerview::SyncProfilerViews(st, store);
+
+    // 木と系列を読むのは画面だけなので、画面が出ている間は描く直前に作り、出ていなければ作らない。
+    if (std::exchange(st.drawnSinceTick, false)) {
+        return;
+    }
+    // 固定した時点の列は、収集側から流れていく前に写しておく。列が変わらなければ何も作らない。
+    if (store.Performance().frozen || store.Script().frozen || store.Memory().frozen) {
+        profilerview::SyncProfilerViews(st, store);
+        return;
+    }
+    profilerview::ReleaseHiddenProfilerViews(st);
 }
 
 void ResetProfilerWidgets(ProfilerViewState& st)

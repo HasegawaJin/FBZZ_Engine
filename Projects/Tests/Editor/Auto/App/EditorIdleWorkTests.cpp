@@ -8,10 +8,13 @@
 #include <Editor/Panels/AssetBrowser/AssetBrowserPanel.hpp>
 #include <Editor/Panels/BuildOutput/BuildOutputPanel.hpp>
 #include <Editor/Panels/Diagnostics/ConsolePanel.hpp>
+#include <Editor/Panels/Diagnostics/ProfilerPanel.hpp>
 #include <Editor/Panels/Project/AiSettingsPanel.hpp>
 #include <Editor/Panels/AssetBrowser/DependencyViewPanel.hpp>
 #include <Editor/Panels/Scene/SceneHierarchyPanel.hpp>
 #include <Editor/Panels/Workspace/StatusBar.hpp>
+#include <Editor/Profiler/ProfilerHistory.hpp>
+#include <Editor/Profiler/ProfilerWidgets.hpp>
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/Op/OperatorGroups.hpp>
 #include <Editor/Project/EditorSettings.hpp>
@@ -593,6 +596,57 @@ TEST_F(EditorIdleWorkTest, HierarchyHiddenCountsFollowGeneratedVisibilityEachFra
     const auto visible = Frame(draw);
     EXPECT_NE(visible.find("GeneratedLeaf"), std::string::npos);
     EXPECT_EQ(visible.find("(+1)"), std::string::npos);
+}
+
+/// @brief Profiler を描いていない間は画面用の履歴を作らず、重いフレームの検出だけを続ける。
+TEST_F(EditorIdleWorkTest, ProfilerPanelPreparesItsViewOnlyWhileItIsDrawn)
+{
+    editor::ProfilerHistoryStore store;
+    const auto view = editor::CreateProfilerViewState();
+    Context().profilerHistory = &store;
+    Context().profilerView = view.get();
+    auto& history = store.Performance();
+    for (uint64_t serial = 1; serial <= 10; ++serial) {
+        auto capture = std::make_shared<editor::PerformanceCapture>();
+        capture->available = true;
+        capture->captureSessionId = 1;
+        capture->applicationFrameSerial = serial;
+        capture->wallFrameIntervalAvailable = true;
+        capture->wallFrameIntervalMs = serial == 6 ? 90.0 : 16.0;
+        history.frames.push_back(std::move(capture));
+    }
+    history.selected = history.frames.back();
+    // 選択中でも重いフレームでもない 2 番目は、画面側が写しを持たなければ、収集側の列だけが所有する。
+    const auto heldByView = [&history] { return history.frames[1].use_count() > 1; };
+
+    editor::TickProfilerWidgets(Context());
+    EXPECT_EQ(history.spike, history.frames[4]) << "隠れていても、重いフレームは捕まえる";
+    EXPECT_FALSE(heldByView());
+
+    editor::ProfilerPanel panel(view);
+    const auto draw = [&] {
+        ImGui::SetNextWindowPos({0, 0});
+        ImGui::SetNextWindowSize({1800, 8000});
+        panel.OnRender(Context());
+    };
+    Frame(draw);
+    EXPECT_TRUE(heldByView());
+    editor::TickProfilerWidgets(Context());
+    EXPECT_TRUE(heldByView()) << "描き続けている間は手放さない";
+    editor::TickProfilerWidgets(Context());
+    EXPECT_FALSE(heldByView()) << "描かなくなったら手放す";
+
+    // 隠れている間に固定されたら、固定した時点の列を残す。後から流れたフレームも見比べられる。
+    history.selected = history.frames[3];
+    history.frozen = true;
+    editor::TickProfilerWidgets(Context());
+    const std::weak_ptr<const editor::PerformanceCapture> oldest = history.frames.front();
+    history.frames.pop_front();
+    editor::TickProfilerWidgets(Context());
+    EXPECT_FALSE(oldest.expired());
+
+    Context().profilerHistory = nullptr;
+    Context().profilerView = nullptr;
 }
 
 } /// @note namespace

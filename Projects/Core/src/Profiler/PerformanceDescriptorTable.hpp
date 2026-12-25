@@ -5,6 +5,7 @@
 
 #pragma once
 #include <Core/Profiler/Profiler.hpp>
+#include <array>
 #include <string_view>
 #include <unordered_map>
 
@@ -47,10 +48,17 @@ private:
         size_t operator()(const DescriptorKey& key) const;
     };
 
+    /// @brief 前回の答えを覚えておく枠を、名前の置き場所から選ぶ。
+    /// @param[in] name 計測対象の名前。アドレスだけを使い、文字列は読まない。
+    [[nodiscard]] uint32_t& RecentIndex(const char* name);
+
+    static constexpr unsigned RECENT_INDEX_BITS = 10; ///< 前回の答えを覚えておく枠の数を、2 の何乗にするか。
     std::vector<PerformanceDescriptor> m_descriptors; ///< 表示名と分類名を所有する登録表。ID の昇順で保持する。
     std::unordered_map<DescriptorKey, uint64_t, DescriptorHash> m_sampleKeysByMarker; ///< 登録表の文字列を借り、名前・分類・色から ID を引く索引。
     size_t m_ownedStringBytes = 0; ///< 登録済みの名前と分類が占める合計バイト数。予約容量と終端を含む。
     uint64_t m_nextSampleKey = 0; ///< 最後に発行した ID。登録を消去した後も採番を続ける。
+    /// @note 使う前に、登録表の名前・分類・色が一致するかを必ず確かめる。古い添字が残っていても誤った ID は返らない。
+    std::array<uint32_t, size_t{1} << RECENT_INDEX_BITS> m_recentIndices{}; ///< 名前の置き場所ごとの、前回引いた登録表の添字。
 };
 
 }

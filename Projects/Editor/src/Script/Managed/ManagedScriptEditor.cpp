@@ -75,6 +75,14 @@ bool IsManagedReparsePoint(const std::filesystem::path& path)
     return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
 }
 
+/// @brief 監視の再帰探索が、このフォルダーの中へ入ってよいか。
+/// @param[in] path フォルダーのパス。
+/// @note 属性の問い合わせは 1 件ごとにディスクへ行く。素材を含めて数万件のプロジェクトでは走査の大半を占めるので、名前で外せるものを先に外す。
+bool EntersManagedDirectory(const std::filesystem::path& path)
+{
+    return !SkipManagedDirectory(path) && !IsManagedReparsePoint(path);
+}
+
 bool IsManagedCacheScope(std::wstring_view scope)
 {
     if (scope.empty() || scope.size() > 64) {
@@ -281,27 +289,23 @@ static bool ComputeManagedSourceFingerprintImpl(const std::filesystem::path& pro
             if (error) {
                 return false;
             }
-            if (IsManagedReparsePoint(iterator->path())) {
-                iterator.disable_recursion_pending();
-                continue;
-            }
+            // 種類は列挙の結果が持っているので、ここではディスクへ問い合わせない。シンボリックリンクと junction はどちらの種類にもならず、中へ入らない。
+            const std::filesystem::file_type type = iterator->symlink_status(error).type();
             if (error) {
                 return false;
             }
-            if (iterator->is_directory(error) && SkipManagedDirectory(iterator->path())) {
-                iterator.disable_recursion_pending();
+            if (type != std::filesystem::file_type::regular) {
+                if (type != std::filesystem::file_type::directory || !EntersManagedDirectory(iterator->path())) {
+                    iterator.disable_recursion_pending();
+                }
                 continue;
             }
-            if (iterator->is_regular_file(error) &&
-                (IsManagedSource(iterator->path(), includeMetadata) || IsManagedConfiguration(iterator->path())))
-            {
+            if ((IsManagedSource(iterator->path(), includeMetadata) || IsManagedConfiguration(iterator->path()))
+                && !IsManagedReparsePoint(iterator->path())) {
                 sources.push_back(iterator->path());
                 if (dependency == project) {
                     rootInputs.push_back(iterator->path());
                 }
-            }
-            if (error) {
-                return false;
             }
         }
         if (error) {
@@ -335,11 +339,13 @@ static bool ComputeManagedSourceFingerprintImpl(const std::filesystem::path& pro
             if (error) {
                 return false;
             }
-            if (!IsManagedReparsePoint(iterator->path()) && iterator->is_regular_file(error) && IsManagedConfiguration(iterator->path())) {
-                sources.push_back(iterator->path());
-            }
+            const std::filesystem::file_type type = iterator->symlink_status(error).type();
             if (error) {
                 return false;
+            }
+            if (type == std::filesystem::file_type::regular && IsManagedConfiguration(iterator->path())
+                && !IsManagedReparsePoint(iterator->path())) {
+                sources.push_back(iterator->path());
             }
         }
         if (error) {
@@ -371,15 +377,18 @@ static bool ComputeManagedSourceFingerprintImpl(const std::filesystem::path& pro
             if (error) {
                 return false;
             }
-            if (IsManagedReparsePoint(iterator->path()) || (iterator->is_directory(error) && SkipManagedDirectory(iterator->path()))) {
-                iterator.disable_recursion_pending();
-                continue;
-            }
-            if (iterator->is_regular_file(error) && IsManagedConfiguration(iterator->path())) {
-                sources.push_back(iterator->path());
-            }
+            const std::filesystem::file_type type = iterator->symlink_status(error).type();
             if (error) {
                 return false;
+            }
+            if (type != std::filesystem::file_type::regular) {
+                if (type != std::filesystem::file_type::directory || !EntersManagedDirectory(iterator->path())) {
+                    iterator.disable_recursion_pending();
+                }
+                continue;
+            }
+            if (IsManagedConfiguration(iterator->path()) && !IsManagedReparsePoint(iterator->path())) {
+                sources.push_back(iterator->path());
             }
         }
         if (error) {
@@ -506,6 +515,7 @@ public:
         // this を捕捉するので、このクラスは worker が動いている間は破棄できない。デストラクターの Stop が join してから、他のメンバーが破棄される。
         m_thread = std::jthread([this, project, inputManifest](std::stop_token cancellation) {
             while (!cancellation.stop_requested()) {
+                const auto started = std::chrono::steady_clock::now();
                 ManagedSourceSnapshot snapshot;
                 {
                     std::lock_guard lock(m_mutex);
@@ -525,11 +535,13 @@ public:
                     m_snapshot = snapshot;
                     m_hasSnapshot = true;
                 }
+                // 走査に時間のかかるプロジェクトでは、その分だけ長く休む。休みが固定だと、再生中もずっと 1 つのコアを使い続ける。
+                const auto rest = std::clamp<std::chrono::steady_clock::duration>((std::chrono::steady_clock::now() - started) * REST_PER_SCAN, MIN_REST, MAX_REST);
                 std::unique_lock lock(m_mutex);
-                // 次の計算まで最大 500ms 眠る。メインが RequestRefresh したか Stop されたら、すぐ起きる。何も無ければ、500ms ごとに自分でソースの変更を調べ直す (定期ポーリング)。
+                // 次の計算まで最大 rest だけ眠る。メインが RequestRefresh したか Stop されたら、すぐ起きる。何も無ければ、rest ごとに自分でソースの変更を調べ直す (定期ポーリング)。
                 // 述語 (ラムダ) は起きるたびに評価され、偽の起床でも条件が満たされていなければ眠り直す。述語は、眠る前と起きた後の両方でロックの下で評価される。
                 // 要求番号が計算開始時から進んでいれば、眠らずに即座にもう一度計算する (計算中に来た要求を取りこぼさない)。
-                m_wakeup.wait_for(lock, std::chrono::milliseconds(500), [this, &snapshot, cancellation] {
+                m_wakeup.wait_for(lock, rest, [this, &snapshot, cancellation] {
                     return cancellation.stop_requested() || m_requestedRevision != snapshot.revision;
                 });
             }
@@ -541,7 +553,7 @@ public:
         // Stop: メインスレッドから呼ばれ、worker に停止を依頼して終わるまで待つ。
         // 取り残しが無い理由: request_stop → notify_all で眠っている worker を起こし、join で終了を待つ。worker は計算中でも、ファイル 1 件ごとに停止依頼を見て抜ける。
         // 停止の依頼は m_mutex を持ったまま行う。worker の述語 (stop_requested) は m_mutex の下で評価されるので、ロックを取らずに request_stop と notify_all を行うと、
-        // 「worker が述語を評価して false と見た直後、眠る前」に通知が届いて取りこぼし、wait_for の期限 (500ms) まで join が待たされる。
+        // 「worker が述語を評価して false と見た直後、眠る前」に通知が届いて取りこぼし、wait_for の期限まで join が待たされる。
         // ロックの下で request_stop すれば、worker は (a) 述語を評価する前なので true と見る、(b) すでに眠っているので通知で起きる、のどちらかになる。
         if (!m_thread.joinable()) {
             return;
@@ -581,6 +593,10 @@ public:
     }
 
 private:
+    static constexpr std::chrono::milliseconds MIN_REST{500}; ///< 走査と走査の間に休む最短の時間。
+    static constexpr std::chrono::milliseconds MAX_REST{2000}; ///< 休む時間の上限。起動直後の遅い走査のあとでも、編集をこの時間のうちに見つける。
+    static constexpr int REST_PER_SCAN = 3; ///< 走査にかかった時間の何倍を休むか。3 なら、見張りが使うのは 1 つのコアの 4 分の 1 ほど。
+
     /// @note m_mutex が守るのは m_snapshot・m_hasSnapshot・m_requestedRevision。worker・メインの両方が読み書きするため、守らないと書きかけの構造体が読める (データ競合: 2 つ以上のスレッドが同じ変数を同時に触り、うち 1 つが書き込み)。
     /// @note ロックは 1 本だけで、保持中に重い処理 (ファイル読み込み) や別のロックを取る処理はしない。ロック順の決まりは無い。
     std::mutex m_mutex; ///< スナップショットとリクエスト版を守る排他。

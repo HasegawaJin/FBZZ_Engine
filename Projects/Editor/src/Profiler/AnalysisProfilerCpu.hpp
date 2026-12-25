@@ -7,6 +7,7 @@
 #include <Profiler/ProfilerCategories.hpp>
 #include <Profiler/ProfilerFrameSummary.hpp>
 #include <deque>
+#include <limits>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -118,11 +119,12 @@ std::vector<float> AnalysisProfSeriesValues(const AnalysisProfHistory& history, 
 /// @param[in] limit 派生履歴のフレーム数の上限。
 /// @param[in] append フレームを追加する関数。
 /// @param[in] reset 派生履歴を空にする関数。
+/// @param[in] maxFrames この呼び出しで反映するフレーム数の上限。残りは次の呼び出しが続きから反映する。固定中の履歴には使わない。
 /// @return 派生履歴を更新したら true。
 /// @note 同じ確定フレームを二重に計上しない。表示が遅れても、保持範囲内の未反映のフレームを一度ずつ使う。
 template<class Snapshot, class Append, class Reset>
 bool ProjectSelectedHistory(const ProfilerCaptureHistory<Snapshot>& history, DerivedHistoryCursor& cursor,
-    size_t limit, Append append, Reset reset)
+    size_t limit, Append append, Reset reset, size_t maxFrames = (std::numeric_limits<size_t>::max)())
 {
     if (!history.selected) {
         if (cursor.session != 0) {
@@ -158,6 +160,8 @@ bool ProjectSelectedHistory(const ProfilerCaptureHistory<Snapshot>& history, Der
     } else {
         begin = 0;
     }
+    uint64_t reachedSerial = selected.applicationFrameSerial;
+    size_t appended = 0;
     for (size_t i = begin; i < history.frames.size(); ++i) {
         const auto& frame = *history.frames[i];
         if (frame.captureSessionId != selected.captureSessionId || frame.applicationFrameSerial > selected.applicationFrameSerial ||
@@ -165,8 +169,12 @@ bool ProjectSelectedHistory(const ProfilerCaptureHistory<Snapshot>& history, Der
             continue;
         }
         append(frame);
+        if (++appended == maxFrames) {
+            reachedSerial = frame.applicationFrameSerial;
+            break;
+        }
     }
-    cursor = {selected.captureSessionId, selected.applicationFrameSerial, limit, history.frozen};
+    cursor = {selected.captureSessionId, reachedSerial, limit, history.frozen};
     return true;
 }
 
