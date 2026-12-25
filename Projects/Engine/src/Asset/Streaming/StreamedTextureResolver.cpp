@@ -30,7 +30,7 @@ StreamedTextureResolver& StreamedTextureResolver::Engine()
     return resolver;
 }
 
-StreamedTextureResolver::Entry* StreamedTextureResolver::Acquire(std::string_view reference)
+StreamedTextureResolver::Entry* StreamedTextureResolver::Acquire(const TextureReferenceKey& reference)
 {
     // 繰り返し使う参照は文字列を複製せずに利用権を引く。
     auto it = m_entries.find(reference);
@@ -38,8 +38,8 @@ StreamedTextureResolver::Entry* StreamedTextureResolver::Acquire(std::string_vie
         // Sprite 参照は親テクスチャを共有する。接尾辞込みで要求すると同じ画像を Sprite の数だけ読む。
         std::string texturePath;
         std::string spriteToken;
-        std::string key(reference);
-        const auto& target = ParseSpriteReference(reference, texturePath, spriteToken) ? texturePath : key;
+        std::string key(reference.text);
+        const auto& target = ParseSpriteReference(reference.text, texturePath, spriteToken) ? texturePath : key;
         auto lease = AssetStreamer::Engine().Request<TextureAsset>(target);
         if (!lease.IsHeld()) {
             return nullptr;
@@ -92,7 +92,13 @@ AssetQuality StreamedTextureResolver::QualityForScreenSize(uint32_t textureWidth
 renderer::ResourceHandle<renderer::TextureTag> StreamedTextureResolver::ResolveGpu(
     renderer::ResourceManager& resources, std::string_view reference, float screenPixels)
 {
-    if (reference.empty()) {
+    return ResolveGpu(resources, TextureReferenceKey(reference), screenPixels);
+}
+
+renderer::ResourceHandle<renderer::TextureTag> StreamedTextureResolver::ResolveGpu(
+    renderer::ResourceManager& resources, const TextureReferenceKey& reference, float screenPixels)
+{
+    if (reference.text.empty()) {
         return {};
     }
     Entry* entry = Acquire(reference);
@@ -101,9 +107,9 @@ renderer::ResourceHandle<renderer::TextureTag> StreamedTextureResolver::ResolveG
             return resources.Textures().GetWhite();
         }
         TextureImportSettings settings;
-        const bool flipGreen = GetCachedTextureImportSettings(reference, settings)
+        const bool flipGreen = GetCachedTextureImportSettings(reference.text, settings)
             && settings.flipGreen;
-        return resources.Textures().Load(reference, flipGreen);
+        return resources.Textures().Load(reference.text, flipGreen);
     }
     // 同じテクスチャを貼った物体のうち最も大きく映るものに合わせる。1 つでも大きさ不明なら最高品質。
     if (!(screenPixels > 0.0f) || !std::isfinite(screenPixels)) {
@@ -122,7 +128,7 @@ const TextureAsset* StreamedTextureResolver::ResolveAsset(renderer::ResourceMana
     if (reference.empty()) {
         return nullptr;
     }
-    Entry* entry = Acquire(reference);
+    Entry* entry = Acquire(TextureReferenceKey(reference));
     if (entry) {
         entry->screenSizeKnown = false;
     }
@@ -134,7 +140,7 @@ uint64_t StreamedTextureResolver::ResolveContentRevision(renderer::ResourceManag
     if (!ResolveAsset(resources, reference)) {
         return 0;
     }
-    Entry* entry = Acquire(reference);
+    Entry* entry = Acquire(TextureReferenceKey(reference));
     return entry ? AssetStreamer::Engine().GetStatus(entry->lease.Handle()).publishedRevision : 0;
 }
 renderer::ResourceHandle<renderer::TextureTag> StreamedTextureResolver::ResolveGpuWithSourceSize(

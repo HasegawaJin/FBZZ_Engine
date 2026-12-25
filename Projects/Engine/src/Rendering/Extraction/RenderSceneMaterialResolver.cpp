@@ -106,13 +106,16 @@ renderer::GeometryMaterialInput RenderMaterialResolver::ExtractCapabilities(cons
             return m_resources.Shaders().GetCapabilities(loadedMaterial->shader).SupportsGBuffer();
         }
 
-        // 未ロードのシェーダーは宣言を確認し、再ロード後の古い判定を使わないようにする。
+        // 判定はシェーダーごとに 1 回だけ行う。再ロード後の古い判定は使わない。
         if (m_capabilitiesStamp.Advance(asset::AssetCacheStamp::Current(m_resources))) {
             m_shaderCapabilities.clear();
         }
         auto found = m_shaderCapabilities.find(material->shaderPath);
         if (found == m_shaderCapabilities.end()) {
-            const bool supported = ReadShaderMetadata(material->shaderPath, m_capabilitiesStamp);
+            // 材質アセットを共有するスロットは自分の材質を持たない。それでも読み込み済みなら能力は分かっている。未ロードのときだけ、宣言をファイルから確認する。
+            const auto loaded = m_resources.Shaders().Find(material->shaderPath);
+            const bool supported = m_resources.Get(loaded) ? m_resources.Shaders().GetCapabilities(loaded).SupportsGBuffer()
+                : ReadShaderMetadata(material->shaderPath, m_capabilitiesStamp);
             found = m_shaderCapabilities.emplace(material->shaderPath, supported).first;
         }
         return found->second;
@@ -207,11 +210,12 @@ const PreparedMaterialParams* RenderMaterialResolver::Prepare(MaterialComponent&
 
     // 原本と資源世代を識別する有界のキャッシュ。GPU の束縛と上書きは引き続き抽出ごとに解決する。
     // スレッド内の共有キャッシュ: 同じ原本の既定値を別の抽出でも使い回す。
-    constexpr size_t SHARED_DEFAULTS_CAPACITY = 257;
-    static thread_local std::array<std::shared_ptr<const MaterialDefaults>, SHARED_DEFAULTS_CAPACITY> defaultsCache;
-    const auto index = std::hash<asset::MaterialAsset::AuthoringSnapshotPtr>{}(snapshot) % defaultsCache.size();
-    std::shared_ptr<const MaterialDefaults> defaults = IsCurrentDefaults(defaultsCache[index], key)
-        ? defaultsCache[index] : nullptr;
+    // 鍵は原本の番地。値が原本を所有するので、覚えている間に同じ番地が別の原本へ使い回されることはない。
+    constexpr size_t SHARED_DEFAULTS_CAPACITY = 1024;
+    static thread_local std::unordered_map<const void*, std::shared_ptr<const MaterialDefaults>> defaultsCache;
+    const auto shared = defaultsCache.find(snapshot.get());
+    std::shared_ptr<const MaterialDefaults> defaults = shared != defaultsCache.end() && IsCurrentDefaults(shared->second, key)
+        ? shared->second : nullptr;
     if (!defaults) {
         auto candidate = BuildDefaults(key, resources);
         if (!candidate) {
@@ -225,7 +229,15 @@ const PreparedMaterialParams* RenderMaterialResolver::Prepare(MaterialComponent&
             return nullptr;
         }
         defaults = std::move(candidate);
-        defaultsCache[index] = defaults;
+
+        // 材質を編集するたびに原本は増える。上限に達したら、もう誰も使っていない原本の分から捨てる。
+        if (defaultsCache.size() >= SHARED_DEFAULTS_CAPACITY) {
+            std::erase_if(defaultsCache, [](const auto& entry) { return entry.second->prepared.source.use_count() == 1; });
+        }
+        if (defaultsCache.size() >= SHARED_DEFAULTS_CAPACITY) {
+            defaultsCache.clear();
+        }
+        defaultsCache[snapshot.get()] = defaults;
     }
 
     // キャッシュの更新: 既定値を保持し、旧い束縛と同期の結果を捨てる。

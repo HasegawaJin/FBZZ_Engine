@@ -82,6 +82,7 @@ struct InstanceSource {
     ResourceHandle<StructuredBufferTag> vegetationGpu;  ///< 植生用の GPU 側の配置データ。
     uint64_t gpuBytes=0;  ///< GPU 資源のバイト数。
     std::vector<ResidentInstanceRecord> rows;  ///< CPU 側の配置行。
+    std::vector<math::Vector4> spheres;  ///< rows の bounds だけを同じスロット順に詰めた写し。可視判定が、1 配置ごとに 208 バイトの行を読まないために持つ。
     std::shared_ptr<const InstanceSetData> data;  ///< 配置データ (共有する不変値)。
     math::Matrix4 world=math::Matrix4::Identity();  ///< 配置元のワールド行列。
     math::Vector3 center{};  ///< ローカル境界球の中心。

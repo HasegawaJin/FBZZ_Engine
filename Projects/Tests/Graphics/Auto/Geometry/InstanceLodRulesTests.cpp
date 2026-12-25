@@ -4,8 +4,11 @@
 /// @date    2026-12-07
 #include <TestKit/TestKit.hpp>
 #include "../../../../Graphics/src/Features/Geometry/Instancing/InstanceLodRules.hpp"
+#include "../../../../Graphics/src/Features/Geometry/Instancing/InstanceMaterialRules.hpp"
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 
 namespace fbzz::tests {
@@ -39,6 +42,15 @@ uint32_t LodOf(const InstanceView& view, const math::Vector4& sphere)
     return CpuLod(view, LodScreenHeight(view, sphere));
 }
 
+/// @brief 葉の揺れの強さ [m] と速さだけを持つ材質。
+renderer::RenderMaterial Leaves(float strength, float frequency)
+{
+    renderer::RenderMaterial material;
+    const float wind[]{strength, frequency};
+    std::memcpy(material.gbufferParams.data() + 68, wind, sizeof(wind));
+    return material;
+}
+
 /// @brief 影の投影サイズが小さいほど粗い LOD になり、小さすぎれば影を描かない。
 TEST_F(InstanceLodRulesTest, ShadowCasterMinimumLodCoarsensWithProjectedSize)
 {
@@ -47,6 +59,57 @@ TEST_F(InstanceLodRulesTest, ShadowCasterMinimumLodCoarsensWithProjectedSize)
     EXPECT_EQ(ShadowCasterMinimumLod(1.0f, {0.0f, 0.0f, 0.0f, 5.0f}), 2u);
     EXPECT_EQ(ShadowCasterMinimumLod(1.0f, {0.0f, 0.0f, 0.0f, 15.0f}), 1u);
     EXPECT_EQ(ShadowCasterMinimumLod(1.0f, {0.0f, 0.0f, 0.0f, 30.0f}), 0u);
+}
+
+/// @brief 葉が動く距離の上限は、LeafWind.hlsli の式の動きを必ず覆い、1 フレームほどの短い時間では大きすぎもしない。
+TEST_F(InstanceLodRulesTest, LeafMotionLimitCoversTheWindFormula)
+{
+    constexpr double STRENGTH = 0.15;
+    // 付け根から離れた葉の横の動き。位相は、置いた位置 (gustPhase) と葉の中の位置 (flutterPhase) で決まる。
+    struct Offset {
+        double x = 0.0; ///< x 方向のずれ [m]。
+        double z = 0.0; ///< z 方向のずれ [m]。
+    };
+    const auto offsetAt = [](double time, double gustPhase, double flutterPhase) {
+        const double gust = std::sin(time + gustPhase) * 0.65 + std::sin(time * 0.47 + gustPhase * 1.7) * 0.35;
+        const double flutter = std::sin(time * 3.7 + flutterPhase) * 0.5;
+        return Offset{STRENGTH * (gust + flutter), STRENGTH * (gust * 0.36 - flutter * 0.4)};
+    };
+
+    for (const float frequency : {0.4f, 1.0f, 3.0f}) {
+        for (const float seconds : {1.0f / 120.0f, 1.0f / 60.0f, 0.1f, 5.0f}) {
+            SCOPED_TRACE(frequency);
+            SCOPED_TRACE(seconds);
+            double longest = 0.0;
+            for (int sample = 0; sample < 3200; ++sample) {
+                const double phase = sample % 8;
+                const double time = sample / 8 * 0.37;
+                const Offset before = offsetAt(time * frequency, phase * 0.8, phase * 1.1);
+                const Offset after = offsetAt((time + seconds) * frequency, phase * 0.8, phase * 1.1);
+                longest = std::max(longest, std::hypot(after.x - before.x, after.z - before.z));
+            }
+
+            const auto leaves = Leaves(static_cast<float>(STRENGTH), frequency);
+            const double limit = LeafMotionLimit(leaves, seconds);
+            EXPECT_LE(longest, limit);
+            if (seconds < 0.05f) {
+                EXPECT_GT(longest, limit * 0.9);
+            }
+            // 時刻が戻っても (巻き戻しやループ)、動く距離は同じ。
+            EXPECT_EQ(LeafMotionLimit(leaves, -seconds), LeafMotionLimit(leaves, seconds));
+        }
+    }
+}
+
+/// @brief 揺れない材質と、風の時刻が進まないフレームでは、葉は動かない。速さが 0 の材質は、シェーダーと同じ下限の速さで揺れる。
+TEST_F(InstanceLodRulesTest, LeafMotionLimitIsZeroOnlyWhenNothingMoves)
+{
+    constexpr float FRAME = 1.0f / 60.0f;
+    EXPECT_EQ(LeafMotionLimit(Leaves(0.0f, 1.0f), FRAME), 0.0f);
+    EXPECT_EQ(LeafMotionLimit(Leaves(-0.1f, 1.0f), FRAME), 0.0f);
+    EXPECT_EQ(LeafMotionLimit(Leaves(0.1f, 1.0f), 0.0f), 0.0f);
+    EXPECT_GT(LeafMotionLimit(Leaves(0.1f, 0.0f), FRAME), 0.0f);
+    EXPECT_FLOAT_EQ(LeafMotionLimit(Leaves(0.1f, 0.0f), FRAME), LeafMotionLimit(Leaves(0.1f, 0.01f), FRAME));
 }
 
 /// @brief 倍率が 0 以下、または球が有限でないときは、影の LOD を制限しない。

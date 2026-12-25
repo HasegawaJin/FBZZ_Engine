@@ -5,7 +5,9 @@
 #include <TestKit/TestKit.hpp>
 #include <Graphics/RHI/RendererFactory.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include "../../../../Graphics/src/RHI/Commands/PrecompiledDraw.hpp"
 #include "../../../../Graphics/src/RHI/Commands/ThreadedRendererCalls.hpp"
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -439,6 +441,58 @@ TEST_F(ThreadedRendererCallKindTest, SubmitPrecompilesEachDrawCombinationOnceBef
 
     renderer.EndFrame();
     renderer.WaitForCpuFrame();
+}
+
+/// @brief 種類の多いシーンでも、先回りは描画の組み合わせごとに 1 回だけ。次のフレームでは、もう回さない。
+TEST_F(ThreadedRendererCallKindTest, ManyDrawCombinationsArePrecompiledOnceEach)
+{
+    constexpr uint32_t SHADERS = 40;
+    constexpr uint32_t STATES = 5;
+    auto& renderer = *m_bundle.renderer;
+    const int before = m_hits.Get(RendererCall::PrecompileDraw);
+
+    for (int frame = 1; frame <= 2; ++frame) {
+        SCOPED_TRACE(frame);
+        renderer.BeginCpuFrame(frame);
+        renderer.BeginFrame();
+        for (uint32_t index = 0; index < SHADERS * STATES; ++index) {
+            renderer::DrawCall draw;
+            draw.shader.id = index % SHADERS + 1;
+            draw.shader.gen = 1;
+            draw.pipelineState.id = index / SHADERS + 1;
+            draw.pipelineState.gen = 1;
+            renderer.Submit(draw, *m_resources);
+        }
+        renderer.EndFrame();
+        renderer.WaitForCpuFrame();
+
+        EXPECT_EQ(m_hits.Get(RendererCall::PrecompileDraw), before + static_cast<int>(SHADERS * STATES));
+    }
+}
+
+/// @brief 番号だけが違う描画を、先回り済みの集合の入れ物へ散らす。1 か所に集まると、描画を積むたびに端から比べることになる。
+TEST_F(ThreadedRendererCallKindTest, DrawsThatDifferOnlyInIdsSpreadOverTheRememberedSet)
+{
+    constexpr uint32_t SHADERS = 64;
+    constexpr uint32_t STATES = 16;
+    constexpr uint32_t TARGETS = 4;
+    constexpr size_t BUCKETS = 1024;
+    std::array<int, BUCKETS> used{};
+    for (uint32_t index = 0; index < SHADERS * STATES * TARGETS; ++index) {
+        renderer::PrecompiledDraw draw;
+        draw.shader.id = index % SHADERS + 1;
+        draw.shader.gen = 1;
+        draw.state.id = index / SHADERS % STATES + 1;
+        draw.state.gen = 1;
+        draw.target.target.id = index / (SHADERS * STATES) + 1;
+        draw.target.target.gen = 1;
+        draw.resources = m_resources.get();
+        // 入れ物の数は 2 のべき乗で、std::unordered_set はハッシュの下の桁で選ぶ。
+        ++used[renderer::PrecompiledDrawHash{}(draw) % BUCKETS];
+    }
+
+    // 4,096 個を 1,024 の入れ物へ入れるので、平均は 4 個。
+    EXPECT_LT(*std::max_element(used.begin(), used.end()), 24);
 }
 
 } // namespace

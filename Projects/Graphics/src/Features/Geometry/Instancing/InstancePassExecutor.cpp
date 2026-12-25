@@ -18,6 +18,7 @@
 #include <Graphics/RHI/Resources/Buffers/IStructuredBuffer.hpp>
 #include <Graphics/RHI/Shaders/IShader.hpp>
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <vector>
@@ -28,6 +29,43 @@ namespace fbzz::renderer::instancing {
 namespace {
 /// @brief 判定ビューに錐台が無いビューで、錐台の引数を埋める値。ビュー入力の視錐台判定 (counts[3]) が 0 なので、平面は CPU でも GPU でも読まれない。
 const math::Frustum NO_FRUSTUM_TEST{};
+
+/// @brief 葉の揺れが画面上で分からない配置を、速度のパスから外すように、描画距離の上限を縮める。
+/// @param[in] input 描く配置セット。どれかの部品の材質で葉が揺れるもの。
+/// @param[in] source 動いていない配置元。最も大きい球の半径から、個体の拡大率を求める。
+/// @param[in] seconds 前フレームからの風の時刻の差 [s]。
+/// @param[in,out] view 縮めた上限を metrics.z へ書くビュー入力。
+/// @return 揺れの分かる配置が残りうるなら true。false なら、このセットは描かなくてよい。
+/// @note 描かなかった画素の速度は、読む側 (TAA とモーションブラー) が深度から求める。カメラの動きは残り、葉の揺れだけが 0 になる。
+bool LimitToVisibleLeafMotion(const RenderInstanceInput& input,const InstanceSource& source,float seconds,InstanceView& view)
+{
+    // TAA.hlsl が「止まっている」とみなす、1 フレームの動きの大きさ [px]。これより小さい速度は、描いても履歴の引き方が変わらない。
+    constexpr float STILL_MOTION_PIXELS=0.02f;
+    // 境界球が無い配置では拡大率が分からないので、上限を変えずに全部描く。
+    const float scale=source.maxActiveRadius/input.localBoundsRadius;
+    if (!(input.localBoundsRadius>0.0f) || !std::isfinite(scale)) {
+        return true;
+    }
+
+    float motion=0.0f;
+    for (const auto& part : input.parts) {
+        motion=std::max(motion,LeafMotionLimit(part.mesh.material,seconds));
+    }
+    // 1 m 先の動きが画面で何 px になるか。透視投影では、距離に反比例して小さくなる。
+    const float pixels=motion*scale*view.cameraProjection.w;
+    if (!std::isfinite(pixels)) {
+        return true;
+    }
+    if (view.metrics.w>0.5f) {
+        return pixels>=STILL_MOTION_PIXELS;
+    }
+    if (!(pixels>0.0f)) {
+        return false;
+    }
+    const float limit=pixels/STILL_MOTION_PIXELS;
+    view.metrics.z=view.metrics.z>0.0f ? std::min(view.metrics.z,limit) : limit;
+    return true;
+}
 } // namespace
 
 InstancePassExecutor::InstancePassExecutor(const GeometryDrawParts& parts, RenderPassOutputs& out, const InstancePassPlan& plan)
@@ -329,6 +367,10 @@ bool InstancePassExecutor::ProcessInput(const RenderInstanceInput& input)
     // 選択の印と撮影 (鏡・反射) の絵には、網目をならす TAA が無い。LOD を混ぜずに境目で切り替える。
     if (m_pass==InstancePass::SELECTION || m_pass==InstancePass::CAPTURE) {
         view.transition={};
+    }
+    if (m_pass==InstancePass::VELOCITY && !source.moved
+        && !LimitToVisibleLeafMotion(input,source,m_cache->windTime-m_cache->previousWindTime,view)) {
+        return true;
     }
     if (IsSourceCulled(input, source, view)) {
         return true;

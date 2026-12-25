@@ -292,7 +292,10 @@ protected:
     std::vector<float> Read(bool shadow=false,bool depth=false)
     {
         auto& targets = m_resources->RenderTargets();
-        return ReadTexture(depth ? targets.GetDepthTexture(shadow ? m_shadow : m_target) : targets.GetColorTexture(m_target, 0), depth);
+        if (depth) {
+            return ReadTexture(targets.GetDepthTexture(shadow ? m_shadow : m_target), true);
+        }
+        return ReadTexture(targets.GetColorTexture(m_target, 0));
     }
     std::vector<float> ReadTexture(r::ResourceHandle<r::TextureTag> texture,bool depth=false)
     {
@@ -1669,6 +1672,53 @@ TEST_F(InstancedMeshTest, VelocityCoversOnlyThePixelsTheColorPassKept)
             }
         }
         EXPECT_GT(written, 1000u);
+    }
+}
+
+/// @brief 動いていない配置物では、葉が揺れる部品の画素だけに速度を書く。幹の画素と、揺れが画面で分からない葉の画素は、読む側 (TAA とモーションブラー) が深度から求める。
+TEST_F(InstancedMeshTest, StillPlacementsWriteVelocityOnlyWhereLeavesMoveVisibly)
+{
+    constexpr float FRAME = 1.0f / 60.0f;
+    const auto scene = Scene(130);
+    auto& input = scene->EditView().instances.front();
+    // LOD 0 (赤) を幹、LOD 1 (青) を葉の材質にする。
+    PaintLodsInSolidColors(input);
+    const auto setWind = [&](float strength) {
+        const std::array<float, 3> wind{strength, 1.7f, -1.0f};
+        std::memcpy(input.parts[1].mesh.material.gbufferParams.data() + 68, wind.data(), sizeof(wind));
+    };
+    m_velocity = m_resources->RenderTargets().Create(m_width, m_height, r::CameraDepthTargetDesc(1));
+    ASSERT_TRUE(m_velocity);
+    const auto velocityAfterOneFrame = [&](int mode, std::vector<float>& color) {
+        Render(scene, mode);
+        m_time += FRAME;
+        color = Render(scene, mode);
+        return ReadTexture(m_resources->RenderTargets().GetColorTexture(m_velocity, 0));
+    };
+
+    for (const int mode : {0, 1, 2}) {
+        SCOPED_TRACE(mode);
+        // 1 m は 12.8 px。強さ 0.1 m の葉は、1 フレームで最大 0.1 px 動く。
+        setWind(0.1f);
+        std::vector<float> color;
+        const auto velocity = velocityAfterOneFrame(mode, color);
+        ASSERT_EQ(color.size(), velocity.size());
+        size_t leaves = 0;
+        size_t trunks = 0;
+        for (size_t i = 0; i < color.size(); i += 4) {
+            const bool leaf = color[i + BLUE] > 0.0f;
+            // 速度のパスは、書いた画素の B 成分を 1 にする。
+            ASSERT_EQ(velocity[i + BLUE] > 0.5f, leaf) << "pixel " << i / 4;
+            leaves += leaf ? 1u : 0u;
+            trunks += color[i + RED] > 0.0f ? 1u : 0u;
+        }
+        EXPECT_GT(leaves, 100u);
+        EXPECT_GT(trunks, 1000u);
+
+        // 強さ 0.002 m では 0.002 px しか動かない。
+        setWind(0.002f);
+        const auto still = velocityAfterOneFrame(mode, color);
+        EXPECT_TRUE(std::all_of(still.begin(), still.end(), [](float value) { return value == 0.0f; }));
     }
 }
 

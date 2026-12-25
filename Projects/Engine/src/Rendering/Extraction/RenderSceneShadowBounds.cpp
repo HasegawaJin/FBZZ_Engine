@@ -14,6 +14,7 @@
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstring>
 #include <optional>
@@ -217,7 +218,7 @@ bool HaveSameDynamicShadowSpheres(const DynamicShadowBounds& previous, const Dyn
 
 struct ShadowBoundsRevision {
     uint64_t hierarchy; ///< 所有順と親子関係の変更番号。
-    uint64_t sceneInputs; ///< レイヤー・表示状態・採用済みの姿勢の変更番号。
+    uint64_t sceneInputs; ///< レイヤー・表示状態の変更番号。採用済みの姿勢は ShadowBoundsCache::poses で別に追う。
     uint64_t meshMembership; ///< MeshRenderer の所属集合の変更番号。
     uint64_t skinMembership; ///< SkinnedMeshRenderer の所属集合の変更番号。
     uint64_t terrainMembership; ///< TerrainComponent の所属集合の変更番号。
@@ -229,12 +230,14 @@ struct ShadowBoundsRevision {
 };
 
 struct ShadowBoundsEntry {
-    static constexpr size_t MESH_BOUNDS_INPUT_COUNT = 14; ///< ワールド TRS とローカル境界球の浮動小数点成分の合計。
+    static constexpr size_t POSE_INPUT_COUNT = 10; ///< ワールド TRS の浮動小数点成分の数。
+    static constexpr size_t MESH_BOUNDS_INPUT_COUNT = POSE_INPUT_COUNT + 4; ///< ワールド TRS とローカル境界球の浮動小数点成分の合計。
 
     EntityID id; ///< 境界を持つ個体の世代付き ID。
-    std::array<float, MESH_BOUNDS_INPUT_COUNT> meshInputs{}; ///< 静的境界を作ったワールド姿勢とローカル境界球の成分。
+    std::array<float, MESH_BOUNDS_INPUT_COUNT> meshInputs{}; ///< 静的境界を作ったワールド姿勢とローカル境界球の成分。先頭が姿勢。
     renderer::WorldBounds mesh{}; ///< 変更通知まで再利用する静的メッシュのワールド境界球。
     bool meshReusable = false; ///< 保存済みの静的境界を同じ入力で再利用できるか。
+    bool observesPose = false; ///< 静的メッシュを持ち、ワールド姿勢の変更通知を受けているか。
     DynamicShadowBounds dynamic; ///< スキン付きメッシュと地形の前回の境界。
 };
 
@@ -248,6 +251,7 @@ struct ShadowBoundsCache {
     uint64_t sceneGeneration = 0; ///< 境界を取得した Scene の寿命世代。
     fbzz::LayerMask cullingMask = 0; ///< 候補の採用に使ったレイヤーマスク。
     std::optional<ShadowBoundsRevision> revision; ///< 最後に候補を走査したときの変更番号。
+    uint64_t poses = 0; ///< 最後に姿勢を確かめたときの、採用済みの姿勢の変更番号。
     std::vector<ShadowBoundsEntry> entries; ///< 所有順に並べた境界。キャッシュ外の文脈を参照しない。
     std::vector<DynamicShadowBoundsCheckpoint> dynamicEntries; ///< 動的な個体ごとに保持する、Scene 順合成の途中結果。
     SceneShadowBounds aggregate; ///< 現在保持している境界を所有順に合成した結果。
@@ -299,6 +303,7 @@ bool UpdateStaticBounds(GameObject& object, const ShadowBoundsEntry& previous, S
     const auto& rotation = transform.worldRotation;
     const auto& scale = transform.worldScale;
     const auto& center = mesh->boundsCenter;
+    entry.observesPose = true;
     entry.meshInputs = {position.x, position.y, position.z, rotation.x, rotation.y, rotation.z, rotation.w,
         scale.x, scale.y, scale.z, center.x, center.y, center.z, mesh->boundsRadius};
 
@@ -350,7 +355,8 @@ SceneShadowBounds RebuildShadowBounds(Scene& scene, ShadowBoundsCache& cache, co
             AppendTerrainShadowRevision(terrainRevision, id, entry.dynamic);
             cache.dynamicEntries.push_back({written, before, cache.aggregate});
         } else {
-            if (entry.mesh.radius <= 0.0f) {
+            // 大きさ 0 の静的メッシュも残す。後で姿勢だけが変わって境界を持つことがある。
+            if (!entry.observesPose) {
                 continue;
             }
             AccumulateBounds(cache.aggregate, entry.mesh);
@@ -363,7 +369,47 @@ SceneShadowBounds RebuildShadowBounds(Scene& scene, ShadowBoundsCache& cache, co
     return cache.aggregate;
 }
 
-SceneShadowBounds RefreshDynamicShadowBounds(Scene& scene, ShadowBoundsCache& cache)
+/// @brief 前に境界を計算したときから、ワールド姿勢のバイト列が変わっていないか。
+/// @note 候補の数だけ毎フレーム呼ぶので、途中で分岐せずにまとめて比べる。
+bool HasSamePose(const Transform& transform, const ShadowBoundsEntry& entry)
+{
+    const auto& position = transform.worldPosition;
+    const auto& rotation = transform.worldRotation;
+    const auto& scale = transform.worldScale;
+    const std::array<float, ShadowBoundsEntry::POSE_INPUT_COUNT> current{position.x, position.y, position.z,
+        rotation.x, rotation.y, rotation.z, rotation.w, scale.x, scale.y, scale.z};
+    uint32_t difference = 0;
+    for (size_t index = 0; index < current.size(); ++index) {
+        difference |= std::bit_cast<uint32_t>(current[index]) ^ std::bit_cast<uint32_t>(entry.meshInputs[index]);
+    }
+    return difference == 0;
+}
+
+/// @brief 姿勢が変わった静的メッシュだけ、ワールド境界を計算し直す。
+/// @param[in,out] cache 候補の採用が変わっていないキャッシュ。合成結果はまだ更新しない。
+/// @return 計算し直した個体があるか。
+bool RefreshMovedMeshBounds(Scene& scene, ShadowBoundsCache& cache)
+{
+    bool moved = false;
+    for (auto& entry : cache.entries) {
+        if (!entry.observesPose) {
+            continue;
+        }
+        auto& object = *scene.GetGameObject(entry.id);
+        if (HasSamePose(object.transform, entry)) {
+            continue;
+        }
+        const ShadowBoundsEntry previous = entry;
+        if (!UpdateStaticBounds(object, previous, entry)) {
+            cache.revision.reset();
+        }
+        moved = true;
+    }
+    return moved;
+}
+
+/// @param[in] meshesMoved 前の合成の後で、静的メッシュの境界を計算し直したか。
+SceneShadowBounds RefreshDynamicShadowBounds(Scene& scene, ShadowBoundsCache& cache, bool meshesMoved)
 {
     size_t firstChange = cache.dynamicEntries.size();
     size_t lastChange = 0;
@@ -380,15 +426,23 @@ SceneShadowBounds RefreshDynamicShadowBounds(Scene& scene, ShadowBoundsCache& ca
             lastChange = checkpointIndex;
         }
     }
-    if (firstChange == cache.dynamicEntries.size()) {
+    if (firstChange == cache.dynamicEntries.size() && !meshesMoved) {
         cache.aggregate.terrainRevision = terrainRevision;
         return cache.aggregate;
     }
 
     // 球の合成は順序に依存する。最初に変わった個体の直前の合成結果から、同じ順序で再計算する。
     FBZZ_PROFILE_SCOPE("RenderSystem::ComputeShadowBounds");
-    auto aggregate = cache.dynamicEntries[firstChange].before;
-    size_t nextEntry = cache.dynamicEntries[firstChange].entryIndex;
+    SceneShadowBounds aggregate;
+    size_t nextEntry = 0;
+    if (meshesMoved) {
+        // 静的メッシュが動いた位置は記録していない。先頭から合成し、前回の途中結果へは合流させない。
+        firstChange = 0;
+        lastChange = cache.dynamicEntries.size();
+    } else {
+        aggregate = cache.dynamicEntries[firstChange].before;
+        nextEntry = cache.dynamicEntries[firstChange].entryIndex;
+    }
     for (size_t checkpointIndex = firstChange; checkpointIndex < cache.dynamicEntries.size(); ++checkpointIndex) {
         auto& checkpoint = cache.dynamicEntries[checkpointIndex];
         for (; nextEntry < checkpoint.entryIndex; ++nextEntry) {
@@ -490,11 +544,17 @@ renderer::ShadowBounds shadow_preparation_detail::ResolveSceneBounds(
 #if (defined(_M_X64) && !defined(_M_ARM64EC)) || defined(__SSE2__)
     revision.mathMode = _mm_getcsr() & ~_MM_EXCEPT_MASK;
 #endif
+    // 姿勢の変更番号は姿勢より先に読む。確かめた後の変更は、次の呼び出しで見つかる。
+    const uint64_t poses = scene.RenderState().GetShadowPoseRevision();
     auto& cache = CacheFor(scene, cullingMask);
+    const bool posesChanged = std::exchange(cache.poses, poses) != poses;
     if (cache.revision != revision) {
         return RebuildShadowBounds(scene, cache, revision);
     }
-    return RefreshDynamicShadowBounds(scene, cache);
+
+    // 車のように動く物が 1 つあっても、候補の集合は変わらない。動いた物の境界だけを計算し直して合成する。
+    const bool meshesMoved = posesChanged && RefreshMovedMeshBounds(scene, cache);
+    return RefreshDynamicShadowBounds(scene, cache, meshesMoved);
 }
 
 }

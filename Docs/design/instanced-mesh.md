@@ -57,6 +57,8 @@ Dedicated `.meshinstances` / `.terrainpaint` GUIDs use a bounded cache of genera
 
 配置セットが `Assets/... .mesh` を直接参照する場合は、最初の解決に成功したモデルのハンドルとメッシュ添字を再利用する。ヒット時も AssetManager から現在のモデルと添字を照合する。資源のリセット、アセット索引の変更、アンロードがあれば通常の解決に戻る。
 
+配置定義のパーツは、解決したメッシュ参照と材質を定義ごとに持ち越す（`InstanceBindingCache`）。配置セットの数だけ、長い参照文字列を毎フレーム引き直さないため。定義の版（`InstanceSetData::revision`）が変わったらその定義だけを、`AssetCacheStamp` が進んだら全部を解決し直す。
+
 ## 配置全体の保守的カリング (2026-11-06)
 
 ### 植生の128mセル予算
@@ -74,6 +76,8 @@ Dedicated `.meshinstances` / `.terrainpaint` GUIDs use a bounded cache of genera
 部分編集では変更した球を既存AABBへ加え、削除・移動前の範囲は残す。全体の再構築時だけ縮めるため、範囲の再走査を毎フレームや一個体の編集へ追加しない。非有限の境界は粗い判定を使わず従来の個体処理へ戻す。全個体が無効なら描画しない。内容・owner変換・モデル境界・ResourceManager世代の既存照合に従い、カメラ移動だけで常駐行を再転送しない。
 
 CPU 遮蔽を使う 512 個体以上の集合は、常駐球を包む二分木を source ごとに作る。節全体が距離・視錐台・遮蔽で除外できる場合は有効個体数をまとめて数え、残る最大 32 個体の葉だけを通常選別する。個体・owner・モデル境界の変更で木を破棄する。可視結果を保存せず、CPU の描画順は選別後に元の slot 順へ戻す。
+
+CPU の個体選別は、常駐行とは別に球だけを詰めて並べた写しを持ち、64 個体ずつ視錐台と比べる。208byte の行を読むのは、視錐台と交わった個体だけになる。slot 順へ戻す処理は、可視個体が少なければ並べ替え、多ければ slot のビット列を下位から読み出す。どちらも結果は同じ。
 
 GPU選別用バッファの確保後にUAV等の検証で拒否した場合は、ハンドルをResourceManagerへ返す。ディスクリプター不足でプールへ入らなかったバッファを保持し続けない。
 
@@ -109,6 +113,16 @@ GPU 個体選別の候補は `gpuVisibilityUnknownObjects` へ分ける。GPU �
 独自の常駐シェーダー (`X.Resident.hlsl`) は、`FBZZ_INSTANCE_LOD_FADE` を 1 に定義し、頂点シェーダーで `o.lodFade = FbzzObjectInstanceLodFade(instanceId)` を書き、画素シェーダーの先頭で `ApplyLodDither(p.svPosition.xy, FBZZ_LOD_DITHER(p))` を呼ぶと、同じ混ぜ方になる。対応しないシェーダーでは、混ぜる間だけ 2 つの LOD が重なって描かれ、穴は開かない。
 
 参照: [Unity LOD Group の Fade Transition Width](https://docs.unity3d.com/Manual/lod/lod-transitions-lod-group.html)、[Jimenez 2014, Interleaved Gradient Noise](https://www.iryoku.com/next-generation-post-processing-in-call-of-duty-advanced-warfare/)。
+
+## 速度を描く範囲 (2026-12-24)
+
+速度のパスが描かなかった画素では、TAA とモーションブラーが、深度とカメラの動きから速度を求める。したがって、描くのはカメラの動きだけでは決まらない画素だけでよい。
+
+- 動いた配置セット（`InstanceSource::moved`）は、全部のパーツを描く。
+- 動いていない配置セットは、葉が揺れるパーツだけを描く。幹の速度は深度から求まる。
+- 葉の揺れが画面で 0.02 px に届かない配置は描かない。0.02 px は、`TAA.hlsl` が止まっているとみなす動きの大きさ（`STILL_MOTION_PIXELS`）で、これより小さい速度を書いても履歴の引き方は変わらない。
+
+揺れの上限は、`LeafWind.hlsli` の式から求めた速さの上限（強さ × 速さ × 2.858 [m/s]）に、1 フレームの長さと配置の拡大率を掛けたもの（`LeafMotionLimit`）。透視投影では、上限が 0.02 px になる距離を描画距離の上限として選別へ渡すので、CPU の選別でも GPU の選別でも同じ配置が外れる。揺れの式を変えたら、上限の係数も求め直す。
 
 ## 地形・森林の参照解決 (2026-11-06)
 

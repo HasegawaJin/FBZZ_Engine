@@ -275,6 +275,7 @@ struct ResolvedSprite {
 /// @param[in] texturePathOrRef 元画像パス。GUID 参照や Sprite 参照も渡せる。
 /// @return .meta のインポート設定の srgb。.meta に設定が無ければ、ファイル名から推定した種類の既定値。空のパスは false。
 /// @note GetCachedTextureImportSettings と同じ共有キャッシュを読み、設定の複製は作らない。
+/// @note 粒子と軌跡が毎フレーム尋ねるので、同じ参照の答えは 0.25 秒まで使い回す。InvalidateTextureImportSettings の後は、すぐに読み直す。
 [[nodiscard]] FBZZ_ENGINE_API bool IsTextureSrgb(std::string_view texturePathOrRef);
 
 /// @note .meta を書き換えた側が呼ぶ。次の解決で読み直させる。

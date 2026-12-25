@@ -16,7 +16,7 @@ namespace fbzz::scene {
 void Transform::NotifyShadowBoundsChanged(const GameObject& owner)
 {
     if (auto* scene = owner.GetScene()) {
-        scene->RenderState().NotifyStaticShadowInputsChanged();
+        scene->RenderState().NotifyShadowPoseChanged();
     }
 }
 

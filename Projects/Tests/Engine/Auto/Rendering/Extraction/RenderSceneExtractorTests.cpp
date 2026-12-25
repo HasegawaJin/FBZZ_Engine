@@ -1042,6 +1042,43 @@ TEST_F(RenderSceneExtractorMaterialTest, ExtractionDoesNotSyncMaterialAssetsButS
     EXPECT_TRUE(material.GetMaterialAsset().IsValid());
 }
 
+/// @brief 同期段は、追加スロット・後から有効になった個体・付け替えたパスの材質も読み込む。
+TEST_F(RenderSceneExtractorMaterialTest, SyncStageLoadsExtraSlotsLateActivationsAndChangedPaths)
+{
+    const auto save = [&](const std::string& name) {
+        const std::string path = m_temp.File(name).generic_string();
+        EXPECT_TRUE(asset::SaveMaterialAssetToFile(path, asset::MaterialAssetAuthoring{}));
+        return path;
+    };
+    const auto base = LoadMaterial("base.mat", {});
+    ASSERT_TRUE(base.IsValid());
+    auto& component = AddMaterialObject(base);
+    component.ResizeSlots(3);
+    component.extraSlots[1].SetMaterialPath(save("extra.mat"));
+    auto& sleeping = StaticObject();
+    auto& sleepingMaterial = sleeping.AddComponent<scene::MaterialComponent>();
+    sleepingMaterial.SetMaterialPath(save("sleeping.mat"));
+    sleeping.SetActive(false);
+    EXPECT_FALSE(component.NeedsMaterialAssetSync());
+    EXPECT_TRUE(component.AnySlotNeedsMaterialAssetSync());
+
+    scene::SyncRenderSceneState(m_scene, scene::DebugViewSettings{});
+    EXPECT_TRUE(component.extraSlots[1].GetMaterialAsset().IsValid());
+    EXPECT_FALSE(component.AnySlotNeedsMaterialAssetSync()) << "パスの無いスロットは、待つ物が無い";
+    EXPECT_FALSE(sleepingMaterial.GetMaterialAsset().IsValid()) << "無効な個体の材質は、有効になるまで読まない";
+
+    sleeping.SetActive(true);
+    scene::SyncRenderSceneState(m_scene, scene::DebugViewSettings{});
+    const auto first = sleepingMaterial.GetMaterialAsset();
+    EXPECT_TRUE(first.IsValid());
+
+    sleepingMaterial.SetMaterialPath(save("changed.mat"));
+    EXPECT_TRUE(sleepingMaterial.NeedsMaterialAssetSync());
+    scene::SyncRenderSceneState(m_scene, scene::DebugViewSettings{});
+    EXPECT_TRUE(sleepingMaterial.GetMaterialAsset().IsValid());
+    EXPECT_NE(sleepingMaterial.GetMaterialAsset(), first);
+}
+
 /// @brief 診断用コライダーの姿勢は、表示が要るときだけ同期段で Transform に合わせられる。
 /// @note プリミティブのコライダー実体は構築時に作られるので、有無ではなく姿勢の反映で同期を確かめる。
 TEST_F(RenderSceneExtractorTest, SyncStageBuildsDebugCollidersOnlyWhenShown)
@@ -1350,6 +1387,44 @@ TEST_F(RenderSceneExtractorMaterialTest, ReusesImmutableMaterialDefaultsUntilAss
     ASSERT_NE(material, nullptr);
     EditMaterialAuthoring(*material, [](auto& values) { values.params["roughness"] = {0.27f}; });
     EXPECT_EQ(profileDefaults(3), 1);
+}
+
+/// @brief 材質の種類が多いシーンでも、作った既定値を次のフレームで使い回す。
+TEST_F(RenderSceneExtractorMaterialTest, KeepsMaterialDefaultsOfEveryMaterialInALargeScene)
+{
+    // 以前の保管場所は 257 個で、置き場所が重なった材質どうしが毎フレーム追い出し合っていた。
+    constexpr size_t MATERIAL_COUNT = 300;
+    ASSERT_TRUE(WriteShader("ManyDefaults.hlsl", true));
+    asset::MaterialAssetAuthoring authoring;
+    authoring.shaderPath = ShaderPath("ManyDefaults.hlsl");
+    for (size_t index = 0; index < MATERIAL_COUNT; ++index) {
+        const auto handle = LoadMaterial("ManyDefaults" + std::to_string(index) + ".mat", authoring);
+        ASSERT_TRUE(handle.IsValid());
+        AddMaterialObject(handle);
+    }
+
+    testkit::ResourceTrackingRenderer device;
+    device.m_shaderDescriptor.cbufferSize = sizeof(float);
+    renderer::ResourceManager resources(device);
+    renderer::RenderSettings settings;
+    renderer::Camera camera;
+    scene::RenderFrameGeometryCache cache;
+    const auto countBuilds = [&](uint64_t frame) {
+        m_frame = frame;
+        scene::RenderViewInputs context(m_scene, {device, resources, camera, settings, {}, UINT32_MAX});
+        renderer::RenderPassOutputs outputs;
+        context.frameCount = m_frame;
+        profiler::Profiler::BeginFrame();
+        scene::PrepareViewRenderInputs(context, outputs, &cache);
+        profiler::Profiler::EndFrame();
+        EXPECT_EQ(context.renderInputs->items.size(), MATERIAL_COUNT);
+        const auto& records = profiler::Profiler::GetLastFrameRecords();
+        return static_cast<size_t>(std::count_if(records.begin(), records.end(), [](const auto& record) {
+            return std::string_view(record.name) == "RenderSceneExtractor::MaterialDefaultsBuild";
+        }));
+    };
+    EXPECT_EQ(countBuilds(1), MATERIAL_COUNT);
+    EXPECT_EQ(countBuilds(2), 0u);
 }
 
 /// @brief 抽出はシェーダーが公開する記述子を共有し、リロード後は新しい定数オフセットに従う。

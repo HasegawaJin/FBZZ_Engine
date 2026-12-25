@@ -7,6 +7,7 @@
 #include "RenderObjectBounds.hpp"
 #include "RenderSceneMaterialBindings.hpp"
 #include "RenderSceneMaterialResolver.hpp"
+#include "../../Scene/Geometry/MeshReference.hpp"
 #include "../Passes/Debug/SelectionPasses.hpp"
 
 #include <Core/Profiler/ProfileScope.hpp>
@@ -24,7 +25,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <string>
+#include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace fbzz::scene::render_extraction_detail {
 
@@ -69,18 +73,49 @@ void PublishInstancePhases(const InstancePhaseTimes& phases)
     profiler::Profiler::PushSample({"RenderSceneExtractor::Instances::Owner", "General"}, static_cast<double>(phases.ownerNs) / 1000000.0);
 }
 
-using InstanceMaterialMap = std::unordered_map<std::string, MaterialComponent>;
+/// @brief 配置パーツ 1 つの参照を解決した結果。
+struct InstancePartBinding {
+    ResolvedMeshReference mesh; ///< 解決済みのメッシュ参照。組み込み形状と、まだ解決していない参照では無効。
+    MaterialComponent* material = nullptr; ///< InstanceBindingCache::materials が持つ、このパーツの材質。まだ引いていなければ nullptr。
+};
 
-/// @brief 描画資源・アセット・参照先の索引が有効な間だけ、配置パーツの材質を共有する。
-InstanceMaterialMap& InstanceMaterialCache(const RenderViewInputs& context)
+/// @brief 配置定義 1 つの、パーツの解決結果。
+struct InstanceSetBinding {
+    uint64_t revision = 0; ///< parts を解決した定義の版 (InstanceSetData::revision)。0 は未解決。
+    std::vector<InstancePartBinding> parts; ///< InstanceSetAsset::Parts と同じ並びの解決結果。
+};
+
+/// @brief 配置パーツの解決結果。長い参照文字列を、配置セットの数だけ毎フレーム引き直さないために持ち越す。
+struct InstanceBindingCache {
+    asset::AssetCacheStamp stamp; ///< 中身を作った時点の版。
+    std::unordered_map<std::string, MaterialComponent> materials; ///< 参照文字列ごとの、配置パーツの材質。
+    std::unordered_map<const asset::InstanceSetAsset*, InstanceSetBinding> sets; ///< 配置定義ごとの、パーツの解決結果。
+};
+
+/// @brief 描画資源・アセット・参照先の索引が有効な間だけ、配置パーツの解決結果を共有する。
+InstanceBindingCache& CurrentInstanceBindings(const RenderViewInputs& context)
 {
-    static asset::AssetCacheStamp stamp;
-    static InstanceMaterialMap instanceMaterials;
+    static InstanceBindingCache cache;
     // Play 停止時には描画デバイスが残っていても、Play 中だけに読み込んだ材質が解放される。
-    if (stamp.Advance(asset::AssetCacheStamp::Current(context.resources))) {
-        instanceMaterials.clear();
+    if (cache.stamp.Advance(asset::AssetCacheStamp::Current(context.resources))) {
+        cache.sets.clear();
+        cache.materials.clear();
     }
-    return instanceMaterials;
+    return cache;
+}
+
+/// @brief 配置定義のパーツの解決結果を返す。定義の中身が変わっていたら、解決前の状態へ戻す。
+std::vector<InstancePartBinding>& BindInstanceParts(InstanceBindingCache& cache, const asset::InstanceSetAsset& definition)
+{
+    auto& binding = cache.sets[&definition];
+    // 版は定義の実体が替わっても重ならないので、解放された定義と同じ番地に別の定義が載っても見分けられる。
+    const auto snapshot = definition.Snapshot();
+    const uint64_t revision = snapshot ? snapshot->revision : 0;
+    if (revision == 0 || binding.revision != revision) {
+        binding.revision = revision;
+        binding.parts.assign(definition.Parts().size(), InstancePartBinding{});
+    }
+    return binding.parts;
 }
 
 struct InstanceSourceView {
@@ -180,7 +215,7 @@ struct InstanceBounds {
 struct InstanceBuildContext {
     const RenderViewInputs& context;           ///< 描画ビューの文脈。
     RenderMaterialResolver& materialResolver;  ///< 材質の解決器。
-    InstanceMaterialMap& materials;            ///< パス別の私的な材質キャッシュ。
+    InstanceBindingCache& bindings;            ///< 配置パーツの参照を解決した結果。
     InstancePhaseTimes& phases;                ///< 工程別の経過時間。
 };
 
@@ -202,11 +237,16 @@ void ResolveInstancePartMaterial(const InstanceBuildContext& build, MaterialComp
 /// @brief パーツ 1 つのメッシュ・材質を解決して input へ加え、境界へ合成する。
 /// @return 不透明でない・解決できない・スキン付きなら false (その入力は描かない)。
 bool AppendInstancePart(const InstanceBuildContext& build, const InstanceSourceView& sourceView,
-    const asset::InstanceMeshPart& sourcePart, renderer::RenderInstanceInput& input, InstanceBounds& bounds)
+    const asset::InstanceMeshPart& sourcePart, InstancePartBinding& binding, renderer::RenderInstanceInput& input,
+    InstanceBounds& bounds)
 {
     auto& phases = build.phases;
     detail::RenderPhaseTimer<> meshTimer(phases.meshAndBoundsNs, phases.collect);
-    auto* mesh=ResolveMeshPath(sourcePart.meshPath,build.context.resources);
+    auto* mesh = FindResolvedMesh(binding.mesh);
+    if (!mesh) {
+        mesh = ResolveMeshPath(sourcePart.meshPath, build.context.resources);
+        binding.mesh = FindMeshReference(sourcePart.meshPath);
+    }
     if (!mesh || mesh->isSkinned || mesh->indexCount == 0) {
         return false;
     }
@@ -218,11 +258,14 @@ bool AppendInstancePart(const InstanceBuildContext& build, const InstanceSourceV
     meshTimer.Finish();
     detail::RenderPhaseTimer<> materialTimer(phases.materialNs, phases.collect);
     // 配置データには元の参照を残し、索引が変わるまで同じ GUID の解決とパスヒントの検査は一度に留める。
-    auto [entry, inserted] = build.materials.try_emplace(sourcePart.materialPath);
-    auto& partMaterialComponent = entry->second;
-    if (inserted) {
-        partMaterialComponent.SetMaterialPath(asset::DecodeGuidRef(sourcePart.materialPath));
+    if (!binding.material) {
+        auto [entry, inserted] = build.bindings.materials.try_emplace(sourcePart.materialPath);
+        if (inserted) {
+            entry->second.SetMaterialPath(asset::DecodeGuidRef(sourcePart.materialPath));
+        }
+        binding.material = &entry->second;
     }
+    auto& partMaterialComponent = *binding.material;
     // Scene の同期対象外なので、まだ読み込めていない材質はここで再試行する。
     partMaterialComponent.SyncMaterialAsset();
     auto& material=part.mesh.material;
@@ -256,8 +299,11 @@ bool BuildInstanceInput(const InstanceBuildContext& build, InstanceSourceView& s
     std::copy(definition.LodHeights().begin(), definition.LodHeights().end(), input.lodHeights.begin());
     InstanceBounds bounds;
     setSnapshotTimer.Finish();
-    for (const auto& sourcePart : definition.Parts()) {
-        if (!AppendInstancePart(build, sourceView, sourcePart, input, bounds)) {
+    const auto sourceParts = definition.Parts();
+    auto& partBindings = BindInstanceParts(build.bindings, definition);
+    input.parts.reserve(sourceParts.size());
+    for (size_t index = 0; index < sourceParts.size(); ++index) {
+        if (!AppendInstancePart(build, sourceView, sourceParts[index], partBindings[index], input, bounds)) {
             input.parts.clear();
             break;
         }
@@ -281,7 +327,7 @@ void CollectViewInstanceInputs(const RenderViewInputs& context, renderer::MeshVi
 {
     FBZZ_PROFILE_SCOPE("RenderSceneExtractor::Instances");
     InstancePhaseTimes phases = BeginInstancePhases();
-    InstanceMaterialMap& instanceMaterials = InstanceMaterialCache(context);
+    InstanceBindingCache& bindings = CurrentInstanceBindings(context);
     // 入力元の収集 (1/3): 有効な InstancedMeshComponent から、定義・スナップショット・変換・レイヤー・植生の予算を集める。
     std::vector<InstanceSourceView> sources;
     for (EntityID entity : context.scene.GetEntities<InstancedMeshComponent>()) {
@@ -294,7 +340,7 @@ void CollectViewInstanceInputs(const RenderViewInputs& context, renderer::MeshVi
     AppendPreviewInstanceSources(context, sources);
     // 入力元ごとの組み立て (3/3): LOD の高さを写し、パーツのメッシュ・材質を解決する。
     // 不透明でない・解決できない・スキン付きのパーツがあれば、その入力は描かない。
-    const InstanceBuildContext build{ context, materialResolver, instanceMaterials, phases };
+    const InstanceBuildContext build{ context, materialResolver, bindings, phases };
     for (auto& sourceView : sources) {
         renderer::RenderInstanceInput input;
         if (BuildInstanceInput(build, sourceView, input)) {

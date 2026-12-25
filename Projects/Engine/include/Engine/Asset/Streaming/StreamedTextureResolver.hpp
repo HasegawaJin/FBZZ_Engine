@@ -6,6 +6,7 @@
 #include <Engine/Api.hpp>
 #include <Engine/Asset/Streaming/AssetStreaming.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -17,6 +18,21 @@ namespace fbzz::renderer { class ResourceManager; }
 namespace fbzz::asset {
 
 struct TextureAsset;
+
+/// @brief テクスチャ参照の文字列と、そのハッシュ。同じ参照を毎フレーム引く側がハッシュを持ち越し、長いパスを計算し直さないために使う。
+/// @note 文字列を所有しない。引き終わるまで残る文字列を渡すこと。
+struct TextureReferenceKey {
+    std::string_view text; ///< 参照 (パス・guid 参照・Sprite 参照)。
+    std::size_t hash = 0; ///< text のハッシュ。
+
+    explicit TextureReferenceKey(std::string_view reference)
+        : TextureReferenceKey(reference, std::hash<std::string_view>{}(reference)) {}
+    /// @param[in] reference 参照の文字列。
+    /// @param[in] knownHash 同じ文字列から作った TextureReferenceKey の hash。
+    TextureReferenceKey(std::string_view reference, std::size_t knownHash) : text(reference), hash(knownHash) {}
+
+    friend bool operator==(const TextureReferenceKey& key, std::string_view reference) { return key.text == reference; }
+};
 
 /// @brief 参照ごとに利用権を 1 つ持ち、使われなくなったら手放す。
 /// @note 描画側は毎フレーム Resolve を呼ぶだけ。手放した後の解放は AssetStreamer の猶予と予算が決める。
@@ -39,6 +55,9 @@ public:
     /// @return 非同期経路が未完成なら代替テクスチャを返す。同期ロードは MissPolicy::Synchronous のみ行う。
     [[nodiscard]] FBZZ_ENGINE_API renderer::ResourceHandle<renderer::TextureTag> ResolveGpu(
         renderer::ResourceManager& resources, std::string_view reference, float screenPixels = 0.0f);
+    /// @brief ハッシュが分かっている参照の GPU 実体を返す。扱いは、文字列を渡す ResolveGpu と同じ。
+    [[nodiscard]] FBZZ_ENGINE_API renderer::ResourceHandle<renderer::TextureTag> ResolveGpu(
+        renderer::ResourceManager& resources, const TextureReferenceKey& reference, float screenPixels = 0.0f);
 
     /// @brief 画面上の大きさから品質段を決める。テクスチャの長辺が画面の何倍かを 2 の対数で段にし、1 段の余裕を残す。
     /// @return 0 (最高品質) 以上 lowest 以下。screenPixels が 0 以下なら 0。
@@ -85,6 +104,7 @@ private:
         {
             return std::hash<std::string_view>{}(reference);
         }
+        std::size_t operator()(const TextureReferenceKey& reference) const noexcept { return reference.hash; }
     };
 
     struct Entry {
@@ -98,7 +118,7 @@ private:
     };
 
     /// @return 非同期経路で扱えないなら nullptr。
-    FBZZ_ENGINE_API Entry* Acquire(std::string_view reference);
+    FBZZ_ENGINE_API Entry* Acquire(const TextureReferenceKey& reference);
     FBZZ_ENGINE_API const TextureAsset* Complete(Entry& entry);
 
     std::unordered_map<std::string, Entry, TextureReferenceHash, std::equal_to<>> m_entries; ///< テクスチャ参照から常駐要求を引くキャッシュ。

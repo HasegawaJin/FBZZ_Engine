@@ -456,6 +456,32 @@ private:
     std::optional<bool> m_value;    ///< 読み取り済みの判定結果。
 };
 
+/// @brief 同じ親を持つ個体が続く走査で、親の活性を一度だけ調べる。
+/// @note 走査の間に活性と親子関係が変わらないこと。
+class SiblingActivity {
+public:
+    /// @brief 個体が、親の無効化を含めて有効か。GameObject::activeInHierarchy と同じ答えを返す。
+    bool IsActive(const GameObject& object)
+    {
+        if (!object.activeSelf()) {
+            return false;
+        }
+        const GameObject* parent = object.GetParent();
+        if (!parent) {
+            return true;
+        }
+        if (parent != m_parent) {
+            m_parent = parent;
+            m_parentActive = parent->activeInHierarchy();
+        }
+        return m_parentActive;
+    }
+
+private:
+    const GameObject* m_parent = nullptr; ///< 直前に調べた親。まだ無ければ null。
+    bool m_parentActive = false;          ///< m_parent の活性。
+};
+
 using RayLodMap = std::unordered_map<uint64_t, RayLodSelection>;
 using StaticMeshSpan = decltype(detail::ComponentStorageAccess<MeshRenderer>::Get(std::declval<Scene&>()).Data());
 using SkinnedMeshSpan = decltype(detail::ComponentStorageAccess<SkinnedMeshRenderer>::Get(std::declval<Scene&>()).Data());
@@ -493,13 +519,14 @@ public:
     /// @param[out] skinnedObjects スキンメッシュの物体を包含する範囲の書き込み先。不要なら nullptr。
     void Collect(SkinnedObjectRange* skinnedObjects)
     {
+        SiblingActivity activity;
         for (const auto& registration : *m_registrations) {
             auto* source = m_scene.GetGameObject(registration.entity);
             if (!source) {
                 continue;
             }
             auto& owner = *source;
-            if (!owner.activeInHierarchy()) {
+            if (!activity.IsActive(owner)) {
                 continue;
             }
             ColorEligibility color(owner);

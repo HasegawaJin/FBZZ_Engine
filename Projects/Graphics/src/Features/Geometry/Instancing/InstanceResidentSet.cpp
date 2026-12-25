@@ -376,6 +376,7 @@ void UpdatePlacementRow(InstanceSource& source,const RenderInstanceInput& input,
     row.previousWorld=old;
     const auto center=world*math::Vector4{input.localBoundsCenter,1};
     row.bounds={center.x,center.y,center.z,OutwardBoundsRadius(input.localBoundsRadius,world,placement.active)};
+    source.spheres[slot]=row.bounds;
     if (!placement.active) {
         return;
     }
@@ -414,6 +415,7 @@ void RebuildChangedRows(ResourceManager& resources,InstanceSource& source,const 
         source.maxActiveRadius=0;
     }
     source.rows.resize(input.data->placements.size());
+    source.spheres.resize(source.rows.size());
     for (uint32_t slot : changed) {
         UpdatePlacementRow(source,input,slot,previousCount,partial);
     }

@@ -10,6 +10,8 @@
 #include "../../../../../Engine/src/Rendering/Extraction/Lighting/RenderShadowPreparation.hpp"
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <cmath>
+#include <random>
+#include <vector>
 
 namespace fbzz::tests {
 /// @brief 入力が変わらない形状を再利用し、変化した形状だけを再構築する。
@@ -191,7 +193,7 @@ TEST_F(StaticMeshRenderReuseTest, ChangedTerrainInsideExistingBoundsReusesRemain
     EXPECT_NE(refreshed.terrainRevision, before.terrainRevision);
 }
 
-/// @brief 静的な影の境界は変更がないフレームで候補を走査せず、姿勢変更後に再集計する。
+/// @brief 静的な影の境界は、変更がないフレームでも、個体が動いただけのフレームでも候補を集め直さない。
 TEST_F(StaticMeshRenderReuseTest, UnchangedShadowBoundsSkipStaticCandidates)
 {
     auto& object = Object(m_scene);
@@ -219,12 +221,109 @@ TEST_F(StaticMeshRenderReuseTest, UnchangedShadowBoundsSkipStaticCandidates)
     constexpr math::Vector3 MOVED_POSITION{10, 0, 0};
     object.transform.worldPosition = MOVED_POSITION;
     const auto moved = resolve();
-    EXPECT_EQ(SampleCount("Scene::RendererCandidates"), 1u);
+    EXPECT_EQ(SampleCount("Scene::RendererCandidates"), 0u);
     EXPECT_VEC3_NEAR(moved.center, initial.center + MOVED_POSITION, testkit::kTolerance);
 
     const auto settled = resolve();
     EXPECT_EQ(SampleCount("Scene::RendererCandidates"), 0u);
     EXPECT_VEC3_NEAR(settled.center, moved.center, testkit::kTolerance);
+}
+
+/// @brief 動く・消える・現れる・大きさ 0 から戻る個体が混ざっても、影の範囲は毎回の全再計算とビット単位で一致する。
+TEST_F(StaticMeshRenderReuseTest, ShadowBoundsMatchFullRecomputationThroughRandomChanges)
+{
+    asset::Model model;
+    auto skinMesh = std::make_unique<renderer::Mesh>();
+    skinMesh->isSkinned = true;
+    skinMesh->boundsRadius = 1;
+    model.meshes.push_back(std::move(skinMesh));
+    renderer::Mesh replacement;
+    replacement.boundsCenter = {0, 2, 0};
+    replacement.boundsRadius = 3;
+
+    std::mt19937 random(20261224u);
+    const auto pick = [&random](int count) { return std::uniform_int_distribution<int>(0, count - 1)(random); };
+    const auto coordinate = [&random] { return std::uniform_real_distribution<float>(-50.0f, 50.0f)(random); };
+
+    // 静的メッシュの間に、スキン付きメッシュと地形を挟む。範囲の合成は順序に依存する。
+    constexpr int OBJECT_COUNT = 24;
+    scene::Scene owner;
+    std::vector<scene::EntityID> ids;
+    const auto create = [&](int kind) {
+        auto& object = Object(owner);
+        object.transform.worldPosition = {coordinate(), coordinate(), coordinate()};
+        if (kind == 0) {
+            object.AddComponent<scene::SkinnedMeshRenderer>().model = &model;
+            object.AddComponent<scene::AnimatorComponent>().skinnedBoundsRadius = 1;
+        } else if (kind == 1) {
+            auto& terrain = object.AddComponent<scene::TerrainComponent>();
+            terrain.columns = terrain.rows = 2;
+            terrain.cellSize = 1;
+            terrain.maxHeight = 8;
+            terrain.heightData = {0, 0, 0, 0};
+        }
+        return object.GetID();
+    };
+    for (int index = 0; index < OBJECT_COUNT; ++index) {
+        ids.push_back(create(index % 8));
+    }
+
+    namespace shadows = scene::shadow_preparation_detail;
+    const auto change = [&] {
+        const size_t slot = static_cast<size_t>(pick(OBJECT_COUNT));
+        auto& object = *owner.GetGameObject(ids[slot]);
+        auto& mesh = *object.GetComponent<scene::MeshRenderer>();
+        switch (pick(10)) {
+        case 0:
+            object.transform.worldRotation = math::Quaternion::FromEuler({coordinate() * 0.05f, coordinate() * 0.05f, 0});
+            break;
+        case 1:
+        case 2:
+            object.transform.worldScale = object.transform.worldScale.x == 0.0f ? math::Vector3::ONE : math::Vector3::ZERO;
+            break;
+        case 3:
+            object.SetActive(!object.activeSelf());
+            break;
+        case 4:
+            object.layer = object.layer == 0 ? 3 : 0;
+            break;
+        case 5:
+            ASSERT_TRUE(owner.DestroyGameObject(ids[slot]));
+            ids[slot] = create(pick(8));
+            break;
+        case 6:
+            mesh.mesh = mesh.mesh == &m_mesh ? &replacement : &m_mesh;
+            mesh.enabled = pick(4) != 0;
+            break;
+        case 7:
+            if (auto* terrain = object.GetComponent<scene::TerrainComponent>()) {
+                terrain->heightData.back() = coordinate();
+            }
+            if (auto* animator = object.GetComponent<scene::AnimatorComponent>()) {
+                animator->skinnedBoundsCenter = {coordinate(), 0, 0};
+            }
+            break;
+        default:
+            object.transform.worldPosition = {coordinate(), coordinate(), coordinate()};
+            break;
+        }
+    };
+    for (int step = 0; step < 600; ++step) {
+        const int changes = pick(4);
+        for (int index = 0; index < changes; ++index) {
+            ASSERT_NO_FATAL_FAILURE(change());
+        }
+        for (const LayerMask mask : {LayerMask{Layer::Everything}, LayerMask{uint32_t{1} << 3}}) {
+            const auto actual = shadows::ResolveSceneBounds(owner, mask);
+            const auto expected = shadows::ComputeSceneBounds(owner, mask);
+            ASSERT_EQ(actual.valid, expected.valid) << step;
+            ASSERT_EQ(actual.center.x, expected.center.x) << step;
+            ASSERT_EQ(actual.center.y, expected.center.y) << step;
+            ASSERT_EQ(actual.center.z, expected.center.z) << step;
+            ASSERT_EQ(actual.radius, expected.radius) << step;
+            ASSERT_EQ(actual.terrainRevision, expected.terrainRevision) << step;
+        }
+    }
 }
 
 /// @brief 静的・スキン付き・地形の境界が同じ Entity 内で変化しても、Scene 順の全再計算と一致する。
@@ -456,6 +555,47 @@ TEST_F(StaticMeshRenderReuseTest, ObservesParentMotionReparentingAndHierarchyAct
     ASSERT_EQ(detached.items.size(), 1u);
     EXPECT_VEC3_NEAR(detached.items[0].Geometry().boundsCenter, (math::Vector3{-2, 0, 0}), testkit::kTolerance);
     EXPECT_VEC3_NEAR(moved.items[0].Geometry().boundsCenter, (math::Vector3{13, 0, 0}), testkit::kTolerance);
+}
+
+/// @brief 親の違う個体が交互に並んでも、それぞれの親の有効・無効に従って抽出する。
+TEST_F(StaticMeshRenderReuseTest, ExtractsExactlyTheActiveObjectsWhenParentsInterleave)
+{
+    auto& shown = m_scene.CreateGameObject("Shown");
+    auto& hidden = m_scene.CreateGameObject("Hidden");
+    auto& nested = Object(m_scene);
+    nested.SetParent(hidden);
+    for (int index = 0; index < 12; ++index) {
+        auto& child = Object(m_scene);
+        if (index % 4 == 0) {
+            child.SetParent(shown);
+        } else if (index % 4 == 1) {
+            child.SetParent(hidden);
+        } else if (index % 4 == 2) {
+            child.SetParent(nested);
+        }
+        child.SetActive(index % 5 != 0);
+    }
+    const auto verify = [&](uint64_t frame) {
+        std::vector<uint32_t> expected;
+        for (auto& object : m_scene.GameObjects()) {
+            if (object.GetComponent<scene::MeshRenderer>() && object.activeInHierarchy()) {
+                expected.push_back(object.GetID().index);
+            }
+        }
+        std::vector<uint32_t> actual;
+        for (const auto& object : Extract(frame).Objects()) {
+            actual.push_back(object.sourceIndex);
+        }
+        EXPECT_EQ(actual, expected) << frame;
+    };
+    verify(1);
+    hidden.SetActive(false);
+    verify(2);
+    shown.SetActive(false);
+    verify(3);
+    hidden.SetActive(true);
+    nested.SetActive(false);
+    verify(4);
 }
 
 /// @brief 先行レンダラーが離脱・復帰しても、入力が変わらない形状を保持する。

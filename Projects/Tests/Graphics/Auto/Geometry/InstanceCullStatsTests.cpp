@@ -17,10 +17,13 @@
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Math/Geometry/Frustum.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <vector>
 
 namespace fbzz::tests {
 namespace {
@@ -115,6 +118,76 @@ protected:
         r::ExecuteInstanceGBuffer(r::GeometryDrawParts{r::PartReader{context}}, result.outputs);
         result.dispatches = m_device.m_dispatches - dispatchesBefore;
         return result;
+    }
+
+    /// @brief 配置物 1 セットを CPU で選別して描き、描画命令が指した可視の配置スロットを、描いた順で返す。
+    /// @param[in] scene 部品 1 つ・LOD 1 段の配置物を 1 セットだけ持つ描画入力。
+    /// @pre 可視 ID のバッファーが作られる前に、m_device.m_captureStructuredBytes を true にしてある。
+    std::vector<uint32_t> DrawnSlots(const std::shared_ptr<r::RenderInputs>& scene)
+    {
+        std::vector<r::DrawCall> draws;
+        m_device.m_drawCalls = &draws;
+        (void)Draw(scene, {.gpu = false});
+        m_device.m_drawCalls = nullptr;
+        if (draws.size() != 1u) {
+            ADD_FAILURE() << "draw calls: " << draws.size();
+            return {};
+        }
+        const auto& draw = draws.front();
+        const auto ids = std::find_if(draw.vsBuffers.begin(), draw.vsBuffers.end(), [](const auto& handle) { return handle.IsValid(); });
+        const auto* buffer = ids != draw.vsBuffers.end() ? m_resources.Get(*ids) : nullptr;
+        if (!buffer || !m_device.m_structuredBytes.contains(buffer)) {
+            ADD_FAILURE() << "visible instance ids were not captured";
+            return {};
+        }
+        std::vector<uint32_t> slots(draw.instanceCount);
+        std::memcpy(slots.data(), m_device.m_structuredBytes.at(buffer).data(), slots.size() * sizeof(uint32_t));
+        return slots;
+    }
+
+    /// @brief 配置物の速度だけを 1 回描き、送られた描画命令を返す。資源フレームを進めてから描く。
+    /// @param[in] scene 描画入力。
+    /// @param[in] time 風の時刻 [s]。前の呼び出しの時刻との差が、1 フレームの長さになる。
+    /// @param[in] gpu 配置物の GPU カリングを使える設定にするか。
+    std::vector<r::DrawCall> VelocityDraws(const std::shared_ptr<r::RenderInputs>& scene, float time, bool gpu)
+    {
+        m_resources.Lifetime().AdvanceFrame();
+        m_settings.geometry.bulkInstanceGpuCulling = gpu;
+        r::RenderViewInputs context{{}, {m_device, m_resources, m_camera, m_settings, {}, UINT32_MAX}};
+        context.viewResources = &m_viewResources;
+        context.renderInputs = scene;
+        context.width = 128;
+        context.height = 128;
+        context.isDeferred = true;
+        context.frustumCullingEnabled = true;
+        context.time = time;
+        context.cullingView = r::MakeRenderCullingView(m_camera, nullptr, 0.0f, 0.0f);
+        std::vector<r::DrawCall> draws;
+        r::RenderPassOutputs outputs;
+        m_device.m_drawCalls = &draws;
+        r::ExecuteInstanceVelocity(r::GeometryDrawParts{r::PartReader{context}}, outputs);
+        m_device.m_drawCalls = nullptr;
+        return draws;
+    }
+
+    /// @brief 幹 (部品 0) と葉 (部品 1) を持つ配置物を、画面の中央付近に 64 個置く。
+    /// @param[in] identity 配置元の番号。ほかの配置物と重ねない。
+    /// @param[in] windStrength 葉の揺れの強さ [m]。
+    /// @param[in] scale 配置の拡大率。
+    std::shared_ptr<r::RenderInputs> Trees(uint64_t identity, float windStrength, float scale = 1.0f)
+    {
+        const auto scene = Scene(64, 0);
+        auto& input = scene->EditView().instances.front();
+        input.identity = {1, identity};
+        auto data = std::make_shared<r::InstanceSetData>(*input.data);
+        for (auto& placement : data->placements) {
+            placement.scale = {scale, scale, scale};
+        }
+        input.data = data;
+        input.parts.push_back({QuadMesh(), 0});
+        const float wind[]{windStrength, 1.0f};
+        std::memcpy(input.parts[1].mesh.material.gbufferParams.data() + 68, wind, sizeof(wind));
+        return scene;
     }
 
     testkit::ResourceTrackingRenderer m_device; ///< GPU を作らない描画器。
@@ -255,6 +328,62 @@ TEST_F(InstanceCullStatsTest, CpuSelectedSetStatisticsDoNotDependOnStatsRequest)
     }
 }
 
+/// @brief CPU の選別は、有効で錐台と交わる配置だけを、スロットの昇順で 1 回ずつ描く。配置の数と、調べる順番 (全走査・植生の区画) によらない。
+/// @note 配置 1 つを動かす部分更新の後も、動いた後の位置で判定する。
+TEST_F(InstanceCullStatsTest, CpuSelectionDrawsEachIntersectingPlacementOnceInSlotOrder)
+{
+    m_device.m_captureStructuredBytes = true;
+    constexpr float RADIUS = 0.2f;
+    const auto frustum = r::MakeRenderCullingView(m_camera, nullptr, 0.0f, 0.0f).frustum;
+    ASSERT_TRUE(frustum.has_value());
+    uint64_t identity = 1;
+    // 100 個は 1 回にまとめて判定する 64 個の組に満たない端数を、600 個は多数の可視 ID を番号順に戻す経路を通す。
+    for (const uint32_t count : {100u, 600u}) {
+        for (const bool vegetation : {false, true}) {
+            SCOPED_TRACE(count);
+            SCOPED_TRACE(vegetation);
+            // 錐台 (|x|, |y| < 5) の内側・境目・外側へ散らばるように置き、7 個おきに無効にする。
+            auto data = std::make_shared<r::InstanceSetData>();
+            for (uint32_t index = 0; index < count; ++index) {
+                const float x = static_cast<float>(index * 37 % 101) * 0.16f - 8.0f;
+                const float y = static_cast<float>(index * 53 % 97) * 0.16f - 8.0f;
+                data->placements.push_back({index + 1, {x, y, 0}, {0, 0, 0}, {1, 1, 1}, index % 7 != 0});
+            }
+            const auto expected = [&](const r::InstanceSetData& set) {
+                std::vector<uint32_t> slots;
+                for (uint32_t slot = 0; slot < set.placements.size(); ++slot) {
+                    const auto& placement = set.placements[slot];
+                    if (placement.active && frustum->IntersectsSphere(placement.position, RADIUS)) {
+                        slots.push_back(slot);
+                    }
+                }
+                return slots;
+            };
+            const auto scene = Scene(1, 0);
+            auto& input = scene->EditView().instances.front();
+            input.identity = {identity++, 7};
+            input.localBoundsRadius = RADIUS;
+            input.vegetationBudget.enabled = vegetation;
+            input.data = data;
+
+            const auto visible = expected(*data);
+            ASSERT_GT(visible.size(), 10u);
+            ASSERT_LT(visible.size(), static_cast<size_t>(count));
+            EXPECT_EQ(DrawnSlots(scene), visible);
+
+            // 見えていた配置の 1 つを、錐台の外へ動かす。
+            auto moved = std::make_shared<r::InstanceSetData>(*data);
+            moved->parentRevision = data->revision;
+            moved->revision = data->revision + 1;
+            moved->placements[visible[3]].position.x = 1000.0f;
+            moved->dirtySlots = {visible[3]};
+            input.data = moved;
+
+            EXPECT_EQ(DrawnSlots(scene), expected(*moved));
+        }
+    }
+}
+
 /// @brief LOD を混ぜる途中の配置は、物体としては 1 つ、描画としては 2 つの LOD で 1 回ずつ数える。CPU と GPU のどちらで選んでも同じ。
 TEST_F(InstanceCullStatsTest, BlendedPlacementCountsAsOneObjectDrawnInTwoLods)
 {
@@ -278,6 +407,74 @@ TEST_F(InstanceCullStatsTest, BlendedPlacementCountsAsOneObjectDrawnInTwoLods)
         EXPECT_EQ(stats.drawCalls, 2);
         EXPECT_EQ(stats.triangleCount, 2 * COUNT * QUAD_TRIANGLES);
         EXPECT_EQ(stats.vertexCount, 2 * COUNT * QUAD_VERTICES);
+    }
+}
+
+/// @brief 動いていない配置物の速度は、葉の部品だけを描く。幹の部品の動きはカメラの動きだけなので、読む側が深度から求める。動いた配置物は、全部品を描く。
+TEST_F(InstanceCullStatsTest, VelocityOfStillPlacementsDrawsOnlyTheLeafParts)
+{
+    constexpr float FRAME = 1.0f / 60.0f;
+    float time = 0.0f;
+    for (const bool gpu : {false, true}) {
+        SCOPED_TRACE(gpu);
+        // 正射影の高さ 10 m を 128 px で描くので、1 m は 12.8 px。強さ 0.05 m の葉は、1/60 秒で最大 0.03 px 動く。
+        const auto scene = Trees(gpu ? 3u : 2u, 0.05f);
+        auto& input = scene->EditView().instances.front();
+        VelocityDraws(scene, time, gpu);
+        // 風の時刻が進まなければ、葉も動かない。
+        EXPECT_TRUE(VelocityDraws(scene, time, gpu).empty());
+
+        time += FRAME;
+        const auto still = VelocityDraws(scene, time, gpu);
+        ASSERT_EQ(still.size(), 1u);
+        EXPECT_EQ(still[0].vertexBuffer, input.parts[1].mesh.Geometry().vertexBuffer);
+
+        input.world.m[0][3] += 0.1f;
+        time += FRAME;
+        EXPECT_EQ(VelocityDraws(scene, time, gpu).size(), 2u);
+        time += FRAME;
+        EXPECT_EQ(VelocityDraws(scene, time, gpu).size(), 1u);
+    }
+}
+
+/// @brief 揺れが画面で分からないほど小さい配置物は、葉の速度も描かない。配置の拡大率と、透視投影での遠さも数える。
+TEST_F(InstanceCullStatsTest, VelocitySkipsLeavesThatMoveLessThanTheReaderCanTell)
+{
+    constexpr float FRAME = 1.0f / 60.0f;
+    constexpr float STRENGTH = 0.05f;
+    const auto visible = Trees(2, STRENGTH);
+    const auto faint = Trees(3, 0.01f);
+    const auto enlarged = Trees(4, 0.01f, 4.0f);
+    float time = 0.0f;
+    const auto drawCount = [&](const std::shared_ptr<r::RenderInputs>& scene, bool gpu) {
+        time += FRAME;
+        return VelocityDraws(scene, time, gpu).size();
+    };
+    for (const auto& scene : {visible, faint, enlarged}) {
+        VelocityDraws(scene, time, false);
+    }
+
+    for (const bool gpu : {false, true}) {
+        SCOPED_TRACE(gpu);
+        EXPECT_EQ(drawCount(visible, gpu), 1u);
+        // 強さ 0.01 m の葉は 0.006 px しか動かない。4 倍に拡大すると 0.024 px 動く。
+        EXPECT_EQ(drawCount(faint, gpu), 0u);
+        EXPECT_EQ(drawCount(enlarged, gpu), 1u);
+        // 動いた配置物は、揺れがどれだけ小さくても全部品を描く。
+        faint->EditView().instances.front().world.m[0][3] += 0.1f;
+        EXPECT_EQ(drawCount(faint, gpu), 2u);
+    }
+
+    // 透視投影では、同じ揺れも遠いほど小さく見える。動きが 0.02 px になる距離の、半分と 2 倍から見る。
+    m_camera.m_projection = r::ProjectionMode::Perspective;
+    const float pixelsPerMeter = std::abs(m_camera.GetProjectionMatrix().m[1][1]) * 64.0f;
+    const float limit = STRENGTH * 2.858f * FRAME * pixelsPerMeter / 0.02f;
+    for (const bool gpu : {false, true}) {
+        SCOPED_TRACE(gpu);
+        m_camera.m_position = {0, 0, -0.5f * limit};
+        EXPECT_EQ(drawCount(visible, gpu), 1u);
+        m_camera.m_position = {0, 0, -2.0f * limit};
+        EXPECT_EQ(drawCount(visible, gpu), 0u);
     }
 }
 

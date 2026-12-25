@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #pragma once
+#include "PrecompiledDraw.hpp"
 #include "RenderCommandTransport.hpp"
 #include "ThreadedRendererCalls.hpp"
 #include "ThreadedRendererResources.hpp"
@@ -155,30 +156,6 @@ private:
     /// @param[in] target その描画のときに束縛されている描画先。
     /// @param[in] resources call のハンドルを解決する管理器。
     void PrecompileSubmittedDraw(const DrawCall& call, const DrawTargetBinding& target, ResourceManager& resources);
-
-    /// @brief 先回りの作成を始めた描画の組み合わせ。ハンドルの値だけで比べ、資源は引かない。
-    struct PrecompiledDraw {
-        ResourceHandle<ShaderTag> shader; ///< 描画のシェーダー。
-        ResourceHandle<PipelineStateTag> state; ///< 描画の PSO 記述。
-        DrawTargetBinding target; ///< 描画のときに束縛されている描画先。
-        PrimitiveTopology topology = PrimitiveTopology::TRIANGLE_LIST; ///< 頂点列の組み立て方式。
-        bool meshShader = false; ///< メッシュシェーダー経路か。
-        const ResourceManager* resources = nullptr; ///< ハンドルを解決する管理器。
-        /// @brief 全項目が等しいかを比較する。
-        bool operator==(const PrecompiledDraw& other) const
-        {
-            return shader.id == other.shader.id && shader.gen == other.shader.gen && shader.owner == other.shader.owner
-                && state.id == other.state.id && state.gen == other.state.gen && state.owner == other.state.owner
-                && target.target.id == other.target.target.id && target.target.gen == other.target.target.gen
-                && target.target.owner == other.target.target.owner
-                && target.explicitColorCount == other.target.explicitColorCount
-                && topology == other.topology && meshShader == other.meshShader && resources == other.resources;
-        }
-    };
-    /// @brief PrecompiledDraw のハンドルの値を混ぜたハッシュ。
-    struct PrecompiledDrawHash {
-        size_t operator()(const PrecompiledDraw& draw) const;
-    };
 
     /// @note 宣言順により、描画スレッドの停止 (m_transport の破棄) が以降のメンバーの破棄より後になる。
     RenderCommandTransport m_transport; ///< コマンドの記録・公開・描画スレッド・同期。ThreadedRendererResources の同期もここを通る。

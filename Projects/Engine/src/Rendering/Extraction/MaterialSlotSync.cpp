@@ -228,6 +228,8 @@ struct EffectiveMaterialTemplate {
     std::shared_ptr<const renderer::ShaderDescriptor> descriptor;
     std::vector<uint8_t> bytes;
     std::array<std::string, asset::kMaterialTextureSlotNames.size()> texturePaths;
+    std::array<std::size_t, asset::kMaterialTextureSlotNames.size()> textureHashes{}; ///< texturePaths のハッシュ (TextureReferenceKey::hash)。
+    bool albedoIsSprite = false; ///< albedo が、画像の一部 (Sprite) を指す参照か。
     bool skinned = false;
     renderer::ShaderVertexContract vertex;
 };
@@ -307,6 +309,7 @@ struct EffectiveMaterialWitness {
     asset::AssetHandle<asset::MaterialAsset> handle;                ///< 材質アセットのハンドル。
     renderer::ResourceHandle<renderer::ShaderTag> shader;           ///< 解決したシェーダー。
     const renderer::ShaderDescriptor& descriptor;                   ///< シェーダーの記述子。
+    renderer::ShaderVertexContract vertex;                          ///< シェーダーの頂点契約。
     bool skinned;                                                   ///< スキンメッシュ用か。
 };
 
@@ -315,7 +318,7 @@ bool EffectiveMaterialWitnessMatches(const material_detail::EffectiveMaterialTem
 {
     return value.slot == witness.slot && value.asset == witness.material && value.assetHandle == witness.handle
         && value.shaderEpoch.IsCurrent(resources) && value.shader == witness.shader
-        && value.skinned == witness.skinned
+        && value.vertex == witness.vertex && value.skinned == witness.skinned
         && value.descriptor && MaterialShaderLayoutEqual(*value.descriptor, witness.descriptor);
 }
 
@@ -568,17 +571,20 @@ private:
             if (const auto found = slotData.textureOverrides.find(key); found != slotData.textureOverrides.end()) {
                 derived.texturePaths[i] = found->second;
             }
+            derived.textureHashes[i] = asset::TextureReferenceKey(derived.texturePaths[i]).hash;
         }
+        std::string texturePath;
+        std::string spriteToken;
+        derived.albedoIsSprite = asset::ParseSpriteReference(derived.texturePaths[0], texturePath, spriteToken);
         return std::make_shared<const material_detail::EffectiveMaterialTemplate>(std::move(derived));
     }
 
     /// @brief 有効な材質のテンプレート: 前回のものが今の入力と一致すれば再利用し、そうでなければ組み直す。
     SyncStep BuildTemplate()
     {
-        m_cacheable = IsStandardVertexContract(m_vertex);
         m_previous = material_detail::EffectiveMaterialCache::Read(Slot(), m_skinned);
-        const EffectiveMaterialWitness witness{ m_slotSnapshot, m_assetSnapshot, m_handle, m_shaderHandle, *m_descriptor, m_skinned };
-        if (m_cacheable && m_previous && EffectiveMaterialWitnessMatches(*m_previous, witness, m_resources)) {
+        const EffectiveMaterialWitness witness{ m_slotSnapshot, m_assetSnapshot, m_handle, m_shaderHandle, *m_descriptor, m_vertex, m_skinned };
+        if (m_previous && EffectiveMaterialWitnessMatches(*m_previous, witness, m_resources)) {
             m_effective = m_previous;
         }
         else {
@@ -597,9 +603,11 @@ private:
         m_viewParameters.emplace(m_effective->bytes);
         auto& viewBytes = m_viewParameters->Bytes();
         m_viewTextures = {};
-        ApplyAlbedoSpriteUv(m_effective->texturePaths[0], *m_effective->descriptor, m_resources, viewBytes);
-        if (!InputsCurrent()) {
-            return SyncStep::Retry();
+        if (m_effective->albedoIsSprite) {
+            ApplyAlbedoSpriteUv(m_effective->texturePaths[0], *m_effective->descriptor, m_resources, viewBytes);
+            if (!InputsCurrent()) {
+                return SyncStep::Retry();
+            }
         }
         auto& resolver = asset::StreamedTextureResolver::Engine();
         float texturePixels = 0.0f;
@@ -613,7 +621,8 @@ private:
                 texturePixels = TextureRequestPixels(m_screenPixels, *m_effective->descriptor, viewBytes);
                 hasTextureRequest = true;
             }
-            m_viewTextures[i] = resolver.ResolveGpu(m_resources, m_effective->texturePaths[i], texturePixels);
+            const asset::TextureReferenceKey reference(m_effective->texturePaths[i], m_effective->textureHashes[i]);
+            m_viewTextures[i] = resolver.ResolveGpu(m_resources, reference, texturePixels);
             if (!InputsCurrent()) {
                 break;
             }
@@ -629,6 +638,9 @@ private:
     void ApplyRuntimeTextureOverrides()
     {
         const auto& runtimeTextures = Slot().runtimeTextureOverrides;
+        if (runtimeTextures.empty()) {
+            return;
+        }
         for (size_t i = 0; i < m_viewTextures.size(); ++i) {
             const auto found = runtimeTextures.find(kTextureSlotNames[i]);
             if (found == runtimeTextures.end()) {
@@ -655,12 +667,12 @@ private:
         material->shaderPath = AssetData().shaderPath;
         material->dielectric = AssetData().dielectric;
         material->shader = m_shaderHandle;
-        material->paramData.assign(viewBytes.begin(), viewBytes.end());
         material->textures.assign(m_viewTextures.begin(), m_viewTextures.end());
         if (!LayoutCurrent()) {
             return SyncStep::Retry();
         }
-        material->Upload(m_resources, *m_effective->descriptor);
+        // ほとんどの材質は前のフレームと同じ中身になる。同じなら GPU へは送り直さない。
+        material->UploadIfChanged(m_resources, *m_effective->descriptor, viewBytes);
         if (!LayoutCurrent() || !InputsCurrent()) {
             return SyncStep::Retry();
         }
@@ -671,7 +683,7 @@ private:
             return SyncStep::Retry();
         }
         // キャッシュへの公開: 同期中に入力が変わっていなければ、有効な材質のテンプレートを次回の再利用のために公開する。
-        if (m_cacheable && Slot().ReadAuthoring() == m_slotSnapshot
+        if (Slot().ReadAuthoring() == m_slotSnapshot
             && Slot().GetMaterialAsset() == m_handle && asset::ReadMaterialAuthoring(m_handle) == m_assetSnapshot) {
             material_detail::EffectiveMaterialCache::Publish(Slot(), m_skinned, m_previous, m_effective);
         }
@@ -692,7 +704,6 @@ private:
     renderer::ResourceHandle<renderer::ShaderTag> m_shaderHandle; ///< 解決したシェーダー。
     renderer::ShaderVertexContract m_vertex{};                   ///< シェーダーの頂点契約。
     std::shared_ptr<const renderer::ShaderDescriptor> m_descriptor; ///< シェーダーの記述子。
-    bool m_cacheable = false;                                    ///< テンプレートを再利用・公開できるか。
     std::shared_ptr<const material_detail::EffectiveMaterialTemplate> m_previous;  ///< スロットが保持していた前回のテンプレート。
     std::shared_ptr<const material_detail::EffectiveMaterialTemplate> m_effective; ///< 今回使うテンプレート。
     std::optional<OwnedMaterialParameterSnapshot> m_viewParameters; ///< パラメーターの所有する写し。

@@ -87,6 +87,8 @@ public:
     FBZZ_ENGINE_API bool        IsDescendantOf(const GameObject& ancestor) const;
     /// @brief 親を返す。ルートなら nullptr。
     FBZZ_ENGINE_API GameObject* GetParent()         const;
+    /// @brief 親の識別子を持つか。親が見つからない個体は GetParent() が null でも true になり、Scene のルートには含まれない。
+    [[nodiscard]] bool HasParentId() const { return m_parent.IsValid(); }
     /// @brief 直下の子の数を返す。
     FBZZ_ENGINE_API int         GetChildCount()     const;
     /// @brief 添字で直下の子を返す。

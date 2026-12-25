@@ -11,6 +11,7 @@
 #include <Graphics/RHI/Resources/Textures/TextureFileDecoder.hpp>
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <filesystem>
 #include <mutex>
 #include <string_view>
@@ -23,6 +24,9 @@ namespace fbzz::asset {
 namespace {
 
 constexpr std::string_view kSpriteMarker = "::sprite::";
+
+/// @brief IsTextureSrgb が、参照先のファイルまで確かめずに前の答えを返してよい時間。
+constexpr std::chrono::milliseconds SRGB_RECHECK_INTERVAL{250};
 
 /// .meta 1 件の解析結果と、ID / 名前からの索引。シート 1 枚に 272 コマ入ることがあり、
 /// 線形探索を毎ドロー走らせると «文字列比較 272 回 × 描画対象数» になる。読むのは
@@ -37,12 +41,12 @@ struct CachedMeta {
 
 std::mutex& MetaCacheMutex()
 {
-    // .meta キャッシュ (MetaCache) と「壊れた参照の報告済み集合」(BrokenSpriteReports) を守るミューテックスを返す。
+    // .meta キャッシュ (MetaCache) と「壊れた参照の報告済み集合」(BrokenSpriteReports) と「sRGB かどうかの答え」(SrgbAnswers) を守るミューテックスを返す。
     // 呼ばれるスレッド: 限定しない (Sprite 参照の解決は複数の箇所から呼ばれるので、どのスレッドから来ても安全なようにロックで守る)。
     // 関数内 static にしているのは、静的初期化順の問題を避けるため。C++11 以降、関数内 static の初期化は最初の呼び出しで 1 回だけ、スレッドセーフに行われる。
     // 用語: データ競合とは、2 つ以上のスレッドが同じメモリを同期なしに触り、少なくとも 1 つが書き込みであること。C++ では未定義動作になる。
-    // このミューテックスが守るのは MetaCache と BrokenSpriteReports の 2 つ。
-    // どちらも unordered_map / unordered_set で、読むだけの操作 (find) でも別スレッドの insert / erase と重なると再ハッシュ中の表を辿って壊れるため、読み書きとも同じロックで直列化する。
+    // このミューテックスが守るのは MetaCache と BrokenSpriteReports と SrgbAnswers の 3 つ。
+    // どれも unordered_map / unordered_set で、読むだけの操作 (find) でも別スレッドの insert / erase と重なると再ハッシュ中の表を辿って壊れるため、読み書きとも同じロックで直列化する。
     // ロックは 1 つだけで、他のロックと同時には取らないので、取る順序の決まりは無い (デッドロックしない)。
     static std::mutex mutex;
     return mutex;
@@ -60,6 +64,19 @@ std::unordered_set<std::string>& BrokenSpriteReports()
 {
     static std::unordered_set<std::string> reported;
     return reported;
+}
+
+/// @brief IsTextureSrgb の前の答え。
+struct SrgbAnswer {
+    bool srgb = false; ///< 前の答え。
+    std::chrono::steady_clock::time_point checkedAt; ///< ファイルまで確かめた時刻。
+};
+
+/// @brief 参照の文字列から、IsTextureSrgb の前の答えを引く表。
+std::unordered_map<std::string, SrgbAnswer>& SrgbAnswers()
+{
+    static std::unordered_map<std::string, SrgbAnswer> answers;
+    return answers;
 }
 
 /// 元画像パス / Sprite 参照 / .meta パスのどれを渡しても .meta の実パスを返す。呼ぶ側は
@@ -162,6 +179,27 @@ void ReportBrokenSprite(std::string_view reference, const char* reason)
                   "\n  Re-slicing in the Sprite Editor may change the IDs"
                   " (Slice > Delete Existing).",
                   static_cast<int>(reference.size()), reference.data(), reason);
+}
+
+/// @brief IsTextureSrgb の答えを、参照先と .meta をファイルまで確かめて求める。
+/// @param[in] texturePathOrRef 空でない画像の参照。
+bool ReadTextureSrgb(std::string_view texturePathOrRef)
+{
+    const std::string metaPath = TextureMetaPathFromAnyRef(texturePathOrRef);
+    if (metaPath.empty()) {
+        return true;
+    }
+    {
+        // srgb の値を写し終えるまでロックを持つ。meta はキャッシュの要素を指すので、ロックの外へ持ち出さない。
+        const std::lock_guard lock(MetaCacheMutex());
+        const CachedMeta* meta = AcquireMeta(metaPath);
+        if (meta != nullptr && meta->valid) {
+            return meta->settings.srgb;
+        }
+    }
+    // .meta に設定が無い素材は、インポーターと同じ推定に従う (色テクスチャなら sRGB)。
+    const std::string sourcePath = metaPath.substr(0, metaPath.size() - std::string_view(META_EXTENSION).size());
+    return DefaultSettingsForType(GuessTextureType(util::path_util::GetFilename(sourcePath))).srgb;
 }
 
 } // namespace
@@ -347,21 +385,24 @@ bool IsTextureSrgb(std::string_view texturePathOrRef)
     if (texturePathOrRef.empty()) {
         return false;
     }
-    const std::string metaPath = TextureMetaPathFromAnyRef(texturePathOrRef);
-    if (metaPath.empty()) {
-        return true;
-    }
+
+    // 確かめたばかりの参照なら、前の答えを返す。参照先を探して .meta の時刻を見るだけでも、1 回に数十マイクロ秒かかる。
+    const std::string reference(texturePathOrRef);
+    const auto now = std::chrono::steady_clock::now();
     {
-        // srgb の値を写し終えるまでロックを持つ。meta はキャッシュの要素を指すので、ロックの外へ持ち出さない。
         const std::lock_guard lock(MetaCacheMutex());
-        const CachedMeta* meta = AcquireMeta(metaPath);
-        if (meta != nullptr && meta->valid) {
-            return meta->settings.srgb;
+        const auto& answers = SrgbAnswers();
+        const auto known = answers.find(reference);
+        if (known != answers.end() && now - known->second.checkedAt < SRGB_RECHECK_INTERVAL) {
+            return known->second.srgb;
         }
     }
-    // .meta に設定が無い素材は、インポーターと同じ推定に従う (色テクスチャなら sRGB)。
-    const std::string sourcePath = metaPath.substr(0, metaPath.size() - std::string_view(META_EXTENSION).size());
-    return DefaultSettingsForType(GuessTextureType(util::path_util::GetFilename(sourcePath))).srgb;
+
+    // ReadTextureSrgb が同じロックを取るので、ここでは持たずに呼ぶ。
+    const bool srgb = ReadTextureSrgb(texturePathOrRef);
+    const std::lock_guard lock(MetaCacheMutex());
+    SrgbAnswers().insert_or_assign(reference, SrgbAnswer{srgb, now});
+    return srgb;
 }
 
 void InvalidateTextureImportSettings(std::string_view texturePathOrRef)
@@ -370,6 +411,8 @@ void InvalidateTextureImportSettings(std::string_view texturePathOrRef)
     // 両方を同じロックの中で消すので、途中の状態 (キャッシュだけ空) を別スレッドが見ることは無い。
     const std::lock_guard lock(MetaCacheMutex());
     MetaCache().erase(TextureMetaPathFromAnyRef(texturePathOrRef));
+    // 同じ画像を指す書き方は 1 つではない (パス・GUID・Sprite)。どれも読み直させる。
+    SrgbAnswers().clear();
     // 切り直した直後は «壊れている» の判定もやり直す。
     BrokenSpriteReports().clear();
 }

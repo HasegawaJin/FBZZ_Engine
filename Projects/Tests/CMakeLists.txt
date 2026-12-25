@@ -440,6 +440,7 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Rendering/Resources/MeshTrailRenderResourceTests.cpp
         Engine/Auto/Scene/VFX/ParticlePlaybackTests.cpp
         Engine/Auto/Scene/VFX/ParticleMeshShapeSyncTests.cpp
+        Engine/Auto/Scene/VFX/ParticleMaterialReferenceTests.cpp
         Engine/Auto/Scene/VFX/ParticleGpuOwnershipTests.cpp
         Engine/Auto/Asset/Fluid/BakeGpuOwnershipTests.cpp
         Engine/Auto/Asset/Animation/AnimatorControllerDefinitionTests.cpp

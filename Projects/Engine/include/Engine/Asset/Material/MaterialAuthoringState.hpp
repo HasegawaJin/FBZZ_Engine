@@ -136,6 +136,9 @@ public:
     [[nodiscard]] SnapshotPtr Read() const { return m_snapshot; }
     /// @pre 借用したビューは変更・再読込・コールバックをまたいで使わない。寿命を延ばす場合は Read() で所有する。
     [[nodiscard]] const Snapshot* View() const { return m_snapshot.get(); }
+    /// @brief 公開中のスナップショットの共有参照を、参照数を増やさずに見る。所有者の照合だけが要る、頻繁な読み取りに使う。
+    /// @pre View() と同じく、変更・再読込・コールバックをまたいで使わない。
+    [[nodiscard]] const SnapshotPtr& Borrow() const { return m_snapshot; }
     [[nodiscard]] Edit BeginEdit()
     {
         if (!m_snapshot) {

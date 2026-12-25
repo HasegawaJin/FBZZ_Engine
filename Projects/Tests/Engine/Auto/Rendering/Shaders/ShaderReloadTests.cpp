@@ -63,6 +63,7 @@
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Asset/Model/Model.hpp>
+#include <Engine/Format/FzAssetFormat.hpp>
 #include <Engine/Asset/Instances/InstanceSetAsset.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Engine/Scene/Components/Geometry/InstancedMeshComponent.hpp>
@@ -3454,6 +3455,105 @@ TEST_F(MaterialExtractionSharingTest, InstancePartsReloadReleasedMaterialOnNextP
     CheckInstancePlayCycle(file, path, NEXT_ROUGHNESS);
 }
 
+/// @brief 配置定義のパーツを入れ替えると、次の抽出から新しい材質と LOD で描く。ほかの定義のパーツは変わらない。
+TEST_F(MaterialExtractionSharingTest, InstancePartsFollowTheirOwnReplacedDefinition)
+{
+    constexpr float SMOOTH = 0.3f;
+    constexpr float ROUGH = 0.9f;
+    const auto makeMaterial = [&](const char* name, float roughness) {
+        asset::MaterialAssetAuthoring material;
+        material.shaderPath = ShaderPath("Shared.hlsl");
+        material.params["roughness"] = {roughness};
+        const auto path = m_temp.File(name).generic_string();
+        EXPECT_TRUE(asset::SaveMaterialAssetToFile(path, material));
+        return path;
+    };
+    const auto smooth = makeMaterial("Smooth.mat", SMOOTH);
+    const auto rough = makeMaterial("Rough.mat", ROUGH);
+    const std::array<r::InstancePlacement, 1> placements{{{7, {1, 2, 3}, {}, {1, 1, 1}, true}}};
+    const std::array<asset::InstanceMeshPart, 1> smoothPart{{{"primitive:cube", smooth, 0}}};
+    const std::array<asset::InstanceMeshPart, 1> roughPart{{{"primitive:cube", rough, 0}}};
+    const std::array<asset::InstanceMeshPart, 2> bothParts{{{"primitive:cube", smooth, 0}, {"primitive:cube", rough, 1}}};
+    const std::array<float, 1> oneLod{0.0f};
+    const std::array<float, 2> twoLods{0.2f, 0.0f};
+    const auto makeDefinition = [&](const char* name) {
+        const auto file = m_temp.File(name).generic_string();
+        EXPECT_TRUE(asset::DataAssetRegistry::Create(file, asset::InstanceSetAsset::TYPE_NAME));
+        auto* definition = static_cast<asset::InstanceSetAsset*>(asset::DataAssetRegistry::Resolve(file));
+        EXPECT_TRUE(definition && definition->Replace(smoothPart, oneLod, placements));
+        m_scene.CreateGameObject(name).AddComponent<scene::InstancedMeshComponent>().m_instanceSetRef.path = file;
+        return definition;
+    };
+    auto* changing = makeDefinition("Changing.fzdata");
+    ASSERT_NE(changing, nullptr);
+    ASSERT_NE(makeDefinition("Steady.fzdata"), nullptr);
+    const auto checkParts = [&](const std::vector<float>& expected) {
+        const auto output = Extract();
+        const auto& instances = output->View().instances;
+        ASSERT_EQ(instances.size(), 2u);
+        ASSERT_EQ(instances[0].parts.size(), expected.size());
+        for (size_t i = 0; i < expected.size(); ++i) {
+            EXPECT_EQ(instances[0].parts[i].lod, i);
+            EXPECT_FLOAT_EQ(Roughness(instances[0].parts[i].mesh.material), expected[i]);
+        }
+        ASSERT_EQ(instances[1].parts.size(), 1u);
+        EXPECT_FLOAT_EQ(Roughness(instances[1].parts[0].mesh.material), SMOOTH);
+    };
+
+    checkParts({SMOOTH});
+    checkParts({SMOOTH});
+    // パーツの数が同じまま、材質だけが替わる。
+    ASSERT_TRUE(changing->Replace(roughPart, oneLod, placements));
+    checkParts({ROUGH});
+    checkParts({ROUGH});
+    // パーツと LOD が増え、また減る。
+    ASSERT_TRUE(changing->Replace(bothParts, twoLods, placements));
+    checkParts({SMOOTH, ROUGH});
+    ASSERT_TRUE(changing->Replace(roughPart, oneLod, placements));
+    checkParts({ROUGH});
+}
+
+/// @brief 配置パーツのメッシュを読み直すと、次の抽出から新しいメッシュで描く。解決済みの参照を持ち越しても、古いメッシュは残らない。
+TEST_F(MaterialExtractionSharingTest, InstancePartsFollowTheReloadedMeshFile)
+{
+    struct MeshFile {
+        asset::FzMeshHeader header{{'F', 'Z', 'M', 'H'}, 1u, 0u, 3u, 3u, {}, 1.0f}; ///< 頂点と索引の件数を指定するヘッダー。
+        std::array<asset::FzVertexV1, 3> vertices{}; ///< 三角形 1 枚の頂点。
+        std::array<uint32_t, 6> indices{0, 1, 2, 2, 1, 0}; ///< 読み直した後の件数を変えるため、三角形 2 枚ぶんを持つ。
+    } mesh;
+    mesh.vertices[1].position[0] = 1.0f;
+    mesh.vertices[2].position[1] = 1.0f;
+    const auto writeMesh = [&](uint32_t indexCount) {
+        mesh.header.indexCount = indexCount;
+        return util::file_io::WriteBinary(m_temp.File("placed.mesh"), &mesh, sizeof(mesh));
+    };
+    ASSERT_TRUE(writeMesh(3u));
+    const std::string reference = "Assets/placed.mesh";
+    const auto file = m_temp.File("PlacedMesh.fzdata").generic_string();
+    ASSERT_TRUE(asset::DataAssetRegistry::Create(file, asset::InstanceSetAsset::TYPE_NAME));
+    auto* definition = static_cast<asset::InstanceSetAsset*>(asset::DataAssetRegistry::Resolve(file));
+    ASSERT_NE(definition, nullptr);
+    const std::array<asset::InstanceMeshPart, 1> parts{{{reference, m_materialPath, 0}}};
+    const std::array<float, 1> heights{0.0f};
+    const std::array<r::InstancePlacement, 1> placements{{{7, {1, 2, 3}, {}, {1, 1, 1}, true}}};
+    ASSERT_TRUE(definition->Replace(parts, heights, placements));
+    m_scene.CreateGameObject("Placed mesh").AddComponent<scene::InstancedMeshComponent>().m_instanceSetRef.path = file;
+    const auto drawnIndexCount = [&]() -> uint32_t {
+        const auto output = Extract();
+        const auto& instances = output->View().instances;
+        return instances.size() == 1u && instances[0].parts.size() == 1u ? instances[0].parts[0].mesh.Geometry().indexCount : 0u;
+    };
+
+    EXPECT_EQ(drawnIndexCount(), 3u);
+    EXPECT_EQ(drawnIndexCount(), 3u);
+
+    // アンロードはアセットの世代を進めない。持ち越したハンドルが無効になったことだけが手がかりになる。
+    ASSERT_TRUE(writeMesh(6u));
+    asset::AssetManager::Unload<asset::Model>(reference);
+    EXPECT_EQ(drawnIndexCount(), 6u);
+    EXPECT_EQ(drawnIndexCount(), 6u);
+}
+
 /// @brief Paint preview is view local and leaves scene and shared geometry unchanged.
 TEST_F(MaterialExtractionSharingTest, PaintPreviewIsViewLocalAndLeavesSceneAndSharedGeometryUnchanged)
 {
@@ -3562,6 +3662,60 @@ TEST_F(MaterialExtractionSharingTest, RetainedCpuTemplatesRestoreRuntimeBytesAnd
     EXPECT_FLOAT_EQ(Roughness(first->items[0].material), 0.65f);
     EXPECT_TRUE(changed->items[0].material.valid);
     EXPECT_NE(m_resources->Get(changed->items[0].material.paramsBuffer), nullptr);
+}
+
+/// @brief 独自の頂点契約を持つシェーダーの材質も、前の同期の結果を使い回しながら、値・材質アセット・シェーダーの変更に追従する。
+TEST_F(MaterialExtractionSharingTest, CustomVertexContractsFollowEditsReplacementsAndShaderReloads)
+{
+    constexpr std::string_view CUSTOM_DECLARATION =
+        "version=1\nvertex='custom'\nsurface='metallic_roughness_v1'\nopacity='alpha_clip_v1'\nvariants='none'\n";
+    ASSERT_TRUE(WriteShader("Custom.hlsl", CUSTOM_DECLARATION));
+    asset::MaterialAssetAuthoring authored;
+    authored.shaderPath = ShaderPath("Custom.hlsl");
+    authored.params["roughness"] = {0.4f};
+    const auto path = m_temp.File("Custom.mat").generic_string();
+    ASSERT_TRUE(asset::SaveMaterialAssetToFile(path, authored));
+    const auto handle = asset::AssetManager::Load<asset::MaterialAsset>(path);
+    ASSERT_TRUE(handle.IsValid());
+    scene::MaterialComponent component;
+    testkit::BindMaterialAsset(component, handle);
+    const auto roughnessAt = [&](size_t offset) {
+        const auto* material = SyncThenPrepareMaterialSlot(component, 0, *m_resources, false, 0.0f, nullptr);
+        float value = -1.0f;
+        if (material && material->paramData.size() >= offset + sizeof(value)) {
+            std::memcpy(&value, material->paramData.data() + offset, sizeof(value));
+        }
+        return value;
+    };
+    constexpr size_t OFFSET = 20;
+
+    EXPECT_FLOAT_EQ(roughnessAt(OFFSET), 0.4f);
+    // 実行中に書き換わった値は、使い回した結果から元へ戻る。
+    ASSERT_NE(component.material, nullptr);
+    std::fill(component.material->paramData.begin(), component.material->paramData.end(), uint8_t{0xCD});
+    component.material->textures.clear();
+    EXPECT_FLOAT_EQ(roughnessAt(OFFSET), 0.4f);
+    EXPECT_EQ(component.material->textures.size(), 8u);
+
+    EditMaterialAuthoring(component, [](auto& values) { values.paramOverrides["roughness"] = {0.55f}; });
+    EXPECT_FLOAT_EQ(roughnessAt(OFFSET), 0.55f);
+    EditMaterialAuthoring(component, [](auto& values) { values.paramOverrides.clear(); });
+    EXPECT_FLOAT_EQ(roughnessAt(OFFSET), 0.4f);
+
+    authored.params["roughness"] = {0.7f};
+    ASSERT_TRUE(asset::SaveMaterialAssetToFile(path, authored));
+    ASSERT_EQ(asset::AssetManager::ReloadPath(path), 1);
+    EXPECT_FLOAT_EQ(roughnessAt(OFFSET), 0.7f);
+
+    // シェーダーを読み直して定数の並びが変わったら、新しい位置へ書く。
+    constexpr size_t MOVED_OFFSET = 40;
+    for (auto& variable : m_backend.shaderVars) {
+        if (variable.name == "roughness") {
+            variable.offset = MOVED_OFFSET;
+        }
+    }
+    ASSERT_TRUE(m_resources->Shaders().ReloadAll());
+    EXPECT_FLOAT_EQ(roughnessAt(MOVED_OFFSET), 0.7f);
 }
 
 /// @brief Live fallback and slot relocation use the current selected template owner.

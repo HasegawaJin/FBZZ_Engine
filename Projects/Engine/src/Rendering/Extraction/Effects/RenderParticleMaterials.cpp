@@ -305,8 +305,7 @@ void PrepareParticleAppearance(ParticleEmitter& emitter, renderer::ResourceManag
         // .mat の変更でテクスチャも再ロードさせる
         emitter.runtime.loadedTexturePath.clear();
     }
-    const auto materialHandle = asset::AssetManager::Load<asset::MaterialAsset>(materialPath);
-    const auto materialSnapshot = asset::ReadMaterialAuthoring(materialHandle);
+    const auto materialSnapshot = asset::ReadMaterialAuthoring(particle_simulation_detail::AcquireParticleMaterial(emitter));
     if (!materialSnapshot) {
         ResetParticleAppearanceToFallback(emitter, resources);
         return;

@@ -52,6 +52,23 @@ TEST_F(ShaderLibraryTest, LoadCachesByNormalizedPath)
     EXPECT_EQ(m_device.m_shadersCreated, 1u);
 }
 
+/// @brief Find は読み込み済みのものだけを返す。無くても読み込まず、返した後のものも返さない。
+TEST_F(ShaderLibraryTest, FindReturnsOnlyShadersThatAreLoadedNow)
+{
+    renderer::ResourceManager resources(m_device);
+    EXPECT_FALSE(resources.Shaders().Find("Shaders/Test/find.hlsl").IsValid());
+    EXPECT_EQ(m_device.m_shadersCreated, 0u);
+
+    const auto loaded = resources.Shaders().Load("Shaders/Test/find.hlsl");
+    ASSERT_TRUE(resources.IsLive(loaded));
+    EXPECT_TRUE(resources.Shaders().Find("Shaders/Test/find.hlsl") == loaded);
+    EXPECT_TRUE(resources.Shaders().Find("Shaders\\Test\\find.hlsl") == loaded);
+
+    resources.Release(loaded);
+    EXPECT_FALSE(resources.Shaders().Find("Shaders/Test/find.hlsl").IsValid());
+    EXPECT_EQ(m_device.m_shadersCreated, 1u);
+}
+
 /// @brief シェーダーを返すとパスキャッシュからも外れ、次の Load は新しいシェーダーを作る。
 TEST_F(ShaderLibraryTest, ReleasingAShaderDropsItFromTheCache)
 {

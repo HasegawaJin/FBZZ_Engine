@@ -123,6 +123,8 @@ public:
     MaterialAsset& operator=(MaterialAsset&&) noexcept = default;
 
     [[nodiscard]] AuthoringSnapshotPtr ReadAuthoring() const { return m_authoring.Read(); }
+    /// @pre Authoring() と同じく、編集・再読込・コールバックをまたいで使わない。
+    [[nodiscard]] const AuthoringSnapshotPtr& BorrowAuthoring() const { return m_authoring.Borrow(); }
     /// @pre 編集・再読込・コールバックをまたいで参照する場合は ReadAuthoring() の戻り値を保持する。
     [[nodiscard]] const MaterialAssetAuthoring& Authoring() const
     {

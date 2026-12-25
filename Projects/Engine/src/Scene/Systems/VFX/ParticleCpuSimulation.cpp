@@ -55,6 +55,21 @@ ParticleBlendMode ParticleBlendFromMaterial(renderer::BlendMode blend)
     }
 }
 
+asset::AssetHandle<asset::MaterialAsset> AcquireParticleMaterial(ParticleEmitter& emitter)
+{
+    static const std::string FALLBACK_PATH(PARTICLE_FALLBACK_MATERIAL);
+    const std::string& path = emitter.settings.materialPath.empty() ? FALLBACK_PATH : emitter.settings.materialPath;
+    ParticleMaterialReference& reference = emitter.runtime.materialReference;
+
+    // 読めなかった結果も控える。読めた材質は、明示的な Unload で実体だけが消えていないかを確かめる。
+    const auto current = asset::AssetCacheStamp::Current();
+    const bool sameSource = reference.path == path && reference.stamp == current;
+    if (sameSource && (!reference.handle.IsValid() || asset::AssetManager::Get(reference.handle))) {
+        return reference.handle;
+    }
+    reference = {path, current, asset::AssetManager::Load<asset::MaterialAsset>(path)};
+    return reference.handle;
+}
 
 void SyncParticleMaterialSettings(ParticleEmitter& emitter)
 {
@@ -63,10 +78,7 @@ void SyncParticleMaterialSettings(ParticleEmitter& emitter)
     emitter.settings.sizeCurvePower = (std::max)(emitter.settings.sizeCurvePower, 0.001f);
     emitter.settings.colorCurvePower = (std::max)(emitter.settings.colorCurvePower, 0.001f);
     emitter.settings.flowCoupling = (std::max)(emitter.settings.flowCoupling, 0.0f);
-    const std::string path = emitter.settings.materialPath.empty()
-        ? std::string(PARTICLE_FALLBACK_MATERIAL) : emitter.settings.materialPath;
-    const auto handle = asset::AssetManager::Load<asset::MaterialAsset>(path);
-    if (const auto snapshot = asset::ReadMaterialAuthoring(handle)) {
+    if (const auto snapshot = asset::ReadMaterialAuthoring(AcquireParticleMaterial(emitter))) {
         const auto* mat = &snapshot->Data();
             // .mat の [params] albedo を色調整として引き継ぐ。
             // オーサリング値は sRGB なので、他の色と同じくリニアへ揃えて渡す。

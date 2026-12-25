@@ -53,10 +53,15 @@ public:
     /// @param[in,out] settings 描画するビューが所有する設定。該当するスロットだけを更新する。
     FBZZ_ENGINE_API void ApplyRuntimeCustomPostProcessParameters(renderer::PostProcessSettings& settings) const;
 
-    /// @note 個体の姿勢、表示状態、レイヤーなど、静的な影の境界の入力が変わると進む。Clear・移動では変えない。
+    /// @note 個体の表示状態とレイヤーなど、静的な影の候補の採用に関わる入力が変わると進む。Clear・移動では変えない。
     [[nodiscard]] uint64_t GetStaticShadowRevision() const { return m_staticShadowRevision.load(std::memory_order_relaxed); }
     /// @brief 静的な影の入力が変わったことを知らせて版を進める。
     void NotifyStaticShadowInputsChanged() { m_staticShadowRevision.fetch_add(1, std::memory_order_relaxed); }
+
+    /// @note 静的な影の境界に使った個体の、ワールド姿勢が変わると進む。候補の採用は変わらないので、動いた個体だけ計算し直せばよい。
+    [[nodiscard]] uint64_t GetShadowPoseRevision() const { return m_shadowPoseRevision.load(std::memory_order_relaxed); }
+    /// @brief 静的な影の境界に使った個体の姿勢が変わったことを知らせて版を進める。
+    void NotifyShadowPoseChanged() { m_shadowPoseRevision.fetch_add(1, std::memory_order_relaxed); }
 
     /// @brief 当たり判定の表示が、前のフレームから使い回す線。
     /// @note 描画パスは作り直されることがあるので、Scene の側に置く。
@@ -68,7 +73,8 @@ private:
 
     std::map<std::string, CustomPostProcessSlots> m_runtimeCustomPostProcessParameters; ///< 効果名ごとの上書き値。空のスロットはプロファイルの値を使う。
     physics::ColliderDebugGeometryCache m_colliderLines; ///< 三角形メッシュと地形の、当たり判定の線。最後に表示したときの分だけを持つ。
-    std::atomic<uint64_t> m_staticShadowRevision{0}; ///< 静的な影の境界に影響する個体の状態の変更番号。
+    std::atomic<uint64_t> m_staticShadowRevision{0}; ///< 静的な影の候補の採用に影響する個体の状態の変更番号。
+    std::atomic<uint64_t> m_shadowPoseRevision{0}; ///< 静的な影の境界に使った個体の、ワールド姿勢の変更番号。
 };
 
 } // namespace fbzz::scene

@@ -62,10 +62,19 @@ private:
     /// @brief 判定の方法 (区画・境界階層・全走査) を選び、全スロットを判定する。
     void Visit();
 
+    /// @brief 続けて並ぶ配置を判定する。視錐台との判定だけを先にまとめて済ませ、残りを AcceptPlacement へ渡す。
+    /// @tparam SlotAt 並びの番号 (0 から count - 1) を、配置スロットの添字へ直す関数の型。
+    /// @param[in] count 並んでいる配置の数。
+    /// @param[in] ranked 並びの番号を、植生のセル内での順位として使うか。偽なら順位は全部 0。
+    /// @param[in] slotAt 並びの番号から配置スロットの添字を返す関数。
+    template <typename SlotAt>
+    void AcceptPlacements(uint32_t count, bool ranked, const SlotAt& slotAt);
+
     /// @brief 1 つのスロットを判定し、見えるなら LOD を決めて m_visible へ加える。
     /// @param[in] slot 配置スロットの添字。
+    /// @param[in] insideFrustum 余白を足した境界球が視錐台と交わるか。視錐台で判定しないビューでは真。
     /// @param[in] rank 植生のセル内での順位。セルを使わないときは 0。
-    void AcceptPlacement(uint32_t slot, uint32_t rank = 0);
+    void AcceptPlacement(uint32_t slot, bool insideFrustum, uint32_t rank);
 
     /// @brief 可視な配置を、描く LOD の列へ加える (Count の間は数だけを増やす)。
     /// @param[in] lod 描く LOD 番号。

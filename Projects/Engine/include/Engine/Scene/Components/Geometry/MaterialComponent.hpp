@@ -170,6 +170,17 @@ public:
             (m_resolvedReferenceRevision == m_referenceRevision ? m_resolvedAsset : asset::AssetHandle<asset::MaterialAsset>{});
     }
 
+    /// @brief 材質のパスがあるのに、まだ資産へ解決していないか。false なら SyncMaterialAsset は何もしない。
+    /// @note 解決した結果はスロット自身が持つので、ほとんどの場合は制作データを読まずに答えられる。
+    [[nodiscard]] bool NeedsMaterialAssetSync() const
+    {
+        if (m_resolvedReferenceRevision == m_referenceRevision && m_resolvedAsset.IsValid()) {
+            return false;
+        }
+        const auto& values = Authoring();
+        return !values.materialAsset.IsValid() && !values.materialPath.empty();
+    }
+
     /// @note エディターでの明示更新や再インポートでは、設定値を変更せず派生バインディングを無効化する。
     /// @pre 呼び出し中は所有者が生存すること。ネイティブ資源の解放は最後に行い、その後はメンバーに触れない。
     void InvalidateResolvedMaterialReference()
@@ -399,6 +410,12 @@ public:
     /// @return 解決済みの資産が使えるなら true。
     /// @pre インポーターのコールバック中もコンポーネントは生存すること。スロット自体は移動・差し替えを許す。
     bool SyncMaterialAsset(size_t index = 0) { return SyncIndexedMaterialAsset(index, false); }
+    /// @brief どれかのスロットの材質が、まだ資産へ解決していないか。false なら、どの添字の SyncMaterialAsset も何もしない。
+    [[nodiscard]] bool AnySlotNeedsMaterialAssetSync() const
+    {
+        return NeedsMaterialAssetSync()
+            || std::any_of(extraSlots.begin(), extraSlots.end(), [](const MaterialSlot& slot) { return slot.NeedsMaterialAssetSync(); });
+    }
     /// @brief SyncMaterialAsset と同じ同期を RawSlotAt の選択規則で行う。マネージドの明示スロット指定とシリアライズが使う。
     /// @param[in] index 読み替えを行わないスロット番号。
     /// @return 解決済みの資産が使えるなら true。

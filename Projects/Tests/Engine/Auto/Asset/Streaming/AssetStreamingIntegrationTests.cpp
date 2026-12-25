@@ -16,6 +16,7 @@
 #include <Engine/Asset/Streaming/TextureStreamCache.hpp>
 #include <Engine/Asset/Streaming/TextureStreamChannel.hpp>
 #include <TestKit/Engine/LogSinks.hpp>
+#include <Engine/Asset/Texture/TexDescSerializer.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
@@ -672,6 +673,78 @@ TEST_F(MaterialPathScratchTest, LateTextureCallbackAfterEmptySlotsReacquiresTheR
     ASSERT_NE(material, nullptr);
     EXPECT_EQ(TextureMask(*material), 0u);
     for (const auto current : material->textures) EXPECT_FALSE(current.IsValid());
+}
+
+/// @brief albedo が画像の一部 (Sprite) を指す間だけ、その範囲へ UV を合わせる。何度同期しても重ねて掛けず、参照を画像全体へ戻すと UV も戻る。
+TEST_F(MaterialPathScratchTest, SpriteAlbedoNarrowsTheUvUntilThePlainTextureReturns)
+{
+    // 16 × 16 の画像から、右半分の上 1/4 を切り出す。
+    const auto texture = MakeTexture("SpriteAtlas.tga");
+    asset::SpriteRect rect;
+    rect.id = "right-top";
+    rect.name = "RightTop";
+    rect.x = 8;
+    rect.width = 8;
+    rect.height = 4;
+    asset::TextureAsset atlas;
+    atlas.sourcePath = texture;
+    atlas.settings.spriteMode = asset::SpriteMode::Multiple;
+    atlas.settings.sprites.push_back(rect);
+    ASSERT_TRUE(asset::TexDescSerializer{}.Save(atlas, texture + ".meta"));
+    std::string error;
+    ASSERT_TRUE(asset::texturecache::BakeDistributionTexture(texture, error)) << error;
+    const auto handle = MakeMaterial("SpriteAlbedo.mat");
+    ASSERT_TRUE(handle.IsValid());
+    scene::MaterialComponent component;
+    testkit::BindMaterialAsset(component, handle);
+    EditMaterialAuthoring(component, [](auto& values) {
+        values.paramOverrides["uvTiling"] = {2.0f, 2.0f};
+        values.paramOverrides["uvOffset"] = {0.25f, 0.5f};
+    });
+    const auto useAlbedo = [&](const std::string& reference) {
+        EditMaterialAuthoring(component, [&](auto& values) { values.textureOverrides["albedo"] = reference; });
+    };
+    // 繰り返しの倍率 x, y と、ずれ x, y。
+    using Uv = std::array<float, 4>;
+    const auto synchronizedUv = [&] {
+        Uv uv{};
+        const auto* material = scene::SyncMaterialSlotPrepared(component, 0, m_resources, false, 0.0f, nullptr);
+        EXPECT_TRUE(material && material->paramData.size() >= 32 && material->textures.size() == 8u && material->textures[0].IsValid());
+        if (material && material->paramData.size() >= 32) {
+            std::memcpy(uv.data(), material->paramData.data() + 16, sizeof(uv));
+        }
+        return uv;
+    };
+    const Uv whole{2.0f, 2.0f, 0.25f, 0.5f};
+    const Uv narrowed{1.0f, 0.5f, 0.625f, 0.125f};
+
+    useAlbedo(texture);
+    EXPECT_EQ(synchronizedUv(), whole);
+    useAlbedo(asset::MakeSpriteReference(texture, "RightTop"));
+    EXPECT_EQ(synchronizedUv(), narrowed);
+    EXPECT_EQ(synchronizedUv(), narrowed);
+    useAlbedo(texture);
+    EXPECT_EQ(synchronizedUv(), whole);
+}
+
+/// @brief ハッシュを持ち越した鍵で引いても、文字列で引いたときと同じ画像を返し、保持する件数は増えない。
+TEST_F(MaterialPathScratchTest, KnownHashKeysShareTheEntryOfThePlainReference)
+{
+    const auto first = MakeTexture("KeyFirst.tga");
+    const auto second = MakeTexture("KeySecond.tga");
+    auto& resolver = asset::StreamedTextureResolver::Engine();
+    const auto firstHandle = resolver.ResolveGpu(m_resources, first);
+    const auto secondHandle = resolver.ResolveGpu(m_resources, second);
+    ASSERT_TRUE(firstHandle.IsValid());
+    ASSERT_NE(firstHandle, secondHandle);
+    const size_t held = resolver.HeldCount();
+
+    const asset::TextureReferenceKey firstKey(first);
+    const asset::TextureReferenceKey secondKey(second, asset::TextureReferenceKey(second).hash);
+    EXPECT_EQ(resolver.ResolveGpu(m_resources, firstKey), firstHandle);
+    EXPECT_EQ(resolver.ResolveGpu(m_resources, secondKey), secondHandle);
+    EXPECT_FALSE(resolver.ResolveGpu(m_resources, asset::TextureReferenceKey("")).IsValid());
+    EXPECT_EQ(resolver.HeldCount(), held);
 }
 
 /// @brief Short empty and oversized references keep independent bindings.

@@ -174,24 +174,6 @@ void ThreadedRenderer::PrecompileDraw(const DrawCall& call, const DrawTargetBind
     m_native->PrecompileDraw(call, target, resources);
 }
 
-size_t ThreadedRenderer::PrecompiledDrawHash::operator()(const PrecompiledDraw& draw) const
-{
-    // ハンドルの値を FNV-1a で混ぜる。ふるいなので衝突しても先回りを 1 回逃すだけで、描画は正しい。
-    uint64_t hash = 14695981039346656037ull;
-    const auto mix = [&hash](uint64_t value) {
-        hash ^= value;
-        hash *= 1099511628211ull;
-    };
-    mix((uint64_t(draw.shader.id) << 32) | draw.shader.gen);
-    mix(draw.shader.owner);
-    mix((uint64_t(draw.state.id) << 32) | draw.state.gen);
-    mix((uint64_t(draw.target.target.id) << 32) | draw.target.target.gen);
-    mix(draw.target.target.owner);
-    mix((uint64_t(draw.target.explicitColorCount) << 8) | (uint64_t(draw.topology) << 1) | (draw.meshShader ? 1u : 0u));
-    mix(std::hash<const ResourceManager*>{}(draw.resources));
-    return static_cast<size_t>(hash);
-}
-
 void ThreadedRenderer::PrecompileSubmittedDraw(const DrawCall& call, const DrawTargetBinding& target, ResourceManager& resources)
 {
     // 描画スレッド上の Submit はその場で記録されるので、先回りしても間に合わない。

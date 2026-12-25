@@ -4,6 +4,8 @@
 /// @date    2026-12-06
 
 #pragma once
+#include <Engine/Asset/AssetCacheStamp.hpp>
+#include <Engine/Asset/AssetHandle.hpp>
 #include <Engine/Scene/Components/Rendering/TransientGpuState.hpp>
 #include <Graphics/Frame/RenderData/Effects/ParticleDrawTypes.hpp>
 #include <Engine/Asset/VFX/Particles/ParticleMaterialSettings.hpp>
@@ -19,6 +21,7 @@
 #include <Math/LinearAlgebra/Vector4.hpp>
 
 namespace fbzz::renderer { class ResourceManager; }
+namespace fbzz::asset { struct MaterialAsset; }
 
 namespace fbzz::scene {
 
@@ -53,6 +56,14 @@ struct MeshShapeVertex {
 struct MeshShapeTriangle {
     uint32_t indices[3] = {}; ///< この三角形の頂点を参照する meshShapeVertices の添字。
     float    cumulativeArea = 0.0f; ///< 先頭からこの三角形までの面積の総和。1 回の乱数を二分探索で引くための累積分布。
+};
+
+/// @brief 粒子の材質 (.mat) への参照と、それを解決した結果の控え。
+/// @note 参照の解決はファイルの有無まで調べるので、参照先が変わり得るときだけやり直す。中身は控えず、使うたびに handle から読む。
+struct ParticleMaterialReference {
+    std::string path; ///< 解決した参照。設定の材質が空なら既定の粒子材質。
+    asset::AssetCacheStamp stamp; ///< 解決した時点の、アセットの中身と GUID の対応表の版。
+    asset::AssetHandle<asset::MaterialAsset> handle; ///< 解決した材質。読めなければ無効。
 };
 
 /// @brief ParticleEmitter のランタイム状態。シーンに保存しない一切をここへ集める。
@@ -134,6 +145,7 @@ struct ParticleRuntime : TransientGpuState<ParticleRuntimeGpuState> {
     /// @brief settings はシーン保存対象なので書き戻さない («触っていないのに保存内容が変わる» /
     /// @brief «Inspector で変えても次のフレームで戻る» が起きる)。
     asset::ParticleMaterialSettings material; ///< 材質アセットから解決した、シミュレーションと描画で参照する見た目設定。
+    ParticleMaterialReference materialReference; ///< material の取り込み元。更新と描画の両方が毎フレーム引くので、解決の結果を控える。
     ParticleBlendMode resolvedBlend = ParticleBlendMode::Additive; ///< .mat の blend_mode から解決した実効ブレンド。PSO 選択はこれを見る。
     /// @brief albedo テクスチャが sRGB でエンコードされているか (.meta の srgb)。
     /// @note 手描き素材は sRGB、ProceduralVFXTextures が焼くものはリニア。一律にリニア化すると

@@ -20,6 +20,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string>
 
 namespace fbzz::scene {
 
@@ -55,12 +56,15 @@ float ComputeWorldBoundsScale(const math::Matrix4& world)
 
 namespace {
 
+/// @note 物体ごとに毎フレーム引くので、キーの文字列を呼び出しのたびに作らない。
+const std::string LEAF_WIND_STRENGTH = "leafWindStrength"; ///< 葉の風の強さのパラメーター名。
+
 /// @brief 材質の風強度を読み、設定がない場合と無効な値を区別せず空値に戻す。
 /// @param[in] parameters 材質原本またはスロット上書きのパラメーター。
 template<class ParameterMap>
 std::optional<float> ReadLeafWindStrength(const ParameterMap& parameters)
 {
-    const auto found = parameters.find("leafWindStrength");
+    const auto found = parameters.find(LEAF_WIND_STRENGTH);
     if (found == parameters.end() || found->second.size() != 1) {
         return std::nullopt;
     }
@@ -89,7 +93,7 @@ float GetDefaultLeafWindStrength(const asset::MaterialAsset::AuthoringSnapshotPt
 
     // 原本がホットリロードされれば同じハンドルでも所有者が変わる。
     const auto& data = source->Data();
-    const auto strength = data.integerParams.contains("leafWindStrength")
+    const auto strength = data.integerParams.contains(LEAF_WIND_STRENGTH)
         ? ReadLeafWindStrength(data.integerParams) : ReadLeafWindStrength(data.params);
     entry = {source, strength.value_or(0.0f)};
     return entry.value;
@@ -103,12 +107,14 @@ float ComputeLeafWindBoundsPadding(const GameObject& go, size_t slotCount)
     if (!component) {
         return 0.0f;
     }
+    // ここではコールバックを呼ばないので、材質の値は借用で足りる。共有参照の数を物体ごとに増減させない。
+    static const asset::MaterialAsset::AuthoringSnapshotPtr NO_SOURCE;
     float maximumStrength = 0.0f;
     for (size_t index = 0; index < slotCount; ++index) {
         const auto& slot = component->SlotAt(index);
-        const auto source = asset::ReadMaterialAuthoring(slot.GetMaterialAsset());
-        const auto authoring = slot.ReadAuthoring();
-        const auto& values = authoring->Data();
+        const auto* material = asset::AssetManager::Get<asset::MaterialAsset>(slot.GetMaterialAsset());
+        const auto& source = material ? material->BorrowAuthoring() : NO_SOURCE;
+        const auto& values = slot.Authoring();
         bool known = source || (values.materialPath.empty() && !values.materialAsset.IsValid());
         float strength = source ? GetDefaultLeafWindStrength(source) : 0.0f;
         // 車両材質や Editor の上書きは、そのフレームに公開された値で既定値を置き換える。

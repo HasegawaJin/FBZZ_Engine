@@ -29,12 +29,13 @@ void SyncSceneMaterials(Scene& scene)
     const auto entities = scene.GetEntities<MaterialComponent>();
     const std::vector<EntityID> candidates(entities.begin(), entities.end());
     for (EntityID id : candidates) {
-        const GameObject* go = scene.GetGameObject(id);
-        if (!go || !go->activeInHierarchy()) {
+        // ほとんどのフレームは全件が解決済みで、することがない。親をたどって活性を調べる前に外す。
+        MaterialComponent* material = scene.GetComponent<MaterialComponent>(id);
+        if (!material || !material->AnySlotNeedsMaterialAssetSync()) {
             continue;
         }
-        MaterialComponent* material = scene.GetComponent<MaterialComponent>(id);
-        if (!material) {
+        const GameObject* go = scene.GetGameObject(id);
+        if (!go || !go->activeInHierarchy()) {
             continue;
         }
         const std::size_t slotCount = material->SlotCount();

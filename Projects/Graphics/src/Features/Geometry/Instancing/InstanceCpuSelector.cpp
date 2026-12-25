@@ -8,18 +8,49 @@
 #include <Graphics/Frame/Passes/RenderPassOutputs.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <utility>
+#include <vector>
 
 namespace fbzz::renderer::instancing {
 namespace {
-/// @brief 可視 ID の列を、スロットの昇順に並べ替える。上位のビットは画素の残し方なので比べない。
-void SortBySlot(std::vector<uint32_t>& ids)
+constexpr uint32_t FRUSTUM_BLOCK_SIZE=64; ///< 視錐台との判定を 1 回にまとめる配置の数。境界球の写し (1 KiB) が L1 キャッシュに収まる大きさ。
+
+/// @brief 可視 ID の列を、スロットの昇順に直す。上位のビットは画素の残し方なので比べない。
+/// @param[in,out] ids 1 つの LOD の可視 ID。
+/// @param[in] slotCount 配置スロットの総数。
+/// @pre 同じスロットは ids に 1 回だけ現れる。
+/// @note 見える配置が少なければ普通に並べ替える。多ければ、スロット番号をビット列に立てて、立っているビットを小さい方から読み出す方が速い。
+void RestoreSlotOrder(std::vector<uint32_t>& ids,size_t slotCount)
 {
-    std::sort(ids.begin(),ids.end(),[](uint32_t a,uint32_t b) { return VisibleInstanceSlot(a)<VisibleInstanceSlot(b); });
+    constexpr uint32_t BITS_PER_WORD=std::numeric_limits<uint64_t>::digits;
+    const size_t wordCount=(slotCount+BITS_PER_WORD-1)/BITS_PER_WORD;
+    // 少数の可視個体に対して全スロットのビット列を走査するコストを避ける。
+    if (ids.size()<BITS_PER_WORD || ids.size()<wordCount) {
+        std::sort(ids.begin(),ids.end(),[](uint32_t a,uint32_t b) { return VisibleInstanceSlot(a)<VisibleInstanceSlot(b); });
+        return;
+    }
+
+    // 可視 ID の上位のビットは、スロットの番号で引ける表に置き、立っているビットの順に取り出す。作業領域は呼び出しをまたいで再利用する。
+    thread_local std::vector<uint64_t> words;
+    thread_local std::vector<uint32_t> visibleBySlot;
+    words.assign(wordCount,0);
+    visibleBySlot.resize(std::max(visibleBySlot.size(),slotCount));
+    for (uint32_t visible : ids) {
+        const uint32_t slot=VisibleInstanceSlot(visible);
+        words[slot/BITS_PER_WORD]|=uint64_t{1}<<(slot%BITS_PER_WORD);
+        visibleBySlot[slot]=visible;
+    }
+    size_t output=0;
+    for (size_t word=0;word<wordCount;++word) {
+        for (uint64_t bits=words[word];bits!=0;bits&=bits-1) {
+            ids[output++]=visibleBySlot[word*BITS_PER_WORD+static_cast<size_t>(std::countr_zero(bits))];
+        }
+    }
 }
 } // namespace
 
@@ -56,18 +87,45 @@ void InstanceCpuSelector::Visit()
     } else if (spatialWorthwhile && m_source.activeCount >= 512 && m_source.hasBounds && m_source.finiteBounds) {
         SelectFromSpatialBounds();
     } else {
-        for (uint32_t i=0;i<m_source.rows.size();++i) {
-            AcceptPlacement(i);
+        AcceptPlacements(static_cast<uint32_t>(m_source.spheres.size()),false,[](uint32_t index) { return index; });
+    }
+}
+
+template <typename SlotAt>
+void InstanceCpuSelector::AcceptPlacements(uint32_t count, bool ranked, const SlotAt& slotAt)
+{
+    // 多数の配置を、少しずつの組に分けて判定する関数。大半の配置は視錐台の外で終わるので、その判定だけを先に 4 球ずつまとめて行う。
+    std::array<math::Vector4,FRUSTUM_BLOCK_SIZE> padded;
+    std::array<uint8_t,FRUSTUM_BLOCK_SIZE> inside;
+    // 視錐台で判定しないビューでは、全部を「中にある」のまま渡す。
+    inside.fill(1);
+    const bool testsFrustum=m_view.counts[3]!=0;
+    for (uint32_t first=0;first<count;first+=FRUSTUM_BLOCK_SIZE) {
+        const uint32_t size=std::min(FRUSTUM_BLOCK_SIZE,count-first);
+        // カリング用の余白 (culling.x) を足した球を続けて並べ、まとめて判定する。結果は 1 球ずつ判定したときと同じ。
+        if (testsFrustum) {
+            for (uint32_t i=0;i<size;++i) {
+                padded[i]=m_source.spheres[slotAt(first+i)];
+                padded[i].w+=m_view.culling.x;
+            }
+            m_frustum.IntersectsSpheres({padded.data(),size},{inside.data(),size});
+        }
+        for (uint32_t i=0;i<size;++i) {
+            AcceptPlacement(slotAt(first+i),inside[i]!=0,ranked ? first+i : 0u);
         }
     }
 }
 
-void InstanceCpuSelector::AcceptPlacement(uint32_t slot, uint32_t rank)
+void InstanceCpuSelector::AcceptPlacement(uint32_t slot, bool insideFrustum, uint32_t rank)
 {
     // 配置 1 つが見えるかを調べ、見えるなら LOD を決めて、LOD ごとの一覧へ追加する関数。
     // 判定は、影の最小 LOD → 視錐台 → 距離 → 小さすぎるか → 遮蔽の順に、軽いものから行い、どれかで外れたら統計へ数えて戻る。
+    // 統計を数えないパスでは、外れた理由を分ける必要がないので、視錐台の外にある配置を最初に除く。
+    if (!insideFrustum && !m_countStatistics) {
+        return;
+    }
     // 配置の境界球 (xyz は中心、w は半径)。半径が負のスロットは有効な配置ではないので飛ばす。
-    const auto& sphere=m_source.rows[slot].bounds;
+    const auto& sphere=m_source.spheres[slot];
     if (sphere.w<0) {
         return;
     }
@@ -76,15 +134,13 @@ void InstanceCpuSelector::AcceptPlacement(uint32_t slot, uint32_t rank)
     if (minimumLod==SHADOW_CASTER_CULLED) {
         return;
     }
-    // カリング用の余白 (culling.x) を足した半径。
-    const float radius=sphere.w+m_view.culling.x;
-    // 視錐台 (カメラに映る範囲) の外にある配置を除く。視錐台の判定が有効なときだけ行う。
-    if (m_view.counts[3] && !m_frustum.IntersectsSphere({sphere.x,sphere.y,sphere.z},radius)) {
-        if (m_countStatistics) {
-            CountRejected(m_out,VisibilityResult::FRUSTUM_CULLED,1);
-        }
+    // 視錐台 (カメラに映る範囲) の外にある配置を除く。ここへ来るのは、統計を数えるパスだけ。
+    if (!insideFrustum) {
+        CountRejected(m_out,VisibilityResult::FRUSTUM_CULLED,1);
         return;
     }
+    // カリング用の余白 (culling.x) を足した半径。
+    const float radius=sphere.w+m_view.culling.x;
     // 距離による除外と、小さすぎるものの除外。描画距離の端で徐々に消すために、球の手前の面までの距離を残しておく。
     float edgeDistance=0;
     if (m_view.metrics.z>0 || m_view.culling.y>0) {
@@ -171,13 +227,12 @@ void InstanceCpuSelector::SelectFromVegetationCells()
             continue;
         }
         // 見える区画の配置を 1 つずつ判定する。区画内の順位 (rank) は、LOD の詳細度の上限に使う。
-        for (uint32_t rank=0;rank<cell.count;++rank) {
-            AcceptPlacement(m_source.vegetationSlots[cell.first+rank],rank);
-        }
+        const auto* slots=m_source.vegetationSlots.data()+cell.first;
+        AcceptPlacements(cell.count,true,[slots](uint32_t rank) { return slots[rank]; });
     }
     // 一覧を昇順にそろえる。描画順や処理が毎回同じになるようにするため。
     for (auto& ids : m_visible) {
-        SortBySlot(ids);
+        RestoreSlotOrder(ids,m_source.rows.size());
     }
 }
 
@@ -207,38 +262,14 @@ void InstanceCpuSelector::SelectFromSpatialBounds()
             self(self,node.right);
         }
         else {
-            for (uint32_t i = node.first; i < node.first + node.count; ++i) {
-                AcceptPlacement(m_source.spatialSlots[i]);
-            }
+            const auto* slots = m_source.spatialSlots.data() + node.first;
+            AcceptPlacements(node.count,false,[slots](uint32_t index) { return slots[index]; });
         }
     };
     visit(visit,0);
-    constexpr uint32_t BITS_PER_WORD = std::numeric_limits<uint64_t>::digits;
-    const size_t wordCount = (m_source.rows.size() + BITS_PER_WORD - 1) / BITS_PER_WORD;
-    // 葉をたどった順は昇順ではないので、LOD ごとの一覧を昇順に直す。見える配置が少なければ普通に並べ替え、多ければ、スロット番号をビット列に立てて、立っているビットを小さい方から読み出す方が速い。
+    // 葉をたどった順は昇順ではないので、LOD ごとの一覧を昇順に直す。葉は各スロットを、1 つの LOD につき一度だけ列挙する。
     for (auto& ids : m_visible) {
-        // 少数の可視個体に対して全スロットのビット列を走査するコストを避ける。
-        if (ids.size() < BITS_PER_WORD || ids.size() < wordCount) {
-            SortBySlot(ids);
-            continue;
-        }
-        // BVH の葉は各スロットを、1 つの LOD につき一度だけ列挙する。昇順を保ち、callback のない範囲で LOD 間の作業領域を再利用する。
-        // 可視 ID の上位のビット (画素の残し方) は、スロットの番号で引ける表に置き、立っているビットの順に取り出す。
-        thread_local std::vector<uint64_t> words;
-        thread_local std::vector<uint32_t> visibleBySlot;
-        words.assign(wordCount,0);
-        visibleBySlot.resize(std::max(visibleBySlot.size(),m_source.rows.size()));
-        for (uint32_t visible : ids) {
-            const uint32_t slot = VisibleInstanceSlot(visible);
-            words[slot / BITS_PER_WORD] |= uint64_t{1} << (slot % BITS_PER_WORD);
-            visibleBySlot[slot] = visible;
-        }
-        size_t output = 0;
-        for (size_t word = 0; word < wordCount; ++word) {
-            for (uint64_t bits = words[word]; bits != 0; bits &= bits - 1) {
-                ids[output++] = visibleBySlot[word * BITS_PER_WORD + static_cast<size_t>(std::countr_zero(bits))];
-            }
-        }
+        RestoreSlotOrder(ids,m_source.rows.size());
     }
 }
 } // namespace fbzz::renderer::instancing

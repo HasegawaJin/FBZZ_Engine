@@ -477,4 +477,31 @@ TEST_F(InstanceSetGuidTest, WarmGuidFollowsIndexMovesRemovalAndProjectRetirement
     EXPECT_EQ(asset::DataAssetRegistry::Resolve(m_reference), current);
 }
 
+/// @brief GUID でない普通のパスで引いたアセットも、索引での移動と削除に従う。
+TEST_F(InstanceSetGuidTest, WarmPathFollowsIndexMovesAndRemoval)
+{
+    ASSERT_TRUE(asset::DataAssetRegistry::Save(File()));
+    auto* original = asset::DataAssetRegistry::Resolve(File());
+    ASSERT_NE(original, nullptr);
+    EXPECT_EQ(asset::DataAssetRegistry::Resolve(File()), original);
+
+    // 移動した後は、古いパスのまま引いても移動先のアセットになる。
+    const auto moved = m_temp.File("Moved.fzdata").generic_string();
+    std::error_code error;
+    std::filesystem::rename(File(), moved, error);
+    ASSERT_FALSE(error);
+    std::filesystem::rename(File() + ".meta", moved + ".meta", error);
+    ASSERT_FALSE(error);
+    asset::AssetDatabase::OnAssetMoved(File(), moved);
+    auto* current = asset::DataAssetRegistry::Resolve(File());
+    ASSERT_NE(current, nullptr);
+    EXPECT_NE(current, original);
+    EXPECT_EQ(asset::DataAssetRegistry::Resolve(moved), current);
+    EXPECT_EQ(asset::DataAssetRegistry::Resolve(File()), current);
+
+    // 移動先が索引から消えたら、古いパスは自分のアセットを引く。
+    asset::AssetDatabase::OnAssetRemoved(moved);
+    EXPECT_EQ(asset::DataAssetRegistry::Resolve(File()), original);
+}
+
 } /// @note namespace fbzz::tests

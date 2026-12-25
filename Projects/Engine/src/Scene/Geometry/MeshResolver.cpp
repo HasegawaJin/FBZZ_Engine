@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-08-26
 #include <Engine/Scene/Geometry/MeshResolver.hpp>
+#include "MeshReference.hpp"
 #include "../../Asset/AssetDatabaseState.hpp"
 
 #include <Engine/Asset/AssetCacheStamp.hpp>
@@ -21,16 +22,18 @@ namespace fbzz::scene {
 namespace {
 /// @brief 同じ資源と索引の世代で解決したメッシュ参照を再利用する。
 struct MeshResolutionCache {
-    struct Entry {
-        asset::AssetHandle<asset::Model> model; ///< 現在値を読み出すモデルの非所有ハンドル。
-        int meshIndex = 0; ///< モデル内のメッシュ添字。
-    };
     asset::AssetCacheStamp stamp; ///< entries を作った時点の版。indexRevision には、参照の種類に合う索引の版を入れる。
-    std::unordered_map<std::string, Entry> entries; ///< 参照文字列ごとの解決結果。失敗は格納しない。
+    std::unordered_map<std::string, ResolvedMeshReference> entries; ///< 参照文字列ごとの解決結果。失敗は格納しない。
 };
 /// @note GUID の移動追従と直接パスの探索先では索引の有効期間が異なる。
 thread_local MeshResolutionCache s_guidMeshCache;
 thread_local MeshResolutionCache s_directMeshCache;
+
+/// @brief GUID を使わず、プロジェクト相対パスで .mesh を直接指す参照か。
+bool IsDirectProjectMesh(const std::string& path)
+{
+    return path.starts_with("Assets/") && path.ends_with(".mesh");
+}
 }
 
 
@@ -73,12 +76,8 @@ renderer::Mesh* FindCachedMesh(MeshResolutionCache& cache, const std::string& pa
     if (found == cache.entries.end()) {
         return nullptr;
     }
-    const auto entry = found->second;
-    // アンロードは無効なハンドルになり、同じハンドルへの再読込は新しいメッシュを返す。
-    if (auto* model = asset::AssetManager::Get(entry.model)) {
-        if (entry.meshIndex >= 0 && entry.meshIndex < static_cast<int>(model->meshes.size())) {
-            return model->meshes[entry.meshIndex].get();
-        }
+    if (auto* mesh = FindResolvedMesh(found->second)) {
+        return mesh;
     }
     cache.entries.erase(found);
     return nullptr;
@@ -121,6 +120,23 @@ MeshReference ParseMeshReference(const std::string& path)
 
 } // namespace
 
+ResolvedMeshReference FindMeshReference(const std::string& path)
+{
+    const auto& entries = (IsDirectProjectMesh(path) ? s_directMeshCache : s_guidMeshCache).entries;
+    const auto found = entries.find(path);
+    return found != entries.end() ? found->second : ResolvedMeshReference{};
+}
+
+renderer::Mesh* FindResolvedMesh(const ResolvedMeshReference& reference)
+{
+    // アンロードは無効なハンドルになり、同じハンドルへの再読込は新しいメッシュを返す。
+    const auto* model = asset::AssetManager::Get(reference.model);
+    if (!model || reference.meshIndex < 0 || reference.meshIndex >= static_cast<int>(model->meshes.size())) {
+        return nullptr;
+    }
+    return model->meshes[reference.meshIndex].get();
+}
+
 renderer::Mesh* ResolveMeshPath(const std::string& path, renderer::ResourceManager& resources)
 {
     if (path.empty()) {
@@ -131,7 +147,7 @@ renderer::Mesh* ResolveMeshPath(const std::string& path, renderer::ResourceManag
         return ResolvePrimitiveMesh(path, resources);
     }
 
-    const bool directProjectMesh = path.starts_with("Assets/") && path.ends_with(".mesh");
+    const bool directProjectMesh = IsDirectProjectMesh(path);
     // 配置セットは .mesh を通常のプロジェクト相対パスで参照する。GUID 参照と同じように、解決結果を再利用する。
     const bool cacheReference = directProjectMesh || asset::AssetDatabase::IsGuidRef(path);
     auto& cache = directProjectMesh ? s_directMeshCache : s_guidMeshCache;
@@ -166,7 +182,7 @@ renderer::Mesh* ResolveMeshPath(const std::string& path, renderer::ResourceManag
     // 保持するキー数には上限を設ける。Load 中の資源コールバックで検索世代が変わる可能性がある。
     constexpr size_t MAX_CACHED_REFERENCES = 4096;
     if (cacheReference && cache.stamp == currentStamp() && cache.entries.size() < MAX_CACHED_REFERENCES) {
-        cache.entries.insert_or_assign(path, MeshResolutionCache::Entry{handle, meshIndex});
+        cache.entries.insert_or_assign(path, ResolvedMeshReference{handle, meshIndex});
     }
     return model->meshes[meshIndex].get();
 }

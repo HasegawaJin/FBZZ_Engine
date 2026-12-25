@@ -120,6 +120,15 @@ void ShaderLibrary::EndTransientScene()
     ++m_shaderVersion;
 }
 
+/// @brief 読み込み済みのシェーダーを引く。無くても読み込まない。
+ResourceHandle<ShaderTag> ShaderLibrary::Find(std::string_view path) const
+{
+    std::string key(path);
+    std::replace(key.begin(), key.end(), '\\', '/');
+    const auto found = m_registry.m_shaderCache.find(key);
+    return found != m_registry.m_shaderCache.end() ? found->second : ResourceHandle<ShaderTag>::Null();
+}
+
 ResourceHandle<ShaderTag> ShaderLibrary::LoadCached(std::string_view path, bool sceneOnly)
 {
     // TextureStore::Load と同様にパス区切りを統一し、大文字小文字の違いによる同一シェーダーの

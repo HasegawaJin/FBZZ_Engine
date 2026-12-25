@@ -101,9 +101,9 @@ std::unordered_map<std::string, CacheEntry>& Cache()
 }
 
 /// @note 保持するのは正規キーで、アセットへのポインターは保持しない。索引を退役させた後は元の解決経路を使い、再読込や取り消しでは現在の登録内容を読む。
-struct LoadedGuidKeys {
+struct LoadedReferenceKeys {
     uint64_t revision = UINT64_MAX; ///< 索引を作った時点のデータベースの版。UINT64_MAX なら未作成。
-    std::unordered_map<std::string, std::string> keys; ///< GUID から正規キーへの対応。
+    std::unordered_map<std::string, std::string> keys; ///< GUID 参照かパスの文字列から、正規キーへの対応。
     void Refresh(uint64_t current)
     {
         if (revision == current) {
@@ -113,9 +113,9 @@ struct LoadedGuidKeys {
         revision = current;
     }
 };
-LoadedGuidKeys& GuidKeys()
+LoadedReferenceKeys& ReferenceKeys()
 {
-    static LoadedGuidKeys keys;
+    static LoadedReferenceKeys keys;
     return keys;
 }
 
@@ -203,17 +203,14 @@ CacheEntry* ResolveEntry(const std::string& path)
     if (path.empty()) {
         return nullptr;
     }
-    const bool guid = AssetDatabase::IsGuidRef(path);
-    const uint64_t revision = guid ? AssetDatabase::Revision() : 0;
-    auto& aliases = GuidKeys();
+    const uint64_t revision = AssetDatabase::Revision();
+    auto& aliases = ReferenceKeys();
     auto& cache = Cache();
-    if (guid) {
-        aliases.Refresh(revision);
-        if (const auto key = aliases.keys.find(path); key != aliases.keys.end()) {
-            const auto found = cache.find(key->second);
-            if (found != cache.end() && found->second.asset) {
-                return &found->second;
-            }
+    aliases.Refresh(revision);
+    if (const auto key = aliases.keys.find(path); key != aliases.keys.end()) {
+        const auto found = cache.find(key->second);
+        if (found != cache.end() && found->second.asset) {
+            return &found->second;
         }
     }
     const std::string key = NormalizeKey(path);
@@ -221,11 +218,13 @@ CacheEntry* ResolveEntry(const std::string& path)
         return nullptr;
     }
     const auto remember = [&](CacheEntry& entry) -> CacheEntry* {
-        // 読込済みの GUID アセットは描画フレームごとにディスクを確認する必要がない。欠落や失敗時は従来の再試行・診断経路を使う。
+        // 読込済みのアセットは描画フレームごとにディスクを確認する必要がない。欠落や失敗時は従来の再試行・診断経路を使う。
         if (!entry.asset) {
             return nullptr;
         }
-        if (guid && AssetDatabase::Revision() == revision && aliases.keys.size() < 4096) {
+        // 索引に載っていないファイルは、動かしても消しても版が進まない。毎回、置き場所から確かめる。
+        const bool indexed = AssetDatabase::IsGuidRef(path) || !AssetDatabase::TryGetGuidFromPath(key).empty();
+        if (indexed && AssetDatabase::Revision() == revision && aliases.keys.size() < 4096) {
             aliases.keys.insert_or_assign(path, key);
         }
         return &entry;
@@ -462,7 +461,7 @@ void DataAssetRegistry::ClearCache()
 {
     Cache().clear();
     AbsolutePathKeys().clear();
-    GuidKeys().keys.clear();
+    ReferenceKeys().keys.clear();
 }
 
 }

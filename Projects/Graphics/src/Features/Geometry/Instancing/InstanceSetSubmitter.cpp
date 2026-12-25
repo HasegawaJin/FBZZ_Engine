@@ -190,6 +190,10 @@ bool InstanceSetSubmitter::ShouldDrawPart(const SetDraw& set,const RenderInstanc
     if (m_plan.UsesForwardShader() && m_parts.visibility.core.Layout().isDeferred && standard) {
         return false;
     }
+    // 動いていない配置物では、葉が揺れる部品だけが深度から求まらない動きを持つ。幹などの速度は、読む側が深度から求める。
+    if (pass==InstancePass::VELOCITY && !set.source.moved && !LeafAnimated(material)) {
+        return false;
+    }
     const bool gpu=set.selection!=nullptr;
     if (gpu && part.lod<set.firstPossibleLod) {
         return false;

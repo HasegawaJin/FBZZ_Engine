@@ -292,6 +292,32 @@ TEST_F(TextureMipmapTest, SrgbFollowsImportSettingsThenFileName)
     EXPECT_TRUE(asset::IsTextureSrgb(color));
 }
 
+/// @brief 外の道具が .meta を書き換えたときも、知らせが無くても少し後には新しい設定に従う。
+TEST_F(TextureMipmapTest, SrgbFollowsSettingsWrittenByAnotherProgram)
+{
+    const uint8_t bytes[] = {0};
+    const auto image = WriteImage("External.png", bytes);
+    const std::string meta = image + ".meta";
+    std::string linear;
+    SaveSettings(image, true, false);
+    ASSERT_TRUE(util::file_io::ReadText(meta, linear));
+    SaveSettings(image, true, true);
+    ASSERT_TRUE(asset::IsTextureSrgb(image));
+
+    // エンジンの保存を通さずに、中身と更新時刻だけを変える。
+    std::error_code error;
+    const auto savedAt = std::filesystem::last_write_time(meta, error);
+    ASSERT_FALSE(error);
+    ASSERT_TRUE(util::file_io::WriteText(meta, linear));
+    std::filesystem::last_write_time(meta, savedAt + std::chrono::seconds(2), error);
+    ASSERT_FALSE(error);
+    const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (asset::IsTextureSrgb(image) && std::chrono::steady_clock::now() < limit) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    EXPECT_FALSE(asset::IsTextureSrgb(image));
+}
+
 /// @brief 通常の描画要求で距離に相当する投影サイズを切り替え、転送するミップと常駐バイトが減ることを確認する。
 TEST_F(TextureMipmapTest, StreamsFewerMipsForSmallProjectedSizeAndRestoresNearbyQuality)
 {
