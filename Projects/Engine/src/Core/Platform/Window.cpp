@@ -119,6 +119,15 @@ namespace
         return AdjustWindowRectEx(&rect, style, FALSE, exStyle) != FALSE;
     }
 
+    /// @brief 最後に調べたモニターと、その解像度の一覧。
+    /// @note 1 回の列挙に 50 ms ほどかかり、設定画面を持つシーンは開くたびに求めるため、画面の構成が変わるまで使い回す。
+    struct MonitorModes {
+        std::wstring device; ///< 調べたモニターの装置名。
+        std::vector<std::pair<uint32_t, uint32_t>> sizes; ///< 大きい順の解像度。まだ調べていなければ空。
+    };
+
+    MonitorModes s_monitorModes; ///< ウィンドウと同じく、メインスレッドだけで読み書きする。
+
     /// @note ウィンドウが載っているモニターの矩形。取得できなければプライマリの画面サイズ。
     RECT GetMonitorRectFor(HWND hwnd)
     {
@@ -555,8 +564,11 @@ std::vector<std::pair<uint32_t, uint32_t>> Window::EnumerateResolutions() const
     MONITORINFOEXW info{};
     info.cbSize = sizeof(MONITORINFOEXW);
     HMONITOR monitor = MonitorFromWindow(m_hwnd, MONITOR_DEFAULTTONEAREST);
-    const wchar_t* deviceName =
-        GetMonitorInfoW(monitor, &info) ? info.szDevice : nullptr;
+    const std::wstring device = GetMonitorInfoW(monitor, &info) ? info.szDevice : L"";
+    if (!s_monitorModes.sizes.empty() && s_monitorModes.device == device) {
+        return s_monitorModes.sizes;
+    }
+    const wchar_t* deviceName = device.empty() ? nullptr : device.c_str();
 
     DEVMODEW mode{};
     mode.dmSize = sizeof(DEVMODEW);
@@ -581,6 +593,7 @@ std::vector<std::pair<uint32_t, uint32_t>> Window::EnumerateResolutions() const
         }
         return a.second > b.second;
     });
+    s_monitorModes = { device, modes };
 
     // 列挙に失敗するのはリモートデスクトップ等の特殊な表示ドライバー。
     // 空を返すと Option の解像度欄が消えるので、現在の寸法だけは必ず 1 つ入れる。
@@ -904,6 +917,8 @@ void TrackCursorLifecycle(HWND hwnd, UINT msg, WPARAM wParam)
         Cursor::ReleaseGameInput(CursorSuspendReason::TARGET_UNAVAILABLE);
     } else if (msg == WM_CLOSE || msg == WM_DESTROY) {
         Cursor::ResetForEditor();
+    } else if (msg == WM_DISPLAYCHANGE) {
+        s_monitorModes = {};
     }
 }
 

@@ -349,6 +349,7 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Input/InputActionMapTests.cpp
         Engine/Auto/Core/Platform/CursorControlPolicyTests.cpp
         Engine/Auto/Core/Platform/CursorContextTests.cpp
+        Engine/Auto/Core/Platform/WindowResolutionTests.cpp
         Engine/Auto/Scene/Scripting/ScriptEventBusStateTests.cpp
         Engine/Auto/Input/InputStateTests.cpp
         Engine/Auto/Input/InputActionMapContextTests.cpp
@@ -448,6 +449,7 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Asset/Animation/AnimatorControllerDefinitionTests.cpp
         Engine/Auto/Reflection/ReflectionStandaloneTests.cpp
         Engine/Auto/Util/Files/SaveStoreReflectionTests.cpp
+        Engine/Auto/Util/Files/SaveStoreLoadTests.cpp
         Engine/Auto/Scene/VFX/TrailMultiKeyTests.cpp
         Engine/Auto/Scene/UI/UIRectTests.cpp
         Engine/Auto/Scene/Water/WaterWaveTests.cpp

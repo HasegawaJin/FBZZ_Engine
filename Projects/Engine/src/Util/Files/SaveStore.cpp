@@ -17,7 +17,9 @@
 #include <algorithm>
 #include <atomic>
 #include <cassert>
+#include <chrono>
 #include <filesystem>
+#include <optional>
 #include <sstream>
 #include <utility>
 #include <limits>
@@ -33,6 +35,31 @@ uint64_t AllocateStoreRevision()
     assert(value != std::numeric_limits<uint64_t>::max() && "SaveStore revision space exhausted");
     return value != std::numeric_limits<uint64_t>::max() ? value : 0;
 }
+
+/// @brief ファイルの大きさと更新時刻。どちらも同じなら、中身も替わっていないとみなす。
+struct FileStamp {
+    uintmax_t size = 0; ///< ファイルの大きさ [byte]。
+    std::filesystem::file_time_type writeTime{}; ///< 更新時刻。
+    bool operator==(const FileStamp&) const = default;
+};
+
+/// @note 更新時刻は刻みが粗く、書かれた直後のファイルは同じ時刻のまま中身だけ替わることがある。
+constexpr auto SETTLED_AGE = std::chrono::seconds(2);
+
+/// @return 書かれてから時間のたったファイルの姿。読めないときと書かれた直後のときは nullopt。
+std::optional<FileStamp> ReadSettledStamp(const std::filesystem::path& file)
+{
+    std::error_code error;
+    const uintmax_t size = std::filesystem::file_size(file, error);
+    if (error) {
+        return std::nullopt;
+    }
+    const auto writeTime = std::filesystem::last_write_time(file, error);
+    if (error || std::filesystem::file_time_type::clock::now() - writeTime < SETTLED_AGE) {
+        return std::nullopt;
+    }
+    return FileStamp{ size, writeTime };
+}
 } // namespace
 
 /// @note メモリ上の正本を toml::table で持つ。型ごとの variant を自前で持たずに済み、
@@ -42,6 +69,8 @@ struct SaveStore::Impl {
     std::string path; ///< 保存先の相対パスまたは指定された絶対パス。
     bool        dirty = false; ///< 未保存の変更があるか。
     uint64_t    revision = AllocateStoreRevision(); ///< このストアの版番号。生成時に一意な値を割り当てる。
+    std::string loadedPath; ///< 最後に読み込んだファイルの絶対パス。
+    std::optional<FileStamp> loadedFile; ///< 読み込んだときのファイルの姿。保存した後など、正本との一致を言い切れないときは空。
 
     [[nodiscard]] std::string ResolveAbsolutePath() const
     {
@@ -309,6 +338,7 @@ bool SaveStore::Save()
         return false;
     }
 
+    m_impl->loadedFile.reset();
     m_impl->dirty = false;
     m_impl->revision = AllocateStoreRevision();
     return true;
@@ -320,15 +350,24 @@ bool SaveStore::Load()
     if (absPath.empty()) {
         return false;
     }
+    const std::filesystem::path file = path_util::FromUtf8(absPath);
     std::error_code error;
-    const bool exists = std::filesystem::exists(path_util::FromUtf8(absPath), error);
+    const bool exists = std::filesystem::exists(file, error);
     if (error) {
         FBZZ_LOG_ERROR("SaveStore: could not inspect save file -> %s: %s", absPath.c_str(), error.message().c_str());
         return false;
     }
     if (!exists) {
         m_impl->table.clear();
+        m_impl->loadedFile.reset();
         m_impl->dirty = false;
+        m_impl->revision = AllocateStoreRevision();
+        return true;
+    }
+    // 中身より先に調べる。読んでいる間に書き換えられても、次の Load が違いに気付く。
+    const std::optional<FileStamp> stamp = ReadSettledStamp(file);
+    // ゲームはシーンを開くたびに Load を呼ぶ。数 MB のセーブデータの解析は 100 ms 近くかかるため、替わっていなければ省く。
+    if (stamp && !m_impl->dirty && m_impl->loadedFile == stamp && m_impl->loadedPath == absPath) {
         m_impl->revision = AllocateStoreRevision();
         return true;
     }
@@ -345,6 +384,8 @@ bool SaveStore::Load()
     }
 
     m_impl->table = std::move(result.table());
+    m_impl->loadedPath = absPath;
+    m_impl->loadedFile = stamp;
     m_impl->dirty = false;
     m_impl->revision = AllocateStoreRevision();
     return true;
