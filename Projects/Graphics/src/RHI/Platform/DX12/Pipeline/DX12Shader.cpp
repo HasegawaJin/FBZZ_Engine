@@ -125,12 +125,12 @@ std::vector<uint8_t> DX12Shader::LoadBinary(const std::string& path)
 
 /// @brief CSO (前回のコンパイル結果) が新しければ読み込み、古い (HLSL や include より古い、またはコンパイラーの署名が違う) か無ければ HLSL からコンパイルし直す。
 /// compiled には、コンパイルし直したかを返す。warnWhenCompiling なら、コンパイルし直す前に警告を出す。
-std::vector<uint8_t> DX12Shader::LoadOrCompile(const std::string& path, const std::string& csoPath,
+std::vector<uint8_t> DX12Shader::LoadOrCompile(const std::string& path,
+    const shader_dependency::SourceState& source, const std::string& csoPath,
     const char* entry, const char* profile, bool warnWhenCompiling, bool& compiled)
 {
     // 同梱のバイナリを優先し、再生成が必要なときだけユーザー側のキャッシュも照合する。
     // どちらもソースと include の更新時刻、コンパイラー署名が一致するものだけを使う。
-    const auto source = util::path_util::FromUtf8(path);
     const auto readCurrent = [&](const std::string& candidate) {
         if (shader_dependency::IsBinaryStale(source, util::path_util::FromUtf8(candidate))
             || !shader_detail::HasCompilerSignature(candidate, entry, profile)) {
@@ -180,13 +180,14 @@ void DX12Shader::InitErrorShader(const std::string& path)
 }
 
 /// @brief .ms.hlsl: メッシュシェーダー + ピクセルシェーダー。
-bool DX12Shader::InitMeshShader(const std::string& path, const std::string& base)
+bool DX12Shader::InitMeshShader(const std::string& path, const shader_dependency::SourceState& source,
+    const std::string& base)
 {
     // ジオメトリ処理とピクセル処理の両方で ResourceDescriptorHeap を使えるよう、MS も VS・PS・CS と同じ SM 6.8 でコンパイルする。
     /// @see https://github.com/microsoft/DirectX-Specs/blob/master/d3d/MeshShader.md Mesh Shader DXIL pipeline.
     bool compiled = false;
-    m_meshBlob = LoadOrCompile(path, base + ".cso", "MSMain", "ms_6_8", false, compiled);
-    m_pixelBlob = LoadOrCompile(path, base + ".ps.cso", "PSMain", "ps_6_8", false, compiled);
+    m_meshBlob = LoadOrCompile(path, source, base + ".cso", "MSMain", "ms_6_8", false, compiled);
+    m_pixelBlob = LoadOrCompile(path, source, base + ".ps.cso", "PSMain", "ps_6_8", false, compiled);
     if (m_meshBlob.empty() || m_pixelBlob.empty()) {
         return false;
     }
@@ -200,10 +201,11 @@ bool DX12Shader::InitMeshShader(const std::string& path, const std::string& base
 }
 
 /// @brief .cs.hlsl: コンピュートシェーダー。
-bool DX12Shader::InitComputeShader(const std::string& path, const std::string& base)
+bool DX12Shader::InitComputeShader(const std::string& path, const shader_dependency::SourceState& source,
+    const std::string& base)
 {
     bool compiled = false;
-    m_computeBlob = LoadOrCompile(path, base + ".cso", "CSMain", "cs_6_8", true, compiled);
+    m_computeBlob = LoadOrCompile(path, source, base + ".cso", "CSMain", "cs_6_8", true, compiled);
     if (!m_computeBlob.empty()) {
         FBZZ_LOG_DEBUG("DX12Shader: CS ready [%s] source=%s bytes=%zu",
                       path.c_str(), compiled ? "runtime" : "compiled_dx12", m_computeBlob.size());
@@ -212,12 +214,13 @@ bool DX12Shader::InitComputeShader(const std::string& path, const std::string& b
 }
 
 /// @brief それ以外: 頂点シェーダー + ピクセルシェーダー。
-bool DX12Shader::InitVertexPixelShader(const std::string& path, const std::string& base)
+bool DX12Shader::InitVertexPixelShader(const std::string& path, const shader_dependency::SourceState& source,
+    const std::string& base)
 {
     bool vsCompiled = false;
     bool psCompiled = false;
-    m_vertexBlob = LoadOrCompile(path, base + ".vs.cso", "VSMain", "vs_6_8", false, vsCompiled);
-    m_pixelBlob = LoadOrCompile(path, base + ".ps.cso", "PSMain", "ps_6_8", false, psCompiled);
+    m_vertexBlob = LoadOrCompile(path, source, base + ".vs.cso", "VSMain", "vs_6_8", false, vsCompiled);
+    m_pixelBlob = LoadOrCompile(path, source, base + ".ps.cso", "PSMain", "ps_6_8", false, psCompiled);
     if (m_vertexBlob.empty() || m_pixelBlob.empty()) {
         return false;
     }
@@ -297,13 +300,15 @@ bool DX12Shader::LoadStages(const std::string& path)
     }
     // ここから先は通常のシェーダー。CSO の置き場所を決める。
     const std::string base = CompiledBase(path);
+    // include は 100 個を超えることがあるので、ステージごとに調べ直さず 1 回で済ませる。
+    const auto source = shader_dependency::InspectSource(util::path_util::FromUtf8(path));
     if (path.ends_with(".ms.hlsl")) {
-        return InitMeshShader(path, base);
+        return InitMeshShader(path, source, base);
     }
     if (path.ends_with(".cs.hlsl")) {
-        return InitComputeShader(path, base);
+        return InitComputeShader(path, source, base);
     }
-    return InitVertexPixelShader(path, base);
+    return InitVertexPixelShader(path, source, base);
 }
 
 // PSO を作るためのバイトコード (ポインターと大きさ) を返す。以下の 4 つは種類ごとで同じ形。

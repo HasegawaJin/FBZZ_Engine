@@ -390,9 +390,8 @@ protected:
     }
     bool Stale()
     {
-        std::unordered_set<std::string> visited;
-        return renderer::shader_dependency::HasNewerDependency(m_temp.File("Root.hlsl"),
-            m_temp.Path(), m_time, visited);
+        const auto source = renderer::shader_dependency::InspectSource(m_temp.File("Root.hlsl"));
+        return !source.newest || *source.newest > m_time;
     }
     testkit::TempDir m_temp{"shader-dependency-macros"};
     std::filesystem::file_time_type m_time;
@@ -481,6 +480,40 @@ TEST_F(ShaderDependencyMacroTest, RepeatedIncludeRescansAfterMacroChangesAndLite
     EXPECT_FALSE(Stale());
     Write("Cycle.hlsli", "#include \"Missing.hlsli\"\n");
     EXPECT_TRUE(Stale());
+}
+
+/// @brief 変わっていないファイルは読み直さない。更新時刻か大きさのどちらかが変われば読み直す。
+TEST_F(ShaderDependencyMacroTest, FilesAreReadAgainOnlyAfterTheyChange)
+{
+    using renderer::shader_dependency::ReadShaderDirectives;
+    const auto path = m_temp.File("Common.hlsli");
+    const auto read = [&path] { return ReadShaderDirectives(path, std::filesystem::last_write_time(path)); };
+    Write("Common.hlsli", "float value;\n  #define FIRST 1 \n");
+    const auto first = read();
+    ASSERT_NE(first, nullptr);
+    ASSERT_EQ(first->lines.size(), 1u);
+    EXPECT_EQ(first->lines[0].name, "define");
+    EXPECT_EQ(first->lines[0].text, "FIRST 1");
+    EXPECT_EQ(read(), first);
+
+    // 更新時刻が同じでも、大きさが変われば読み直す。
+    Write("Common.hlsli", "#define FIRST 1\n#define SECOND_VALUE 2\n");
+    const auto grown = read();
+    ASSERT_NE(grown, nullptr);
+    ASSERT_EQ(grown->lines.size(), 2u);
+    EXPECT_EQ(grown->lines[1].text, "SECOND_VALUE 2");
+
+    // 大きさが同じでも、更新時刻が変われば読み直す。
+    Write("Common.hlsli", "#define FIRST 1\n#define SECOND_VALUE 3\n", true);
+    const auto touched = read();
+    ASSERT_NE(touched, nullptr);
+    ASSERT_EQ(touched->lines.size(), 2u);
+    EXPECT_EQ(touched->lines[1].text, "SECOND_VALUE 3");
+
+    // 無くなったファイルは、控えがあっても読めないものとして扱う。
+    const auto writeTime = std::filesystem::last_write_time(path);
+    std::filesystem::remove(path);
+    EXPECT_EQ(ReadShaderDirectives(path, writeTime), nullptr);
 }
 
 

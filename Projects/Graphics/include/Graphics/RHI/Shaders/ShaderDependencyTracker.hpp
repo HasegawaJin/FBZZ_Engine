@@ -4,11 +4,12 @@
 /// @date    2026-07-15
 #pragma once
 
+#include <Graphics/RHI/Shaders/ShaderDirectives.hpp>
 #include <Graphics/RHI/Shaders/ShaderPathResolver.hpp>
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
-#include <fstream>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -98,7 +99,9 @@ struct Macro {
 struct ScanState {
     std::unordered_map<std::string, Macro> macros;
     std::unordered_set<std::string> active;
+    std::unordered_set<std::string> visited; ///< 調べたファイルと、そのときのマクロ表の版の組。
     size_t revision = 0;
+    std::filesystem::file_time_type newest = (std::filesystem::file_time_type::min)(); ///< 調べたファイルの、いちばん新しい更新時刻。
 };
 
 /// @note This dependency scan handles source-defined object macros, not arbitrary compiler preprocessor expressions.
@@ -249,21 +252,19 @@ inline void ApplyMacroDirective(std::string_view directive, std::string_view tex
     }
 }
 
-inline bool HasNewerDependency(const std::filesystem::path& sourcePath,
-    const std::filesystem::path& shaderRoot, const std::filesystem::file_time_type binaryTime,
-    std::unordered_set<std::string>& visited, ScanState& state);
+inline bool ScanSource(const std::filesystem::path& sourcePath, const std::filesystem::path& shaderRoot, ScanState& state);
 
-/// @brief 1 つの #include が指すファイルのどれかが、バイナリより新しいか (または読めないか) を調べる。
+/// @brief 1 つの #include が指すファイルを、すべて調べる。
 /// @param[in] text #include より後ろの式。リテラルまたはマクロ名。
-/// @return 式を解決できない・ファイルが無い・どれかが新しいなら true。
-inline bool HasNewerInclude(std::string_view text, const std::filesystem::path& sourcePath,
-    const std::filesystem::path& shaderRoot, const std::filesystem::file_time_type binaryTime,
-    std::unordered_set<std::string>& visited, ScanState& state)
+/// @param[in,out] state マクロ表と、いちばん新しい更新時刻。
+/// @return 式を解決できないか、読めないファイルがあれば false。
+inline bool ScanInclude(std::string_view text, const std::filesystem::path& sourcePath,
+    const std::filesystem::path& shaderRoot, ScanState& state)
 {
     std::unordered_set<std::string> expanding;
     std::vector<std::filesystem::path> names;
     if (!ResolveInclude(text, state, expanding, names)) {
-        return true;
+        return false;
     }
     std::error_code error;
     for (const auto& includeName : names) {
@@ -278,19 +279,18 @@ inline bool HasNewerInclude(std::string_view text, const std::filesystem::path& 
             dependency = ResolveShaderFilePath(std::filesystem::path("Assets/Shaders") / includeName);
         }
         error.clear();
-        if (!std::filesystem::is_regular_file(dependency, error)
-            || HasNewerDependency(dependency, shaderRoot, binaryTime, visited, state)) {
-            return true;
+        if (!std::filesystem::is_regular_file(dependency, error) || !ScanSource(dependency, shaderRoot, state)) {
+            return false;
         }
     }
-    return false;
+    return true;
 }
 
 /// @brief 1 行のディレクティブを処理した結果、呼び出し側が次にすること。
 enum class DirectiveAction {
     NEXT_LINE, ///< 次の行へ進む。
-    STALE, ///< 対応が崩れていて解析できないので、再構築が要る。
-    CHECK_INCLUDE ///< 有効な #include なので、指すファイルの新しさを調べる。
+    UNREADABLE, ///< 対応が崩れていて解析できないので、再構築が要る。
+    CHECK_INCLUDE ///< 有効な #include なので、指すファイルも調べる。
 };
 
 /// @brief 1 つの前処理ディレクティブを処理して、条件の入れ子とマクロ表を更新する。
@@ -307,10 +307,10 @@ inline DirectiveAction ApplyDirective(std::string_view directive, std::string_vi
         return DirectiveAction::NEXT_LINE;
     }
     if (directive == "else" || directive == "elif") {
-        return conditionals.Switch(directive, text) ? DirectiveAction::NEXT_LINE : DirectiveAction::STALE;
+        return conditionals.Switch(directive, text) ? DirectiveAction::NEXT_LINE : DirectiveAction::UNREADABLE;
     }
     if (directive == "endif") {
-        return conditionals.Close() ? DirectiveAction::NEXT_LINE : DirectiveAction::STALE;
+        return conditionals.Close() ? DirectiveAction::NEXT_LINE : DirectiveAction::UNREADABLE;
     }
     // Compiler-provided defines are not known here; literal includes retain the previous conservative dependency coverage.
     // Inactive macro includes/definitions stay skipped so absent optional project hooks remain cacheable.
@@ -325,67 +325,60 @@ inline DirectiveAction ApplyDirective(std::string_view directive, std::string_vi
     return directive == "include" ? DirectiveAction::CHECK_INCLUDE : DirectiveAction::NEXT_LINE;
 }
 
-/// @brief ソースとそれが include するファイルのどれかが、バイナリより新しいか (または解析できないか) を調べる。
-/// @return 再構築が要るなら true。
-inline bool HasNewerDependency(const std::filesystem::path& sourcePath,
-    const std::filesystem::path& shaderRoot, const std::filesystem::file_time_type binaryTime,
-    std::unordered_set<std::string>& visited, ScanState& state)
+/// @brief ソースとそれが include するファイルを調べて、いちばん新しい更新時刻を state.newest に残す。
+/// @param[in,out] state マクロ表と、いちばん新しい更新時刻。
+/// @return 読めないファイルか解析できない指示があれば false。
+inline bool ScanSource(const std::filesystem::path& sourcePath, const std::filesystem::path& shaderRoot, ScanState& state)
 {
     std::error_code error;
-    const auto normalized = std::filesystem::weakly_canonical(sourcePath, error);
-    const std::string key = (error ? sourcePath.lexically_normal() : normalized).generic_string();
-    if (state.active.contains(key)) {
+    const auto writeTime = std::filesystem::last_write_time(sourcePath, error);
+    const auto directives = error ? nullptr : ReadShaderDirectives(sourcePath, writeTime);
+    if (!directives) {
         return false;
+    }
+    if (state.active.contains(directives->key)) {
+        return true;
     }
     // A second include may expand differently after a macro changes; only identical contexts are reusable.
-    if (!visited.insert(key + "|" + std::to_string(state.revision)).second) {
-        return false;
-    }
-    error.clear();
-    const auto sourceTime = std::filesystem::last_write_time(sourcePath, error);
-    if (error || sourceTime > binaryTime) {
+    if (!state.visited.insert(directives->key + "|" + std::to_string(state.revision)).second) {
         return true;
     }
-    std::ifstream source(sourcePath);
-    if (!source.is_open()) {
-        return true;
-    }
-    state.active.insert(key);
+    state.newest = (std::max)(state.newest, writeTime);
+    state.active.insert(directives->key);
     ConditionalScan conditionals;
-    std::string line;
-    while (std::getline(source, line)) {
-        std::string_view text = Trim(line);
-        if (text.empty() || text.front() != '#') {
-            continue;
+    for (const auto& line : directives->lines) {
+        const DirectiveAction action = ApplyDirective(line.name, line.text, conditionals, state);
+        if (action == DirectiveAction::UNREADABLE) {
+            return false;
         }
-        text.remove_prefix(1);
-        const auto directive = TakeIdentifier(text);
-        text = Trim(text);
-        const DirectiveAction action = ApplyDirective(directive, text, conditionals, state);
-        if (action == DirectiveAction::STALE) {
-            return true;
-        }
-        if (action == DirectiveAction::CHECK_INCLUDE
-            && HasNewerInclude(text, sourcePath, shaderRoot, binaryTime, visited, state)) {
-            return true;
+        if (action == DirectiveAction::CHECK_INCLUDE && !ScanInclude(line.text, sourcePath, shaderRoot, state)) {
+            return false;
         }
     }
-    state.active.erase(key);
-    return !conditionals.frames.empty();
+    state.active.erase(directives->key);
+    return conditionals.frames.empty();
 }
 
 } // namespace detail
 
-/// @brief 1 翻訳単位内のリテラルおよびオブジェクト形式マクロによる include の更新を調べる。
+/// @brief 1 つの HLSL の、include も含めた今の状態。
+struct SourceState {
+    std::filesystem::path path; ///< HLSL の実際の場所。
+    std::optional<std::filesystem::file_time_type> newest; ///< include も含めて、いちばん新しい更新時刻。読めないか解析できなければ空。
+};
+
+/// @brief HLSL と、リテラルおよびオブジェクト形式マクロによる include の更新時刻を調べる。
+/// @param[in] source 調べる HLSL のパス。
+/// @return 今の状態。VS と PS のように同じ HLSL から作る CSO は、1 回の結果で確かめる。
 /// @note `#ifdef` で囲んだ未定義のフックはキャッシュを再利用できる。未対応の include 式があれば安全のため再構築する。
-inline bool HasNewerDependency(
-    const std::filesystem::path& sourcePath,
-    const std::filesystem::path& shaderRoot,
-    const std::filesystem::file_time_type binaryTime,
-    std::unordered_set<std::string>& visited)
+inline SourceState InspectSource(const std::filesystem::path& source)
 {
+    SourceState result{ResolveExistingPath(source), std::nullopt};
     detail::ScanState state;
-    return detail::HasNewerDependency(sourcePath, shaderRoot, binaryTime, visited, state);
+    if (detail::ScanSource(result.path, FindShaderRoot(result.path), state)) {
+        result.newest = state.newest;
+    }
+    return result;
 }
 
 /// @brief CSO が、同じ論理パスにある別の HLSL から作られたものかを調べる。
@@ -412,30 +405,19 @@ inline bool BelongsToAnotherSource(const std::filesystem::path& sourcePath, cons
 }
 
 /// @note HLSL本体または再帰includeがCSOより新しい場合、再コンパイルが必要と判定する。別の HLSL から作られた CSO も使わない。
-inline bool IsBinaryStale(const std::filesystem::path& source,
-                          const std::filesystem::path& binary)
+inline bool IsBinaryStale(const SourceState& source, const std::filesystem::path& binary)
 {
-    const std::filesystem::path sourcePath = ResolveExistingPath(source);
     const std::filesystem::path binaryPath = ResolveExistingPath(binary);
-    if (BelongsToAnotherSource(sourcePath, binaryPath)) {
+    if (!source.newest || BelongsToAnotherSource(source.path, binaryPath)) {
         return true;
     }
     std::error_code error;
-    if (!std::filesystem::is_regular_file(sourcePath, error)) {
-        return true;
-    }
-    error.clear();
     if (!std::filesystem::is_regular_file(binaryPath, error)) {
         return true;
     }
     error.clear();
     const auto binaryTime = std::filesystem::last_write_time(binaryPath, error);
-    if (error) {
-        return true;
-    }
-
-    std::unordered_set<std::string> visited;
-    return HasNewerDependency(sourcePath, FindShaderRoot(sourcePath), binaryTime, visited);
+    return error || *source.newest > binaryTime;
 }
 
 } // namespace fbzz::renderer::shader_dependency

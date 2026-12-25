@@ -127,9 +127,10 @@ TEST_F(SharedSDKAssetTest, SharedIncludesRemainCacheableAndTrackSdkChanges)
     std::filesystem::last_write_time(source, timestamp);
     std::filesystem::last_write_time(include, timestamp);
     std::filesystem::last_write_time(binary, timestamp + std::chrono::seconds(2));
-    EXPECT_FALSE(renderer::shader_dependency::IsBinaryStale(source, binary));
+    using namespace renderer::shader_dependency;
+    EXPECT_FALSE(IsBinaryStale(InspectSource(source), binary));
     std::filesystem::last_write_time(include, timestamp + std::chrono::seconds(3));
-    EXPECT_TRUE(renderer::shader_dependency::IsBinaryStale(source, binary));
+    EXPECT_TRUE(IsBinaryStale(InspectSource(source), binary));
 }
 
 /// @brief プロジェクトが置き換えた SDK のシェーダーは、SDK の CSO を自分のものとして扱わない。
@@ -154,15 +155,15 @@ TEST_F(SharedSDKAssetTest, ProjectOverrideDoesNotShareTheSdkBinary)
 
     using namespace renderer::shader_dependency;
     EXPECT_TRUE(BelongsToAnotherSource(projectSource, sdkBinary));
-    EXPECT_TRUE(IsBinaryStale(projectSource, sdkBinary));
+    EXPECT_TRUE(IsBinaryStale(InspectSource(projectSource), sdkBinary));
     EXPECT_FALSE(BelongsToAnotherSource(projectSource, projectBinary));
-    EXPECT_FALSE(IsBinaryStale(projectSource, projectBinary));
+    EXPECT_FALSE(IsBinaryStale(InspectSource(projectSource), projectBinary));
     EXPECT_FALSE(BelongsToAnotherSource(sdkSource, sdkBinary));
-    EXPECT_FALSE(IsBinaryStale(sdkSource, sdkBinary));
+    EXPECT_FALSE(IsBinaryStale(InspectSource(sdkSource), sdkBinary));
 
     // 置き換えていないシェーダーは、プロジェクトの下に置いた CSO でも使える。
     std::filesystem::remove(projectSource);
     EXPECT_FALSE(BelongsToAnotherSource(sdkSource, projectBinary));
-    EXPECT_FALSE(IsBinaryStale(sdkSource, projectBinary));
+    EXPECT_FALSE(IsBinaryStale(InspectSource(sdkSource), projectBinary));
 }
 } /// @note namespace fbzz::tests
