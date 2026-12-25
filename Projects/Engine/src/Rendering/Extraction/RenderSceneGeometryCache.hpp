@@ -28,6 +28,7 @@ struct StaticGeometryEntry {
     math::Matrix4 world, inverseTranspose;
     math::Vector3 center{};
     float radius = 0;
+    math::Vector3 extents{}; ///< 葉の風の余白を含むワールド AABB の半分の大きさ [m]。未確定なら無限大。
     float windPadding = 0, occluderRadius = 0;
     bool reliable = false, valid = false;
 };

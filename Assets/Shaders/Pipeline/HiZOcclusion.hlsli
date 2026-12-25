@@ -5,20 +5,23 @@
 #ifndef FBZZ_HIZ_OCCLUSION_HLSLI
 #define FBZZ_HIZ_OCCLUSION_HLSLI
 
-/// @brief Tests all hierarchy cells covering a sphere projected into a viewport of the depth target.
+/// @brief ワールド空間の軸平行な箱を深度のビューポートへ投影し、覆うすべてのセルより奥に隠れているかを返す。
 /// @note 境界は、クリップ空間の演算とラスタライズの標本位置に合わせて広げる。ニアプレーンと交わる場合は候補を残す。
+/// @param[in] center 箱の中心 (ワールド空間)。
+/// @param[in] extent 箱の半分の大きさ [m]。0 の軸があってもよい (平らな板)。境界球しか無い候補は、各軸に半径を渡す。
 /// @param[in] clipToView true なら、ビューポートの外と遠平面の先を切り捨て、このビューに描かれる部分だけで判定する。
 /// @note 切り捨てた部分はこのビューに描かれないので、隠れているかを問う必要がない。false ならビューポートや遠平面と交わる候補を残す (影のタイル)。
 /// @see https://developer.nvidia.com/gpugems/gpugems2/part-v-image-oriented-computing/chapter-42-conservative-rasterization Conservative Depth.
-bool OccludedByHiZRegion(float3 center, float radius, float4x4 viewProjection, uint2 size,
+bool OccludedByHiZRegion(float3 center, float3 extent, float4x4 viewProjection, uint2 size,
     uint4 viewport, bool reversedZ, bool clipToView, StructuredBuffer<float> hierarchy)
 {
-    if (radius <= 0 || !all(isfinite(float4(center, radius)))) return false;
+    // 大きさの無い箱は境界が未確定の候補なので、判定せずに残す。
+    if (any(extent < 0) || !any(extent > 0) || !all(isfinite(center)) || !all(isfinite(extent))) return false;
     const float4 position = float4(center, 1);
     const float4 clipCenter = mul(position, viewProjection);
-    const float4 clipX = radius * viewProjection[0];
-    const float4 clipY = radius * viewProjection[1];
-    const float4 clipZ = radius * viewProjection[2];
+    const float4 clipX = extent.x * viewProjection[0];
+    const float4 clipY = extent.y * viewProjection[1];
+    const float4 clipZ = extent.z * viewProjection[2];
     const float4 error = 2.0e-6 * (mul(abs(position), abs(viewProjection))
         + abs(clipX) + abs(clipY) + abs(clipZ)) + 1.0e-7;
     if (!all(isfinite(error))) return false;
@@ -78,10 +81,11 @@ bool OccludedByHiZRegion(float3 center, float radius, float4x4 viewProjection, u
     return true;
 }
 
-bool OccludedByHiZ(float3 center, float radius, float4x4 viewProjection, uint2 size,
+/// @brief 深度の全体をビューポートとして、このビューに描かれる部分だけで箱の遮蔽を判定する。
+bool OccludedByHiZ(float3 center, float3 extent, float4x4 viewProjection, uint2 size,
     StructuredBuffer<float> hierarchy)
 {
-    return OccludedByHiZRegion(center, radius, viewProjection, size, uint4(0u, 0u, size), true, true, hierarchy);
+    return OccludedByHiZRegion(center, extent, viewProjection, size, uint4(0u, 0u, size), true, true, hierarchy);
 }
 
 #endif

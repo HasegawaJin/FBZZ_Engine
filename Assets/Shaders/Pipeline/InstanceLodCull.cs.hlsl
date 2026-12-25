@@ -30,7 +30,7 @@ FBZZ_SBUFFER_T(float,g_terrainHiZ,TERRAIN_HIZ_SLOT);
 bool OccludedByShadowHiZ(const View light, float3 center, float radius)
 {
     if (light.terrainDepth.x == 0 || light.shadowViewport.z == 0) return false;
-    return OccludedByHiZRegion(center, radius, light.terrainViewProjection, light.terrainDepth.xy,
+    return OccludedByHiZRegion(center, radius.xxx, light.terrainViewProjection, light.terrainDepth.xy,
         uint4(light.shadowViewport.xy, light.shadowViewport.zz), light.shadowViewport.w != 0, false, g_terrainHiZ);
 }
 
@@ -153,7 +153,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID, uint3 groupId : SV_GroupID, ui
 #if !defined(FBZZ_INSTANCE_CASCADE_CULL)
     if (view.culling.w>0 && Occluded(sphere.xyz,radius)) return;
     if (OccludedByShadowHiZ(view, sphere.xyz, radius)) return;
-    if (view.shadowViewport.z==0 && view.terrainDepth.x!=0 && OccludedByHiZ(sphere.xyz, radius, view.terrainViewProjection,
+    if (view.shadowViewport.z==0 && view.terrainDepth.x!=0 && OccludedByHiZ(sphere.xyz, radius.xxx, view.terrainViewProjection,
         view.terrainDepth.xy, g_terrainHiZ)) return;
 #endif
     const float relativeHeight=2*sphere.w*view.cameraProjection.w/view.metrics.x

@@ -304,7 +304,20 @@ bool TestsFrustumOnGpu(const ViewVisibility& visibility)
     return visibility.culling.gpuFrustumCulling && visibility.culling.frustumCullingEnabled && visibility.culling.cullingView.frustum.has_value();
 }
 
-/// @brief 判定対象のメッシュ項目を、境界球とインデックス数の組として集める。
+/// @brief 遮蔽の判定に使う、物体のワールド AABB の半分の大きさを返す。
+/// @param[in] culling 境界に足す余白を読むカリング設定。
+/// @param[in] object 箱を読む物体。
+/// @param[in] radius 余白を含む境界球の半径 [m]。
+/// @note 箱と境界球はどちらも形状全体を包むので、軸ごとに小さい方を選んでも形状は外へ出ない。箱が未確定なら半径になる。
+math::Vector3 OcclusionExtents(const RenderCullingState& culling, const RenderObject& object, float radius)
+{
+    // 丸い形を回転させると、角のぶんだけ箱が球より大きくなる。そのときは球の半径の方が狭い。
+    const float padding = (std::max)(culling.cullingBoundsPadding, 0.0f);
+    const math::Vector3& extents = object.boundsExtents;
+    return {(std::min)(extents.x + padding, radius), (std::min)(extents.y + padding, radius), (std::min)(extents.z + padding, radius)};
+}
+
+/// @brief 判定対象のメッシュ項目を、境界 (球と箱) とインデックス数の組として集める。
 /// @note 視錐台を CPU で判定するときは、視錐台の外の物を先に除く。GPU で判定するときは、距離と極小物だけを見る。
 /// @param[in] visibility このビューの可視性の部品の束。OCCLUSION_MESH_ARGUMENTS の対応表はブラックボードへ書く。
 /// @param[in] scene 描画データ。
@@ -333,6 +346,7 @@ void CollectMeshOcclusionCandidates(const ViewVisibility& visibility, const Rend
             || EvaluateVisibility(query, {bounds.center, bounds.radius, DrawDistance(visibility.culling, object)}) != VisibilityResult::VISIBLE) {
             continue;
         }
+        const auto extents = OcclusionExtents(visibility.culling, object, bounds.radius);
         for (uint32_t index = object.firstItem; index < object.firstItem + object.itemCount; ++index) {
             const auto& item = scene.items[index];
             // 候補になった項目ごとに、候補の番号を occlusionArguments へ控える。描画側が、自分の項目の判定結果が何番目かを引くための対応表。
@@ -340,7 +354,7 @@ void CollectMeshOcclusionCandidates(const ViewVisibility& visibility, const Rend
                 continue;
             }
             occlusionArguments[index] = static_cast<uint32_t>(candidates.size());
-            candidates.push_back({{bounds.center, bounds.radius}, item.Geometry().indexCount});
+            candidates.push_back({{bounds.center, bounds.radius}, item.Geometry().indexCount, extents});
         }
     }
 }

@@ -6,11 +6,12 @@
 #include "Common/BindlessIndices.hlsli"
 #include "Pipeline/HiZOcclusion.hlsli"
 
+/// @note C++ 側の MeshOcclusionCandidate (GpuHiZ.hpp) と同じ並び。
 struct Candidate
 {
-    float4 bounds;
-    uint indexCount;
-    uint3 padding;
+    float4 bounds; ///< 視錐台の判定に使うワールド境界球 (xyz=中心、w=半径)。
+    uint indexCount; ///< メッシュのインデックス数。
+    float3 extents; ///< 遮蔽の判定に使うワールド AABB の半分の大きさ。中心は bounds.xyz と共通。
 };
 
 /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_draw_indexed_arguments
@@ -61,7 +62,7 @@ void CSMain(uint3 id : SV_DispatchThreadID)
     // 視錐台の外なら Hi-Z を読まずに落とす。遮蔽の判定は視錐台に残った候補だけ行う。
     bool culled = (flags & MESH_CULL_FRUSTUM) != 0 && OutsideFrustum(candidate.bounds);
     if (!culled && (flags & MESH_CULL_OCCLUSION) != 0) {
-        culled = OccludedByHiZ(candidate.bounds.xyz, candidate.bounds.w, viewProjection, size, g_hierarchy);
+        culled = OccludedByHiZ(candidate.bounds.xyz, candidate.extents, viewProjection, size, g_hierarchy);
     }
     args.instanceCount = culled ? 0 : 1;
     g_arguments[id.x] = args;

@@ -157,6 +157,15 @@ float WorldOccluderRadius(const math::Matrix4& world, float localRadius)
     return localRadius > 0.0f ? localRadius * (std::min)({sx, sy, sz}) : 0.0f;
 }
 
+/// @brief 葉の風で動く範囲まで広げた、ワールド AABB の半分の大きさを返す。
+/// @param[in] world 物体のワールド行列。
+/// @param[in] mesh 箱を読むメッシュ。
+/// @param[in] windPadding 葉の変位の余白 [m]。負値 (材質の未解決) では半径も 0 になり判定されないので、箱は広げない。
+math::Vector3 WindPaddedExtents(const math::Matrix4& world, const renderer::Mesh& mesh, float windPadding)
+{
+    const float padding = (std::max)(windPadding, 0.0f);
+    return ComputeWorldExtents(world, mesh) + math::Vector3{padding, padding, padding};
+}
 
 }
 
@@ -306,6 +315,7 @@ __forceinline renderer::RenderObject ExtractUncachedStaticObject(GameObject& own
     }
     object.boundsCenter = item.boundsCenter;
     object.boundsRadius = item.boundsRadius;
+    object.boundsExtents = WindPaddedExtents(object.world, *component.mesh, windPadding);
     object.itemCount = 1;
     item.objectIndex = static_cast<uint32_t>(output.Objects().size());
     return object;
@@ -343,6 +353,7 @@ void RebuildStaticGeometryEntry(StaticGeometryEntry& cachedGeometry, GameObject&
     const auto bounds = ComputeWorldBounds(cachedGeometry.world, ComputeWorldBoundsScale(cachedGeometry.world), *component.mesh);
     cachedGeometry.center = bounds.center;
     cachedGeometry.radius = component.mesh->boundsRadius > 0.0f && key.windPadding >= 0.0f ? bounds.radius + key.windPadding : 0.0f;
+    cachedGeometry.extents = WindPaddedExtents(cachedGeometry.world, *component.mesh, key.windPadding);
     cachedGeometry.occluderRadius = key.windPadding == 0.0f ? WorldOccluderRadius(cachedGeometry.world, component.mesh->occlusionRadius) : 0.0f;
     cachedGeometry.reliable = IsReliableOccluder(*component.mesh);
     cachedGeometry.valid = true;
@@ -358,6 +369,7 @@ renderer::RenderObject AppendCachedStaticObject(const StaticGeometryEntry& cache
     object.itemCount = 1;
     object.boundsCenter = cachedGeometry.center;
     object.boundsRadius = cachedGeometry.radius;
+    object.boundsExtents = cachedGeometry.extents;
     object.leafWindBoundsPadding = cachedGeometry.windPadding;
     auto& item = sink.denseGeometry.AppendGeometry();
     item.objectIndex = static_cast<uint32_t>(output.Objects().size());

@@ -348,6 +348,46 @@ TEST_F(StaticMeshRenderReuseTest, RebuildsRotatedBoundsAndSeparatesSkinnedMeshIn
     EXPECT_VEC3_NEAR(restored.items[0].Geometry().boundsCenter, (math::Vector3{-1, 0, 0}), testkit::kTolerance);
 }
 
+/// @brief 回転と非一様スケールの後も箱が形状に沿い、再構築・再利用・連続移動のどの経路でも同じ大きさになる。
+TEST_F(StaticMeshRenderReuseTest, ExtractsWorldBoxExtentsOnEveryStaticPath)
+{
+    m_mesh.boundsExtents = {3, 0.5f, 1};
+    m_mesh.boundsRadius = m_mesh.boundsExtents.Length();
+    auto& object = Object(m_scene);
+    object.transform.worldScale = {2, 1, 1};
+    object.transform.worldRotation = math::Quaternion::FromAxisAngle(math::Vector3::UP, math::PI * 0.5f);
+    const math::Vector3 expected{1, 0.5f, 6};
+
+    const auto rebuilt = Extract(1);
+    EXPECT_EQ(Rebuilds(), 1u);
+    EXPECT_VEC3_NEAR(rebuilt.Objects()[0].boundsExtents, expected, testkit::kTolerance);
+    const auto reused = Extract(2);
+    EXPECT_EQ(Rebuilds(), 0u);
+    EXPECT_VEC3_NEAR(reused.Objects()[0].boundsExtents, expected, testkit::kTolerance);
+
+    // 2 フレーム続けて動くと、キャッシュへ書き戻さない経路に切り替わる。
+    object.transform.worldPosition = {1, 0, 0};
+    (void)Extract(3);
+    object.transform.worldPosition = {2, 0, 0};
+    const auto moving = Extract(4);
+    EXPECT_EQ(Rebuilds(), 0u);
+    EXPECT_VEC3_NEAR(moving.Objects()[0].boundsExtents, expected, testkit::kTolerance);
+}
+
+/// @brief 箱が未計算、または境界球だけが広げられたメッシュでは、箱を未確定にして境界球の判定へ任せる。
+TEST_F(StaticMeshRenderReuseTest, LeavesBoxExtentsUnknownWhenTheyDoNotReachTheSphere)
+{
+    (void)Object(m_scene);
+    m_mesh.boundsRadius = 2;
+    uint64_t frame = 1;
+    for (const auto& extents : {math::Vector3{}, math::Vector3{1, 1, 1}}) {
+        SCOPED_TRACE(extents.x);
+        m_mesh.boundsExtents = extents;
+        const auto snapshot = Extract(frame++);
+        EXPECT_EQ(snapshot.Objects()[0].boundsExtents, renderer::UNKNOWN_BOUNDS_EXTENTS);
+    }
+}
+
 /// @brief 再利用時も前回のワールド変換を進め、フレーム欠落時に初期化する。
 TEST_F(StaticMeshRenderReuseTest, AdvancesPreviousWorldOnReuseAndResetsAfterMissingFrames)
 {

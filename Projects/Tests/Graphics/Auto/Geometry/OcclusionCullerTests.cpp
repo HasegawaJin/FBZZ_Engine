@@ -163,6 +163,18 @@ TEST_F(MeshOcclusionTest, RefreshesTheInteriorProofWithoutReplacingImportedOuter
     EXPECT_FLOAT_EQ(mesh.occlusionRadius, 0.0f);
 }
 
+/// @brief 読み込んだ中心が頂点の箱の中心とずれていても、箱が全頂点を包む。
+TEST_F(MeshOcclusionTest, ImportedOffCenterBoundsStillEncloseEveryVertex)
+{
+    auto mesh = ClosedCube();
+    mesh.boundsCenter = {0.5f, 0, -0.25f};
+    mesh.boundsRadius = 7;
+
+    mesh.ComputeBoundsExtents();
+
+    EXPECT_VEC3_NEAR(mesh.boundsExtents, (math::Vector3{1.5f, 1, 1.25f}), testkit::kTolerance);
+}
+
 /// @brief Rejects imported outer bounds that do not enclose the mesh.
 TEST_F(MeshOcclusionTest, RejectsImportedOuterBoundsThatDoNotEncloseTheMesh)
 {

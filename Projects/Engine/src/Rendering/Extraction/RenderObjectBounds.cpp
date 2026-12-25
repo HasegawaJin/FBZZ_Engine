@@ -1,5 +1,5 @@
 /// @file    RenderObjectBounds.cpp
-/// @brief   描画物のワールド境界球の計算。
+/// @brief   描画物のワールド境界 (球と箱) の計算。
 /// @author  Hasegawa Jin
 /// @date    2026-12-16
 #include "RenderObjectBounds.hpp"
@@ -12,6 +12,7 @@
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Hierarchy/Transform.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
+#include <Graphics/RHI/Geometry/RenderGeometryInput.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <algorithm>
 #include <array>
@@ -151,6 +152,26 @@ renderer::WorldBounds ComputeWorldBounds(const math::Matrix4& world, float maxim
     };
 
     return { worldCenter, mesh.boundsRadius * maximumScale + (padding > 0.0f ? padding : 0.0f) };
+}
+
+math::Vector3 ComputeWorldExtents(const math::Matrix4& world, const renderer::Mesh& mesh)
+{
+    // 境界球の半径は、箱の中心から最も遠い頂点までの距離なので、箱の角までの距離を超えない。
+    // 超えていれば、箱が未計算か、球だけが後から広げられている。箱で判定すると見えている物を消すおそれがあるため、未確定として返す。
+    constexpr float ROUNDING_TOLERANCE = 1.0e-4f; // 半径と角の距離を別々に丸めた差を許す割合。
+    const float radius = mesh.boundsRadius * (1.0f - ROUNDING_TOLERANCE);
+    const math::Vector3& local = mesh.boundsExtents;
+    const bool boxReachesSphere = radius > 0.0f && local.LengthSq() >= radius * radius;
+    if (!boxReachesSphere) {
+        return renderer::UNKNOWN_BOUNDS_EXTENTS;
+    }
+
+    // 回転した箱を軸に平行な箱で包み直す。各ワールド軸への伸びは、ローカル 3 軸の寄与の絶対値の和になる。
+    /// @see https://zeux.io/2010/10/17/aabb-from-obb-with-component-wise-abs/ AABB from OBB with component-wise abs
+    const auto extent = [&](int row) {
+        return std::abs(world.m[row][0]) * local.x + std::abs(world.m[row][1]) * local.y + std::abs(world.m[row][2]) * local.z;
+    };
+    return {extent(0), extent(1), extent(2)};
 }
 
 namespace {

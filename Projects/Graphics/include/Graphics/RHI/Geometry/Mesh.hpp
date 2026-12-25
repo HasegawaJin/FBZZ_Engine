@@ -81,7 +81,7 @@ struct Mesh {
     float GetBoundsRadius() const { return m_shadowInput.radius; }
     FBZZ_GRAPHICS_API const math::Vector3& SetBoundsCenter(const math::Vector3& value);
     FBZZ_GRAPHICS_API float SetBoundsRadius(float value);
-    /// @note ローカル AABB の半分の大きさ (boundsCenter からの各軸の伸び)。
+    /// @note boundsCenter を中心に全頂点を包むローカルの箱の、半分の大きさ。
     math::Vector3 boundsExtents = {};
     /// @note boundsCenter を中心とする実形状内部の球。閉じた三角形面の証明が無い場合は 0。
     float occlusionRadius = 0.0f;

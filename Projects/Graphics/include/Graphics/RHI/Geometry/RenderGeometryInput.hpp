@@ -9,6 +9,7 @@
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -78,6 +79,11 @@ struct RenderGpuBonePalette {
     uint32_t currentOffset = 0; ///< current 内のこの物体の先頭 [行列数]。
     uint32_t previousOffset = 0; ///< previous 内のこの物体の先頭 [行列数]。
 };
+/// @brief 箱の境界が未確定の物体に入れる RenderObject::boundsExtents の値。
+/// @note 境界球の半径と軸ごとに小さい方を取ると半径だけが残るので、未確定の物体は球だけで判定される。
+inline constexpr math::Vector3 UNKNOWN_BOUNDS_EXTENTS{std::numeric_limits<float>::infinity(),
+    std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity()};
+
 /// @brief 一つの描画物体の姿勢と、その姿勢を使う描画項目の範囲。
 struct RenderObject {
     RenderGpuBonePalette gpuBones; ///< GPU バッファから当該フレームと前フレームの姿勢を読む参照。
@@ -101,6 +107,7 @@ struct RenderObject {
     math::Vector3 sortPosition{}; ///< Forward・Deferred の並べ替えに使う位置。通常はローカル空間、滝はワールド空間。
     math::Vector3 boundsCenter{}; ///< 物体を覆うワールド境界球の中心 [m]。
     float boundsRadius = 0.0f; ///< 物体を覆うワールド境界球の半径 [m]。
+    math::Vector3 boundsExtents = UNKNOWN_BOUNDS_EXTENTS; ///< boundsCenter を中心に物体を覆うワールド AABB の半分の大きさ [m]。
     float leafWindBoundsPadding = 0.0f; ///< 葉の風変形による境界の余白 [m]。-1 は材質の未解決。
     float skinClusterDisplacement = -1.0f; ///< バインド姿勢からの頂点最大変位 [m]。負値は未取得。
     ResourceHandle<ConstantBufferTag> skinningPalette; ///< 現在姿勢のボーン行列定数バッファ。

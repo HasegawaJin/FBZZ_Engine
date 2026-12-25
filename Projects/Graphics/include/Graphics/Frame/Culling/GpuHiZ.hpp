@@ -8,6 +8,7 @@
 #include <Graphics/Frame/RenderGraph/GraphResourceId.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
+#include <Math/LinearAlgebra/Vector3.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <cstddef>
 #include <cstdint>
@@ -41,9 +42,9 @@ inline constexpr uint32_t MESH_CULL_OCCLUSION = 2u; ///< Hi-Z で遮蔽を判定
 
 /// @brief GPU のメッシュ判定シェーダーへ渡す、候補メッシュ 1 件ぶんの入力。HLSL 側の Candidate と同じ並びで、32 バイト固定。
 struct MeshOcclusionCandidate {
-    math::Vector4 bounds;  ///< ワールド空間の境界球 (xyz=中心、w=半径)。
+    math::Vector4 bounds;  ///< 視錐台の判定に使うワールド空間の境界球 (xyz=中心、w=半径)。
     uint32_t indexCount;  ///< メッシュのインデックス数。
-    uint32_t padding[3]{};  ///< GPU 構造体の 16 バイト境界へ合わせる詰め物。
+    math::Vector3 extents;  ///< 遮蔽の判定に使うワールド AABB の半分の大きさ [m]。中心は bounds と共通。0 なら遮蔽では省かない。
 };
 static_assert(sizeof(MeshOcclusionCandidate) == 32);
 

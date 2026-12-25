@@ -177,6 +177,59 @@ protected:
             pixels, width, height) && width == kExtent && height == kExtent;
     }
 
+    /// @brief メッシュの GPU 判定を実行し、候補ごとに描画が残ったかを読み戻す。
+    /// @param[in] view 判定に使う行列・平面・フラグ。
+    /// @param[in] candidates 判定する候補。描画先の幅 (kExtent) 以下の件数にする。
+    /// @param[in] hierarchy 判定に使う Hi-Z。
+    /// @param[out] drawn 候補ごとの結果。true は描画が残ったことを表す。
+    void CullMeshes(const renderer::MeshOcclusionView& view, const std::vector<renderer::MeshOcclusionCandidate>& candidates,
+        renderer::ResourceHandle<renderer::StructuredBufferTag> hierarchy, std::vector<bool>& drawn)
+    {
+        struct ProbeConstants {
+            float depth;
+            uint32_t index;
+            uint32_t readPyramid;
+            float centerY;
+        };
+        auto& device = *m_bundle.renderer;
+        auto& resources = *m_resources;
+        ASSERT_LE(candidates.size(), size_t{kExtent});
+        const auto shader = resources.Shaders().Load(FBZZ_GPU_HI_Z_PROBE_SHADER);
+        const auto constants = resources.Buffers().CreateConstant(sizeof(ProbeConstants));
+        ASSERT_TRUE(hierarchy.IsValid() && resources.Get(shader) && constants.IsValid());
+
+        resources.Lifetime().AdvanceFrame();
+        device.BeginFrame();
+        const auto arguments = renderer::DispatchMeshCull(device, resources, view, candidates, hierarchy);
+        ASSERT_TRUE(arguments.IsValid());
+        device.SetRenderTarget(m_target, resources);
+        device.Clear({0.0f, 0.0f, 0.0f, 0.0f});
+        renderer::DrawCall draw;
+        draw.shader = shader;
+        draw.constantBuffers[0] = constants;
+        draw.vertexCount = 3;
+        draw.pipelineState = m_pipelineState;
+        draw.vsBuffers[0] = arguments;
+        // 候補ごとに 1 画素を割り当て、描画引数の instanceCount を色として書く。
+        for (uint32_t index = 0; index < candidates.size(); ++index) {
+            const ProbeConstants values{0.5f, index, 6, 0.0f};
+            resources.Update(constants, &values, sizeof(values));
+            device.SetViewport(index, 0, 1, 1);
+            device.Submit(draw, resources);
+        }
+        device.SetRenderTarget({}, resources);
+        device.EndFrame();
+
+        std::vector<float> pixels;
+        ASSERT_TRUE(Capture(pixels));
+        drawn.clear();
+        for (size_t index = 0; index < candidates.size(); ++index) {
+            SCOPED_TRACE(index);
+            EXPECT_FLOAT_EQ(pixels[index * 4 + 1], 1.0f);
+            drawn.push_back(pixels[index * 4] == 1.0f);
+        }
+    }
+
     static constexpr uint32_t kExtent = 64;
     HRESULT m_comResult = E_FAIL;
     HWND m_window = nullptr;
@@ -398,18 +451,10 @@ TEST_F(GpuGeometrySelectionTest, GpuHiZReducesActualAtlasDepthAndPreservesIndepe
 /// @brief GPU のメッシュ判定 (MESH_CULL_FRUSTUM) が、境界をまたぐ球も含めて CPU の Frustum::IntersectsSphere と同じ結果を出す。
 TEST_F(GpuGeometrySelectionTest, GpuMeshFrustumCullingMatchesCpuFrustumForEveryCandidate)
 {
-    auto& device = *m_bundle.renderer;
-    auto& resources = *m_resources;
-    if (!device.SupportsIndirectDraw()) {
+    if (!m_bundle.renderer->SupportsIndirectDraw()) {
         GTEST_SKIP() << "Indexed indirect drawing is unavailable";
     }
 
-    struct ProbeConstants {
-        float depth;
-        uint32_t index;
-        uint32_t readPyramid;
-        float centerY;
-    };
     // 単位行列の視錐台は x, y が [-1, 1]、z が [0, 1] の箱。各平面の内側・外側・またぐ位置に球を並べる。
     const math::Frustum frustum = math::Frustum::FromViewProjection(math::Matrix4::Identity());
     std::vector<renderer::MeshOcclusionCandidate> candidates;
@@ -422,7 +467,7 @@ TEST_F(GpuGeometrySelectionTest, GpuMeshFrustumCullingMatchesCpuFrustumForEveryC
         const float y = ROWS[index % ROWS.size()];
         const float z = DEPTHS[index % DEPTHS.size()];
         const float radius = 0.05f + 0.1f * static_cast<float>(index % 5);
-        candidates.push_back({{x, y, z, radius}, 3});
+        candidates.push_back({{x, y, z, radius}, 3, {radius, radius, radius}});
         expected.push_back(frustum.IntersectsSphere({x, y, z}, radius));
     }
     ASSERT_TRUE(std::count(expected.begin(), expected.end(), true) > 5);
@@ -435,38 +480,61 @@ TEST_F(GpuGeometrySelectionTest, GpuMeshFrustumCullingMatchesCpuFrustumForEveryC
     renderer::WriteFrustumPlanes(frustum, view);
     // 視錐台だけの判定では Hi-Z を読まない。シェーダーの束縛のために 1 要素の深度を渡す。
     const float farDepth = 0.0f;
-    const auto hierarchy = resources.Buffers().CreateStructured(&farDepth, 1, sizeof(float));
-    const auto shader = resources.Shaders().Load(FBZZ_GPU_HI_Z_PROBE_SHADER);
-    const auto constants = resources.Buffers().CreateConstant(sizeof(ProbeConstants));
-    ASSERT_TRUE(hierarchy.IsValid() && resources.Get(shader) && constants.IsValid());
+    const auto hierarchy = m_resources->Buffers().CreateStructured(&farDepth, 1, sizeof(float));
+    std::vector<bool> drawn;
+    CullMeshes(view, candidates, hierarchy, drawn);
+    EXPECT_EQ(drawn, expected);
+}
 
-    resources.Lifetime().AdvanceFrame();
-    device.BeginFrame();
-    const auto arguments = renderer::DispatchMeshCull(device, resources, view, candidates, hierarchy);
-    ASSERT_TRUE(arguments.IsValid());
-    device.SetRenderTarget(m_target, resources);
-    device.Clear({0.0f, 0.0f, 0.0f, 0.0f});
-    renderer::DrawCall draw;
-    draw.shader = shader;
-    draw.constantBuffers[0] = constants;
-    draw.vertexCount = 3;
-    draw.pipelineState = m_pipelineState;
-    draw.vsBuffers[0] = arguments;
-    for (uint32_t index = 0; index < candidates.size(); ++index) {
-        const ProbeConstants values{0.5f, index, 6, 0.0f};
-        resources.Update(constants, &values, sizeof(values));
-        device.SetViewport(index, 0, 1, 1);
-        device.Submit(draw, resources);
+/// @brief GPU の遮蔽判定が箱の範囲を調べる。球なら壁の端からはみ出す細長い物を省き、壁自身や手前へ出る物は残す。
+TEST_F(GpuGeometrySelectionTest, GpuMeshOcclusionTestsTheBoxInsteadOfItsBoundingSphere)
+{
+    if (!m_bundle.renderer->SupportsIndirectDraw()) {
+        GTEST_SKIP() << "Indexed indirect drawing is unavailable";
     }
-    device.SetRenderTarget({}, resources);
-    device.EndFrame();
 
-    std::vector<float> pixels;
-    ASSERT_TRUE(Capture(pixels));
-    for (size_t index = 0; index < candidates.size(); ++index) {
-        SCOPED_TRACE(index);
-        EXPECT_FLOAT_EQ(pixels[index * 4], expected[index] ? 1.0f : 0.0f);
-        EXPECT_FLOAT_EQ(pixels[index * 4 + 1], 1.0f);
+    // 画面の左半分 (NDC の x < 0) に深度 0.6 の壁がある Reversed-Z の Hi-Z を、4×4 ピクセルの段から 1×1 まで作る。
+    constexpr float WALL_DEPTH = 0.6f;
+    std::vector<float> hierarchyDepths;
+    for (uint32_t size = kExtent / 4; size > 0; size /= 2) {
+        for (uint32_t cell = 0; cell < size * size; ++cell) {
+            const bool coveredByWall = cell % size < size / 2;
+            hierarchyDepths.push_back(coveredByWall ? WALL_DEPTH : 0.0f);
+        }
+    }
+    const auto hierarchy = m_resources->Buffers().CreateStructured(hierarchyDepths.data(),
+        static_cast<uint32_t>(hierarchyDepths.size()), sizeof(float));
+
+    struct BoxCase {
+        const char* name; ///< 失敗時に表示する候補の説明。
+        math::Vector3 center; ///< 箱の中心 (NDC と同じ座標)。
+        math::Vector3 extents; ///< 箱の半分の大きさ。
+        bool drawn; ///< 描画が残るべきか。
+    };
+    const std::array cases{
+        BoxCase{"thin box behind the wall", {-0.3f, 0, 0.3f}, {0.05f, 0.3f, 0.05f}, false},
+        BoxCase{"its bounding sphere crosses the wall edge", {-0.3f, 0, 0.3f}, {0.31f, 0.31f, 0.31f}, true},
+        BoxCase{"flat board behind the wall", {-0.5f, 0, 0.5f}, {0.2f, 0.2f, 0}, false},
+        BoxCase{"flat board that is the wall itself", {-0.5f, 0, WALL_DEPTH}, {0.2f, 0.2f, 0}, true},
+        BoxCase{"box reaching in front of the wall", {-0.3f, 0, 0.3f}, {0.05f, 0.05f, 0.35f}, true},
+        BoxCase{"box outside the wall", {0.5f, 0, 0.3f}, {0.05f, 0.3f, 0.05f}, true},
+        BoxCase{"unknown bounds", {-0.3f, 0, 0.3f}, {}, true},
+    };
+    std::vector<renderer::MeshOcclusionCandidate> candidates;
+    for (const auto& boxCase : cases) {
+        candidates.push_back({{boxCase.center, boxCase.extents.Length()}, 3, boxCase.extents});
+    }
+    renderer::MeshOcclusionView view{math::Matrix4::Identity()};
+    view.width = kExtent;
+    view.height = kExtent;
+    view.flags = renderer::MESH_CULL_OCCLUSION;
+
+    std::vector<bool> drawn;
+    CullMeshes(view, candidates, hierarchy, drawn);
+
+    ASSERT_EQ(drawn.size(), cases.size());
+    for (size_t index = 0; index < cases.size(); ++index) {
+        EXPECT_EQ(drawn[index], cases[index].drawn) << cases[index].name;
     }
 }
 
@@ -516,6 +584,7 @@ TEST_F(GpuGeometrySelectionTest, DepthPrepassFeedsRegularMeshIndirectDrawsThroug
         object.colorEligible = true;
         object.boundsCenter = center;
         object.boundsRadius = std::sqrt(halfWidth * halfWidth + halfHeight * halfHeight);
+        object.boundsExtents = {halfWidth, halfHeight, 0};
         object.world.m[0][0] = halfWidth;
         object.world.m[1][1] = halfHeight;
         object.world.m[0][3] = center.x;
@@ -530,6 +599,9 @@ TEST_F(GpuGeometrySelectionTest, DepthPrepassFeedsRegularMeshIndirectDrawsThroug
     add({-1, 0, 5}, 0.12f, 0.12f);
     add({1, 0, 5}, 0.12f, 0.12f);
     add({-1, 0, 2}, 0.12f, 0.12f);
+    // 縦に細長い板。境界球は壁の右端 (x = -0.2) からはみ出すが、箱は壁の裏に収まる。
+    add({-0.6f, 0, 5}, 0.05f, 1.0f);
+    constexpr uint32_t OBJECT_COUNT = 5;
 
     r::Camera camera;
     camera.m_position = {};
@@ -572,7 +644,7 @@ TEST_F(GpuGeometrySelectionTest, DepthPrepassFeedsRegularMeshIndirectDrawsThroug
     ASSERT_TRUE(pipeline.Execute(ctx, ctxOutputs));
     const auto arguments = pipeline.Blackboard().Value(r::bbkey::OCCLUSION_ARGUMENTS_BUFFER);
     ASSERT_TRUE(arguments.IsValid());
-    EXPECT_EQ(ctxOutputs.stats.gpuVisibilityUnknownObjects, 4);
+    EXPECT_EQ(ctxOutputs.stats.gpuVisibilityUnknownObjects, static_cast<int>(OBJECT_COUNT));
 
     // 各引数を深度の初期描画がない別々のビューポートで描き、描画数0を観測できるようにする。
     device.SetRenderTarget(m_target, resources);
@@ -585,8 +657,9 @@ TEST_F(GpuGeometrySelectionTest, DepthPrepassFeedsRegularMeshIndirectDrawsThroug
     probe.instanceBuffer = m_instanceBuffer;
     probe.indexCount = 6;
     probe.indirectArguments = arguments;
-    for (uint32_t index = 0; index < 4; ++index) {
-        device.SetViewport(index * 16, 0, 16, kExtent);
+    constexpr uint32_t PROBE_WIDTH = kExtent / OBJECT_COUNT;
+    for (uint32_t index = 0; index < OBJECT_COUNT; ++index) {
+        device.SetViewport(index * PROBE_WIDTH, 0, PROBE_WIDTH, kExtent);
         probe.indirectArgumentOffset = index * r::OCCLUSION_DRAW_ARGUMENT_STRIDE;
         device.Submit(probe, resources);
     }
@@ -594,15 +667,18 @@ TEST_F(GpuGeometrySelectionTest, DepthPrepassFeedsRegularMeshIndirectDrawsThroug
     device.EndFrame();
     std::vector<float> pixels;
     ASSERT_TRUE(Capture(pixels));
-    std::array<uint32_t, 4> visiblePixels{};
-    for (size_t pixel = 0; pixel < pixels.size() / 4; ++pixel)
-        if (pixels[pixel * 4] > 0.9f) {
-            ++visiblePixels[pixel % kExtent / 16];
+    std::array<uint32_t, OBJECT_COUNT> visiblePixels{};
+    for (size_t pixel = 0; pixel < pixels.size() / 4; ++pixel) {
+        const size_t object = pixel % kExtent / PROBE_WIDTH;
+        if (object < OBJECT_COUNT && pixels[pixel * 4] > 0.9f) {
+            ++visiblePixels[object];
         }
+    }
     EXPECT_GT(visiblePixels[0], 0u);
     EXPECT_EQ(visiblePixels[1], 0u);
     EXPECT_GT(visiblePixels[2], 0u);
     EXPECT_GT(visiblePixels[3], 0u);
+    EXPECT_EQ(visiblePixels[4], 0u);
 
     pipeline.SetPassOverrides({{"TerrainGBuffer", false}, {std::string(r::DEPTH_PREPASS), false}});
     resources.Lifetime().AdvanceFrame();

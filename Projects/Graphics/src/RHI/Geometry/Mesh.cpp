@@ -15,7 +15,7 @@
 namespace fbzz::renderer {
 namespace {
 
-// 影の範囲計算に使う入力が変わった回数。値が変わったら、影のキャッシュを作り直す必要がある。
+/// @brief 影の範囲計算に使う入力が変わった回数。値が変わったら、影のキャッシュを作り直す必要がある。
 std::atomic<uint64_t> shadowBoundsRevision{0};
 
 /// @brief 辺ごとの共有数と向きの累計。
@@ -100,12 +100,11 @@ bool AccumulateInteriorFace(const Mesh& mesh, const std::array<math::Vector3, 3>
     return true;
 }
 
-/// @note 中心を囲む、閉じて向きの揃った面は、中心から最も近い面の平面までの距離を半径とする球を、内側に含む。
+/// @brief メッシュの「内接球」(確実にメッシュの内側に収まる球) の半径を求める。見つからなければ 0。
+/// @note 遮蔽物 (手前の物体の陰に隠れるものを判定する、遮る側) として使える形かの証明も兼ねる。
+/// @note 閉じていて、すべての面が中心に対して同じ向きなら、中心から一番近い面の平面までの距離を半径とする球が内側に収まる。
 /// @note 位置が完全に一致する頂点を同一視して、UV や法線の継ぎ目をつなぐ。欠けた面・裏返った面・潰れた面・3 枚以上が 1 辺を共有する面があれば、この証明は成立しない。
 /// @see https://www.pbr-book.org/4ed/Shapes/Basic_Shape_Interface Closed surface orientation and intersection contracts.
-// メッシュの「内接球」(確実にメッシュの内側に収まる球) の半径を求める。見つからなければ 0。
-// 遮蔽物 (手前の物体の陰に隠れるものを判定する、遮る側) として使える形かの証明も兼ねる。
-// 閉じていて、すべての面が中心に対して同じ向きで、面や辺に不正がない場合だけ、中心から一番近い面までの距離を半径とする。
 float ComputeInteriorRadius(const Mesh& mesh)
 {
     // 検査は三角形の数に比例して重いので、インデックス 6144 個 (2048 三角形) までの小さなメッシュに限る。
@@ -192,14 +191,14 @@ PositionBox MeasurePositionBox(const Mesh& mesh)
 
 } // namespace
 
-// 影の範囲計算の入力が変わった回数を返す。
+/// @brief 影の範囲計算の入力が変わった回数を返す。
 uint64_t Mesh::ShadowBoundsRevision()
 {
     return shadowBoundsRevision.load(std::memory_order_relaxed);
 }
 
 template<typename T>
-// 値を代入する。影の計算に一度でも使われた値が変わるときは、変更回数を 1 進めて、影の再計算が必要だと知らせる。
+/// @brief 値を代入する。影の計算に一度でも使われた値が変わるときは、変更回数を 1 進めて、影の再計算が必要だと知らせる。
 const T& Mesh::ShadowInput::Assign(T& destination, const T& value)
 {
     if (observed.load(std::memory_order_relaxed) && std::memcmp(&destination, &value, sizeof(T)) != 0) {
@@ -209,7 +208,7 @@ const T& Mesh::ShadowInput::Assign(T& destination, const T& value)
     return destination;
 }
 
-// 影の入力 (中心・半径・スキニングの有無) をコピーする。変更の記録は Assign が行う。
+/// @brief 影の入力 (中心・半径・スキニングの有無) をコピーする。変更の記録は Assign が行う。
 Mesh::ShadowInput& Mesh::ShadowInput::operator=(const ShadowInput& other)
 {
     Assign(center, other.center);
@@ -218,32 +217,32 @@ Mesh::ShadowInput& Mesh::ShadowInput::operator=(const ShadowInput& other)
     return *this;
 }
 
-// スキニング (骨で変形するメッシュか) の有無を設定する。
+/// @brief スキニング (骨で変形するメッシュか) の有無を設定する。
 bool Mesh::SetSkinned(bool value)
 {
     return m_shadowInput.Assign(m_shadowInput.isSkinned, value);
 }
 
-// 境界球の中心を設定する。
+/// @brief 境界球の中心を設定する。
 const math::Vector3& Mesh::SetBoundsCenter(const math::Vector3& value)
 {
     return m_shadowInput.Assign(m_shadowInput.center, value);
 }
 
-// 境界球の半径を設定する。
+/// @brief 境界球の半径を設定する。
 float Mesh::SetBoundsRadius(float value)
 {
     return m_shadowInput.Assign(m_shadowInput.radius, value);
 }
 
-// CPU 側の形状データが変わったので、版番号とクラスター LOD (形状を塊に分けて詳細度を変える情報) を無効にする。
+/// @brief CPU 側の形状データが変わったので、版番号とクラスター LOD (形状を塊に分けて詳細度を変える情報) を無効にする。
 void Mesh::InvalidateCpuGeometry()
 {
     m_cpuGeometryRevision = 0;
     m_clusterLod.reset();
 }
 
-// 頂点から、バウンディングボックス (AABB: 軸に平行な箱)・外接球・内接球を計算する。
+/// @brief 頂点から、バウンディングボックス (AABB: 軸に平行な箱)・外接球・内接球を計算する。
 void Mesh::ComputeBounds()
 {
     // CPU 頂点配列 (スキンドメッシュ優先) から AABB と、中心からの最大距離 (球半径) を求める。
@@ -276,7 +275,8 @@ void Mesh::ComputeBounds()
     occlusionRadius = ComputeInteriorRadius(*this);
 }
 
-// ComputeBounds のうち、箱の大きさ (extents) と内接球だけを求める版。中心と半径はすでに決まっている場合に使う。
+/// @brief ComputeBounds のうち、箱の大きさ (extents) と内接球だけを求める版。中心と半径はすでに決まっている場合に使う。
+/// @note 中心はファイルから読んだ値なので、頂点の箱の中心と違っていても全頂点を包むよう、各軸で中心から遠い側の端までを取る。
 void Mesh::ComputeBoundsExtents()
 {
     occlusionRadius = 0;
@@ -286,12 +286,16 @@ void Mesh::ComputeBoundsExtents()
     }
 
     const PositionBox box = MeasurePositionBox(*this);
-    boundsExtents = (box.vmax - box.vmin) * 0.5f;
+    const math::Vector3 center = boundsCenter;
+    const math::Vector3 below = center - box.vmin;
+    const math::Vector3 above = box.vmax - center;
+    boundsExtents = {(std::max)(below.x, above.x), (std::max)(below.y, above.y), (std::max)(below.z, above.z)};
     occlusionRadius = ComputeInteriorRadius(*this);
 }
 
-// CPU 側の形状データを確定する。三角形が十分に多く、モーフがなければ、クラスター LOD (小さな塊 = クラスターに分けて遠くで荒くする仕組み) を作る。
-// 最後に、形状が変わったことを他の部分が検知できるよう、版番号を新しくする。
+/// @brief CPU 側の形状データを確定する。
+/// @note 三角形が十分に多く、モーフがなければ、クラスター LOD (小さな塊 = クラスターに分けて遠くで荒くする仕組み) を作る。
+/// @note 最後に、形状が変わったことを他の部分が検知できるよう、版番号を新しくする。
 void Mesh::PublishCpuGeometry()
 {
     m_clusterLod.reset();
