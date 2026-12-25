@@ -50,7 +50,7 @@ const std::unordered_set<std::string>& ExcludedExtensions()
     return kExcluded;
 }
 
-/// 索引の上限。これを超えたら打ち切って警告する。
+/// 索引の上限。これを超えたら打ち切って警告する (.meta は数えない)。
 /// @note 誤って巨大なディレクトリをプロジェクトルートに指定した場合に、エディタが起動不能なほど固まるのを防ぐ。
 constexpr std::size_t MAX_INDEXED_FILES = 20000;
 
@@ -184,9 +184,17 @@ void AssetSearch::Rebuild()
         return;
     }
 
+    // 走査は Assets/ だけにする (無ければルート)。アセットは Assets/ の下にしか置けず、差分更新の AssetFileWatcher も
+    // Assets/ を起点にしている。ルートから回すと、制作素材や作業の出力 (ArtSource/、Artifacts/ など数万件) が
+    // 名前順で Assets/ より先に来て上限に達し、肝心の Assets/ が索引に載らなかった。相対パスは今までどおりルート基準。
+    const fs::path scanRoot = [&]() -> fs::path {
+        const fs::path assets = asset::ProjectAssetsDirPath(root);
+        return util::file_io::Exists(assets) ? assets : root;
+    }();
+
     std::error_code error;
     fs::recursive_directory_iterator iterator(
-        root, fs::directory_options::skip_permission_denied, error);
+        scanRoot, fs::directory_options::skip_permission_denied, error);
     if (error) {
         FBZZ_LOG_WARN("AssetSearch: cannot scan %s", context.projectRoot.c_str());
         return;

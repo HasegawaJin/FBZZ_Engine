@@ -5,6 +5,7 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Editor/EditorFixture.hpp>
 #include <Editor/Asset/Browser/AssetQueryCache.hpp>
+#include <Editor/Asset/Browser/AssetSearch.hpp>
 #include <Editor/Scene/Editing/SceneQueryIndex.hpp>
 #include <Editor/Prefab/PrefabSerializer.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
@@ -14,8 +15,10 @@
 #include <array>
 #include <fstream>
 #include <span>
+#include <string>
 #include <string_view>
 #include <system_error>
+#include <vector>
 
 namespace fbzz::tests {
 namespace {
@@ -133,6 +136,32 @@ TEST_F(EditorQueryCacheTest, AssetCacheReusesOwnedResultsAndUpdatesAfterIndexReb
     const std::array<std::string, 1> extensions{{".scene"}};
     ASSERT_TRUE(cache.Update("Player", extensions, 200));
     EXPECT_TRUE(cache.Results().empty());
+}
+
+/// @brief Asset search indexes only the Assets folder and keeps paths relative to the project root.
+/// @note Production sources and work outputs next to Assets/ can hold tens of thousands of files; scanning them filled the index limit before Assets/ was reached.
+TEST_F(EditorQueryCacheTest, AssetSearchIndexesOnlyTheAssetsFolder)
+{
+    std::filesystem::create_directories(File("Assets/Sub"));
+    std::filesystem::create_directories(File("ArtSource"));
+    {
+        std::ofstream output(File("Assets/Sub/Rock.mat"));
+        output << "material";
+    }
+    {
+        std::ofstream output(File("ArtSource/Rock.mat"));
+        output << "source";
+    }
+    editor::AssetSearch::SetProjectRoot(util::path_util::ToUtf8(ProjectRoot()));
+    editor::AssetSearch::Rebuild();
+    std::vector<std::string> paths;
+    for (const auto& entry : editor::AssetSearch::Entries()) {
+        if (entry.filename == "Rock.mat") {
+            paths.push_back(entry.relativePath);
+        }
+    }
+    ASSERT_EQ(paths.size(), 1u);
+    EXPECT_EQ(paths[0], "Assets/Sub/Rock.mat");
 }
 
 /// @brief Asset cache owns query and extension inputs from its previous results.
