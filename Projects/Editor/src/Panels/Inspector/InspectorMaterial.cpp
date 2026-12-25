@@ -126,7 +126,7 @@ void DrawMaterialSlotBody(const material_edit_detail::SlotTarget& target, Editor
             if (!canSave) {
                 ImGui::BeginDisabled();
             }
-            if (ImGui::Button("Save .mat")) {
+            if (ImGui::Button(LOC("Save .mat"))) {
                 const std::string diskPath = MaterialAssetDiskPath(ctx, materialPath);
                 if (material_edit_detail::SaveAssetSnapshot(diskPath, materialHandle)) {
                     AssetDirtyRegistry::MarkClean(diskPath);
@@ -167,9 +167,9 @@ void DrawMaterialElementRow(const material_edit_detail::SlotTarget& target,
     const auto materialHandle = displaySlot ? displaySlot->GetMaterialAsset() : asset::AssetHandle<asset::MaterialAsset>{};
     const std::string path = snapshot ? snapshot->Data().materialPath : std::string{};
     if (!path.empty() && !materialHandle.IsValid()) {
-        ImGui::TextColored(EditorTheme::Color(ThemeColor::Danger), "Missing: %s", path.c_str());
+        ImGui::TextColored(EditorTheme::Color(ThemeColor::Danger), LOCT("Missing: %s"), path.c_str());
     } else if (path.empty() && isFallbackTarget) {
-        ImGui::TextDisabled(LOCT("Unassigned — drawn with the Element 0 material"));
+        widgets::NoteText(LOCT("Unassigned — drawn with the Element 0 material"));
     }
     bool visible = displaySlot && displaySlot->visible;
     if (property::Checkbox("Visible", &visible)) {
@@ -183,7 +183,8 @@ void DrawMaterialElementRow(const material_edit_detail::SlotTarget& target,
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip(LOCT("Whether to draw this submesh"));
     }
-    if (materialHandle.IsValid() && ImGui::TreeNode("Edit")) {
+    // .mat は共有アセットで、停止しても元に戻らない。Play 中はカードに混ぜず、アセットの Inspector で編集する。
+    if (materialHandle.IsValid() && !IsPlayInspector(ctx) && ImGui::TreeNode(LOC("Edit"))) {
         DrawMaterialSlotBody(target, ctx);
         ImGui::TreePop();
     }
@@ -213,6 +214,9 @@ void DrawMaterialInspectors(scene::GameObject* go, EditorContext& ctx, std::any&
             scene::Scene* scene = ctx.activeScene;
             const uint64_t sceneGeneration = scene ? scene->GetRenderSceneGeneration() : 0;
             const std::string ownerId = owner ? owner->instanceId : std::string{};
+            if (IsPlayInspector(ctx)) {
+                widgets::NoteText(LOCT("Select the .mat asset to edit its values. They stay after Stop."));
+            }
 
             // 行数を submesh 数へ自動追従させる。手動の Add Slot / Match Submesh Count は廃止した。
             // ずれた状態はフォールバック描画という分かりにくい挙動を生むだけだった。
@@ -230,9 +234,9 @@ void DrawMaterialInspectors(scene::GameObject* go, EditorContext& ctx, std::any&
                 return;
             }
 
-            ImGui::SeparatorText("Materials");
+            ImGui::SeparatorText(LOC("Materials"));
             const size_t slotCount = mc.SlotCount();
-            ImGui::TextDisabled("Size  %zu", slotCount);
+            ImGui::TextDisabled(LOCT("Size  %zu"), slotCount);
             for (size_t i = 0; i < slotCount; ++i) {
                 // Element 0 自身はフォールバック先なので注記の対象にしない。
                 if (!ownerId.empty()) {

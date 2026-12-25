@@ -16,6 +16,7 @@
 #include <Editor/Inspector/ImGuiReflector.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/Play/PlayModeController.hpp>
 #include <Editor/Asset/Storage/AssetPath.hpp>
 #include <Editor/Inspector/Authoring/ColliderFit.hpp>
 #include <Editor/Inspector/Authoring/ComponentDefaults.hpp>
@@ -141,6 +142,42 @@ inline bool CanRecordEditorUndo(const EditorContext& ctx)
            ctx.undoStack->IsRecordingEnabled();
 }
 
+/// @brief Play / Pause 中の実行用シーンを Inspector で見ているか。
+[[nodiscard]] inline bool IsPlayInspector(const EditorContext& ctx)
+{
+    return ctx.playMode && !ctx.playMode->IsInEditor();
+}
+
+/// @brief レイヤーの表示名。名前の無いレイヤーには番号を付けて返す。
+/// @param[in] settings レイヤー名を持つプロジェクト設定。
+/// @param[in] layer レイヤー番号 (0〜31)。
+/// @note 空文字のままウィジェットへ渡すと、ImGui の ID が全部同じになる (空ラベル = 親と同じ ID)。
+[[nodiscard]] inline std::string LayerDisplayName(const ProjectSettings& settings, int layer)
+{
+    const std::string& name = settings.game.layerNames[static_cast<size_t>(layer & 31)];
+    if (!name.empty()) {
+        return name;
+    }
+    char text[64];
+    std::snprintf(text, sizeof(text), LOCT("User Layer %d"), layer);
+    return text;
+}
+
+/// @brief コンポーネントと Transform の編集を Undo へ記録できるか。
+/// @note 実行用シーンのコンポーネントは物理や再生の実行状態も持つ。前の値へ丸ごと戻すと実行状態まで巻き戻るため、Play 中は記録しない。
+[[nodiscard]] inline bool CanRecordComponentUndo(const EditorContext& ctx)
+{
+    return CanRecordEditorUndo(ctx) && !IsPlayInspector(ctx);
+}
+
+/// @brief Play 中に値を編集できるコンポーネントか。
+/// @note 地形の編集は専用の Undo とアセットの保存に結び付くため、停止してから行う。
+template<typename T>
+[[nodiscard]] constexpr bool ComponentEditableInPlay()
+{
+    return !std::is_same_v<T, scene::TerrainComponent> && !std::is_same_v<T, scene::TerrainGridComponent>;
+}
+
 template<typename T>
 T CaptureInspectorComponentValues(const T& value)
 {
@@ -176,7 +213,7 @@ void PushComponentValueCommand(scene::GameObject& go,
                                const T& before,
                                const T& after)
 {
-    if (!CanRecordEditorUndo(ctx) || !ctx.activeScene) {
+    if (!CanRecordComponentUndo(ctx) || !ctx.activeScene) {
         return;
     }
 
@@ -669,7 +706,7 @@ void DrawGenericUndoableComponentBody(scene::GameObject& go,
 {
     static ComponentActiveEdit<T> edit;
 
-    if (!CanRecordEditorUndo(ctx)) {
+    if (!CanRecordComponentUndo(ctx)) {
         edit.session.Cancel();
         edit.before.reset();
         drawFn(component, ctx, drawFnData);
@@ -735,7 +772,7 @@ void DrawUndoableComponentBody(scene::GameObject& go,
     };
     static ActiveEdit edit;
 
-    if (!CanRecordEditorUndo(ctx)) {
+    if (!CanRecordComponentUndo(ctx)) {
         edit.session.Cancel();
         drawFn(component, ctx);
         return;
@@ -787,7 +824,7 @@ void DrawUndoableComponentBody(scene::GameObject& go,
     };
     static ActiveEdit edit;
 
-    if (!CanRecordEditorUndo(ctx)) {
+    if (!CanRecordComponentUndo(ctx)) {
         edit.session.Cancel();
         drawFn(component, ctx);
         return;
@@ -1104,6 +1141,19 @@ inline void DrawComponentMenuHeading(const char* label)
     ImGui::Separator();
 }
 
+/// @brief Play 中のカードのメニュー。構成を変える操作は使えないので、理由だけを出す。
+/// @param[in] popupId カードが開くポップアップの ID。
+/// @param[in] label 見出しに出すコンポーネント名。
+inline void DrawPlayComponentMenu(const char* popupId, const char* label)
+{
+    if (!ImGui::BeginPopup(popupId)) {
+        return;
+    }
+    DrawComponentMenuHeading(LOCT(label));
+    widgets::NoteText(LOCT("Copy, paste, reset and remove are available after Stop."));
+    ImGui::EndPopup();
+}
+
 inline bool DrawPasteComponentValuesMenuItem(const char* label, bool enabled)
 {
     const bool clicked = ImGui::MenuItem(LOC(label), nullptr, false, enabled);
@@ -1165,7 +1215,10 @@ void DrawComponentSection(scene::GameObject* go,
 
     if (ctx.inspectorComponentCollector && !ctx.inspectorComponentCollector->drawing) {
         const std::string key = label;
-        ctx.editorSceneState.EnsureComponentOrder(go->instanceId, key);
+        // 並び順は編集シーンの設定。Play 中に生まれたオブジェクトの分まで保存しない。
+        if (!IsPlayInspector(ctx)) {
+            ctx.editorSceneState.EnsureComponentOrder(go->instanceId, key);
+        }
         auto* collector = ctx.inspectorComponentCollector;
         collector->Add(key, [collector, go, &ctx, &compClipboard, &compClipboardType,
                              key, drawFn]() {
@@ -1182,27 +1235,30 @@ void DrawComponentSection(scene::GameObject* go,
     const ImU32 accent = ComponentAccent<T>();
     widgets::ComponentHeaderResult header;
     constexpr bool internalType = !ComponentAddableTrait<T>::value;
+    const bool playing = IsPlayInspector(ctx);
+    const widgets::ComponentReorderTarget reorder = playing
+        ? widgets::ComponentReorderTarget{} : MakeComponentReorderTarget(go, ctx, label);
 
     // Bone のような enabled を持たない型はチェックを出さない。置き場の差は ComponentEnabledFlag が吸収する。
     constexpr bool hasEnabled = ComponentHasEnabled<T>();
     if constexpr (hasEnabled) {
         header = widgets::ComponentHeader(
-            label, accent, &ComponentEnabledFlag(*comp), true,
-            MakeComponentReorderTarget(go, ctx, label));
+            label, accent, &ComponentEnabledFlag(*comp), true, reorder);
         if (header.enabledChanged) {
-            // 変わったのはフラグだけなので、変化後から直前を組む (毎フレームの全体コピーを避ける)。
-            T beforeEnabled = *comp;
-            ComponentEnabledFlag(beforeEnabled) = !ComponentEnabledFlag(*comp);
-            PushComponentValueCommand(
-                *go, ctx, std::string("Toggle ") + label, beforeEnabled, *comp);
+            if (!playing) {
+                // 変わったのはフラグだけなので、変化後から直前を組む (毎フレームの全体コピーを避ける)。
+                T beforeEnabled = *comp;
+                ComponentEnabledFlag(beforeEnabled) = !ComponentEnabledFlag(*comp);
+                PushComponentValueCommand(
+                    *go, ctx, std::string("Toggle ") + label, beforeEnabled, *comp);
+            }
             if (ctx.markSceneDirty) {
                 ctx.markSceneDirty();
             }
         }
     } else {
         header = widgets::ComponentHeader(
-            label, accent, nullptr, true,
-            MakeComponentReorderTarget(go, ctx, label));
+            label, accent, nullptr, true, reorder);
     }
 
     const bool open = header.open;
@@ -1211,7 +1267,9 @@ void DrawComponentSection(scene::GameObject* go,
     }
 
     bool removeRequested = false;
-    if (ImGui::BeginPopup("##comp_opts")) {
+    if (playing) {
+        DrawPlayComponentMenu("##comp_opts", label);
+    } else if (ImGui::BeginPopup("##comp_opts")) {
         DrawComponentMenuHeading(LOCT(label));
         if (ImGui::MenuItem(LOC("Copy Component"))) {
             compClipboard     = CaptureInspectorComponentValues(*comp);
@@ -1260,7 +1318,9 @@ void DrawComponentSection(scene::GameObject* go,
     if (open) {
         const widgets::ComponentBodyScope body = widgets::BeginComponentBody(header, accent);
         ImGui::Spacing();
-        if constexpr (internalType || std::is_same_v<T, scene::TerrainComponent>) {
+        if (playing && !ComponentEditableInPlay<T>()) {
+            widgets::NoteText(LOCT("Stop Play to edit the terrain."));
+        } else if constexpr (internalType || std::is_same_v<T, scene::TerrainComponent>) {
             // Terrain は変更直前に配列を保存する専用の編集 transaction を持つ。
             drawFn(*comp, ctx);
         } else if constexpr (std::is_same_v<T, scene::MaterialComponent>
@@ -1509,7 +1569,10 @@ void DrawComponentSectionCustom(
 
     if (ctx.inspectorComponentCollector && !ctx.inspectorComponentCollector->drawing) {
         const std::string key = label;
-        ctx.editorSceneState.EnsureComponentOrder(go->instanceId, key);
+        // 並び順は編集シーンの設定。Play 中に生まれたオブジェクトの分まで保存しない。
+        if (!IsPlayInspector(ctx)) {
+            ctx.editorSceneState.EnsureComponentOrder(go->instanceId, key);
+        }
         auto* collector = ctx.inspectorComponentCollector;
         collector->Add(key, [collector, go, &ctx, &compClipboard, &compClipboardType,
                              key, drawFn, captureFn, applyFn]() {
@@ -1523,7 +1586,8 @@ void DrawComponentSectionCustom(
     }
 
     ImGui::PushID(label);
-    const bool canUndo = CanRecordEditorUndo(ctx);
+    const bool playing = IsPlayInspector(ctx);
+    const bool canUndo = CanRecordComponentUndo(ctx);
 
     auto pushUndoCmd = [&](const std::string& desc, const Snapshot& before, const Snapshot& after) {
         if (!ctx.undoStack || !ctx.activeScene) {
@@ -1552,7 +1616,7 @@ void DrawComponentSectionCustom(
     const Snapshot beforeEnabled = canUndo ? captureFn(*comp) : Snapshot{};
     const widgets::ComponentHeaderResult header = widgets::ComponentHeader(
         label, accent, &comp->enabled, true,
-        MakeComponentReorderTarget(go, ctx, label));
+        playing ? widgets::ComponentReorderTarget{} : MakeComponentReorderTarget(go, ctx, label));
     if (header.enabledChanged) {
         if (canUndo) {
             pushUndoCmd(std::string("Toggle ") + label, beforeEnabled, captureFn(*comp));
@@ -1568,7 +1632,9 @@ void DrawComponentSectionCustom(
     }
 
     bool removeRequested = false;
-    if (ImGui::BeginPopup("##comp_opts")) {
+    if (playing) {
+        DrawPlayComponentMenu("##comp_opts", label);
+    } else if (ImGui::BeginPopup("##comp_opts")) {
         DrawComponentMenuHeading(LOCT(label));
         if (ImGui::MenuItem(LOC("Copy Component"))) {
             compClipboard     = captureFn(*comp);
@@ -2101,7 +2167,7 @@ inline void DrawAddComponentMenuMulti(const std::vector<scene::GameObject*>& tar
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, EditorTheme::Color(ThemeColor::AccentHover));
     ImGui::PushStyleColor(ImGuiCol_ButtonActive,  EditorTheme::Color(ThemeColor::AccentActive));
     const bool addClicked =
-        ImGui::Button(buttonLabel, { -1.0f, ImGui::GetFrameHeight() + 6.0f });
+        ImGui::Button(LOC(buttonLabel), { -1.0f, ImGui::GetFrameHeight() + 6.0f });
     ImGui::PopStyleColor(3);
     if (addClicked) {
         ImGui::OpenPopup("##add_component");

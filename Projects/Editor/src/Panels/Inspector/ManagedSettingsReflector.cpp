@@ -8,6 +8,8 @@
 #include <Editor/Script/Managed/ManagedSettingsCodec.hpp>
 #include <Editor/Script/Managed/ManagedPrimitiveWidgets.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
+#include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptAdapter.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp>
@@ -535,13 +537,13 @@ void ManagedSettingsReflector::DrawPath(std::string_view path, const char* name,
         Tooltip(LOCT("Keeps this setting and asks whether to adopt it as the edit-time value after Stop."));
     }
     if (const OpData* diagnostic = summary.Find("diagnostic"); diagnostic && diagnostic->IsString()) {
-        ImGui::TextWrapped("%s: %s", name, diagnostic->AsString().c_str());
+        widgets::TextWrapped("%s: %s", name, diagnostic->AsString().c_str());
         ImGui::PopID();
         return;
     }
     const bool deferred = summary.Find("$deferred") != nullptr;
     if (summary.IsNull() && kind == "object") {
-        ImGui::Text("%s: (null)", name);
+        ImGui::Text(LOCT("%s: (null)"), name);
         if (setting) {
             ImGui::SameLine();
             ImGui::BeginDisabled(!editable);
@@ -960,11 +962,11 @@ bool ManagedSettingsReflector::DrawComponentReference(ImGuiReflector& ui, const 
     if (hovered && !changed && address) {
         ImGui::BeginTooltip();
         ImGui::TextUnformatted(preview.c_str());
-        ImGui::Text("Object GUID: %s", Text(*address, "ownerGuid").c_str());
+        ImGui::Text(LOCT("Object GUID: %s"), Text(*address, "ownerGuid").c_str());
         if (Text(*address, "kind") == "script") {
-            ImGui::Text("Script ID: %s", Text(*address, "savedScriptId").c_str());
+            ImGui::Text(LOCT("Script ID: %s"), Text(*address, "savedScriptId").c_str());
         } else if (const OpData* kind = address->Find("componentKind"); kind && kind->IsInt()) {
-            ImGui::Text("Component kind: %lld", static_cast<long long>(kind->AsInt64()));
+            ImGui::Text(LOCT("Component kind: %lld"), static_cast<long long>(kind->AsInt64()));
         }
         ImGui::EndTooltip();
     }
@@ -1016,10 +1018,10 @@ void DrawManagedDiagnostic(const char* title, std::string_view message, std::str
     ImGui::SameLine();
     if (ImGui::TreeNode(LOC("Details##managed_diagnostic"))) {
         if (!message.empty()) {
-            ImGui::TextWrapped("%.*s", static_cast<int>(message.size()), message.data());
+            widgets::TextWrapped("%.*s", static_cast<int>(message.size()), message.data());
         }
         if (!secondary.empty()) {
-            ImGui::TextWrapped("%.*s", static_cast<int>(secondary.size()), secondary.data());
+            widgets::TextWrapped("%.*s", static_cast<int>(secondary.size()), secondary.data());
         }
         if (ImGui::SmallButton(LOC("Copy"))) {
             std::string text(message);
@@ -1050,17 +1052,17 @@ void ManagedSettingsReflector::Draw()
             const std::string title = stale->target.type + " / " + stale->target.savedScriptId + " / generation " +
                 std::to_string(stale->target.generation);
             if (ImGui::TreeNode(title.c_str())) {
-                ImGui::TextWrapped("%s", stale->staleReason.c_str());
+                widgets::TextWrapped("%s", stale->staleReason.c_str());
                 for (const OpData& patch : stale->createPatches.AsArray()) {
                     std::string detail;
                     if (WriteOpDataJson(patch, detail)) {
-                        ImGui::TextWrapped("%s", detail.c_str());
+                        widgets::TextWrapped("%s", detail.c_str());
                     }
                 }
                 for (const auto& [path, value] : stale->values) {
                     std::string detail;
                     if (WriteOpDataJson(value, detail)) {
-                        ImGui::TextWrapped("%s: %s", path.c_str(), detail.c_str());
+                        widgets::TextWrapped("%s: %s", path.c_str(), detail.c_str());
                     }
                 }
                 ImGui::TreePop();
@@ -1278,7 +1280,7 @@ void ManagedSettingsReflector::Finish()
             m_draft->revisionConflict = result.errorCode == "STALE_INSPECTOR_DRAFT" || result.errorCode == "STALE_PLAN" ||
                 result.errorCode == "SETTINGS_CONFLICT" || result.message.find("SETTINGS_CONFLICT") != std::string::npos;
             m_draft->commitAttempted = true;
-            m_draft->diagnostic = result.message;
+            m_draft->diagnostic = OperatorFailureReason(result);
             FBZZ_LOG_WARN("C# Inspector: %s", result.message.c_str());
         }
     }
@@ -1312,7 +1314,7 @@ void ManagedSettingsReflector::Finish()
             OpArgs args;
             args.Set("settings", settings);
             const auto result = InvokeOperator(m_context, "script.play_changes.capture", args);
-            m_draft->diagnostic = result.ok ? LOCT("Kept. After Stop returns to the original Edit, you can review and adopt it.") : result.message;
+            m_draft->diagnostic = result.ok ? LOCT("Kept. After Stop returns to the original Edit, you can review and adopt it.") : OperatorFailureReason(result);
         }
         ImGui::EndDisabled();
         ImGui::TreePop();

@@ -9,6 +9,8 @@
 #include <Editor/EditorContext.hpp>
 #include <Editor/Play/PlayModeController.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
+#include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptAdapter.hpp>
@@ -91,7 +93,7 @@ void DrawValue(const OpData& value, int depth = 0) {
     } else if (value.IsFloat()) {
         ImGui::Text("%.9g", value.AsDouble());
     } else if (value.IsString()) {
-        ImGui::TextWrapped("%s", value.AsString().c_str());
+        widgets::TextWrapped("%s", value.AsString().c_str());
     } else if (value.IsArray()) {
         for (const auto& item : value.AsArray()) {
             DrawValue(item, depth + 1);
@@ -100,9 +102,9 @@ void DrawValue(const OpData& value, int depth = 0) {
         if (value.Find("$deferred")) {
             ImGui::TextDisabled(LOCT("Large value / can be checked on a page"));
         } else if (const auto* reference = value.Find("$go")) {
-            ImGui::TextWrapped(LOCT("Reference: %s"), reference->AsString().c_str());
+            widgets::TextWrapped(LOCT("Reference: %s"), reference->AsString().c_str());
         } else if (const auto* reference = value.Find("$component")) {
-            ImGui::TextWrapped(LOCT("Component reference: %s"), Text(*reference, "ownerGuid").c_str());
+            widgets::TextWrapped(LOCT("Component reference: %s"), Text(*reference, "ownerGuid").c_str());
         } else for (const auto& [name, item] : value.AsObject()) {
             ImGui::TextUnformatted(name.c_str());
             ImGui::SameLine();
@@ -454,14 +456,14 @@ void DrawPlaySettingsAdoptionReview(EditorContext& context) {
         ImGui::PushID(std::to_string(draft->id).c_str());
         ImGui::Text(LOCT("Candidate %llu / %zu Script%s"), static_cast<unsigned long long>(draft->id), draft->targets.size(), draft->consumed ? LOCT(" / adopted") : "");
         if (!draft->diagnostic.empty()) {
-            ImGui::TextWrapped("%s", draft->diagnostic.c_str());
+            widgets::TextWrapped("%s", draft->diagnostic.c_str());
         }
         ImGui::BeginDisabled(!context.playMode->IsInEditor() || draft->consumed || !draft->referenceProofReady);
         if (ImGui::Button(LOC("Review and Normalize"))) {
             OpArgs args;
             args.Set("adoptionId", std::to_string(draft->id));
             auto result = InvokeOperator(context, "script.play_changes.prepare", args);
-            draft->diagnostic = result.ok ? "" : result.message;
+            draft->diagnostic = result.ok ? std::string{} : OperatorFailureReason(result);
         }
         ImGui::SameLine();
         ImGui::BeginDisabled(draft->plan.empty());
@@ -470,7 +472,7 @@ void DrawPlaySettingsAdoptionReview(EditorContext& context) {
             args.Set("plan", draft->plan);
             auto result = InvokeOperator(context, "script.configure.apply", args);
             if (!result.ok) {
-                draft->diagnostic = result.message;
+                draft->diagnostic = OperatorFailureReason(result);
             }
         }
         ImGui::EndDisabled();
@@ -507,7 +509,7 @@ void DrawPlaySettingsAdoptionReview(EditorContext& context) {
                         if (value.ok) {
                             DrawPage(value.data);
                         } else {
-                            ImGui::TextWrapped("%s", value.message.c_str());
+                            widgets::TextWrapped("%s", value.message.c_str());
                         }
                         if (value.ok) {
                             ReviewNavigation(value.data, valueOffset);
@@ -558,7 +560,7 @@ void DrawPlaySettingsAdoptionReview(EditorContext& context) {
                                 }
                             }
                             if (!value.ok) {
-                                ImGui::TextWrapped("%s", value.message.c_str());
+                                widgets::TextWrapped("%s", value.message.c_str());
                             }
                             ImGui::TreePop();
                         }
@@ -566,7 +568,7 @@ void DrawPlaySettingsAdoptionReview(EditorContext& context) {
                     ReviewNavigation(*row, offset, "nextChangeOffset");
                 }
                 if (!changed.ok) {
-                    ImGui::TextWrapped("%s", changed.message.c_str());
+                    widgets::TextWrapped("%s", changed.message.c_str());
                 }
                 ImGui::PopID();
             }

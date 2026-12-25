@@ -31,7 +31,8 @@ namespace {
 void SyncOpenControllerLayers(EditorContext& ctx,
                               const scene::AnimatorComponent& source)
 {
-    if (!ctx.animationControllerEditor ||
+    // Play 中の一時的な変更で、開いている Controller アセットを書き換えない。
+    if (IsPlayInspector(ctx) || !ctx.animationControllerEditor ||
         ctx.animationControllerEditor.get() == &source ||
         source.controllerPath.empty() ||
         ctx.animationControllerEditorPath.empty() ||
@@ -173,9 +174,9 @@ void DrawRootMotionSettings(scene::AnimatorComponent& anim)
 /// @note 加算にするか決める」までをここで完結させる。
 void DrawAnimatorLayers(scene::AnimatorComponent& anim, EditorContext& ctx)
 {
-    ImGui::SeparatorText("Layers");
-    ImGui::TextDisabled(
-        LOCT("The Base Layer builds the whole-body pose, and each layer overrides / adds only the Mask bones."));
+    const bool playing = IsPlayInspector(ctx);
+    ImGui::SeparatorText(LOC("Layers"));
+    widgets::NoteText(LOCT("The Base Layer builds the whole-body pose, and each layer overrides / adds only the Mask bones."));
 
     const auto markDirty = [&ctx]() { if (ctx.markSceneDirty){ ctx.markSceneDirty();
 } };
@@ -220,11 +221,15 @@ void DrawAnimatorLayers(scene::AnimatorComponent& anim, EditorContext& ctx)
 
         const bool open = ImGui::TreeNodeEx(header, ImGuiTreeNodeFlags_DefaultOpen);
         ImGui::SameLine(ImGui::GetContentRegionAvail().x - 60.0f);
-        if (ImGui::SmallButton("Remove")) {
+        ImGui::BeginDisabled(playing);
+        if (ImGui::SmallButton(LOC("Remove"))) {
             removeIndex = i;
         }
+        ImGui::EndDisabled();
 
         if (open) {
+            // 名前は Animation Graph と C# が参照する。構成の変更は停止してから行う。
+            ImGui::BeginDisabled(playing);
             char nameBuffer[128];
             std::snprintf(nameBuffer, sizeof(nameBuffer), "%s", layer.name.c_str());
             if (property::InputText("Name", nameBuffer, sizeof(nameBuffer))) {
@@ -241,6 +246,7 @@ void DrawAnimatorLayers(scene::AnimatorComponent& anim, EditorContext& ctx)
                     markLayerDirty();
                 }
             }
+            ImGui::EndDisabled();
 
             // Additive だけ 1.0 より上を許す。差分の倍率なので、クリップの振れ幅が
             // 足りないときの誇張がここで完結する。
@@ -341,7 +347,8 @@ void DrawAnimatorLayers(scene::AnimatorComponent& anim, EditorContext& ctx)
         markLayerDirty();
     }
 
-    if (ImGui::Button("Add Layer", ImVec2(-1.0f, 0.0f))) {
+    ImGui::BeginDisabled(playing);
+    if (ImGui::Button(LOC("Add Layer"), ImVec2(-1.0f, 0.0f))) {
         scene::AnimationLayer layer;
         // 同名レイヤーは名前引き API (SetLayerWeight / PlaySlot) が壊れるため採番する。
         layer.name = "Layer " + std::to_string(anim.layers.size() + 1);
@@ -353,6 +360,7 @@ void DrawAnimatorLayers(scene::AnimatorComponent& anim, EditorContext& ctx)
         ctx.animationGraphLayerFocus = createdName;
         markLayerDirty();
     }
+    ImGui::EndDisabled();
 }
 
 /// @note 揺れものは「根ボーンを 1 つ指す」だけで枝全体が対象になるため、IK のような
@@ -540,14 +548,15 @@ void DrawAnimationInspectors(scene::GameObject* go, EditorContext& ctx, std::any
 
             const bool hasController = !anim.controllerPath.empty();
             if (!hasController) {
-                ImGui::TextColored({ 0.9f, 0.55f, 0.2f, 1.0f },
-                                   LOCT("Animator Controller is not set."));
-                if (ImGui::Button("Create Controller From Current", ImVec2(-1.0f, 0.0f))) {
+                widgets::NoteText(LOCT("Animator Controller is not set."), { 0.9f, 0.55f, 0.2f, 1.0f });
+                ImGui::BeginDisabled(IsPlayInspector(ctx));
+                if (ImGui::Button(LOC("Create Controller From Current"), ImVec2(-1.0f, 0.0f))) {
                     // 保存先の決定とファイルの書き込みは Operator が行う。Inspector は書き込まない。
                     OpArgs createArgs;
                     createArgs.Set("node", go->instanceId);
                     RunOperator(ctx, "animator.controller.create", createArgs);
                 }
+                ImGui::EndDisabled();
                 return;
             }
 

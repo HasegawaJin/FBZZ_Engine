@@ -21,6 +21,13 @@ Editor 内 Play は既存の実行用 Scene コピーを使い、編集 Scene �
 
 Editor 内の Play / Pause 中は Scene View でオブジェクトを選択し、Gizmo で移動・回転・拡縮できる。ドラッグは実行中の Scene にだけ反映し、剛体の位置・回転は次の物理ステップで取り込む。Stop で実行用 Scene を破棄し、操作前の編集 Scene に戻る。Play / Pause 中の Gizmo 操作は保存・Undo の対象外とする。
 
+Play / Pause 中の Inspector では、Transform、エンジンのコンポーネント、C# の設定の値を編集でき、実行中の Scene へその場で反映する。Stop で Play 前の値に戻る。
+
+- コンポーネントの追加・削除・並べ替え・貼り付け・初期化、Prefab の操作は出さない。実行中の物理や再生の状態を壊さないためである。
+- C# の設定は Play 用の Undo に記録する。Transform とエンジンのコンポーネントは記録しない。実行状態も同じコンポーネントが持つので、前の値へ丸ごと戻すと実行状態まで巻き戻るためである。
+- 地形の編集は、停止してから行う。材質の値は共有の `.mat` が持ち、停止しても戻らないので、カードには混ぜずアセットの Inspector で編集する。
+- 残したい値は「Keep Play Changes」で取り込み、停止後に確認して編集 Scene へ適用する。対象は Transform、名前・タグ・レイヤー・有効、Camera、Target Point、Transform Constraint。それ以外の値は停止前に控える。
+
 ## ゲーム起動時のスプラッシュ画面
 
 **Project Settings > Player > Splash Screen** で Standalone の起動画面を設定する。**Preview Splash Screen** は保存前の設定でも約 3 秒間表示し、画面をクリックすると閉じる。ゲームは起動しない。

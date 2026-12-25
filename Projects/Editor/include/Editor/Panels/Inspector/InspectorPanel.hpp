@@ -17,6 +17,8 @@
 #include <string>
 #include <typeinfo>
 
+namespace fbzz::scene { class GameObject; }
+
 namespace fbzz::editor {
 
 struct AssetInspectorState;
@@ -82,6 +84,16 @@ private:
     /// @param[in,out] ctx エディターの文脈。
     /// @param[in] assetPath 選択中のアセットのパス。原本 (モデル・画像) なら隣の .meta を描く。
     void DrawAssetInspector(EditorContext& ctx, const std::string& assetPath);
+    /// @brief エンジンのコンポーネントのカードを、分類ごとに集める。C# とスクリプトのカードは含まない。
+    /// @param[in,out] go 対象の GameObject。
+    /// @param[in,out] ctx エディターの文脈。
+    /// @note ctx.inspectorComponentCollector があれば描かずに登録し、呼び出し側が保存済みの順で描く。
+    void DrawNativeComponentCards(scene::GameObject& go, EditorContext& ctx);
+    /// @brief Play / Pause 中の実行用オブジェクトを描き、値の編集をその場で実行中のシーンへ反映する。
+    /// @param[in,out] go 実行用シーンの GameObject。
+    /// @param[in,out] ctx エディターの文脈。
+    /// @note 名前・Prefab・コンポーネントの追加と削除は出さない。停止すると実行用シーンごと破棄される。
+    void DrawPlayInspector(scene::GameObject& go, EditorContext& ctx);
     /// @brief Terrain / Water Inspector の UI 状態を返す。未生成なら作る。
     TerrainWaterInspectorState& TerrainWaterState();
 

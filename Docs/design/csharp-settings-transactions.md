@@ -86,7 +86,7 @@ Play は Edit Scene とその ProjectRuntime・Physics World を保持したま�
 - Inspector の通常表示は設定を中心にし、スクリプト固有の操作と Play 設定の保持を折り畳む。保持の選択チェックは保持欄を開いたときだけ表示する。可視ページは毎フレーム現在値を読み、手動再取得のボタンや説明を常設しない。未適用下書きと停止診断は保持する。
 - 有効チェックは単体・複数選択で `script.enabled_status` の混在状態・切り替え可否・理由を共有する。混在状態のクリックは全対象を有効にし、`script.set_enabled` の対象一覧は全件検査後に一括公開する。Undo は変更した個体だけを一回の履歴で復元し、競合時は全件を未変更に保つ。操作不可のチェックは無効表示にし、理由をホバーで示す。
 - 画面外の設定は実測高さを使ってレイアウトだけを進め、値の取得を省く。幅・文字サイズ・保持欄の変更で高さを再測定する。編集中の項目、フォーカス移動先、開いたピッカーは描画を保ち、非表示の下書きや参照を破棄しない。長い診断と旧下書きの JSON は詳細を開くまで描画・生成しない。
-- 一時設定用 UndoStack と未確定 preview は Play clone の破棄より先に解放する。Edit の dirty 正本は保持した `editScene` のままで、一時設定の Publish / Undo はその dirty を変更しない。編集対応範囲は既存 managed Script の Setting と共通の有効状態とし、native Inspector 編集・汎用 mutation / legacy transaction を一時履歴へ混ぜない。
+- 一時設定用 UndoStack と未確定 preview は Play clone の破棄より先に解放する。Edit の dirty 正本は保持した `editScene` のままで、一時設定の Publish / Undo はその dirty を変更しない。編集対応範囲は既存 managed Script の Setting と共通の有効状態とし、native Inspector 編集・汎用 mutation / legacy transaction を一時履歴へ混ぜない。native の値は Play 中も Inspector で編集できるが、履歴には記録しない ([Play の種類](play-modes.md))。
 - 「編集時の値へ採用」は変更 path と対象を表示する明示操作とする。Play 開始時の保存対象へ適用する候補を保持し、Stop 復元後に再検証して Edit の一つの Undo として確定する。
 - Play 中に生成した個体、開始時に存在しない Script、失効した参照、schema 不一致は採用対象にできない。採用失敗でも Stop 自体を妨げない。
 - Play 中の C# reload は現在の一時設定と保持状態を候補世代へ移す。採用要求は安定した保存 ID と型キーで再照合し、曖昧なら診断する。

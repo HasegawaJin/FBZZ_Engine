@@ -26,6 +26,9 @@
 #include <Editor/Play/PlayChangesAdoption.hpp>
 #include <Editor/EditorContext.hpp>
 #include <Editor/Play/PlayModeController.hpp>
+#include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
+#include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
@@ -1107,21 +1110,28 @@ void RegisterPlayChangesAdoptionOperators(OperatorRegistry& registry) {
 }
 void PlayChangesAdoptionState::Draw(EditorContext& context) {
     using namespace play_changes_detail;
-    ImGui::SeparatorText("Selected Play changes (native / generated)");
-    ImGui::TextWrapped("Supported generated components: Camera, Target Point, Transform Constraint. Other components require their own workflow.");
-    if (m_impl->active && context.playMode->CanEditTemporaryScene(context.activeScene)) {
+    const bool canCapture = m_impl->active && context.playMode->CanEditTemporaryScene(context.activeScene);
+    if (!canCapture && m_impl->drafts.empty()) {
+        return;
+    }
+    // 値を調整している間はカードの邪魔にならないよう畳んでおき、取り込み待ちがあるときだけ最初から開く。
+    if (!ImGui::CollapsingHeader(LOC("Keep Play Changes"), m_impl->drafts.empty() ? ImGuiTreeNodeFlags_None : ImGuiTreeNodeFlags_DefaultOpen)) {
+        return;
+    }
+    widgets::TextWrapped("%s", LOCT("Objects created during Play: Camera, Target Point and Transform Constraint can be kept."));
+    if (canCapture) {
         auto* storage = ImGui::GetStateStorage();
         bool transform = storage->GetBool(ImGui::GetID("adopt.transform"), true);
         bool metadata = storage->GetBool(ImGui::GetID("adopt.metadata"), false);
         bool components = storage->GetBool(ImGui::GetID("adopt.components"), false);
-        ImGui::Checkbox("Local Transform", &transform);
+        ImGui::Checkbox(LOC("Local Transform"), &transform);
         ImGui::SameLine();
-        ImGui::Checkbox("Name / tag / layer / active", &metadata);
-        ImGui::Checkbox("Supported component values", &components);
+        ImGui::Checkbox(LOC("Name / tag / layer / active"), &metadata);
+        ImGui::Checkbox(LOC("Camera / Target Point / Transform Constraint values"), &components);
         storage->SetBool(ImGui::GetID("adopt.transform"), transform);
         storage->SetBool(ImGui::GetID("adopt.metadata"), metadata);
         storage->SetBool(ImGui::GetID("adopt.components"), components);
-        if (ImGui::Button("Capture selected objects / generated forests")) {
+        if (ImGui::Button(LOC("Capture the selected objects"))) {
             OpData selection = OpData::MakeObject(), targets = OpData::MakeArray(), roots = OpData::MakeArray();
             for (auto id : context.selectedEntities) if (auto* object = context.activeScene->GetGameObject(id)) {
                 if (!m_impl->Find(object->instanceId)) {
@@ -1150,27 +1160,27 @@ void PlayChangesAdoptionState::Draw(EditorContext& context) {
             OpArgs args;
             args.Set("selection", selection);
             const auto result = InvokeOperator(context, "scene.play_changes.capture", args);
-            m_impl->captureDiagnostic = result.ok ? std::string{} : result.message;
+            m_impl->captureDiagnostic = result.ok ? std::string{} : OperatorFailureReason(result);
         }
     }
     if (!m_impl->captureDiagnostic.empty()) {
-        ImGui::TextWrapped("%s", m_impl->captureDiagnostic.c_str());
+        widgets::TextWrapped("%s", m_impl->captureDiagnostic.c_str());
     }
     uint64_t discard = 0;
     for (const auto& draft : m_impl->drafts) {
         ImGui::PushID(std::to_string(draft->id).c_str());
         if (draft->discarded) {
-            ImGui::TextWrapped("%s", draft->diagnostic.c_str());
+            widgets::TextWrapped("%s", draft->diagnostic.c_str());
             ImGui::PopID();
             continue;
         }
-        ImGui::Text("Draft %llu%s", static_cast<unsigned long long>(draft->id), draft->consumed ? " / applied" : "");
+        ImGui::Text(LOCT("Draft %llu%s"), static_cast<unsigned long long>(draft->id), draft->consumed ? LOCT(" / applied") : "");
         if (!draft->diagnostic.empty()) {
-            ImGui::TextWrapped("%s", draft->diagnostic.c_str());
+            widgets::TextWrapped("%s", draft->diagnostic.c_str());
         }
-        if (ImGui::TreeNode("Immutable captured diff / generated serialized values")) {
+        if (ImGui::TreeNode(LOC("Immutable captured diff / generated serialized values"))) {
             for (const auto& patch : draft->patches) for (const auto& [path, after] : patch.after.AsObject()) {
-                ImGui::TextWrapped("%s / %s\nBefore: %s\nAfter: %s", patch.original.guid.c_str(), path.c_str(), Json(*patch.before.Find(path)).c_str(), Json(after).c_str());
+                widgets::TextWrapped(LOCT("%s / %s\nBefore: %s\nAfter: %s"), patch.original.guid.c_str(), path.c_str(), Json(*patch.before.Find(path)).c_str(), Json(after).c_str());
             }
             if (!draft->generatedText.empty()) {
                 ImGui::TextUnformatted(draft->generatedText.c_str());
@@ -1178,28 +1188,28 @@ void PlayChangesAdoptionState::Draw(EditorContext& context) {
             ImGui::TreePop();
         }
         ImGui::BeginDisabled(!m_impl->stopped || draft->consumed || !context.playMode->IsInEditor());
-        if (ImGui::Button("Validate / prepare preview")) {
+        if (ImGui::Button(LOC("Validate / prepare preview"))) {
             OpArgs args;
             args.Set("adoptionId", std::to_string(draft->id));
             const auto result = InvokeOperator(context, "scene.play_changes.prepare", args);
             if (!result.ok) {
-                draft->diagnostic = result.message;
+                draft->diagnostic = OperatorFailureReason(result);
             }
         }
         ImGui::SameLine();
         ImGui::BeginDisabled(!draft->prepared);
-        if (ImGui::Button("Apply to original Edit")) {
+        if (ImGui::Button(LOC("Apply to original Edit"))) {
             OpArgs args;
             args.Set("adoptionId", std::to_string(draft->id));
             const auto result = InvokeOperator(context, "scene.play_changes.apply", args);
             if (!result.ok) {
-                draft->diagnostic = result.message;
+                draft->diagnostic = OperatorFailureReason(result);
             }
         }
         ImGui::EndDisabled();
         ImGui::EndDisabled();
         ImGui::SameLine();
-        if (ImGui::Button("Discard capture")) {
+        if (ImGui::Button(LOC("Discard capture"))) {
             discard = draft->id;
         }
         ImGui::PopID();

@@ -24,6 +24,8 @@
 #include <Editor/Script/Managed/ManagedScriptEditor.hpp>
 #include <Editor/Play/PlayModeController.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
+#include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <algorithm>
@@ -198,13 +200,13 @@ bool DrawScriptRequirementBanner(scene::GameObject& go,
         if (issue.kind != scene::ScriptRequirementKind::Component) {
             ImGui::TextUnformatted(scene::FormatScriptRequirementIssue(issue).c_str());
         } else if (issue.unknown) {
-            ImGui::Text("Unknown component type '%s' in FBZZ_REQUIRE_COMPONENT",
+            ImGui::Text(LOCT("Unknown component type '%s' in FBZZ_REQUIRE_COMPONENT"),
                         issue.componentType.c_str());
         } else if (!issue.addable) {
-            ImGui::Text("Missing: '%s' (internal component — cannot be added by hand)",
+            ImGui::Text(LOCT("Missing: '%s' (internal component — cannot be added by hand)"),
                         issue.componentDisplay.c_str());
         } else {
-            ImGui::Text("Missing required component: %s", issue.componentDisplay.c_str());
+            ImGui::Text(LOCT("Missing required component: %s"), issue.componentDisplay.c_str());
         }
     }
     ImGui::PopTextWrapPos();
@@ -216,7 +218,7 @@ bool DrawScriptRequirementBanner(scene::GameObject& go,
     }
 
     bool added = false;
-    if (ImGui::SmallButton("Fix")) {
+    if (ImGui::SmallButton(LOC("Fix"))) {
         // fixable は「登録済み・追加可能・未アタッチ」だけを残した集合なので、
         // 押された時点で必ず 1 個以上増える。コマンドが null になるのは
         // Undo を記録できない文脈 (Play 中など) のときだけ。
@@ -227,7 +229,7 @@ bool DrawScriptRequirementBanner(scene::GameObject& go,
         added = true;
     }
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Add the missing components with their default setup");
+        ImGui::SetTooltip("%s", LOCT("Add the missing components with their default setup"));
     }
 
     ImGui::Spacing();
@@ -258,8 +260,8 @@ bool ResolveUIImageNativeSize(const scene::UIImage& image, EditorContext& ctx,
 
     const asset::ResolvedSprite resolved = asset::ResolveSpriteReference(
         source,
-        static_cast<float>(texture->GetWidth()),
-        static_cast<float>(texture->GetHeight()));
+        static_cast<float>(texture->GetSourceWidth()),
+        static_cast<float>(texture->GetSourceHeight()));
     if (resolved.sizePixels.x <= 0.0f || resolved.sizePixels.y <= 0.0f) {
         return false;
     }
@@ -302,7 +304,7 @@ void TrackTransformEdit(scene::GameObject& go, EditorContext& ctx, const char* d
     const std::string instanceId = go.instanceId;
     const auto markDirty = ctx.markSceneDirty;
 
-    if (ctx.undoStack && scene && !TransformAuthoringValuesEqual(before, after)) {
+    if (CanRecordComponentUndo(ctx) && scene && !TransformAuthoringValuesEqual(before, after)) {
         auto apply = [scene, instanceId, markDirty](const scene::Transform& value) {
             if (auto* target = scene->FindByGuid(instanceId)) {
                 target->transform = value;
@@ -338,7 +340,7 @@ void PushTransformSnapshotUndo(scene::GameObject& go,
     if (ctx.markSceneDirty) {
         ctx.markSceneDirty();
     }
-    if (!ctx.activeScene || !ctx.undoStack || !ctx.undoStack->IsRecordingEnabled()) {
+    if (!ctx.activeScene || !CanRecordComponentUndo(ctx)) {
         return;
     }
 
@@ -379,7 +381,7 @@ bool& UniformScaleLock()
 {
     bool requested = false;
     if (ImGui::BeginPopupContextItem(popupId)) {
-        if (ImGui::MenuItem("Reset")) {
+        if (ImGui::MenuItem(LOC("Reset"))) {
             requested = true;
         }
         ImGui::EndPopup();
@@ -405,13 +407,13 @@ void DrawTransformHeaderMenu(scene::GameObject& go, EditorContext& ctx)
     const auto item = [&ctx, &args](const char* operatorId, const char* label) {
         const bool enabled = CanInvokeOperator(ctx, operatorId, args);
         if (ImGui::MenuItem(LOC(label), nullptr, false, enabled)) {
-            InvokeOperator(ctx, operatorId, args);
+            RunOperator(ctx, operatorId, args);
         }
     };
 
     item("transform.copy", "Copy Transform");
     if (DrawPasteComponentValuesMenuItem("Paste Transform", CanInvokeOperator(ctx, "transform.paste", args))) {
-        InvokeOperator(ctx, "transform.paste", args);
+        RunOperator(ctx, "transform.paste", args);
     }
     ImGui::Separator();
     item("transform.reset", "Reset Transform");
@@ -459,7 +461,11 @@ void DrawTransformInspectors(scene::GameObject* go, EditorContext& ctx)
     if (transformHeader.menuClicked) {
         ImGui::OpenPopup("##transform_hdr_ctx");
     }
-    DrawTransformHeaderMenu(*go, ctx);
+    if (IsPlayInspector(ctx)) {
+        DrawPlayComponentMenu("##transform_hdr_ctx", "Transform");
+    } else {
+        DrawTransformHeaderMenu(*go, ctx);
+    }
 
     widgets::ComponentBodyScope transformBody{};
     if (transformHeader.open) {
@@ -483,7 +489,7 @@ void DrawTransformInspectors(scene::GameObject* go, EditorContext& ctx)
             math::Vector3 euler = widgets::QuatToEulerDeg(t.rotation);
             float rotZ = euler.z;
             const auto rotationRow = widgets::BeginPropertyField("Rotation");
-            if (ImGui::DragFloat("##rz", &rotZ, 0.5f, -360.0f, 360.0f, "Z %.1f deg", valueAlignment)) {
+            if (ImGui::DragFloat("##rz", &rotZ, 0.5f, -360.0f, 360.0f, LOCT("Z %.1f deg"), valueAlignment)) {
                 t.rotation = widgets::EulerDegToQuat({ euler.x, euler.y, rotZ });
             }
             TrackTransformEdit(*go, ctx, "Change Rotation");
@@ -521,7 +527,7 @@ void DrawTransformInspectors(scene::GameObject* go, EditorContext& ctx)
                 // 両軸ストレッチなら原寸に戻す先が無い。
                 const bool canSetNative = hasNativeSize && !(stretchX && stretchY);
                 ImGui::BeginDisabled(!canSetNative);
-                if (ImGui::SmallButton("Set Native Size")) {
+                if (ImGui::SmallButton(LOC("Set Native Size"))) {
                     SetUIImageNativeSize(*go, ctx);
                 }
                 ImGui::EndDisabled();
@@ -620,7 +626,7 @@ void DrawTransformInspectors(scene::GameObject* go, EditorContext& ctx)
                 widgets::DragAxes("##worldPosition", worldPosition, 0.1f, 0.0f, 0.0f, "%.3f", valueAlignment);
                 ImGui::EndDisabled();
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                    ImGui::SetTooltip("World position (read-only)\nLocal values above are relative to \"%s\"",
+                    ImGui::SetTooltip(LOCT("World position (read-only)\nLocal values above are relative to \"%s\""),
                                       parent->name.c_str());
 
                 widgets::EndPropertyRow(row);
@@ -640,11 +646,9 @@ void DrawTransformInspectors(scene::GameObject* go, EditorContext& ctx)
             if (nonUniform && radialCollider) {
                 ImGui::Spacing();
                 ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Color(ThemeColor::Warning));
-                ImGui::PushTextWrapPos(0.0f);
-                ImGui::TextUnformatted(
-                    "Non-uniform scale: sphere / capsule colliders keep a single radius "
-                    "and will not follow the squashed mesh.");
-                ImGui::PopTextWrapPos();
+                widgets::WrappedText(
+                    LOCT("Non-uniform scale: sphere / capsule colliders keep a single radius "
+                    "and will not follow the squashed mesh."));
                 ImGui::PopStyleColor();
             }
         }
@@ -718,7 +722,7 @@ void DrawScriptCard(scene::GameObject* go, EditorContext& ctx, int index)
         const auto item = [&ctx, &args](const char* operatorId, const char* label) {
             const bool enabled = CanInvokeOperator(ctx, operatorId, args);
             if (ImGui::MenuItem(label, nullptr, false, enabled)) {
-                InvokeOperator(ctx, operatorId, args);
+                RunOperator(ctx, operatorId, args);
             }
         };
         item("component.move_up", "Move Up");
@@ -757,14 +761,16 @@ void DrawScriptCard(scene::GameObject* go, EditorContext& ctx, int index)
             if (managed && hdr.enabledChanged) {
                 const auto result = ApplyManagedInspectorEnabled(ctx, enabledTargets, enabled);
                 if (!result.ok) {
-                    DrawManagedDiagnostic(LOCT("Cannot switch"), result.message);
+                    DrawManagedDiagnostic(LOCT("Cannot switch"), OperatorFailureReason(result));
                 }
             }
             if (hdr.menuClicked) {
                 ImGui::OpenPopup("##script_opts");
             }
 
-            if (ImGui::BeginPopup("##script_opts")) {
+            if (temporary) {
+                DrawPlayComponentMenu("##script_opts", displayName.c_str());
+            } else if (ImGui::BeginPopup("##script_opts")) {
                 DrawComponentMenuHeading(displayName.c_str());
                 drawMoveMenuItems();
                 if (DrawRemoveComponentMenuItem()) {
@@ -781,12 +787,12 @@ void DrawScriptCard(scene::GameObject* go, EditorContext& ctx, int index)
                 // 「今シーンが勝手に書き換わっている」ことの説明が付かない。カード上で名指しする。
                 if (entry.script->ExecuteInEditMode()) {
                     ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Color(ThemeColor::Info));
-                    ImGui::TextUnformatted("Runs in Edit Mode");
+                    ImGui::TextUnformatted(LOCT("Runs in Edit Mode"));
                     ImGui::PopStyleColor();
                     if (ImGui::IsItemHovered())
                         ImGui::SetTooltip(
-                            "FBZZ_EXECUTE_ALWAYS: this script updates while editing, not just in Play.\n"
-                            "Values it writes become part of the scene and are saved with it.");
+                            "%s", LOCT("FBZZ_EXECUTE_ALWAYS: this script updates while editing, not just in Play.\n"
+                            "Values it writes become part of the scene and are saved with it."));
                     ImGui::Spacing();
                 }
                 // 不足している必須コンポーネントはフィールドより先に出す。値をいじっても
@@ -797,21 +803,21 @@ void DrawScriptCard(scene::GameObject* go, EditorContext& ctx, int index)
                     }
                 }
                 if (requirementTarget) {
-                    ImGui::TextColored({1.0f, 0.72f, 0.25f, 1}, LOCT("Where to check required settings"));
-                    ImGui::TextWrapped("%s", LOCT(requirementFocus.message.c_str()));
+                    widgets::NoteText(LOCT("Where to check required settings"), {1.0f, 0.72f, 0.25f, 1});
+                    widgets::TextWrapped("%s", loc::RuntimeText(requirementFocus.message.c_str()));
                     if (ImGui::SmallButton(LOC("Re-validate after fixing"))) {
                         OpArgs args;
                         args.Set("showPanel", true);
-                        InvokeOperator(ctx, "script.requirements.validate", args);
+                        RunOperator(ctx, "script.requirements.validate", args);
                     }
                 }
                 if (managed && ctx.managedScripts && ctx.managedScripts->RequiresExplicitEditApply()) {
-                    ImGui::TextDisabled(LOCT("The latest C# code is not applied"));
+                    widgets::NoteText(LOCT("The latest C# code is not applied"));
                     if (ImGui::IsItemHovered()) {
                         ImGui::SetTooltip(LOCT("The values at edit time are kept. They are applied after the latest code is validated."));
                     }
                     if (ImGui::SmallButton(LOC("Apply latest code"))) {
-                        InvokeOperator(ctx, "script.managed_build");
+                        RunOperator(ctx, "script.managed_build");
                     }
                 }
                 if (managed && (managed->IsRuntimeFaulted() || managed->RequirementsBlocked())) {
@@ -824,7 +830,7 @@ void DrawScriptCard(scene::GameObject* go, EditorContext& ctx, int index)
                     resume.Set("enabled", true);
                     ImGui::BeginDisabled(!CanInvokeOperator(ctx, "script.resume", resume));
                     if (ImGui::Button(LOC("Re-validate and resume after repair"))) {
-                        InvokeOperator(ctx, "script.resume", resume);
+                        RunOperator(ctx, "script.resume", resume);
                     }
                     ImGui::EndDisabled();
                     ImGui::Spacing();
@@ -918,7 +924,7 @@ void DrawScriptCard(scene::GameObject* go, EditorContext& ctx, int index)
         } else if (entry.serialized && !entry.serialized->type.empty()) {
             // C# のビルド適用中はシリアライズ済みフィールドを保持していることを示す。
             const bool isBuilding = ctx.managedBuildBusy;
-            const std::string header = (isBuilding ? "Building... " : "Missing Script: ")
+            const std::string header = (isBuilding ? LOCT("Building... ") : LOCT("Missing Script: "))
                                        + scene::ScriptFactory::DisplayName(entry.serialized->type);
             // 帯を警告色にして、正常なスクリプトカードと一目で区別できるようにする。
             const ImU32 accent = EditorTheme::ColorU32(
@@ -946,9 +952,9 @@ void DrawScriptCard(scene::GameObject* go, EditorContext& ctx, int index)
                 const widgets::ComponentBodyScope body = widgets::BeginComponentBody(hdr, accent);
                 ImGui::Spacing();
                 if (isBuilding) {
-                    ImGui::TextDisabled("C# scripts are being applied. Serialized fields are preserved.");
+                    widgets::NoteText(LOCT("C# scripts are being applied. Serialized fields are preserved."));
                 } else {
-                    ImGui::TextDisabled("Script type is unavailable. Serialized fields are preserved.");
+                    widgets::NoteText(LOCT("Script type is unavailable. Serialized fields are preserved."));
                 }
                 ImGui::Spacing();
                 widgets::EndComponentBody(body);

@@ -231,8 +231,8 @@ TEST_F(WaterInspectorRuntimeTest, EditClipboardPasteNeverSharesAnotherOwnersFram
     EXPECT_EQ(scene::WaterInteractionSnapshot(*second), current);
 }
 
-/// @brief Play shows only managed settings and does not offer native water menus.
-TEST_F(WaterInspectorRuntimeTest, PlayShowsOnlyManagedSettingsAndDoesNotOfferNativeWaterMenus)
+/// @brief Play shows the live values without structural menus, history or loss of the runtime state.
+TEST_F(WaterInspectorRuntimeTest, PlayShowsLiveValuesWithoutStructuralMenusHistoryOrLossOfRuntimeState)
 {
     auto& edit = *AttachedScene();
     auto& object = edit.CreateGameObject("Water");
@@ -255,10 +255,18 @@ TEST_F(WaterInspectorRuntimeTest, PlayShowsOnlyManagedSettingsAndDoesNotOfferNat
     auto* water = Context().activeScene->GetComponent<scene::WaterComponent>(id);
     const auto before = scene::WaterInteractionSnapshot(*water);
     Frame(id, nullptr, false);
-    EXPECT_NE(m_lastDrawText.find("Play の C# 設定は一時編集"), std::string::npos);
-    EXPECT_EQ(m_lastDrawText.find("Water Type (.mat)"), std::string::npos);
+    EXPECT_NE(m_lastDrawText.find("変更は実行中のシーンへすぐ反映"), std::string::npos);
+    EXPECT_NE(m_lastDrawText.find("Water Type (.mat)"), std::string::npos) << m_lastDrawText;
     EXPECT_TRUE(m_imgui->OpenPopupStack.empty());
     EXPECT_EQ(scene::WaterInteractionSnapshot(*water), before);
+
+    // メニューは開くが、実行状態を巻き戻す操作は出さず、停止後に使えることだけを伝える。
+    Frame(id, "##opt", false);
+    ASSERT_FALSE(m_imgui->OpenPopupStack.empty()) << m_lastDrawText;
+    Frame(id, nullptr, true);
+    EXPECT_NE(m_lastDrawText.find("停止すると使えます"), std::string::npos) << m_lastDrawText;
+    EXPECT_EQ(scene::WaterInteractionSnapshot(*water), before);
+    EXPECT_TRUE(Context().editorSceneState.GetComponentOrder(Context().activeScene->GetGameObject(id)->instanceId).empty());
     EXPECT_EQ(Context().undoStack->GetHistorySize(), 0u);
     m_play.Stop(edit);
     Context().activeScene = &edit;

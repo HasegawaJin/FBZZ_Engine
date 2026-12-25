@@ -6,7 +6,10 @@
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
+#include <Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp>
+#include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Editor/Panels/Inspector/InspectorPanel.hpp>
+#include <Editor/Inspector/Authoring/TransformAuthoringValues.hpp>
 #include <Editor/Panels/Animation/AnimationGraphInspector.hpp>
 #include <Editor/Panels/Animation/AnimationPreview.hpp>
 #include <Editor/UI/Appearance/EditorTheme.hpp>
@@ -24,6 +27,7 @@
 #include <Editor/Prefab/PrefabStructureMerge.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
 #include <Editor/Scene/Editing/SceneEditUtils.hpp>
 #include <Editor/Scene/Editing/Selection.hpp>
 #include <Core/Logger/Logger.hpp>
@@ -176,6 +180,86 @@ void InspectorPanel::OnBeforeBegin(EditorContext& ctx)
     }
 }
 
+void InspectorPanel::DrawNativeComponentCards(scene::GameObject& go, EditorContext& ctx)
+{
+    const auto drawAutomatic = [&](scene::ComponentCategory category) {
+        DrawAutomaticInspectors(
+            category, &go, ctx, m_componentClipboard, m_componentClipboardType);
+    };
+
+    { FBZZ_PROFILE_SCOPE("Inspector::Rendering");
+      DrawRenderingInspectors(&go, ctx, m_componentClipboard, m_componentClipboardType); }
+    { FBZZ_PROFILE_SCOPE("Inspector::Material");
+      DrawMaterialInspectors(&go, ctx, m_componentClipboard, m_componentClipboardType); }
+    drawAutomatic(scene::ComponentCategory::Rendering);
+    { FBZZ_PROFILE_SCOPE("Inspector::Lighting");
+      DrawLightingInspectors(&go, ctx, m_componentClipboard, m_componentClipboardType); }
+    drawAutomatic(scene::ComponentCategory::Lighting);
+    { FBZZ_PROFILE_SCOPE("Inspector::Physics");
+      DrawPhysicsInspectors(&go, ctx, m_componentClipboard, m_componentClipboardType); }
+    drawAutomatic(scene::ComponentCategory::Physics);
+    { FBZZ_PROFILE_SCOPE("Inspector::Animation");
+      DrawAnimationInspectors(&go, ctx, m_componentClipboard, m_componentClipboardType); }
+    drawAutomatic(scene::ComponentCategory::Animation);
+    DrawAudioInspectors(&go, ctx, m_componentClipboard, m_componentClipboardType);
+    drawAutomatic(scene::ComponentCategory::Audio);
+    { FBZZ_PROFILE_SCOPE("Inspector::Effects");
+      DrawEffectsInspectors(&go, ctx, m_componentClipboard, m_componentClipboardType); }
+    drawAutomatic(scene::ComponentCategory::Effects);
+    { FBZZ_PROFILE_SCOPE("Inspector::Environment");
+      DrawEnvironmentInspectors(&go, ctx, m_componentClipboard, m_componentClipboardType); }
+    drawAutomatic(scene::ComponentCategory::Environment);
+    { FBZZ_PROFILE_SCOPE("Inspector::Navigation");
+      DrawNavigationInspectors(&go, ctx, m_componentClipboard, m_componentClipboardType); }
+    drawAutomatic(scene::ComponentCategory::Navigation);
+    { FBZZ_PROFILE_SCOPE("Inspector::AutomaticUI");
+      drawAutomatic(scene::ComponentCategory::UI); }
+    { FBZZ_PROFILE_SCOPE("Inspector::TerrainWater");
+      DrawTerrainWaterInspectors(&go, ctx, TerrainWaterState(), m_componentClipboard, m_componentClipboardType); }
+    drawAutomatic(scene::ComponentCategory::Terrain);
+    drawAutomatic(scene::ComponentCategory::Misc);
+}
+
+void InspectorPanel::DrawPlayInspector(scene::GameObject& go, EditorContext& ctx)
+{
+    ImGui::TextUnformatted(go.name.c_str());
+    widgets::TextWrapped("%s", LOCT("Values apply to the running scene at once. Stop brings back the values before Play."));
+    ImGui::Spacing();
+
+    const scene::Transform before = go.transform;
+    DrawTransformInspectors(&go, ctx);
+    if (!TransformAuthoringValuesEqual(before, go.transform)) {
+        // 物理は次の固定ステップで Transform の変更を取り込む。眠っている剛体は起こさないと動かない。
+        scene::FlushWorldTransforms(go);
+        auto* body = go.GetComponent<scene::RigidBodyComponent>();
+        if (body && body->enabled && body->rigidBody && !body->rigidBody->IsStatic()) {
+            body->rigidBody->WakeUp();
+        }
+    }
+
+    // complete を立てないので、保存済みの並び順は読むだけで書き換えない。
+    InspectorComponentDrawCollector collector;
+    collector.gameObject = &go;
+    collector.editorState = &ctx.editorSceneState;
+    ctx.inspectorComponentCollector = &collector;
+    DrawNativeComponentCards(go, ctx);
+    if (auto* component = go.GetComponent<scene::ScriptComponent>()) {
+        for (int i = 0; i < static_cast<int>(component->scripts.size()); ++i) {
+            // 値を編集できるのは C# の設定だけ。
+            if (!scene::ManagedScriptRuntime::Instance().FindAdapter(component->scripts[static_cast<std::size_t>(i)].script.get())) {
+                continue;
+            }
+            collector.Add(GetScriptOrderKey(*component, i), [&collector, &go, &ctx, i]() {
+                collector.drawing = true;
+                DrawScriptCard(&go, ctx, i);
+                collector.drawing = false;
+            });
+        }
+    }
+    collector.DrawInOrder();
+    ctx.inspectorComponentCollector = nullptr;
+}
+
 void InspectorPanel::OnRenderContent(EditorContext& ctx)
 {
     FBZZ_PROFILE_SCOPE("Inspector::Render");
@@ -198,11 +282,11 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
     }
 
     if (ctx.mapEditingMode) {
-        ImGui::TextColored({ 0.35f, 0.88f, 0.48f, 1.0f }, "MAP MODE");
+        ImGui::TextColored({ 0.35f, 0.88f, 0.48f, 1.0f }, "%s", LOCT("MAP MODE"));
         ImGui::SameLine();
-        ImGui::Checkbox("Map Components Only", &ctx.mapInspectorFilter);
+        ImGui::Checkbox(LOC("Map Components Only"), &ctx.mapInspectorFilter);
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-            ImGui::SetTooltip("Show only Transform and Map-related components\nUncheck to see all components in Map Mode");
+            ImGui::SetTooltip("%s", LOCT("Show only Transform and Map-related components\nUncheck to see all components in Map Mode"));
         }
         ImGui::Separator();
     }
@@ -259,8 +343,7 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
             { 0.0f, ImGui::GetTextLineHeightWithSpacing() + 8.0f }, false,
             ImGuiWindowFlags_NoScrollbar);
         ImGui::SetCursorPos({ 8.0f, 4.0f });
-        ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning),
-            "PLAY MODE \xe2\x80\x94 changes will be lost on Stop");
+        widgets::NoteText(LOCT("PLAY MODE \xe2\x80\x94 changes will be lost on Stop"), EditorTheme::Color(ThemeColor::Warning));
         ImGui::EndChild();
         ImGui::PopStyleColor();
     }
@@ -317,17 +400,17 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
 
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip(wasLocked
-                ? "Unlock — follow selection changes"
-                : "Lock Inspector to current selection");
+                ? LOCT("Unlock — follow selection changes")
+                : LOCT("Lock Inspector to current selection"));
 
         // ロック中はロック先の名前をバナー表示
         if (wasLocked && go) {
             ImGui::SameLine(0.0f, ImGui::GetStyle().ItemSpacing.x);
-            ImGui::TextDisabled("Locked: %s", go->name.c_str());
+            ImGui::TextDisabled(LOCT("Locked: %s"), go->name.c_str());
         } else if (wasLocked && assetLocked) {
             ImGui::SameLine(0.0f, ImGui::GetStyle().ItemSpacing.x);
             const std::string lockedAssetName = util::path_util::GetFilename(m_inspectedAssetPath);
-            ImGui::TextDisabled("Locked: %s", lockedAssetName.c_str());
+            ImGui::TextDisabled(LOCT("Locked: %s"), lockedAssetName.c_str());
         }
     }
 
@@ -346,7 +429,7 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
     if ((!m_locked || assetLocked) &&
         resolvedSelection.type == EditorContext::InspectorSelection::Type::AnimationGraphAsset) {
         if (DrawAnimationGraphAssetInspector(ctx)) {
-            ImGui::SeparatorText("Preview");
+            ImGui::SeparatorText(LOC("Preview"));
             DrawAnimationPreviewWidget(ctx, 240.0f);
         }
         return;
@@ -367,22 +450,18 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
     if (!go) {
         // 空状態ガイド: 何を選べば編集できるかを案内し、初見の迷いを消す。
         ImGui::Spacing();
-        ImGui::TextDisabled("Nothing selected");
+        ImGui::TextDisabled("%s", LOCT("Nothing selected"));
         ImGui::Spacing();
-        ImGui::PushTextWrapPos(0.0f);
-        ImGui::TextDisabled("Select a GameObject in the Scene or Hierarchy to edit its components here.");
+        widgets::NoteText(LOCT("Select a GameObject in the Scene or Hierarchy to edit its components here."));
         ImGui::Spacing();
-        ImGui::TextDisabled("Tip: press Ctrl+K to jump to any object or asset, F1 for shortcuts.");
-        ImGui::PopTextWrapPos();
+        widgets::NoteText(LOCT("Tip: press Ctrl+K to jump to any object or asset, F1 for shortcuts."));
         // シーン設定はどの GameObject にも属さない。«何も選んでいない» ときの Inspector が
         // 唯一の置き場になる (Lighting ウィンドウに相当する面がまだ無い)。
         DrawSceneEnvironment(ctx);
         return;
     }
     if (ctx.playMode && !ctx.playMode->IsInEditor()) {
-        ImGui::TextUnformatted(go->name.c_str());
-        ImGui::TextWrapped(LOCT("Play C# settings are temporary edits. They do not affect Edit settings or history."));
-        DrawScriptInspectors(go, ctx);
+        DrawPlayInspector(*go, ctx);
         return;
     }
 
@@ -392,7 +471,7 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
         FBZZ_PROFILE_SCOPE("Inspector::AnimationGraphSelection");
         if (DrawAnimationGraphInspector(ctx, *go)) {
             // Unity と同じく、State / Transition の詳細の下でアニメーションを直接確認できる。
-            ImGui::SeparatorText("Preview");
+            ImGui::SeparatorText(LOC("Preview"));
             DrawAnimationPreviewWidget(ctx, 240.0f);
             return;
         }
@@ -402,16 +481,16 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
     // Hierarchy のコンテキストメニューを使わず Inspector から直接 Prefab 化できる動線。
     // Unity の Inspector ヘッダーと同様に最上部に配置する。
     {
-        static constexpr const char* kSaveLabel = "Save as Prefab";
-        const float btnW = ImGui::CalcTextSize(kSaveLabel).x
+        const char* saveLabel = LOC("Save as Prefab");
+        const float btnW = ImGui::CalcTextSize(saveLabel, nullptr, true).x
                          + ImGui::GetStyle().FramePadding.x * 2.0f;
         ImGui::SetCursorPosX(ImGui::GetContentRegionMax().x - btnW);
-        if (ImGui::SmallButton(kSaveLabel) && !ctx.selectedEntities.empty() && ctx.activeScene) {
+        if (ImGui::SmallButton(saveLabel) && !ctx.selectedEntities.empty() && ctx.activeScene) {
             // 保存先の決定 (Assets/Prefabs・連番) とファイルの書き込みは Operator が行う。
-            InvokeOperator(ctx, "prefab.save_selection", OpArgs{});
+            RunOperator(ctx, "prefab.save_selection", OpArgs{});
         }
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Save selected object as prefab to Assets/Prefabs and link it");
+            ImGui::SetTooltip("%s", LOCT("Save selected object as prefab to Assets/Prefabs and link it"));
         }
     }
 
@@ -422,7 +501,7 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
         const std::string pathHint = asset::AssetDatabase::HintFromRef(go->prefabAssetPath);
         const std::string displayPath = !diskPath.empty() ? diskPath
             : (!pathHint.empty() ? pathHint : (asset::AssetDatabase::IsGuidRef(go->prefabAssetPath)
-                ? "Missing Prefab" : go->prefabAssetPath));
+                ? LOCT("Missing Prefab") : go->prefabAssetPath));
         const std::string displayName = util::path_util::GetFilename(displayPath);
         const auto revertWithUndo = [&](const PrefabOverrideSet* kept = nullptr) {
             const scene::EntityID entity = go->GetID();
@@ -449,7 +528,7 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
             static_cast<uint64_t>(ImGui::GetFrameCount())).CountPrefabInstances(go->prefabAssetPath);
 
         ImGui::SameLine();
-        if (ImGui::SmallButton("Apply")) {
+        if (ImGui::SmallButton(LOC("Apply"))) {
             // アセットを書き換えるだけでは既に配置済みの他インスタンスが古い定義のまま残るため、
             // Apply と伝播を 1 つの操作として閉じ、呼び忘れが起きないようにしている。
             const int updated = PrefabSerializer::ApplyAndPropagate(
@@ -470,26 +549,26 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
         }
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip(instanceCount > 1
-                ? "Write instance state back to the .prefab asset,\n"
-                  "then update every other instance in this scene"
-                : "Write instance state back to the source .prefab asset");
+                ? LOCT("Write instance state back to the .prefab asset,\n"
+                  "then update every other instance in this scene")
+                : LOCT("Write instance state back to the source .prefab asset"));
 
         ImGui::SameLine();
-        if (ImGui::SmallButton("Revert")) {
+        if (ImGui::SmallButton(LOC("Revert"))) {
             if (revertWithUndo()) {
                 // 古い GO を描画し続けないよう早期リターン
                 return;
             }
         }
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Discard instance changes and restore from the source .prefab asset");
+            ImGui::SetTooltip("%s", LOCT("Discard instance changes and restore from the source .prefab asset"));
         }
 
         // 同じプレファブのインスタンスをまとめて選ぶ動線 (どこに何個置かれているかを確かめる手段)。
         if (instanceCount > 1) {
             ImGui::SameLine();
             char selectLabel[64];
-            std::snprintf(selectLabel, sizeof(selectLabel), "Select All (%d)", instanceCount);
+            std::snprintf(selectLabel, sizeof(selectLabel), LOCT("Select All (%d)"), instanceCount);
             if (ImGui::SmallButton(selectLabel)) {
                 const std::string prefabPath = scene::PrefabAssetKey(go->prefabAssetPath);
                 std::vector<scene::EntityID> instances;
@@ -504,7 +583,7 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
                 return;
             }
             if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("Select every instance of this prefab in the open scene");
+                ImGui::SetTooltip("%s", LOCT("Select every instance of this prefab in the open scene"));
             }
         }
 
@@ -525,7 +604,7 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
             char overridesLabel[96] = "Overrides###PrefabOverrides";
             if (hasResult)
                 std::snprintf(overridesLabel, sizeof(overridesLabel), cache.set.hasStructuralOverrides
-                    ? "Overrides (%zu + hierarchy)###PrefabOverrides" : "Overrides (%zu)###PrefabOverrides",
+                    ? LOCT("Overrides (%zu + hierarchy)###PrefabOverrides") : LOCT("Overrides (%zu)###PrefabOverrides"),
                     cache.set.entries.size());
             if (hasOverrides)
                 ImGui::PushStyleColor(ImGuiCol_Button,
@@ -537,10 +616,10 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
                 ImGui::PopStyleColor();
             }
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip(!hasResult ? "Compare this instance with the prefab asset" : cache.set.hasStructuralOverrides
-                    ? "Hierarchy changes are preserved. Automatic prefab updates are paused for this instance."
-                    : (hasOverrides ? "Properties on this instance that differ from the prefab asset"
-                                    : "This instance matches the prefab asset"));
+                ImGui::SetTooltip(!hasResult ? LOCT("Compare this instance with the prefab asset") : cache.set.hasStructuralOverrides
+                    ? LOCT("Hierarchy changes are preserved. Automatic prefab updates are paused for this instance.")
+                    : (hasOverrides ? LOCT("Properties on this instance that differ from the prefab asset")
+                                    : LOCT("This instance matches the prefab asset")));
 
             if (ImGui::BeginPopup("##prefab_overrides")) {
                 if (needsRefresh) {
@@ -554,15 +633,15 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
                 }
                 const int overrideCount = static_cast<int>(cache.set.entries.size());
                 if (!cache.valid) {
-                    ImGui::TextDisabled("Could not read the prefab asset.");
+                    widgets::NoteText(LOCT("Could not read the prefab asset."));
                 } else if (cache.set.entries.empty() && !cache.set.hasStructuralOverrides) {
-                    ImGui::TextDisabled("No overrides — this instance matches the asset.");
+                    widgets::NoteText(LOCT("No overrides — this instance matches the asset."));
                 } else {
                     if (cache.set.hasStructuralOverrides) {
-                        ImGui::TextWrapped("Hierarchy changes are preserved. Automatic prefab updates are paused for this instance.");
+                        widgets::TextWrapped("%s", LOCT("Hierarchy changes are preserved. Automatic prefab updates are paused for this instance."));
                         ImGui::Separator();
                     }
-                    ImGui::TextDisabled("%d overridden propert%s",
+                    ImGui::TextDisabled(LOCT("%d overridden propert%s"),
                                         overrideCount, overrideCount == 1 ? "y" : "ies");
                     ImGui::Separator();
 
@@ -573,9 +652,9 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
                                                      | ImGuiTableFlags_RowBg
                                                      | ImGuiTableFlags_SizingStretchProp;
                     if (ImGui::BeginTable("##ov_list", 4, kFlags, { 620.0f, 0.0f })) {
-                        ImGui::TableSetupColumn("Object",   ImGuiTableColumnFlags_WidthStretch, 0.9f);
-                        ImGui::TableSetupColumn("Property", ImGuiTableColumnFlags_WidthStretch, 1.2f);
-                        ImGui::TableSetupColumn("Prefab -> Instance",
+                        ImGui::TableSetupColumn(LOC("Object"),   ImGuiTableColumnFlags_WidthStretch, 0.9f);
+                        ImGui::TableSetupColumn(LOC("Property"), ImGuiTableColumnFlags_WidthStretch, 1.2f);
+                        ImGui::TableSetupColumn(LOC("Prefab -> Instance"),
                                                                  ImGuiTableColumnFlags_WidthStretch, 1.8f);
                         ImGui::TableSetupColumn("",         ImGuiTableColumnFlags_WidthFixed, 60.0f);
                         ImGui::TableHeadersRow();
@@ -601,7 +680,7 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
 
                             ImGui::TableSetColumnIndex(3);
                             ImGui::BeginDisabled(cache.set.hasStructuralOverrides);
-                            if (ImGui::SmallButton("Revert")) {
+                            if (ImGui::SmallButton(LOC("Revert"))) {
                                 revertRequest = &entry;
                             }
                             ImGui::EndDisabled();
@@ -612,7 +691,7 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
                     }
 
                     ImGui::Separator();
-                    if (ImGui::Button("Revert All")) {
+                    if (ImGui::Button(LOC("Revert All"))) {
                         if (revertWithUndo()) {
                             cache.valid = false;
                             cache.guid.clear();
@@ -621,7 +700,7 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
                         }
                     }
                     ImGui::SameLine();
-                    if (ImGui::Button("Apply All to Prefab")) {
+                    if (ImGui::Button(LOC("Apply All to Prefab"))) {
                         const int updated = PrefabSerializer::ApplyAndPropagate(
                             *ctx.activeScene, go->GetID(), ctx.projectRoot);
                         if (updated >= 0) {
@@ -657,13 +736,13 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
 
         // プレファブ本体を隔離シーンで開く動線。
         ImGui::SameLine();
-        if (ImGui::SmallButton("Open Prefab")) {
+        if (ImGui::SmallButton(LOC("Open Prefab"))) {
             ctx.requests.Post(request::OpenPrefabEdit{ go->prefabAssetPath });
             // このフレーム中にシーンが差し替わるため描画を打ち切る
             return;
         }
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Open the .prefab on its own so edits apply to every instance");
+            ImGui::SetTooltip("%s", LOCT("Open the .prefab on its own so edits apply to every instance"));
         }
     }
 
@@ -675,7 +754,7 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
 
     // 自分は有効でも親が無効なら、下のコンポーネントは全部止まっている。チェックが入ったままなので、理由を 1 行で出す。
     if (go->activeSelf() && !go->activeInHierarchy()) {
-        ImGui::TextColored({ 1.0f, 0.75f, 0.3f, 1.0f }, LOCT("The parent GameObject is disabled, so this GameObject and its components are not running"));
+        widgets::NoteText(LOCT("The parent GameObject is disabled, so this GameObject and its components are not running"), { 1.0f, 0.75f, 0.3f, 1.0f });
         ImGui::Spacing();
     }
 
@@ -689,8 +768,8 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
             SetGameObjectsActive(ctx, {&id, 1}, active, "Toggle GameObject");
         }
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", active ? "Enabled - uncheck to disable this GameObject"
-                                             : "Disabled - check to enable this GameObject");
+            ImGui::SetTooltip("%s", active ? LOCT("Enabled - uncheck to disable this GameObject")
+                                             : LOCT("Disabled - check to enable this GameObject"));
         ImGui::SameLine();
     }
 
@@ -725,14 +804,14 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
     {
         ImGui::Spacing();
         const float spacing   = ImGui::GetStyle().ItemSpacing.x;
-        const float labelTagW = ImGui::CalcTextSize("Tag").x   + spacing;
-        const float labelLayW = ImGui::CalcTextSize("Layer").x + spacing;
+        const float labelTagW = ImGui::CalcTextSize(LOCT("Tag")).x   + spacing;
+        const float labelLayW = ImGui::CalcTextSize(LOCT("Layer")).x + spacing;
         const float comboW    = (ImGui::GetContentRegionAvail().x - labelTagW - labelLayW - spacing) * 0.5f;
         const bool inlineFields = comboW >= ImGui::GetFontSize() * 7.0f;
 
         // Tag
         ImGui::AlignTextToFramePadding();
-        ImGui::Text("Tag");
+        ImGui::Text("%s", LOCT("Tag"));
         ImGui::SameLine();
         int tagIdx = -1;
         for (int i = 0; i < (int)ps.game.tags.size(); ++i)
@@ -758,7 +837,7 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
                 }
             }
             ImGui::Separator();
-            if (ImGui::Selectable("Add Tag...")) {
+            if (ImGui::Selectable(LOC("Add Tag..."))) {
                 ctx.requests.Post(request::OpenProjectSettings{});
             }
             ImGui::EndCombo();
@@ -769,18 +848,14 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
             ImGui::SameLine();
         }
         ImGui::AlignTextToFramePadding();
-        ImGui::Text("Layer");
+        ImGui::Text("%s", LOCT("Layer"));
         ImGui::SameLine();
         int layerIdx = go->layer & 31;
         ImGui::SetNextItemWidth(-1.0f);
-        const std::string currentLayerLabel = ps.game.layerNames[layerIdx].empty()
-            ? ("User Layer " + std::to_string(layerIdx))
-            : ps.game.layerNames[layerIdx];
+        const std::string currentLayerLabel = LayerDisplayName(ps, layerIdx);
         if (ImGui::BeginCombo("##layer", currentLayerLabel.c_str())) {
             for (int i = 0; i < 32; ++i) {
-                const std::string layerLabel = ps.game.layerNames[i].empty()
-                    ? ("User Layer " + std::to_string(i))
-                    : ps.game.layerNames[i];
+                const std::string layerLabel = LayerDisplayName(ps, i);
                 const bool selected = i == layerIdx;
                 if (ImGui::Selectable(layerLabel.c_str(), selected)) {
                     const int before = go->layer;
@@ -818,8 +893,8 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
             || go->GetComponent<scene::WaterComponent>()
             || go->GetComponent<scene::TerrainGridComponent>();
         if (!hasMapComponent) {
-            ImGui::TextDisabled("No Map component on this GameObject.");
-            ImGui::TextDisabled("Disable Map Components Only to inspect everything.");
+            widgets::NoteText(LOCT("No Map component on this GameObject."));
+            widgets::NoteText(LOCT("Disable Map Components Only to inspect everything."));
             ctx.inspectorComponentCollector = nullptr;
             return;
         }
@@ -830,42 +905,7 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
         ctx.inspectorComponentCollector = nullptr;
         return;
     }
-    const auto drawAutomatic = [&](scene::ComponentCategory category) {
-        DrawAutomaticInspectors(
-            category, go, ctx, m_componentClipboard, m_componentClipboardType);
-    };
-
-    { FBZZ_PROFILE_SCOPE("Inspector::Rendering");
-      DrawRenderingInspectors(go, ctx, m_componentClipboard, m_componentClipboardType); }
-    { FBZZ_PROFILE_SCOPE("Inspector::Material");
-      DrawMaterialInspectors(go, ctx, m_componentClipboard, m_componentClipboardType); }
-    drawAutomatic(scene::ComponentCategory::Rendering);
-    { FBZZ_PROFILE_SCOPE("Inspector::Lighting");
-      DrawLightingInspectors(go, ctx, m_componentClipboard, m_componentClipboardType); }
-    drawAutomatic(scene::ComponentCategory::Lighting);
-    { FBZZ_PROFILE_SCOPE("Inspector::Physics");
-      DrawPhysicsInspectors(go, ctx, m_componentClipboard, m_componentClipboardType); }
-    drawAutomatic(scene::ComponentCategory::Physics);
-    { FBZZ_PROFILE_SCOPE("Inspector::Animation");
-      DrawAnimationInspectors(go, ctx, m_componentClipboard, m_componentClipboardType); }
-    drawAutomatic(scene::ComponentCategory::Animation);
-    DrawAudioInspectors(go, ctx, m_componentClipboard, m_componentClipboardType);
-    drawAutomatic(scene::ComponentCategory::Audio);
-    { FBZZ_PROFILE_SCOPE("Inspector::Effects");
-      DrawEffectsInspectors(go, ctx, m_componentClipboard, m_componentClipboardType); }
-    drawAutomatic(scene::ComponentCategory::Effects);
-    { FBZZ_PROFILE_SCOPE("Inspector::Environment");
-      DrawEnvironmentInspectors(go, ctx, m_componentClipboard, m_componentClipboardType); }
-    drawAutomatic(scene::ComponentCategory::Environment);
-    { FBZZ_PROFILE_SCOPE("Inspector::Navigation");
-      DrawNavigationInspectors(go, ctx, m_componentClipboard, m_componentClipboardType); }
-    drawAutomatic(scene::ComponentCategory::Navigation);
-    { FBZZ_PROFILE_SCOPE("Inspector::AutomaticUI");
-      drawAutomatic(scene::ComponentCategory::UI); }
-    { FBZZ_PROFILE_SCOPE("Inspector::TerrainWater");
-      DrawTerrainWaterInspectors(go, ctx, TerrainWaterState(), m_componentClipboard, m_componentClipboardType); }
-    drawAutomatic(scene::ComponentCategory::Terrain);
-    drawAutomatic(scene::ComponentCategory::Misc);
+    DrawNativeComponentCards(*go, ctx);
     auto* scriptComponent = go->GetComponent<scene::ScriptComponent>();
     if (scriptComponent) {
         // ScriptComponent は 1 つの入れ物だが、Inspector 上は各スクリプトを
@@ -912,7 +952,7 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
     if (go->GetComponent<scene::AnimatorComponent>()) {
         FBZZ_PROFILE_SCOPE("Inspector::AnimationPreview");
         ImGui::Spacing();
-        ImGui::SeparatorText("Preview");
+        ImGui::SeparatorText(LOC("Preview"));
         DrawAnimationPreviewWidget(ctx, 240.0f);
     }
 }

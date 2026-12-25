@@ -149,13 +149,16 @@ void DrawRebuildButtons(scene::GameObject& go, EditorContext& ctx, const char* c
         args.Set("source", std::string(source));
         RunOperator(ctx, "component.collider.rebuild", args);
     };
-    if (ImGui::Button("Rebuild From Renderer")) {
+    // 物理が使っている形状を実行中に差し替えない。
+    ImGui::BeginDisabled(IsPlayInspector(ctx));
+    if (ImGui::Button(LOC("Rebuild From Renderer"))) {
         rebuild("renderer");
     }
     ImGui::SameLine();
     if (ImGui::Button(LOC("Rebuild From FBX"))) {
         rebuild("model");
     }
+    ImGui::EndDisabled();
 }
 
 void DrawMeshCollider(scene::MeshColliderComponent& col, scene::GameObject& go, EditorContext& ctx)
