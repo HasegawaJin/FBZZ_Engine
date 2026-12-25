@@ -253,6 +253,8 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Scene/Managed/ManagedScriptAssetPersistenceTests.cpp
         Engine/Auto/Asset/Registry/AssetPartialIoTests.cpp
         Engine/Auto/Asset/Texture/TextureMipmapTests.cpp
+        Engine/Auto/Asset/Texture/TextureCompressionTests.cpp
+        Engine/Auto/Asset/Texture/TextureAnalysisTests.cpp
         Engine/Auto/Asset/Texture/TexDescSerializerRoundTripTests.cpp
         Engine/Auto/Asset/Animation/SequenceAssetRoundTripTests.cpp
         Engine/Auto/Serialization/ReflectorFieldsTests.cpp
@@ -358,6 +360,7 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Rendering/Extraction/DirectionalShadowBakeOwnerTests.cpp
         Engine/Auto/Rendering/Passes/EngineRenderViewInputsNarrowingTests.cpp
         Engine/Auto/Scene/UI/UIInteractionTests.cpp
+        Engine/Auto/Asset/Flipbook/FlipbookAtlasBakerTests.cpp
         Engine/Auto/Asset/Flipbook/FlipbookMotionVectorEncodingTests.cpp
         Engine/Auto/Asset/Flipbook/FlipbookMotionVectorsTests.cpp
         Engine/Auto/Asset/Flipbook/VolumeFlipbookAnalyticTests.cpp

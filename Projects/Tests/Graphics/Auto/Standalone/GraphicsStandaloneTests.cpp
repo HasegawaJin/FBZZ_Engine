@@ -242,13 +242,109 @@ TEST_F(DX12RecordingTest, SynchronousTextureRegistrationPrefersCopyQueue)
     Microsoft::WRL::ComPtr<ID3D12Resource> last;
     uint64_t before = 0;
     uint64_t after = 0;
-    ASSERT_TRUE(context.GetUploads().UploadTexture2DMipsAsync(levels, first, before));
+    ASSERT_TRUE(context.GetUploads().UploadTexture2DMipsAsync(levels, DXGI_FORMAT_R8G8B8A8_UNORM, first, before));
     ASSERT_NE(before & renderer::DX12UploadQueue::kCopyQueueTokenBit, 0u);
-    ASSERT_TRUE(context.GetUploads().UploadTexture2DMips(levels, immediate));
-    ASSERT_TRUE(context.GetUploads().UploadTexture2DMipsAsync(levels, last, after));
+    ASSERT_TRUE(context.GetUploads().UploadTexture2DMips(levels, DXGI_FORMAT_R8G8B8A8_UNORM, immediate));
+    ASSERT_TRUE(context.GetUploads().UploadTexture2DMipsAsync(levels, DXGI_FORMAT_R8G8B8A8_UNORM, last, after));
     EXPECT_GT(after - before, 1u);
     context.GetUploads().SetUseCopyQueue(false);
-    ASSERT_TRUE(context.GetUploads().UploadTexture2DMips(levels, immediate));
+    ASSERT_TRUE(context.GetUploads().UploadTexture2DMips(levels, DXGI_FORMAT_R8G8B8A8_UNORM, immediate));
+}
+
+/// @brief BC7 のミップ列を、4 画素に満たない段まで GPU へ転送し、同じバイト列を読み戻せる。
+TEST_F(DX12RecordingTest, UploadsBlockCompressedMipsWithoutChangingTheirBytes)
+{
+    renderer::DX12Context context;
+    ASSERT_TRUE(context.Initialize(m_window, WINDOW_SIZE, WINDOW_SIZE));
+    context.GetSwapChain().SetRenderWhenOccluded(true);
+
+    // 8x8 は横 2 x 縦 2 ブロック、4x4 以下の 3 段は 1 ブロックずつ。段や行の取り違えを見つけられるよう、すべて違う値で埋める。
+    constexpr size_t BLOCK_BYTES = 16;
+    std::array<std::array<uint8_t, 4 * BLOCK_BYTES>, 4> blocks{};
+    for (size_t level = 0; level < blocks.size(); ++level) {
+        for (size_t byte = 0; byte < blocks[level].size(); ++byte) {
+            blocks[level][byte] = static_cast<uint8_t>(level * 64 + byte);
+        }
+    }
+    constexpr auto BC7 = renderer::TexturePixelFormat::BC7;
+    const std::array<renderer::TextureMipData, 4> mips{{{blocks[0].data(), 8, 8, BC7},
+        {blocks[1].data(), 4, 4, BC7}, {blocks[2].data(), 2, 2, BC7}, {blocks[3].data(), 1, 1, BC7}}};
+    renderer::DX12Texture texture;
+    ASSERT_TRUE(texture.InitFromDataMips(&context, mips.data(), static_cast<uint32_t>(mips.size())));
+    EXPECT_EQ(texture.GetBytesPerTexel(), 1u);
+    EXPECT_TRUE(texture.IsRayMaterialTexture());
+    const auto description = texture.GetResource()->GetDesc();
+    ASSERT_EQ(description.Format, DXGI_FORMAT_BC7_UNORM);
+    ASSERT_EQ(description.MipLevels, mips.size());
+
+    // 全段を 1 つの読み戻し用バッファへ並べて写す。
+    std::array<D3D12_PLACED_SUBRESOURCE_FOOTPRINT, 4> layouts{};
+    UINT64 size = 0;
+    context.GetDevice()->GetCopyableFootprints(&description, 0, static_cast<UINT>(layouts.size()), 0,
+        layouts.data(), nullptr, nullptr, &size);
+    D3D12_HEAP_PROPERTIES heap{};
+    heap.Type = D3D12_HEAP_TYPE_READBACK;
+    D3D12_RESOURCE_DESC buffer{};
+    buffer.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    buffer.Width = size;
+    buffer.Height = 1;
+    buffer.DepthOrArraySize = 1;
+    buffer.MipLevels = 1;
+    buffer.SampleDesc.Count = 1;
+    buffer.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    Microsoft::WRL::ComPtr<ID3D12Resource> readback;
+    ASSERT_TRUE(SUCCEEDED(context.GetDevice()->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE,
+        &buffer, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&readback))));
+    ASSERT_TRUE(context.BeginFrame());
+    auto* commands = context.GetFrameSync().GetCommandList();
+    D3D12_RESOURCE_BARRIER barrier{};
+    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    barrier.Transition = {texture.GetResource(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
+        D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_SOURCE};
+    commands->ResourceBarrier(1, &barrier);
+    for (UINT level = 0; level < layouts.size(); ++level) {
+        D3D12_TEXTURE_COPY_LOCATION source{};
+        source.pResource = texture.GetResource();
+        source.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        source.SubresourceIndex = level;
+        D3D12_TEXTURE_COPY_LOCATION destination{};
+        destination.pResource = readback.Get();
+        destination.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+        destination.PlacedFootprint = layouts[level];
+        commands->CopyTextureRegion(&destination, 0, 0, 0, &source, nullptr);
+    }
+    ASSERT_GT(context.EndFrame(), 0u);
+    context.GetFrameSync().Flush();
+
+    void* mapped = nullptr;
+    ASSERT_TRUE(SUCCEEDED(readback->Map(0, nullptr, &mapped)));
+    for (size_t level = 0; level < layouts.size(); ++level) {
+        SCOPED_TRACE(level);
+        const auto* bytes = static_cast<const uint8_t*>(mapped) + layouts[level].Offset;
+        const size_t blocksPerSide = level == 0 ? 2 : 1;
+        const size_t rowBytes = blocksPerSide * BLOCK_BYTES;
+        for (size_t row = 0; row < blocksPerSide; ++row) {
+            EXPECT_EQ(std::memcmp(bytes + row * layouts[level].Footprint.RowPitch,
+                blocks[level].data() + row * rowBytes, rowBytes), 0);
+        }
+    }
+    const D3D12_RANGE noWrite{0, 0};
+    readback->Unmap(0, &noWrite);
+}
+
+/// @brief 0 段目が 4 の倍数でない BC7 と、形式の混ざったミップ列は、デバイスへ渡す前に断る。
+TEST_F(DX12RecordingTest, RejectsUnalignedAndMixedBlockCompressedMips)
+{
+    renderer::DX12Context context;
+    ASSERT_TRUE(context.Initialize(m_window, WINDOW_SIZE, WINDOW_SIZE));
+    const std::array<uint8_t, 64> pixels{};
+    constexpr auto BC7 = renderer::TexturePixelFormat::BC7;
+    const renderer::TextureMipData unaligned{pixels.data(), 6, 4, BC7};
+    const std::array<renderer::TextureMipData, 2> mixed{{{pixels.data(), 4, 4, BC7}, {pixels.data(), 2, 2}}};
+
+    renderer::DX12Texture texture;
+    EXPECT_FALSE(texture.InitFromDataMips(&context, &unaligned, 1));
+    EXPECT_FALSE(texture.InitFromDataMips(&context, mixed.data(), static_cast<uint32_t>(mixed.size())));
 }
 
 /// @brief フレーム外の矩形更新は描画キューが停止中でも返り、後続の GPU コマンドから更新値を読める。
@@ -342,8 +438,8 @@ TEST_F(DX12RecordingTest, CompletedCopyBecomesPublishableAtFrameBoundary)
     Microsoft::WRL::ComPtr<ID3D12Resource> streamed;
     Microsoft::WRL::ComPtr<ID3D12Resource> synchronous;
     uint64_t token = 0;
-    ASSERT_TRUE(context.GetUploads().UploadTexture2DMipsAsync(levels, streamed, token));
-    ASSERT_TRUE(context.GetUploads().UploadTexture2DMips(levels, synchronous));
+    ASSERT_TRUE(context.GetUploads().UploadTexture2DMipsAsync(levels, DXGI_FORMAT_R8G8B8A8_UNORM, streamed, token));
+    ASSERT_TRUE(context.GetUploads().UploadTexture2DMips(levels, DXGI_FORMAT_R8G8B8A8_UNORM, synchronous));
     EXPECT_EQ(context.GetUploads().GetUploadStatus(token), renderer::UploadStatus::PENDING);
     ASSERT_GT(context.EndFrame(), 0u);
     EXPECT_EQ(context.GetUploads().GetUploadStatus(token), renderer::UploadStatus::COMPLETE);
@@ -375,8 +471,8 @@ TEST_F(DX12RecordingTest, DiscardedCopySurvivesItsGraphicsFrame)
     Microsoft::WRL::ComPtr<ID3D12Resource> streamed;
     Microsoft::WRL::ComPtr<ID3D12Resource> synchronous;
     uint64_t token = 0;
-    ASSERT_TRUE(context.GetUploads().UploadTexture2DMipsAsync(levels, streamed, token));
-    ASSERT_TRUE(context.GetUploads().UploadTexture2DMips(levels, synchronous));
+    ASSERT_TRUE(context.GetUploads().UploadTexture2DMipsAsync(levels, DXGI_FORMAT_R8G8B8A8_UNORM, streamed, token));
+    ASSERT_TRUE(context.GetUploads().UploadTexture2DMips(levels, DXGI_FORMAT_R8G8B8A8_UNORM, synchronous));
     Microsoft::WRL::ComPtr<ID3DDestructionNotifier> notifier;
     ASSERT_TRUE(SUCCEEDED(streamed.As(&notifier)));
     UINT registration = 0;
@@ -782,7 +878,8 @@ TEST_F(GraphicsStandaloneTest, GpuProfilerKeepsPhysicalSubmissionAndViewPlanProv
                 EXPECT_EQ(pass.physicalFrameSerial, snapshot.physicalFrameSerial);
                 EXPECT_EQ(pass.deviceEpoch, snapshot.deviceEpoch);
             }
-            EXPECT_FALSE(snapshot.totalGpuTimeAvailable);
+            // 時間の長さは検証せず、描画リストごとの計測が揃って合計を出せたことだけを確かめる。
+            EXPECT_TRUE(snapshot.totalGpuTimeAvailable);
             EXPECT_FALSE(snapshot.preparationGpuTimeAvailable);
             EXPECT_FALSE(snapshot.perQueueGpuTimeAvailable);
             EXPECT_EQ(device.GpuProfGetResults().size(), snapshot.passes.size());

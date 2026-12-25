@@ -36,7 +36,7 @@
 namespace fbzz::tests {
 namespace {
 
-using renderer::DecodedTextureRGBA8;
+using renderer::DecodedTextureMips;
 
 class AssetPartialIoTest : public testkit::EngineFixture {
 protected:
@@ -146,13 +146,13 @@ TEST_F(AssetPartialIoTest, DistributionCacheSurvivesRelocationAndRejectsChangedS
     const auto time = std::filesystem::last_write_time(moved, ec);
     ASSERT_FALSE(ec);
     const auto stamp = asset::texturecache::MakeSourceStamp(size, time.time_since_epoch().count());
-    renderer::DecodedTextureRGBA8 full, cached;
+    renderer::DecodedTextureMips full, cached;
     ASSERT_TRUE(renderer::DecodeTextureFileRGBA8(moved, full, &error));
     for (asset::AssetQuality quality = 0; quality <= 4; ++quality) {
         ASSERT_TRUE(asset::texturecache::ReadQuality(moved + ".fztc", stamp, quality, cached));
         const auto expected = asset::texturecache::SelectQuality(full, quality);
         ASSERT_EQ(cached.mips.size(), expected.mips.size());
-        EXPECT_EQ(cached.mips[0].rgba, expected.mips[0].rgba);
+        EXPECT_EQ(cached.mips[0].pixels, expected.mips[0].pixels);
         EXPECT_EQ(cached.sourceWidth, 16u);
     }
     EXPECT_FALSE(asset::texturecache::ReadQuality(moved + ".fztc",
@@ -169,18 +169,18 @@ TEST_F(AssetPartialIoTest, DistributionBakeReportsBrokenTexturesButSkipsNonTextu
 }
 
 /// @brief 1 段だけの画像。画素は (x, y, 座標和, 255) で、縮小結果を手で追える。
-DecodedTextureRGBA8 MakeSingleMip(uint32_t width, uint32_t height)
+DecodedTextureMips MakeSingleMip(uint32_t width, uint32_t height)
 {
-    DecodedTextureRGBA8 image;
+    DecodedTextureMips image;
     image.sourceWidth = width;
     image.sourceHeight = height;
-    DecodedTextureRGBA8::Mip& mip = image.mips.emplace_back();
+    DecodedTextureMips::Mip& mip = image.mips.emplace_back();
     mip.width = width;
     mip.height = height;
-    mip.rgba.resize(static_cast<std::size_t>(width) * height * 4);
+    mip.pixels.resize(static_cast<std::size_t>(width) * height * 4);
     for (uint32_t y = 0; y < height; ++y)
         for (uint32_t x = 0; x < width; ++x) {
-            uint8_t* p = mip.rgba.data() + (static_cast<std::size_t>(y) * width + x) * 4;
+            uint8_t* p = mip.pixels.data() + (static_cast<std::size_t>(y) * width + x) * 4;
             p[0] = static_cast<uint8_t>(x * 16);
             p[1] = static_cast<uint8_t>(y * 16);
             p[2] = static_cast<uint8_t>((x + y) * 8);
@@ -728,49 +728,49 @@ TEST_F(AssetPartialIoTest, AtomicPublicationRetainsRenameFailureWhenTemporaryCle
 /// @brief Checks green flip changes every mip without changing other channels.
 TEST_F(AssetPartialIoTest, GreenFlipChangesEveryMipWithoutChangingOtherChannels)
 {
-    DecodedTextureRGBA8 texture;
+    DecodedTextureMips texture;
     texture.mips.push_back({ 2, 1, Bytes({ 10, 20, 30, 40, 50, 200, 70, 80 }) });
     texture.mips.push_back({ 1, 1, Bytes({ 90, 0, 110, 120 }) });
     const auto original = texture.mips;
 
     renderer::FlipTextureGreen(texture);
-    EXPECT_EQ(texture.mips[0].rgba, Bytes({ 10, 235, 30, 40, 50, 55, 70, 80 }));
-    EXPECT_EQ(texture.mips[1].rgba, Bytes({ 90, 255, 110, 120 }));
+    EXPECT_EQ(texture.mips[0].pixels, Bytes({ 10, 235, 30, 40, 50, 55, 70, 80 }));
+    EXPECT_EQ(texture.mips[1].pixels, Bytes({ 90, 255, 110, 120 }));
 
     renderer::FlipTextureGreen(texture);
-    EXPECT_EQ(texture.mips[0].rgba, original[0].rgba);
-    EXPECT_EQ(texture.mips[1].rgba, original[1].rgba);
+    EXPECT_EQ(texture.mips[0].pixels, original[0].pixels);
+    EXPECT_EQ(texture.mips[1].pixels, original[1].pixels);
 }
 
 /// @brief Checks box downsample averages and rounds.
 TEST_F(AssetPartialIoTest, BoxDownsampleAveragesAndRounds)
 {
-    DecodedTextureRGBA8::Mip mip;
+    DecodedTextureMips::Mip mip;
     mip.width = 2;
     mip.height = 2;
-    mip.rgba = { 0, 0, 0, 0,   1, 0, 0, 0,
+    mip.pixels = { 0, 0, 0, 0,   1, 0, 0, 0,
                  2, 0, 0, 0,   2, 0, 0, 255 };
     const auto half = renderer::DownsampleRGBA8Box2x(mip);
     ASSERT_EQ(half.width, 1u);
     ASSERT_EQ(half.height, 1u);
-    EXPECT_EQ(half.rgba[0], 1) << "(0+1+2+2+2)/4 = 1.25 を四捨五入";
-    EXPECT_EQ(half.rgba[3], 64) << "(255+2)/4 = 64.25 を四捨五入";
+    EXPECT_EQ(half.pixels[0], 1) << "(0+1+2+2+2)/4 = 1.25 を四捨五入";
+    EXPECT_EQ(half.pixels[3], 64) << "(255+2)/4 = 64.25 を四捨五入";
 }
 
 /// @brief Cache returns the same pixels as selecting from the full image.
 TEST_F(AssetPartialIoTest, CacheReturnsTheSamePixelsAsSelectingFromTheFullImage)
 {
     const std::string path = PathOf("single.fztc");
-    const DecodedTextureRGBA8 full = MakeSingleMip(8, 8);
+    const DecodedTextureMips full = MakeSingleMip(8, 8);
     ASSERT_TRUE(asset::texturecache::Write(path, 7, full, 3));
 
-    DecodedTextureRGBA8 cached;
+    DecodedTextureMips cached;
     uint64_t bytesRead = 0;
     ASSERT_TRUE(asset::texturecache::ReadQuality(path, 7, 2, cached, &bytesRead));
-    const DecodedTextureRGBA8 expected = asset::texturecache::SelectQuality(full, 2);
+    const DecodedTextureMips expected = asset::texturecache::SelectQuality(full, 2);
     ASSERT_EQ(cached.mips.size(), 1u);
     EXPECT_EQ(cached.mips[0].width, 2u);
-    EXPECT_EQ(cached.mips[0].rgba, expected.mips[0].rgba);
+    EXPECT_EQ(cached.mips[0].pixels, expected.mips[0].pixels);
     EXPECT_EQ(cached.sourceWidth, 8u) << "元画像の寸法を持ち続ける";
     EXPECT_LT(bytesRead, FileSize(path) / 2) << "低い品質段だけを読む";
 }
@@ -779,12 +779,12 @@ TEST_F(AssetPartialIoTest, CacheReturnsTheSamePixelsAsSelectingFromTheFullImage)
 TEST_F(AssetPartialIoTest, CacheWithMipChainReadsFromTheRequestedLevel)
 {
     const std::string path = PathOf("chain.fztc");
-    DecodedTextureRGBA8 full = MakeSingleMip(8, 8);
+    DecodedTextureMips full = MakeSingleMip(8, 8);
     full.mips.push_back(renderer::DownsampleRGBA8Box2x(full.mips[0]));
     full.mips.push_back(renderer::DownsampleRGBA8Box2x(full.mips[1]));
     ASSERT_TRUE(asset::texturecache::Write(path, 1, full, 4));
 
-    DecodedTextureRGBA8 cached;
+    DecodedTextureMips cached;
     ASSERT_TRUE(asset::texturecache::ReadQuality(path, 1, 1, cached));
     ASSERT_EQ(cached.mips.size(), 2u);
     EXPECT_EQ(cached.mips[0].width, 4u);
@@ -798,7 +798,7 @@ TEST_F(AssetPartialIoTest, StaleOrMissingCacheIsNotUsed)
     const std::string path = PathOf("stale.fztc");
     ASSERT_TRUE(asset::texturecache::Write(path, 5, MakeSingleMip(4, 4), 1));
 
-    DecodedTextureRGBA8 cached;
+    DecodedTextureMips cached;
     EXPECT_FALSE(asset::texturecache::ReadQuality(path, 6, 0, cached)) << "元画像が変わったら使わない";
     EXPECT_FALSE(asset::texturecache::ReadQuality(path, 5, 2, cached)) << "書いていない品質段は元画像から作り直させる";
     EXPECT_FALSE(asset::texturecache::ReadQuality(PathOf("none.fztc"), 5, 0, cached));
@@ -817,10 +817,10 @@ TEST_F(AssetPartialIoTest, EmptyTextureCacheWritePreservesTheExistingValidCacheA
     EXPECT_FALSE(asset::texturecache::Write(path, 8, {}, 2));
 
     ASSERT_NE(sink.Find("has no decoded mip data"), nullptr);
-    DecodedTextureRGBA8 current;
+    DecodedTextureMips current;
     ASSERT_TRUE(asset::texturecache::ReadQuality(path, 7, 0, current));
     ASSERT_EQ(current.mips.size(), 1u);
-    EXPECT_EQ(current.mips[0].rgba, full.mips[0].rgba);
+    EXPECT_EQ(current.mips[0].pixels, full.mips[0].pixels);
     EXPECT_EQ(TemporaryCount(m_temp.Path()), 0u);
 }
 

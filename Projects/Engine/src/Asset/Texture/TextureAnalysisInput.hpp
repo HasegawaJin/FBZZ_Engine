@@ -19,6 +19,7 @@ struct TextureAnalysisInput {
 /// @param[in] sourcePath DDS、TGA、WIC 対応画像、またはその画像への参照。
 /// @param[out] output 読み込みと変換に成功した場合に置き換える。
 /// @return 失敗理由。成功時は空文字列。
+/// @note 画素は保存された値を 0..1 にしたもの。PNG の sRGB の印や DDS の _SRGB 形式による色の変換はしない。
 [[nodiscard]] std::string ReadTextureAnalysisInput(const std::string& sourcePath, TextureAnalysisInput& output);
 
 } // namespace fbzz::asset::detail

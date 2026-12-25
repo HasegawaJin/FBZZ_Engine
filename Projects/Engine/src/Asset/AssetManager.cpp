@@ -320,7 +320,7 @@ std::unique_ptr<Model> LoadFzMeshModel(
     service.resolveTextureMipSettings = [](std::string_view sourcePath) {
         TextureImportSettings settings = DefaultSettingsForType(GuessTextureType(sourcePath));
         (void)GetCachedTextureImportSettings(sourcePath, settings);
-        return renderer::TextureMipSettings{settings.mipmaps, settings.srgb};
+        return ToTextureMipSettings(settings, std::string(sourcePath));
     };
     renderer::SetAssetPathService(service);
     return true;

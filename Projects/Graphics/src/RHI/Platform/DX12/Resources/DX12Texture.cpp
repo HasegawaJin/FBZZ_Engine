@@ -43,23 +43,29 @@ bool CreateSrvHeap(ID3D12Device* device, UINT count, Microsoft::WRL::ComPtr<ID3D
     return SUCCEEDED(device->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&heap)));
 }
 
-/// @brief ミップの各段の画素データを、アップロードキューへ渡す形に詰める。1 行の大きさ = 幅 x 4 バイト (RGBA8)。画素が無い段や大きさ 0 の段があれば false。
+/// @brief CPU 側の画素形式に対応する、GPU のテクスチャの形式を返す。
+DXGI_FORMAT ToDxgiFormat(TexturePixelFormat format)
+{
+    return format == TexturePixelFormat::BC7 ? DXGI_FORMAT_BC7_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM;
+}
+
+/// @brief ミップの各段の画素データを、アップロードキューへ渡す形に詰める。画素が無い段、大きさ 0 の段、0 段目と形式が違う段があれば false。
 bool PackMipLevels(const TextureMipData* mips, uint32_t mipCount, std::vector<DX12UploadQueue::TextureMip>& levels)
 {
     levels.reserve(mipCount);
     for (uint32_t level = 0; level < mipCount; ++level) {
-        if (!mips[level].rgba || mips[level].width == 0 || mips[level].height == 0) {
+        const TextureMipData& mip = mips[level];
+        if (!mip.pixels || mip.width == 0 || mip.height == 0 || mip.format != mips[0].format) {
             return false;
         }
-        levels.push_back({ mips[level].rgba, mips[level].width, mips[level].height,
-                           static_cast<std::size_t>(mips[level].width) * 4u });
+        levels.push_back({ mip.pixels, mip.width, mip.height, TextureMipRowBytes(mip.format, mip.width) });
     }
     return true;
 }
 
 }
 
-// テクスチャの後始末。状態追跡から外し、GPU が使い終わってからリソースとディスクリプターを解放するよう予約する (DeferRelease)。
+/// @brief テクスチャの後始末。状態追跡から外し、GPU が使い終わってからリソースとディスクリプターを解放するよう予約する (DeferRelease)。
 DX12Texture::~DX12Texture()
 {
     if (m_tracker) {
@@ -81,8 +87,9 @@ DX12Texture::~DX12Texture()
 static_assert(INVALID_BINDLESS_INDEX == DX12DescriptorHeaps::INVALID_BINDLESS_INDEX,
               "the bindless invalid index differs between ITexture and DX12Context");
 
-// シェーダーがこのテクスチャを「番号」で引けるようにする (バインドレス: 描画ごとにテーブルを組み替えず、大きなディスクリプターの表の番号で参照する方式)。
-// 初回だけ表の枠を借りて SRV (読み取りビュー) をコピーし、以後は同じ番号を返す。使えない場合は無効値を返す。
+/// @brief シェーダーがこのテクスチャを「番号」で引けるようにする。使えない場合は無効値を返す。
+/// @note バインドレス: 描画ごとにテーブルを組み替えず、大きなディスクリプターの表の番号で参照する方式。
+/// @note 初回だけ表の枠を借りて SRV (読み取りビュー) をコピーし、以後は同じ番号を返す。
 uint32_t DX12Texture::GetBindlessIndex() const
 {
     if (m_bindlessIndex != INVALID_BINDLESS_INDEX) {
@@ -97,7 +104,8 @@ uint32_t DX12Texture::GetBindlessIndex() const
     return m_bindlessIndex;
 }
 
-// 書き込み用の UAV (RWTexture として使うビュー) を番号で引けるようにする。SRV 版と同じ流れで、UAV を持つテクスチャだけが対象。
+/// @brief 書き込み用の UAV (RWTexture として使うビュー) を番号で引けるようにする。
+/// @note SRV 版と同じ流れで、UAV を持つテクスチャだけが対象。
 uint32_t DX12Texture::GetBindlessUavIndex() const
 {
     if (m_bindlessUavIndex != INVALID_BINDLESS_INDEX) {
@@ -113,7 +121,8 @@ uint32_t DX12Texture::GetBindlessUavIndex() const
     return m_bindlessUavIndex;
 }
 
-// ファイルパスからテクスチャを読み込んで GPU へ転送する。.dds のキューブマップは専用の経路、それ以外は画像を RGBA8 に展開してミップマップ (縮小画像の列) を作ってから転送する。
+/// @brief ファイルパスからテクスチャを読み込んで GPU へ転送する。
+/// @note .dds のキューブマップは専用の経路、それ以外は画像を RGBA8 に展開し、最大辺に収めてミップマップ (縮小画像の列) を作ってから転送する。
 bool DX12Texture::Init(DX12Context* context, const std::string& path)
 {
     if (!context) {
@@ -129,7 +138,7 @@ bool DX12Texture::Init(DX12Context* context, const std::string& path)
     }
     // 展開は非同期ストリーミングと同じ関数を通す。経路ごとに変換を書くと同じ画像の画素が食い違う。
     // 画像ファイルを 8 ビット RGBA に展開し、ミップマップを作る。非同期読み込みと同じ関数を通す理由は下のコメントの通り。
-    DecodedTextureRGBA8 decoded;
+    DecodedTextureMips decoded;
     std::string error;
     if (!DecodeTextureFileRGBA8(path, decoded, &error)
         || !PrepareTextureMipmaps(path, decoded, ResolveTextureMipSettings(path), &error)) {
@@ -143,11 +152,13 @@ bool DX12Texture::Init(DX12Context* context, const std::string& path)
         FBZZ_LOG_ERROR("DX12Texture: texture upload failed: %s", path.c_str());
         return false;
     }
+    // 最大辺に収めて縮めた画像でも、元の大きさを引けるようにする。
+    SetSourceSize(decoded.sourceWidth, decoded.sourceHeight);
     return true;
 }
 
+/// @brief DDS ファイルのキューブマップ (立方体の 6 面。空の反射などに使う) を、元の圧縮形式のまま読み込んで GPU へ転送する。
 /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d12/upload-and-readback-of-texture-data Texture subresource footprints and row pitches
-// DDS ファイルのキューブマップ (立方体の 6 面。空の反射などに使う) を、元の圧縮形式のまま読み込んで GPU へ転送する。
 bool DX12Texture::InitDdsCube(DX12Context* context, const std::string& path)
 {
     DirectX::TexMetadata metadata{};
@@ -217,7 +228,8 @@ bool DX12Texture::InitDdsCube(DX12Context* context, const std::string& path)
     return true;
 }
 
-// ミップ付きの RGBA8 テクスチャを、非同期 (専用のコピーキュー) で転送する。読み込みスレッドから呼べ、GPU が転送を終えたことを示すフェンス値を outUploadFence に返す。
+/// @brief ミップ付きのテクスチャ (RGBA8 か BC7) を、非同期 (専用のコピーキュー) で転送する。
+/// @note 読み込みスレッドから呼べ、GPU が転送を終えたことを示すフェンス値を outUploadFence に返す。
 bool DX12Texture::InitFromDataMipsAsync(DX12Context* context, const TextureMipData* mips, uint32_t mipCount,
                                         uint64_t& outUploadFence)
 {
@@ -225,13 +237,13 @@ bool DX12Texture::InitFromDataMipsAsync(DX12Context* context, const TextureMipDa
     if (!context || !mips || mipCount == 0) {
         return false;
     }
-    // ミップの各段の画素データを、アップロードキューへ渡す形に詰める。1 行の大きさ = 幅 x 4 バイト (RGBA8)。
+    // ミップの各段の画素データを、アップロードキューへ渡す形に詰める。
     std::vector<DX12UploadQueue::TextureMip> levels;
     if (!PackMipLevels(mips, mipCount, levels)) {
         return false;
     }
     // 転送をコピーキューへ投入する。完了は outUploadFence のフェンスで確認する。
-    if (!context->GetUploads().UploadTexture2DMipsAsync(levels, m_resource, outUploadFence)) {
+    if (!context->GetUploads().UploadTexture2DMipsAsync(levels, ToDxgiFormat(mips[0].format), m_resource, outUploadFence)) {
         FBZZ_LOG_ERROR("DX12Texture: failed to submit the async texture upload (%ux%u, %u mip levels)",
                        mips[0].width, mips[0].height, mipCount);
         return false;
@@ -240,15 +252,16 @@ bool DX12Texture::InitFromDataMipsAsync(DX12Context* context, const TextureMipDa
     m_width = mips[0].width;
     m_height = mips[0].height;
     m_mipLevels = mipCount;
-    // シェーダーが読むための SRV を作る。
-    if (!CreateSrv(context)) {
+    m_format = ToDxgiFormat(mips[0].format);
+    // シェーダーが読むための SRV を作る。BC7 も GPU が読むときに展開するので、シェーダーからは RGBA8 と同じように見える。
+    if (!CreateSrv(context, m_format)) {
         return false;
     }
     m_contentVersion = 1;
     return true;
 }
 
-// 単一ミップの RGBA8 テクスチャを同期的に作って転送する (アイコンや小さな画像向け)。
+/// @brief 単一ミップの RGBA8 テクスチャを同期的に作って転送する (アイコンや小さな画像向け)。
 bool DX12Texture::InitFromData(
     DX12Context* context, const uint8_t* rgba, uint32_t width, uint32_t height)
 {
@@ -266,7 +279,8 @@ bool DX12Texture::InitFromData(
     return true;
 }
 
-// ミップ付き RGBA8 テクスチャを同期的に作って転送する。非同期版との違いは、転送が終わるのを待ってから戻る点。
+/// @brief ミップ付きのテクスチャ (RGBA8 か BC7) を同期的に作って転送する。
+/// @note 非同期版との違いは、転送が終わるのを待ってから戻る点。
 bool DX12Texture::InitFromDataMips(
     DX12Context* context, const TextureMipData* mips, uint32_t mipCount)
 {
@@ -277,8 +291,8 @@ bool DX12Texture::InitFromDataMips(
     if (!PackMipLevels(mips, mipCount, levels)) {
         return false;
     }
-    if (!context->GetUploads().UploadTexture2DMips(levels, m_resource)) {
-        FBZZ_LOG_ERROR("DX12Texture: mipmapped RGBA8 texture upload failed (%ux%u, %u mip levels)",
+    if (!context->GetUploads().UploadTexture2DMips(levels, ToDxgiFormat(mips[0].format), m_resource)) {
+        FBZZ_LOG_ERROR("DX12Texture: mipmapped texture upload failed (%ux%u, %u mip levels)",
                        mips[0].width, mips[0].height, mipCount);
         return false;
     }
@@ -286,14 +300,15 @@ bool DX12Texture::InitFromDataMips(
     m_width = mips[0].width;
     m_height = mips[0].height;
     m_mipLevels = mipCount;
-    if (!CreateSrv(context)) {
+    m_format = ToDxgiFormat(mips[0].format);
+    if (!CreateSrv(context, m_format)) {
         return false;
     }
     m_contentVersion = 1;
     return true;
 }
 
-// 3D テクスチャ (幅 x 高さ x 奥行きの体積データ。雲のノイズや 3D LUT に使う) を RGBA8 で作って転送する。
+/// @brief 3D テクスチャ (幅 x 高さ x 奥行きの体積データ。雲のノイズや 3D LUT に使う) を RGBA8 で作って転送する。
 bool DX12Texture::InitFromData3D(
     DX12Context* context, const uint8_t* rgba, uint32_t width, uint32_t height, uint32_t depth)
 {
@@ -348,7 +363,8 @@ bool DX12Texture::InitFromData3D(
     return true;
 }
 
-// すでに作られた D3D12 リソースを包んで、SRV だけを作る。呼び出し側が作った (または外部から受け取った) テクスチャを使うときに使う。
+/// @brief すでに作られた D3D12 リソースを包んで、SRV だけを作る。
+/// @note 呼び出し側が作った (または外部から受け取った) テクスチャを使うときに使う。
 bool DX12Texture::InitFromResource(DX12Context* context, ID3D12Resource* resource,
                                    DXGI_FORMAT srvFormat, uint32_t width, uint32_t height)
 {
@@ -362,7 +378,7 @@ bool DX12Texture::InitFromResource(DX12Context* context, ID3D12Resource* resourc
     return CreateSrv(context, srvFormat);
 }
 
-// すでにあるリソースを、キューブマップ (6 面) として読む SRV を作って包む。
+/// @brief すでにあるリソースを、キューブマップ (6 面) として読む SRV を作って包む。
 bool DX12Texture::InitCubeFromResource(DX12Context* context, ID3D12Resource* resource,
                                        DXGI_FORMAT srvFormat, uint32_t size, uint32_t mipCount)
 {
@@ -387,7 +403,8 @@ bool DX12Texture::InitCubeFromResource(DX12Context* context, ID3D12Resource* res
     return true;
 }
 
-// 2D テクスチャの SRV を作る。SRV はシェーダーが「読むために」テクスチャをどう見るか (形式・次元・ミップ数) を記述したもの。
+/// @brief 2D テクスチャの SRV を作る。
+/// @note SRV はシェーダーが「読むために」テクスチャをどう見るか (形式・次元・ミップ数) を記述したもの。
 bool DX12Texture::CreateSrv(DX12Context* context, DXGI_FORMAT format)
 {
     if (!CreateSrvHeap(context->GetDevice(), 1, m_srvHeap)) {
@@ -403,7 +420,7 @@ bool DX12Texture::CreateSrv(DX12Context* context, DXGI_FORMAT format)
     return true;
 }
 
-// 状態追跡へこのテクスチャの現在の状態を教える。以後、使うたびにバリア (状態の切り替え命令) を正しく出せるようになる。
+/// @brief 状態追跡へこのテクスチャの現在の状態を教える。以後、使うたびにバリア (状態の切り替え命令) を正しく出せるようになる。
 void DX12Texture::RegisterState(DX12StateTracker* tracker, D3D12_RESOURCE_STATES state)
 {
     m_tracker = tracker;
@@ -414,8 +431,9 @@ void DX12Texture::RegisterState(DX12StateTracker* tracker, D3D12_RESOURCE_STATES
 
 namespace {
 
-// コンピュート用テクスチャの形式を決める。Typed UAV Store は機種依存のため、Debug Layer で拒否される形式を事前に避ける。
-// 16 ビット浮動小数の RGBA で十分な精度があり、32 ビットより帯域が半分で済むので第一候補にする。非対応の GPU では 32 ビットに切り替える。
+/// @brief コンピュート用テクスチャの形式を決める。
+/// @note Typed UAV Store は機種依存のため、Debug Layer で拒否される形式を事前に避ける。
+/// @note 16 ビット浮動小数の RGBA で十分な精度があり、32 ビットより帯域が半分で済むので第一候補にする。非対応の GPU では 32 ビットに切り替える。
 bool PickComputeFormat(ID3D12Device* device, DXGI_FORMAT& format)
 {
     format = DXGI_FORMAT_R16G16B16A16_FLOAT;
@@ -434,7 +452,7 @@ bool PickComputeFormat(ID3D12Device* device, DXGI_FORMAT& format)
     return true;
 }
 
-// コンピュート用 2D テクスチャの資源の記述を作る。通常の確保・配置・大きさの問い合わせが同じ記述を使う。
+/// @brief コンピュート用 2D テクスチャの資源の記述を作る。通常の確保・配置・大きさの問い合わせが同じ記述を使う。
 D3D12_RESOURCE_DESC MakeComputeDesc(uint32_t width, uint32_t height, DXGI_FORMAT format)
 {
     D3D12_RESOURCE_DESC desc{};
@@ -452,21 +470,22 @@ D3D12_RESOURCE_DESC MakeComputeDesc(uint32_t width, uint32_t height, DXGI_FORMAT
 
 } // namespace
 
-// コンピュートシェーダー (GPU 上の汎用計算) が書き込む 2D テクスチャを作る。書き込み用の UAV と、読み取り用の SRV の両方を持つ。
+/// @brief コンピュートシェーダー (GPU 上の汎用計算) が書き込む 2D テクスチャを作る。書き込み用の UAV と、読み取り用の SRV の両方を持つ。
 bool DX12Texture::InitForCompute(
     DX12Context* context, DX12StateTracker* tracker, uint32_t width, uint32_t height)
 {
     return InitComputeCommon(context, tracker, width, height, nullptr, 0);
 }
 
-// InitForCompute のヒープへ置く版。作った直後は未活性で、最初に使う前に aliasing barrier が要る。
+/// @brief InitForCompute のヒープへ置く版。
+/// @note 作った直後は未活性で、最初に使う前に aliasing barrier が要る。
 bool DX12Texture::InitForComputePlaced(DX12Context* context, DX12StateTracker* tracker, uint32_t width,
                                        uint32_t height, ID3D12Heap* heap, uint64_t offset)
 {
     return heap && InitComputeCommon(context, tracker, width, height, heap, offset);
 }
 
-// GPU が書く 2D テクスチャをヒープへ置くのに要る大きさと位置の単位を問い合わせる。
+/// @brief GPU が書く 2D テクスチャをヒープへ置くのに要る大きさと位置の単位を問い合わせる。
 bool DX12Texture::QueryComputeAllocation(const DX12Context* context, uint32_t width, uint32_t height,
                                          uint64_t& sizeBytes, uint64_t& alignment)
 {
@@ -481,8 +500,9 @@ bool DX12Texture::QueryComputeAllocation(const DX12Context* context, uint32_t wi
     return true;
 }
 
-// InitForCompute と InitForComputePlaced の共通部分。heap が nullptr なら通常の確保 (初期状態は UAV)。
-// heap があれば、その offset へ置く (初期状態は COMMON。最初の使用前の活性化で状態を整える)。
+/// @brief InitForCompute と InitForComputePlaced の共通部分。
+/// @note heap が nullptr なら通常の確保 (初期状態は UAV)。
+/// @note heap があれば、その offset へ置く (初期状態は COMMON。最初の使用前の活性化で状態を整える)。
 bool DX12Texture::InitComputeCommon(DX12Context* context, DX12StateTracker* tracker, uint32_t width, uint32_t height,
                                     ID3D12Heap* placedHeap, uint64_t offset)
 {
@@ -540,7 +560,7 @@ bool DX12Texture::InitComputeCommon(DX12Context* context, DX12StateTracker* trac
     return true;
 }
 
-// コンピュートシェーダーが書き込む 3D テクスチャ (流体や煙のボリュームなど) を作る。書き込み用 UAV と読み取り用 SRV を持つ。
+/// @brief コンピュートシェーダーが書き込む 3D テクスチャ (流体や煙のボリュームなど) を作る。書き込み用 UAV と読み取り用 SRV を持つ。
 bool DX12Texture::InitForCompute3D(
     DX12Context* context, DX12StateTracker* tracker,
     uint32_t width, uint32_t height, uint32_t depth)
@@ -611,13 +631,13 @@ bool DX12Texture::InitForCompute3D(
     return true;
 }
 
-// SRV の CPU 側ハンドル (ディスクリプターヒープ内の位置) を返す。ヒープの先頭に置いてある。
+/// @brief SRV の CPU 側ハンドル (ディスクリプターヒープ内の位置) を返す。ヒープの先頭に置いてある。
 D3D12_CPU_DESCRIPTOR_HANDLE DX12Texture::GetSrvCpu() const
 {
     return m_srvHeap ? m_srvHeap->GetCPUDescriptorHandleForHeapStart() : D3D12_CPU_DESCRIPTOR_HANDLE{};
 }
 
-// UAV の CPU 側ハンドルを返す。SRV の次の位置にあり、UAV を持たないテクスチャでは空のハンドルを返す。
+/// @brief UAV の CPU 側ハンドルを返す。SRV の次の位置にあり、UAV を持たないテクスチャでは空のハンドルを返す。
 D3D12_CPU_DESCRIPTOR_HANDLE DX12Texture::GetUavCpu() const
 {
     if (!m_srvHeap || !m_hasUav) {
@@ -628,7 +648,7 @@ D3D12_CPU_DESCRIPTOR_HANDLE DX12Texture::GetUavCpu() const
     return handle;
 }
 
-// このテクスチャをピクセルシェーダーで読む状態へ切り替えるバリアを記録する。コンピュートで書いた後に描画で読む前などに呼ぶ。
+/// @brief このテクスチャをピクセルシェーダーで読む状態へ切り替えるバリアを記録する。コンピュートで書いた後に描画で読む前などに呼ぶ。
 void DX12Texture::TransitionForPixelRead(ID3D12GraphicsCommandList* commands)
 {
     if (m_tracker) {

@@ -13,6 +13,7 @@
 #include <DirectXTex.h>
 
 #include <algorithm>
+#include <cassert>
 #include <cstring>
 #include <limits>
 
@@ -23,7 +24,7 @@ namespace fbzz::renderer {
 
 namespace {
 
-// 文字列 text が、大文字小文字を区別せず suffix で終わるかを返す。拡張子 (".PNG" と ".png" など) の判定に使う。
+/// @brief 文字列 text が、大文字小文字を区別せず suffix で終わるかを返す。拡張子 (".PNG" と ".png" など) の判定に使う。
 bool EndsWithCI(const std::string& text, const char* suffix)
 {
     const std::size_t length = std::strlen(suffix);
@@ -33,7 +34,8 @@ bool EndsWithCI(const std::string& text, const char* suffix)
     return _stricmp(text.c_str() + text.size() - length, suffix) == 0;
 }
 
-// エラー文字列を "メッセージ: ファイルパス" の形で作って outError に入れる。outError が null なら何もしない (呼び出し側が理由を要らないとき)。
+/// @brief エラー文字列を "メッセージ: ファイルパス" の形で作って outError に入れる。
+/// @note outError が null なら何もしない (呼び出し側が理由を要らないとき)。
 void SetError(std::string* outError, const char* message, const std::string& path)
 {
     if (outError) {
@@ -41,20 +43,65 @@ void SetError(std::string* outError, const char* message, const std::string& pat
     }
 }
 
+/// @brief DirectXTex が持つ RGBA8 の画像を、隙間なく詰めた 1 段として取り出す。
+/// @note 元データは行の末尾に余白 (rowPitch) を持つことがあるため、行ごとにコピーする。
+DecodedTextureMips::Mip CopyToMip(const DirectX::Image& source)
+{
+    DecodedTextureMips::Mip mip;
+    mip.width = static_cast<std::uint32_t>(source.width);
+    mip.height = static_cast<std::uint32_t>(source.height);
+    const std::size_t rowBytes = source.width * 4u;
+    mip.pixels.resize(rowBytes * source.height);
+    for (std::size_t row = 0; row < source.height; ++row) {
+        std::memcpy(mip.pixels.data() + row * rowBytes, source.pixels + row * source.rowPitch, rowBytes);
+    }
+    return mip;
+}
+
+/// @brief 画像を extent の大きさへ縮める。
+/// @param[in] colorSpace 色空間と処理系の指定。縮小のフィルターはこの関数が選ぶ。
+/// @return 縮められなければ false。
+bool ShrinkImage(const DirectX::Image& source, TextureExtent extent, DirectX::TEX_FILTER_FLAGS colorSpace, DirectX::ScratchImage& out)
+{
+    // ちょうど半分ならミップと同じ Box、ほかの倍率では Triangle を使う。Triangle は元の画素をすべて面積に応じて混ぜる。
+    // DirectXTex の既定の Linear は近くの 4 画素しか見ないため、半分より小さくすると読み飛ばす画素ができ、細かい模様が崩れる。
+    const bool half = source.width == extent.width * 2u && source.height == extent.height * 2u;
+    const auto filter = colorSpace | (half ? DirectX::TEX_FILTER_BOX : DirectX::TEX_FILTER_TRIANGLE);
+    return SUCCEEDED(DirectX::Resize(source, extent.width, extent.height, filter, out));
+}
+
 } // namespace
 
-// 拡張子から、CPU でミップを自動生成できる形式 (PNG / JPEG) かを返す。DDS などは、ファイル自身がミップを持つので対象外。
+TextureExtent FitTextureExtent(TextureExtent source, std::uint32_t maxSize)
+{
+    const std::uint32_t longest = (std::max)(source.width, source.height);
+    if (maxSize == 0 || longest <= maxSize) {
+        return source;
+    }
+
+    // 長い辺を maxSize にする倍率を、両方の辺にかける。掛け算があふれないよう 64 ビットで計算する。
+    // GPU は BC7 の画像に 4 の倍数の幅と高さを求めるので、縮めるついでにそろえておく。
+    const auto fit = [&](std::uint32_t side) {
+        const auto scaled = static_cast<std::uint32_t>(static_cast<std::uint64_t>(side) * maxSize / longest);
+        return scaled < TEXTURE_BLOCK_SIZE ? (std::max)(scaled, 1u) : scaled - scaled % TEXTURE_BLOCK_SIZE;
+    };
+    return { fit(source.width), fit(source.height) };
+}
+
+/// @brief 拡張子から、CPU でミップを自動生成できる形式 (PNG / JPEG) かを返す。
+/// @note DDS などは、ファイル自身がミップを持つので対象外。
 bool SupportsAutomaticTextureMips(const std::string& path)
 {
     return EndsWithCI(path, ".png") || EndsWithCI(path, ".jpg") || EndsWithCI(path, ".jpeg");
 }
 
-// 1 段しかない画像に、ミップ (縮小画像を 1/2 ずつ最後の 1x1 まで並べたもの。遠くの絵のちらつきを抑える) を CPU で作って追加する。
-// 既にミップがある・機能が無効・対象外の形式なら何もせず true を返す。失敗したら理由を outError に入れて false。
-bool PrepareTextureMipmaps(const std::string& path, DecodedTextureRGBA8& texture,
+/// @brief 1 段しかない画像を設定の最大辺に収め、ミップ (縮小画像を 1/2 ずつ最後の 1x1 まで並べたもの。遠くの絵のちらつきを抑える) を CPU で作って追加する。
+/// @return 失敗したら理由を outError に入れて false。既にミップがある画像と、縮小もミップも要らない画像は、何もせず true。
+bool PrepareTextureMipmaps(const std::string& path, DecodedTextureMips& texture,
                           const TextureMipSettings& settings, std::string* outError)
 {
-    if (!settings.enabled || !SupportsAutomaticTextureMips(path)) {
+    const bool makesMips = settings.enabled && SupportsAutomaticTextureMips(path);
+    if (!makesMips && settings.maxSize == 0) {
         return true;
     }
     if (texture.mips.empty()) {
@@ -69,11 +116,15 @@ bool PrepareTextureMipmaps(const std::string& path, DecodedTextureRGBA8& texture
     const std::size_t rowBytes = static_cast<std::size_t>(base.width) * 4u;
     if (base.width == 0 || base.height == 0 || rowBytes / 4u != base.width
         || rowBytes > (std::numeric_limits<std::size_t>::max)() / base.height
-        || base.rgba.size() != rowBytes * base.height) {
+        || base.pixels.size() != rowBytes * base.height) {
         SetError(outError, "Invalid pixel count in the mip generation source", path);
         return false;
     }
-    if (base.width == 1 && base.height == 1) {
+    const TextureExtent original{ base.width, base.height };
+    const TextureExtent extent = FitTextureExtent(original, settings.maxSize);
+    const bool shrinks = extent != original;
+    const bool needsMips = makesMips && (extent.width > 1 || extent.height > 1);
+    if (!shrinks && !needsMips) {
         return true;
     }
 
@@ -83,56 +134,59 @@ bool PrepareTextureMipmaps(const std::string& path, DecodedTextureRGBA8& texture
     image.height = base.height;
     image.format = DXGI_FORMAT_R8G8B8A8_UNORM;
     image.rowPitch = rowBytes;
-    image.slicePitch = base.rgba.size();
-    image.pixels = base.rgba.data();
+    image.slicePitch = base.pixels.size();
+    image.pixels = base.pixels.data();
     // 非 WIC の既定フィルターは 2 冪寸法に Box、それ以外に Linear を使い、sRGB とアルファを独立に扱う。
     /// @see https://github.com/microsoft/DirectXTex/wiki/Filter-Flags Color space / WIC usage / Algorithm
     // 縮小の方法を選ぶ。WIC 版を使わず DirectXTex 自身の処理に固定して、環境による結果の違いを避ける。
     // sRGB の画像なら、色を線形な明るさに直して平均してから戻す (そうしないと縮小した絵が暗くなる)。
     const auto filter = static_cast<DirectX::TEX_FILTER_FLAGS>(DirectX::TEX_FILTER_FORCE_NON_WIC
         | (settings.srgb ? DirectX::TEX_FILTER_SRGB : DirectX::TEX_FILTER_DEFAULT));
-    // ミップの連なりを生成する。
-    DirectX::ScratchImage chain;
-    if (FAILED(DirectX::GenerateMipMaps(image, filter, 0, chain))) {
-        SetError(outError, "Mip generation failed", path);
-        return false;
-    }
 
-    // 0 段目は元のまま、1 段目以降を生成結果から 1 段ずつ取り出して詰め直す。
-    std::vector<DecodedTextureRGBA8::Mip> levels;
-    levels.reserve(chain.GetMetadata().mipLevels);
-    levels.push_back(base);
-    for (std::size_t level = 1; level < chain.GetMetadata().mipLevels; ++level) {
-        const DirectX::Image* source = chain.GetImage(level, 0, 0);
-        if (!source) {
-            SetError(outError, "Cannot retrieve the generated mip", path);
+    // 最大辺を超える画像は先に縮め、ミップも品質段も縮めた画像から作る。
+    DirectX::ScratchImage shrunk;
+    if (shrinks) {
+        if (!ShrinkImage(image, extent, filter, shrunk)) {
+            SetError(outError, "Cannot shrink the image to the max size", path);
             return false;
         }
-        auto& mip = levels.emplace_back();
-        mip.width = static_cast<std::uint32_t>(source->width);
-        mip.height = static_cast<std::uint32_t>(source->height);
-        const std::size_t pitch = source->width * 4u;
-        mip.rgba.resize(pitch * source->height);
-        for (std::size_t row = 0; row < source->height; ++row) {
-            std::memcpy(mip.rgba.data() + row * pitch, source->pixels + row * source->rowPitch, pitch);
+        image = *shrunk.GetImage(0, 0, 0);
+    }
+    std::vector<DecodedTextureMips::Mip> levels;
+    levels.push_back(shrinks ? CopyToMip(image) : base);
+
+    // ミップの連なりを生成し、1 段目以降を 1 段ずつ取り出して詰め直す。
+    if (needsMips) {
+        DirectX::ScratchImage chain;
+        if (FAILED(DirectX::GenerateMipMaps(image, filter, 0, chain))) {
+            SetError(outError, "Mip generation failed", path);
+            return false;
+        }
+        for (std::size_t level = 1; level < chain.GetMetadata().mipLevels; ++level) {
+            const DirectX::Image* source = chain.GetImage(level, 0, 0);
+            if (!source) {
+                SetError(outError, "Cannot retrieve the generated mip", path);
+                return false;
+            }
+            levels.push_back(CopyToMip(*source));
         }
     }
     texture.mips = std::move(levels);
     return true;
 }
 
-// 全ミップの画素データの合計バイト数を返す。メモリ使用量の見積もりに使う。
-std::size_t DecodedTextureRGBA8::ByteSize() const
+/// @brief 全ミップの画素データの合計バイト数を返す。メモリ使用量の見積もりに使う。
+std::size_t DecodedTextureMips::ByteSize() const
 {
     std::size_t bytes = 0;
     for (const Mip& mip : mips) {
-        bytes += mip.rgba.size();
+        bytes += mip.pixels.size();
     }
     return bytes;
 }
 
-// DDS ファイルが、CPU で RGBA8 に展開できない形式 (キューブマップ・配列・3D・HDR・BC6H 圧縮) かを返す。
-// そのようなファイルは、GPU 側が直接読み込む経路を使う必要がある。拡張子が DDS 以外や読めない場合は false。
+/// @brief DDS ファイルが、CPU で RGBA8 に展開できない形式 (キューブマップ・配列・3D・HDR・BC6H 圧縮) かを返す。
+/// @note そのようなファイルは、GPU 側が直接読み込む経路を使う必要がある。拡張子が DDS 以外や読めない場合は false。
 bool RequiresNativeTextureUpload(const std::string& path)
 {
     if (!EndsWithCI(path, ".dds")) {
@@ -148,8 +202,9 @@ bool RequiresNativeTextureUpload(const std::string& path)
         || metadata.format == DXGI_FORMAT_BC6H_UF16 || metadata.format == DXGI_FORMAT_BC6H_SF16;
 }
 
-// 展開したミップを、GPU へ送る用の (先頭ポインター・幅・高さ) の並びに変換する。空や 0 サイズのミップがあれば false。
-bool DecodedTextureRGBA8::ToMipData(std::vector<TextureMipData>& out) const
+/// @brief 展開したミップを、GPU へ送る用の (先頭ポインター・幅・高さ・形式) の並びに変換する。
+/// @return 空や 0 サイズのミップがあれば false。
+bool DecodedTextureMips::ToMipData(std::vector<TextureMipData>& out) const
 {
     out.clear();
     if (mips.empty()) {
@@ -157,20 +212,22 @@ bool DecodedTextureRGBA8::ToMipData(std::vector<TextureMipData>& out) const
     }
     out.reserve(mips.size());
     for (const Mip& mip : mips) {
-        if (mip.width == 0 || mip.height == 0 || mip.rgba.empty()) {
+        if (mip.width == 0 || mip.height == 0 || mip.pixels.empty()) {
             return false;
         }
-        out.push_back({ mip.rgba.data(), mip.width, mip.height });
+        out.push_back({ mip.pixels.data(), mip.width, mip.height, format });
     }
     return true;
 }
 
-// 画像ファイル (DDS / TGA / PNG・JPEG など) を読み込み、全ミップを RGBA8 (1 画素 4 バイト) に展開して out に入れる。
-// dropTopLevels は画質を落とすために捨てる上位段の数 (大きい段から捨てる)。失敗時は理由を outError に入れて false。
-bool DecodeTextureFileRGBA8(const std::string& path, DecodedTextureRGBA8& out, std::string* outError,
+/// @brief 画像ファイル (DDS / TGA / PNG・JPEG など) を読み込み、全ミップを RGBA8 (1 画素 4 バイト) に展開して out に入れる。
+/// @return 失敗したら理由を outError に入れて false。
+/// @note dropTopLevels は画質を落とすために捨てる上位段の数 (大きい段から捨てる)。
+bool DecodeTextureFileRGBA8(const std::string& path, DecodedTextureMips& out, std::string* outError,
                             std::uint32_t dropTopLevels)
 {
     out.mips.clear();
+    out.format = TexturePixelFormat::RGBA8;
     out.sourceWidth = 0;
     out.sourceHeight = 0;
     // WIC (Windows の画像読み込み部品) は COM という仕組みの上で動くので、読み込みの間だけこのスレッドで COM を使える状態にする。
@@ -191,6 +248,17 @@ bool DecodeTextureFileRGBA8(const std::string& path, DecodedTextureRGBA8& out, s
     }
     if (FAILED(result) || source.GetImageCount() == 0) {
         SetError(outError, "Cannot load the image", path);
+        return false;
+    }
+
+    // ファイルに «sRGB の画像» という印があると、DirectXTex は名前に _SRGB の付く形式で返す。そのまま下の Convert や Decompress へ渡すと、
+    // 印の無い形式へ移すときに色を線形の明るさへ直すので、画素の値が小さくなる (128 は 55 になる)。
+    // このエンジンは画素を保存された値のまま GPU へ送り、線形へ直すのはシェーダーの SRGBToLinear に任せている。
+    // ここでも直すと変換が 2 回かかって暗くなるので、画素には触れずに形式の名前だけを印の無いものへ付け替える。
+    // sRGB の画像かどうかは .meta の srgb で決まり、ファイルの印の有無で見え方が変わることはない。
+    const DXGI_FORMAT storedFormat = DirectX::MakeLinear(source.GetMetadata().format);
+    if (storedFormat != source.GetMetadata().format && !source.OverrideFormat(storedFormat)) {
+        SetError(outError, "Cannot read the color format", path);
         return false;
     }
 
@@ -229,15 +297,7 @@ bool DecodeTextureFileRGBA8(const std::string& path, DecodedTextureRGBA8& out, s
             image = converted.GetImage(0, 0, 0);
         }
 
-        DecodedTextureRGBA8::Mip& mip = out.mips.emplace_back();
-        mip.width  = static_cast<std::uint32_t>(image->width);
-        mip.height = static_cast<std::uint32_t>(image->height);
-        // 行ごとにコピーして、隙間なく詰めた画素配列にする。元データは行の末尾に余白 (rowPitch) を持つことがあるため。
-        const std::size_t rowBytes = static_cast<std::size_t>(mip.width) * 4u;
-        mip.rgba.resize(rowBytes * mip.height);
-        for (std::uint32_t row = 0; row < mip.height; ++row) {
-            std::memcpy(mip.rgba.data() + row * rowBytes, image->pixels + row * image->rowPitch, rowBytes);
-        }
+        out.mips.push_back(CopyToMip(*image));
     }
     if (out.mips.empty()) {
         SetError(outError, "The image has no level 0", path);
@@ -252,27 +312,30 @@ bool DecodeTextureFileRGBA8(const std::string& path, DecodedTextureRGBA8& out, s
     return true;
 }
 
-// 法線マップの緑チャンネル (Y 方向) を反転する。OpenGL 形式と DirectX 形式で上下の向きが逆なため、取り込み時に合わせる。
-void FlipTextureGreen(DecodedTextureRGBA8& texture)
+/// @brief 法線マップの緑チャンネル (Y 方向) を反転する。
+/// @note OpenGL 形式と DirectX 形式で上下の向きが逆なため、取り込み時に合わせる。
+void FlipTextureGreen(DecodedTextureMips& texture)
 {
-    for (DecodedTextureRGBA8::Mip& mip : texture.mips) {
-        for (std::size_t pixel = 1; pixel < mip.rgba.size(); pixel += 4) {
-            mip.rgba[pixel] = static_cast<std::uint8_t>(255u - mip.rgba[pixel]);
+    // 圧縮済みの画素は成分ごとに書き換えられない。Asset 層は緑を反転する画像を圧縮の対象から外す。
+    assert(texture.format == TexturePixelFormat::RGBA8);
+    for (DecodedTextureMips::Mip& mip : texture.mips) {
+        for (std::size_t pixel = 1; pixel < mip.pixels.size(); pixel += 4) {
+            mip.pixels[pixel] = static_cast<std::uint8_t>(255u - mip.pixels[pixel]);
         }
     }
 }
 
-// 画像を縦横それぞれ半分にする (ボックスフィルター: 2x2 の 4 画素を平均する方法)。
-DecodedTextureRGBA8::Mip DownsampleRGBA8Box2x(const DecodedTextureRGBA8::Mip& source)
+/// @brief 画像を縦横それぞれ半分にする (ボックスフィルター: 2x2 の 4 画素を平均する方法)。
+DecodedTextureMips::Mip DownsampleRGBA8Box2x(const DecodedTextureMips::Mip& source)
 {
-    DecodedTextureRGBA8::Mip result;
+    DecodedTextureMips::Mip result;
     result.width  = (std::max)(source.width / 2u, 1u);
     result.height = (std::max)(source.height / 2u, 1u);
-    result.rgba.resize(static_cast<std::size_t>(result.width) * result.height * 4u);
+    result.pixels.resize(static_cast<std::size_t>(result.width) * result.height * 4u);
     const auto texel = [&](std::uint32_t x, std::uint32_t y, std::uint32_t channel) -> std::uint32_t {
         x = (std::min)(x, source.width - 1u);
         y = (std::min)(y, source.height - 1u);
-        return source.rgba[(static_cast<std::size_t>(y) * source.width + x) * 4u + channel];
+        return source.pixels[(static_cast<std::size_t>(y) * source.width + x) * 4u + channel];
     };
     for (std::uint32_t y = 0; y < result.height; ++y) {
         for (std::uint32_t x = 0; x < result.width; ++x) {
@@ -280,7 +343,7 @@ DecodedTextureRGBA8::Mip DownsampleRGBA8Box2x(const DecodedTextureRGBA8::Mip& so
                 // 2x2 の平均を四捨五入する。奇数幅の端は最後の列を重ねて使う。
                 const std::uint32_t sum = texel(x * 2, y * 2, c) + texel(x * 2 + 1, y * 2, c)
                                         + texel(x * 2, y * 2 + 1, c) + texel(x * 2 + 1, y * 2 + 1, c);
-                result.rgba[(static_cast<std::size_t>(y) * result.width + x) * 4u + c] =
+                result.pixels[(static_cast<std::size_t>(y) * result.width + x) * 4u + c] =
                     static_cast<std::uint8_t>((sum + 2u) / 4u);
             }
         }

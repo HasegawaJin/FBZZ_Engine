@@ -13,6 +13,7 @@
 #include <cstring>
 #include <Core/Util/PathUtil.hpp>
 #include <filesystem>
+#include <thread>
 
 namespace fbzz::asset::texturecache {
 
@@ -25,7 +26,7 @@ struct CacheMeta {
     uint32_t sourceWidth = 0; ///< 元画像の幅 [px]。
     uint32_t sourceHeight = 0; ///< 元画像の高さ [px]。
     uint32_t chunkCount = 0; ///< 品質段のチャンクの数。
-    uint32_t _pad = 0; ///< 8 バイト境界へ揃える予約。
+    uint32_t pixelFormat = 0; ///< 画素形式 (renderer::TexturePixelFormat)。0 は RGBA8 で、形式を持たなかった頃のキャッシュと同じ値。
 };
 static_assert(sizeof(CacheMeta) == 24, "CacheMeta size mismatch");
 
@@ -41,30 +42,50 @@ uint64_t Fnv1a(const void* bytes, std::size_t size, uint64_t hash = 0xcbf29ce484
     return hash;
 }
 
-std::vector<uint8_t> EncodeMip(const renderer::DecodedTextureRGBA8::Mip& mip)
+std::vector<uint8_t> EncodeMip(const renderer::DecodedTextureMips::Mip& mip)
 {
-    std::vector<uint8_t> bytes(8 + mip.rgba.size());
+    std::vector<uint8_t> bytes(8 + mip.pixels.size());
     std::memcpy(bytes.data(), &mip.width, 4);
     std::memcpy(bytes.data() + 4, &mip.height, 4);
-    if (!mip.rgba.empty()) {
-        std::memcpy(bytes.data() + 8, mip.rgba.data(), mip.rgba.size());
+    if (!mip.pixels.empty()) {
+        std::memcpy(bytes.data() + 8, mip.pixels.data(), mip.pixels.size());
     }
     return bytes;
 }
 
-bool DecodeMip(const std::vector<uint8_t>& bytes, renderer::DecodedTextureRGBA8::Mip& mip)
+bool DecodeMip(const std::vector<uint8_t>& bytes, renderer::TexturePixelFormat format, renderer::DecodedTextureMips::Mip& mip)
 {
     if (bytes.size() < 8) {
         return false;
     }
     std::memcpy(&mip.width, bytes.data(), 4);
     std::memcpy(&mip.height, bytes.data() + 4, 4);
-    const std::size_t expected = static_cast<std::size_t>(mip.width) * mip.height * 4u;
+    const std::size_t expected = renderer::TextureMipBytes(format, mip.width, mip.height);
     if (mip.width == 0 || mip.height == 0 || bytes.size() != 8 + expected) {
         return false;
     }
-    mip.rgba.assign(bytes.begin() + 8, bytes.end());
+    mip.pixels.assign(bytes.begin() + 8, bytes.end());
     return true;
+}
+
+/// @brief 品質段に対応する、実際に先頭にするミップの番号。
+/// @note GPU は BC7 の先頭の段に 4 の倍数の大きさを求める。割り切れない段は、割り切れる 1 つ上の段で代える。
+std::size_t FirstMipForQuality(AssetQuality quality, std::size_t mipCount, renderer::TextureExtent top,
+                               renderer::TexturePixelFormat format)
+{
+    std::size_t first = (std::min)(static_cast<std::size_t>(quality), mipCount - 1);
+    if (format != renderer::TexturePixelFormat::BC7) {
+        return first;
+    }
+    const auto startsOnBlock = [&](std::size_t level) {
+        return (top.width >> level) != 0 && (top.height >> level) != 0
+            && (top.width >> level) % renderer::TEXTURE_BLOCK_SIZE == 0
+            && (top.height >> level) % renderer::TEXTURE_BLOCK_SIZE == 0;
+    };
+    while (first > 0 && !startsOnBlock(first)) {
+        --first;
+    }
+    return first;
 }
 
 } // namespace
@@ -76,7 +97,14 @@ uint64_t MakeSourceStamp(uint64_t sourceSize, int64_t sourceWriteTime,
     hash = Fnv1a(&sourceWriteTime, sizeof(sourceWriteTime), hash);
     hash = Fnv1a(&kDecodeRulesVersion, sizeof(kDecodeRulesVersion), hash);
     const uint8_t flags = (settings.enabled ? 1u : 0u) | (settings.srgb ? 2u : 0u);
-    return Fnv1a(&flags, sizeof(flags), hash);
+    hash = Fnv1a(&flags, sizeof(flags), hash);
+
+    // RGBA8 の世代は圧縮の項目を持たなかった頃と同じ値に保ち、既存のキャッシュを作り直させない。
+    if (settings.format == renderer::TexturePixelFormat::RGBA8) {
+        return hash;
+    }
+    const uint8_t compression[] = { static_cast<uint8_t>(settings.format), settings.compressionTolerance };
+    return Fnv1a(compression, sizeof(compression), hash);
 }
 
 std::string CacheFileName(const std::string& sourcePath)
@@ -91,25 +119,45 @@ std::string CacheFileName(const std::string& sourcePath)
     return name;
 }
 
-renderer::DecodedTextureRGBA8 SelectQuality(const renderer::DecodedTextureRGBA8& full, AssetQuality quality)
+renderer::DecodedTextureMips SelectQuality(const renderer::DecodedTextureMips& full, AssetQuality quality)
 {
-    renderer::DecodedTextureRGBA8 result;
+    renderer::DecodedTextureMips result;
     result.sourceWidth = full.sourceWidth;
     result.sourceHeight = full.sourceHeight;
+    result.format = full.format;
     if (full.mips.empty()) {
         return result;
     }
     if (full.mips.size() > 1) {
-        const std::size_t first = (std::min)(static_cast<std::size_t>(quality), full.mips.size() - 1);
+        const std::size_t first = FirstMipForQuality(quality, full.mips.size(), { full.mips[0].width, full.mips[0].height }, full.format);
         result.mips.assign(full.mips.begin() + static_cast<std::ptrdiff_t>(first), full.mips.end());
         return result;
     }
-    renderer::DecodedTextureRGBA8::Mip level = full.mips[0];
+    renderer::DecodedTextureMips::Mip level = full.mips[0];
     for (AssetQuality i = 0; i < quality && (level.width > 1 || level.height > 1); ++i) {
         level = renderer::DownsampleRGBA8Box2x(level);
     }
     result.mips.push_back(std::move(level));
     return result;
+}
+
+bool Bake(const std::string& sourcePath, const std::string& cachePath, uint64_t sourceStamp,
+          const renderer::TextureMipSettings& settings, uint32_t threadCount, std::stop_token stop, std::string& outError)
+{
+    renderer::DecodedTextureMips decoded;
+    if (!renderer::DecodeTextureFileRGBA8(sourcePath, decoded, &outError)
+        || !renderer::PrepareTextureMipmaps(sourcePath, decoded, settings, &outError)) {
+        return false;
+    }
+    if (settings.format == renderer::TexturePixelFormat::BC7
+        && !renderer::CompressTextureMips(decoded, settings.compressionTolerance, threadCount, stop, &outError)) {
+        return false;
+    }
+    if (!Write(cachePath, sourceStamp, decoded, LOWEST_QUALITY)) {
+        outError = "Failed to write texture stream cache: " + cachePath;
+        return false;
+    }
+    return true;
 }
 
 bool BakeDistributionTexture(const std::string& sourcePath, std::string& outError,
@@ -133,21 +181,14 @@ bool BakeDistributionTexture(const std::string& sourcePath, std::string& outErro
         outError = error.message();
         return false;
     }
-    renderer::DecodedTextureRGBA8 decoded;
     const auto settings = renderer::ResolveTextureMipSettings(settingsSourcePath.empty() ? sourcePath : settingsSourcePath);
-    if (!renderer::DecodeTextureFileRGBA8(sourcePath, decoded, &outError)
-        || !renderer::PrepareTextureMipmaps(sourcePath, decoded, settings, &outError)) {
-        return false;
-    }
-    if (!Write(sourcePath + ".fztc", MakeSourceStamp(size, time.time_since_epoch().count(), settings), decoded, 4)) {
-        outError = "Failed to write texture stream cache: " + sourcePath;
-        return false;
-    }
-    return true;
+    // 配布物の書き出しは完了を待つ処理なので、圧縮に全部のコアを使う。
+    return Bake(sourcePath, sourcePath + ".fztc", MakeSourceStamp(size, time.time_since_epoch().count(), settings),
+                settings, std::thread::hardware_concurrency(), {}, outError);
 }
 
 bool Write(const std::string& cachePath, uint64_t sourceStamp,
-           const renderer::DecodedTextureRGBA8& full, AssetQuality lowest)
+           const renderer::DecodedTextureMips& full, AssetQuality lowest)
 {
     if (full.mips.empty()) {
         FBZZ_LOG_WARN("TextureStreamCache: cache='%s' has no decoded mip data; cache was not published", cachePath.c_str());
@@ -158,6 +199,7 @@ bool Write(const std::string& cachePath, uint64_t sourceStamp,
     meta.sourceMipCount = static_cast<uint32_t>(full.mips.size());
     meta.sourceWidth = full.sourceWidth;
     meta.sourceHeight = full.sourceHeight;
+    meta.pixelFormat = static_cast<uint32_t>(full.format);
     if (full.mips.size() > 1) {
         // ミップ付き: チャンク i = ミップ i。品質段 q は q 番以降を読む。
         meta.chunkCount = static_cast<uint32_t>(full.mips.size());
@@ -167,7 +209,7 @@ bool Write(const std::string& cachePath, uint64_t sourceStamp,
     } else {
         // 1 段: チャンク q = q 回縮小した 1 段。品質段 q はそのチャンクだけを読む。
         meta.chunkCount = static_cast<uint32_t>(lowest) + 1u;
-        renderer::DecodedTextureRGBA8::Mip level = full.mips[0];
+        renderer::DecodedTextureMips::Mip level = full.mips[0];
         for (uint32_t q = 0; q < meta.chunkCount; ++q) {
             writer.AddChunk(q, EncodeMip(level));
             if (level.width > 1 || level.height > 1) {
@@ -182,7 +224,7 @@ bool Write(const std::string& cachePath, uint64_t sourceStamp,
 }
 
 bool ReadQuality(const std::string& cachePath, uint64_t sourceStamp, AssetQuality quality,
-                 renderer::DecodedTextureRGBA8& out, uint64_t* outBytesRead)
+                 renderer::DecodedTextureMips& out, uint64_t* outBytesRead, uint32_t maxSize)
 {
     ChunkFileReader reader;
     const auto finish = [&](bool ok) {
@@ -204,17 +246,21 @@ bool ReadQuality(const std::string& cachePath, uint64_t sourceStamp, AssetQualit
         return finish(false);
     }
     std::memcpy(&meta, bytes.data(), sizeof(CacheMeta));
-    if (meta.rulesVersion != kDecodeRulesVersion || meta.chunkCount == 0) {
+    if (meta.rulesVersion != kDecodeRulesVersion || meta.chunkCount == 0
+        || meta.pixelFormat > static_cast<uint32_t>(renderer::TexturePixelFormat::BC7)) {
         return finish(false);
     }
 
     out.mips.clear();
     out.sourceWidth = meta.sourceWidth;
     out.sourceHeight = meta.sourceHeight;
+    out.format = static_cast<renderer::TexturePixelFormat>(meta.pixelFormat);
+    // 今の設定で読み込んだときの 0 段目の大きさ。以後の段は、縦横が半分ずつになる。
+    const renderer::TextureExtent top = renderer::FitTextureExtent({ meta.sourceWidth, meta.sourceHeight }, maxSize);
     uint32_t first = 0;
     uint32_t last = 0;
     if (meta.sourceMipCount > 1) {
-        first = (std::min)(static_cast<uint32_t>(quality), meta.chunkCount - 1);
+        first = static_cast<uint32_t>(FirstMipForQuality(quality, meta.chunkCount, top, out.format));
         last = meta.chunkCount - 1;
     } else {
         // キャッシュが持つ段より低い品質を求められたら、そのときは元画像から作り直させる。
@@ -224,8 +270,13 @@ bool ReadQuality(const std::string& cachePath, uint64_t sourceStamp, AssetQualit
         first = last = quality;
     }
     for (uint32_t id = first; id <= last; ++id) {
-        renderer::DecodedTextureRGBA8::Mip mip;
-        if (!reader.ReadChunk(id, bytes) || !DecodeMip(bytes, mip)) {
+        renderer::DecodedTextureMips::Mip mip;
+        if (!reader.ReadChunk(id, bytes) || !DecodeMip(bytes, out.format, mip)) {
+            out.mips.clear();
+            return finish(false);
+        }
+        // 大きさが合わない段は、別の最大辺で縮めたか、最大辺が読み込みに効く前に作ったもの。元画像から作り直させる。
+        if (mip.width != (std::max)(top.width >> id, 1u) || mip.height != (std::max)(top.height >> id, 1u)) {
             out.mips.clear();
             return finish(false);
         }

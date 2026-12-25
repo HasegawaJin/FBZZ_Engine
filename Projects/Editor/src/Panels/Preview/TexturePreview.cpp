@@ -6,6 +6,7 @@
 
 #include <Editor/EditorContext.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Graphics/RHI/UI/IImGuiRenderer.hpp>
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
@@ -86,7 +87,7 @@ void TexturePreviewView::Draw(EditorContext& ctx,
     }
 
     if (!ctx.resources || !ctx.imguiRenderer) {
-        ImGui::TextDisabled("Texture preview is unavailable.");
+        ImGui::TextDisabled("%s", LOCT("Texture preview is unavailable."));
         return;
     }
 
@@ -117,23 +118,29 @@ void TexturePreviewView::Draw(EditorContext& ctx,
     }
 
     if (!m_fileExists) {
-        ImGui::TextDisabled("Source image not found.");
+        ImGui::TextDisabled("%s", LOCT("Source image not found."));
         return;
     }
     const renderer::ITexture* texture = ctx.resources->Get(m_texture);
     if (!texture) {
-        ImGui::TextDisabled("Could not load this texture.");
+        ImGui::TextDisabled("%s", LOCT("Could not load this texture."));
         return;
     }
     void* rawId = ctx.imguiRenderer->GetImTextureID(m_texture, *ctx.resources);
     if (!rawId) {
-        ImGui::TextDisabled("Texture GPU view is unavailable.");
+        ImGui::TextDisabled("%s", LOCT("Texture GPU view is unavailable."));
         return;
     }
 
     const float width = static_cast<float>((std::max)(1u, texture->GetWidth()));
     const float height = static_cast<float>((std::max)(1u, texture->GetHeight()));
-    ImGui::TextDisabled("%u x %u", texture->GetWidth(), texture->GetHeight());
+    if (texture->GetSourceWidth() == texture->GetWidth() && texture->GetSourceHeight() == texture->GetHeight()) {
+        ImGui::TextDisabled("%u x %u", texture->GetWidth(), texture->GetHeight());
+    } else {
+        // 最大辺などで縮めて載せた画像は、設定が効いていることを確かめられるよう両方の大きさを出す。
+        ImGui::TextDisabled(LOCT("%u x %u (source: %u x %u)"), texture->GetWidth(), texture->GetHeight(),
+                            texture->GetSourceWidth(), texture->GetSourceHeight());
+    }
 
     const float side = (std::max)(1.0f,
         (std::min)(ImGui::GetContentRegionAvail().x, (std::max)(previewHeight, 96.0f)));

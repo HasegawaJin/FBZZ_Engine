@@ -183,8 +183,8 @@ const PickerThumb& ResolveThumb(const std::string& absPath, const std::string& r
             if (h.IsValid()) {
                 t.texId = imgui->GetImTextureID(h, *res);
                 if (const renderer::ITexture* texture = res->Get(h)) {
-                    t.width = texture->GetWidth();
-                    t.height = texture->GetHeight();
+                    t.width = texture->GetSourceWidth();
+                    t.height = texture->GetSourceHeight();
                 }
             }
         } else if (kind == asset::AssetKind::Material) {
@@ -292,8 +292,8 @@ const AssignedSpriteThumb& ResolveAssignedSpriteThumb(const std::string& referen
 
     // 矩形の取り出しは Viewport と同じ ResolveSpriteReference に任せる: 独自のフォールバックを持つと描画側と食い違い、
     // Inspector には切り抜きが出ているのに画面はアトラス全面、という一番読み解けない食い違いが起きる。
-    const float width = static_cast<float>(std::max<uint32_t>(1, texture->GetWidth()));
-    const float height = static_cast<float>(std::max<uint32_t>(1, texture->GetHeight()));
+    const float width = static_cast<float>(std::max<uint32_t>(1, texture->GetSourceWidth()));
+    const float height = static_cast<float>(std::max<uint32_t>(1, texture->GetSourceHeight()));
     const asset::ResolvedSprite resolved =
         asset::ResolveSpriteReference(reference, width, height);
     if (!resolved.resolved) {
@@ -364,8 +364,8 @@ TexturePreview ResolveTexturePreview(const std::string& reference)
         return entry.preview;
     }
     entry.preview.texId  = ws.thumbnailImGui->GetImTextureID(handle, *ws.thumbnailResources);
-    entry.preview.width  = texture->GetWidth();
-    entry.preview.height = texture->GetHeight();
+    entry.preview.width  = texture->GetSourceWidth();
+    entry.preview.height = texture->GetSourceHeight();
     return entry.preview;
 }
 

@@ -26,9 +26,9 @@ namespace fbzz::renderer {
 /// @note 描画スレッド専用。
 class DX12UploadQueue final {
 public:
-    /// @note 転送する 1 段ぶん。rowPitch は rgba の 1 行のバイト数。
+    /// @note 転送する 1 段ぶん。BC7 の 1 行は縦 4 画素ぶんのブロックの並び。
     struct TextureMip {
-        const uint8_t* rgba = nullptr; ///< 呼び出し中だけ借用する、この段の先頭画素。
+        const uint8_t* pixels = nullptr; ///< 呼び出し中だけ借用する、この段の先頭画素 (BC7 では先頭ブロック)。
         uint32_t width = 0; ///< この段の横幅 [px]。
         uint32_t height = 0; ///< この段の高さ [px]。
         std::size_t rowPitch = 0; ///< 入力の隣接する行の先頭間隔 [byte]。
@@ -57,15 +57,19 @@ public:
     /// @param[out] texture 所有権を渡す転送先。失敗時は空。
     FBZZ_GRAPHICS_API bool UploadTextureSubresources(const D3D12_RESOURCE_DESC& description,
         std::span<const D3D12_SUBRESOURCE_DATA> sources, Microsoft::WRL::ComPtr<ID3D12Resource>& texture);
-    /// @note 0 段目から並べたミップの列を RGBA8 の 2D テクスチャとして同期転送する。
-    FBZZ_GRAPHICS_API bool UploadTexture2DMips(std::span<const TextureMip> mips, Microsoft::WRL::ComPtr<ID3D12Resource>& texture);
+    /// @brief 0 段目から並べたミップの列を 2D テクスチャとして同期転送する。
+    /// @param[in] mips 0 段目から順。全段が format の画素を持つ。
+    /// @param[in] format RGBA8 (R8G8B8A8_UNORM) か BC7 (BC7_UNORM)。BC7 は 0 段目の幅と高さが 4 の倍数であること。
+    /// @param[out] texture 所有権を渡す転送先。失敗時は空。
+    FBZZ_GRAPHICS_API bool UploadTexture2DMips(std::span<const TextureMip> mips, DXGI_FORMAT format,
+                                               Microsoft::WRL::ComPtr<ID3D12Resource>& texture);
     FBZZ_GRAPHICS_API bool UploadTexture2D(const uint8_t* rgba, uint32_t width, uint32_t height,
                          Microsoft::WRL::ComPtr<ID3D12Resource>& texture);
     /// @brief UploadTexture2DMips の待たない版。転送を投入して戻る。
     /// @param[out] outFenceValue 転送完了で通過するフェンス値。0 なら投入時に完了済み。
     /// @note upload バッファとアロケーターはフェンス通過まで内部で保持し、CollectCompletedUploads で返す。
     /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d12/fence-based-resource-management Fence-Based Resource Management
-    FBZZ_GRAPHICS_API bool UploadTexture2DMipsAsync(std::span<const TextureMip> mips,
+    FBZZ_GRAPHICS_API bool UploadTexture2DMipsAsync(std::span<const TextureMip> mips, DXGI_FORMAT format,
                                   Microsoft::WRL::ComPtr<ID3D12Resource>& texture,
                                   uint64_t& outFenceValue);
     /// @brief デバイス削除を失敗として返す。フレームの途中は読み取り遷移が記録済みになるまで保留する。

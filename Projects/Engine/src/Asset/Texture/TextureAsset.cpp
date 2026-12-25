@@ -8,6 +8,7 @@
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/PathUtil.hpp>
+#include <Graphics/RHI/Resources/Textures/TextureFileDecoder.hpp>
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
@@ -185,6 +186,40 @@ TextureImportSettings DefaultSettingsForType(TextureType type)
     s.anisoLevel       = traits.defaultAnisoLevel;
     s.flipGreen        = false;
     return s;
+}
+
+renderer::TextureMipSettings ToTextureMipSettings(const TextureImportSettings& settings, const std::string& sourcePath)
+{
+    renderer::TextureMipSettings result;
+    result.enabled = settings.mipmaps;
+    result.srgb = settings.srgb;
+
+    // DDS は焼いたときの大きさのまま使う。取り込み設定に項目が出ないうえ、ライトマップのように決まった大きさを前提に読む素材がある。
+    if (ClassifyAssetPath(sourcePath) != AssetKind::CompressedTexture) {
+        result.maxSize = settings.maxSize;
+    }
+
+    // 緑の反転は読み込みのたびに RGBA8 の画素へかける。圧縮済みの画素には適用できない。
+    const bool compress = settings.compression == TextureCompression::BC7 && !settings.flipGreen
+        && renderer::SupportsAutomaticTextureMips(sourcePath);
+    if (!compress) {
+        return result;
+    }
+    result.format = renderer::TexturePixelFormat::BC7;
+
+    // 速い変換で許すずれ。Fast は変換し直さず、High は色を見分けるシェーダーが使う絵でも塗り分けが崩れない幅にする。
+    switch (settings.compressionQuality) {
+    case CompQuality::Fast:
+        result.compressionTolerance = 255;
+        break;
+    case CompQuality::Normal:
+        result.compressionTolerance = 24;
+        break;
+    case CompQuality::High:
+        result.compressionTolerance = 6;
+        break;
+    }
+    return result;
 }
 
 TextureType GuessTextureType(std::string_view filename)

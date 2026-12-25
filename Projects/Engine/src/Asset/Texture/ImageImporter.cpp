@@ -54,8 +54,8 @@ std::unique_ptr<TextureAsset> ImageImporter::Import(
         asset->gpuHandle = resources->Textures().LoadUnpinned(asset->sourcePath,
                                                            asset->settings.flipGreen);
         if (const renderer::ITexture* texture = resources->Get(asset->gpuHandle)) {
-            asset->sourceWidth  = texture->GetWidth();
-            asset->sourceHeight = texture->GetHeight();
+            asset->sourceWidth  = texture->GetSourceWidth();
+            asset->sourceHeight = texture->GetSourceHeight();
         } else {
             FBZZ_LOG_WARN("ImageImporter: GPU load failed [%s]", asset->sourcePath.c_str());
         }

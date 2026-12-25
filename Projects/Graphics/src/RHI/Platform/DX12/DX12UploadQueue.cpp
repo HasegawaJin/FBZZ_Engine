@@ -7,6 +7,7 @@
 #include "DX12CheckResult.hpp"
 #include "Commands/DX12FenceCompletion.hpp"
 #include <Core/Logger/Logger.hpp>
+#include <Graphics/RHI/Resources/Textures/ITexture.hpp>
 #include <algorithm>
 #include <cstring>
 #include <vector>
@@ -22,11 +23,17 @@ namespace {
 constexpr size_t UPLOAD_QUEUE_BUFFER_COPY_ARENA_BYTES_PER_FRAME = 4u * 1024u * 1024u;
 
 /// @brief CPU 側の各ミップを検査し、矩形画像の端数を含めて D3D12 の段数・行幅に合わせる。
-bool DescribeTextureMips(std::span<const DX12UploadQueue::TextureMip> mips, D3D12_RESOURCE_DESC& desc,
+bool DescribeTextureMips(std::span<const DX12UploadQueue::TextureMip> mips, DXGI_FORMAT format, D3D12_RESOURCE_DESC& desc,
                          std::vector<D3D12_SUBRESOURCE_DATA>& sources)
 {
     // CPU 上のミップ画像 (縮小画像の連なり) を検査し、GPU のテクスチャの説明 (desc) と転送元データの一覧 (sources) を作る。
-    // ミップは 1 段下がるごとに幅・高さが半分になるので、各段の大きさが期待どおりかも確認する。形式は 8 ビット RGBA 固定。
+    // ミップは 1 段下がるごとに幅・高さが半分になるので、各段の大きさが期待どおりかも確認する。
+    // 形式は 8 ビット RGBA か、4x4 画素を 16 バイトにまとめる BC7 (ブロック圧縮)。
+    const bool blockCompressed = format == DXGI_FORMAT_BC7_UNORM;
+    if (!blockCompressed && format != DXGI_FORMAT_R8G8B8A8_UNORM) {
+        return false;
+    }
+    const TexturePixelFormat pixelFormat = blockCompressed ? TexturePixelFormat::BC7 : TexturePixelFormat::RGBA8;
     // ミップが 1 枚も無い、または D3D12 が許す最大数を超える場合は作れない。
     if (mips.empty() || mips.size() > D3D12_REQ_MIP_LEVELS) {
         return false;
@@ -37,24 +44,31 @@ bool DescribeTextureMips(std::span<const DX12UploadQueue::TextureMip> mips, D3D1
     if (!width || !height || width > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION || height > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION) {
         return false;
     }
+    // ブロック圧縮では 0 段目をブロックで割り切れないと、デバイスがテクスチャの作成を断る。小さいミップは端数があってよい。
+    // @see https://learn.microsoft.com/en-us/windows/win32/direct3d12/unaligned-block-texture-support Unaligned block texture support
+    if (blockCompressed && (width % TEXTURE_BLOCK_SIZE != 0 || height % TEXTURE_BLOCK_SIZE != 0)) {
+        return false;
+    }
     // GPU に伝える 2D テクスチャの設定。ミップ数は渡された枚数、サンプル数 1 は MSAA (アンチエイリアス) を使わない普通のテクスチャの意味。
     desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
     desc.Width = width;
     desc.Height = height;
     desc.DepthOrArraySize = 1;
     desc.MipLevels = static_cast<UINT16>(mips.size());
-    desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    desc.Format = format;
     desc.SampleDesc.Count = 1;
 
     sources.reserve(mips.size());
-    // 各ミップを検査して転送元データの一覧へ積む。行幅 (rowPitch) は 1 行のバイト数で、1 ピクセル 4 バイト × 幅以上である必要がある。
+    // 各ミップを検査して転送元データの一覧へ積む。行幅 (rowPitch) は 1 行のバイト数で、隙間なく詰めた 1 行以上である必要がある。BC7 では縦 4 画素ぶんのブロックの並びを 1 行と数える。
     // 掛け算が溢れないかも確認する。
     for (const auto& mip : mips) {
-        if (!mip.rgba || mip.width != width || mip.height != height || mip.rowPitch < static_cast<size_t>(width) * 4
-            || mip.rowPitch > static_cast<size_t>(INTPTR_MAX) / height) {
+        const uint32_t rowCount = TextureMipRowCount(pixelFormat, height);
+        if (!mip.pixels || mip.width != width || mip.height != height
+            || mip.rowPitch < TextureMipRowBytes(pixelFormat, width)
+            || mip.rowPitch > static_cast<size_t>(INTPTR_MAX) / rowCount) {
             return false;
         }
-        sources.push_back({mip.rgba, static_cast<LONG_PTR>(mip.rowPitch), static_cast<LONG_PTR>(mip.rowPitch * height)});
+        sources.push_back({mip.pixels, static_cast<LONG_PTR>(mip.rowPitch), static_cast<LONG_PTR>(mip.rowPitch * rowCount)});
         // 次のミップは幅・高さが半分。1 ピクセルより小さくはならない。
         width = (std::max)(1u, width / 2);
         height = (std::max)(1u, height / 2);
@@ -227,16 +241,16 @@ bool DX12UploadQueue::UploadTexture2D(const uint8_t* rgba, uint32_t width, uint3
 {
     // RGBA の 1 枚画像からテクスチャを作って転送する。ミップ 1 枚だけのテクスチャとして扱う。
     const TextureMip mip{ rgba, width, height, static_cast<std::size_t>(width) * 4 };
-    return UploadTexture2DMips(std::span<const TextureMip>(&mip, 1), texture);
+    return UploadTexture2DMips(std::span<const TextureMip>(&mip, 1), DXGI_FORMAT_R8G8B8A8_UNORM, texture);
 }
 
-bool DX12UploadQueue::UploadTexture2DMips(std::span<const TextureMip> mips,
+bool DX12UploadQueue::UploadTexture2DMips(std::span<const TextureMip> mips, DXGI_FORMAT format,
                                       Microsoft::WRL::ComPtr<ID3D12Resource>& texture)
 {
     // ミップ付きのテクスチャを作って転送する (完了まで待つ同期版)。
     D3D12_RESOURCE_DESC description{};
     std::vector<D3D12_SUBRESOURCE_DATA> sources;
-    if (!DescribeTextureMips(mips, description, sources)) {
+    if (!DescribeTextureMips(mips, format, description, sources)) {
         texture.Reset();
         return false;
     }
@@ -377,7 +391,7 @@ bool DX12UploadQueue::SubmitPreferredTextureUpload(
     return false;
 }
 
-bool DX12UploadQueue::UploadTexture2DMipsAsync(std::span<const TextureMip> mips,
+bool DX12UploadQueue::UploadTexture2DMipsAsync(std::span<const TextureMip> mips, DXGI_FORMAT format,
                                            Microsoft::WRL::ComPtr<ID3D12Resource>& texture,
                                            uint64_t& outFenceValue)
 {
@@ -386,7 +400,7 @@ bool DX12UploadQueue::UploadTexture2DMipsAsync(std::span<const TextureMip> mips,
     outFenceValue = 0;
     D3D12_RESOURCE_DESC description{};
     std::vector<D3D12_SUBRESOURCE_DATA> sources;
-    if (!DescribeTextureMips(mips, description, sources)) {
+    if (!DescribeTextureMips(mips, format, description, sources)) {
         texture.Reset();
         return false;
     }

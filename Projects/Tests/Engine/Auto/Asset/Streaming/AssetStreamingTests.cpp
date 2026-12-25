@@ -158,6 +158,24 @@ public:
     }
 };
 
+/// @brief ハンドルの番号が StreamTestAsset と重なる、もう 1 つのテスト専用の型。
+struct SecondStreamTestAsset {
+    std::string value; ///< 公開された中身。受付だけを見るテストでは空のまま。
+};
+
+/// @brief 要求の受付だけを確かめる経路。ジョブを進めないので、読み込みは常に失敗を返す。
+class SecondTypeChannel final : public asset::AssetStreamChannel<SecondStreamTestAsset> {
+public:
+    [[nodiscard]] std::string MakeKey(const std::string& reference) override { return reference; }
+    [[nodiscard]] bool Snapshot(const std::string&, asset::AssetJobInput&, std::string&) override { return false; }
+    [[nodiscard]] asset::AssetDecodeResult Decode(const asset::AssetJobInput&) override { return {}; }
+    [[nodiscard]] std::unique_ptr<asset::IAssetCandidate> BeginUpload(
+        asset::IDecodedAsset&, std::uint64_t&, std::string&) override
+    {
+        return nullptr;
+    }
+};
+
 class AssetStreamingTest : public testkit::EngineFixture {
 protected:
     void SetUp() override
@@ -314,6 +332,34 @@ TEST_F(AssetStreamingTest, JobsInFlightAreBoundedAndHigherPriorityGoesFirst)
     EXPECT_EQ(m_jobs.size(), 1u);
     EXPECT_EQ(StateOf(high), AssetLoadState::Decoding);
     EXPECT_EQ(StateOf(low), AssetLoadState::Queued);
+}
+
+/// @brief 番号と世代が同じハンドルでも、アセットの型が違えば別々に引ける。
+TEST_F(AssetStreamingTest, HandlesWithTheSameNumberStaySeparatePerType)
+{
+    // ハンドルの番号は型ごとに数える。空のストアの 1 件目は、型が違っても同じ番号になる。
+    auto& secondStore = asset::AssetStore<SecondStreamTestAsset>::Get();
+    secondStore.Clear();
+    secondStore.genFloor = asset::AssetStore<StreamTestAsset>::Get().genFloor;
+    m_streamer->RegisterChannel(std::make_shared<SecondTypeChannel>());
+    const auto ready = LoadReady("A");
+    auto queued = m_streamer->Request<SecondStreamTestAsset>("A");
+    const auto queuedHandle = queued.Handle();
+    ASSERT_EQ(queuedHandle.id, ready.Handle().id);
+    ASSERT_EQ(queuedHandle.gen, ready.Handle().gen);
+
+    EXPECT_EQ(StateOf(ready), AssetLoadState::Ready);
+    EXPECT_EQ(m_streamer->GetStatus(queuedHandle).state, AssetLoadState::Queued);
+    ASSERT_NE(m_streamer->TryGet(ready.Handle()), nullptr);
+    EXPECT_EQ(m_streamer->TryGet(ready.Handle())->value, "A#1");
+    EXPECT_EQ(m_streamer->TryGet(queuedHandle), nullptr);
+
+    // 片方を手放しても、番号が同じもう片方は引けるまま残る。
+    queued.Release();
+    EXPECT_EQ(m_streamer->GetStatus(queuedHandle).state, AssetLoadState::None);
+    EXPECT_EQ(StateOf(ready), AssetLoadState::Ready);
+    EXPECT_NE(m_streamer->TryGet(ready.Handle()), nullptr);
+    secondStore.Clear();
 }
 
 /// @name キャンセルと古い結果の棄却

@@ -25,6 +25,14 @@
 
 namespace fbzz::asset::detail {
 
+namespace {
+
+/// @brief 焼いたアトラスの .meta に書く最大辺 [px]。D3D12 の 2D テクスチャの上限と同じで、焼いた大きさのまま読み込ませる。
+/// @note 既定の 4096 では、それより大きいアトラスが読み込み時に縮み、1 コマの絵が粗くなる。
+constexpr std::uint32_t ATLAS_MAX_SIZE = 16384;
+
+} // namespace
+
 std::filesystem::path FindAvailableBase(const std::filesystem::path& directory,
                                         std::string_view baseName,
                                         std::initializer_list<std::string_view> suffixes)
@@ -156,6 +164,7 @@ bool SaveTextureMeta(const std::filesystem::path& sourcePath, TextureType type,
     texture.settings.type = type;
     if (!hasExistingSettings) {
         texture.settings.compression = compression;
+        texture.settings.maxSize = ATLAS_MAX_SIZE;
     }
     texture.settings.alphaMode = alphaMode;
     texture.settings.mipmaps = mipmaps;
@@ -379,7 +388,7 @@ bool SaveFlipbookMeta(const std::filesystem::path& sourcePath, TextureType type,
     texture.settings.compression = compression;
     texture.settings.alphaMode = alphaMode;
     texture.settings.mipmaps = true;
-    texture.settings.maxSize = 16384;
+    texture.settings.maxSize = ATLAS_MAX_SIZE;
     texture.settings.wrapU = TextureWrap::Clamp;
     texture.settings.wrapV = TextureWrap::Clamp;
     texture.settings.filter = TextureFilter::Trilinear;

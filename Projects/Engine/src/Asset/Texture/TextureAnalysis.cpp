@@ -509,6 +509,12 @@ std::string detail::ReadTextureAnalysisInput(const std::string& sourcePath, Text
     if (FAILED(hr)) {
         return "Cannot load the texture: " + resolvedPath;
     }
+    // sRGB の印が付いた画像は、下の Convert が色を線形へ直して暗くする。判定のしきい値は保存された画素の値を前提にしているので、
+    // 画素には触れずに、形式の名前だけを印の無いものへ付け替える (ゲームの読み込みの DecodeTextureFileRGBA8 と同じ扱い)。
+    const DXGI_FORMAT storedFormat = DirectX::MakeLinear(loaded.GetMetadata().format);
+    if (storedFormat != loaded.GetMetadata().format && !loaded.OverrideFormat(storedFormat)) {
+        return "Cannot read the color format: " + resolvedPath;
+    }
 
     const DirectX::TexMetadata& metadata = loaded.GetMetadata();
     DirectX::ScratchImage converted;

@@ -16,9 +16,15 @@
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/RHI/Resources/Textures/TextureFileDecoder.hpp>
+#include "../../../Fixtures/ColorMarkedPng.hpp"
 #include <array>
+#include <chrono>
+#include <cstring>
 #include <filesystem>
-#include <fstream>
+#include <iterator>
+#include <span>
+#include <thread>
+#include <utility>
 
 namespace fbzz::tests {
 namespace {
@@ -109,7 +115,6 @@ constexpr uint8_t SINGLE_PNG_BYTES[] = {
     0x60, 0xf8, 0x0f, 0x00, 0x01, 0x04, 0x01, 0x00, 0x70, 0x20, 0x65, 0x0b, 0x00, 0x00, 0x00, 0x00,
     0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
 };
-
 class MipmapTexture final : public renderer::ITexture {
 public:
     MipmapTexture(uint32_t width, uint32_t height) : m_width(width), m_height(height) {}
@@ -117,14 +122,15 @@ public:
     uint32_t GetHeight() const override { return m_height; }
 
 private:
-    uint32_t m_width;
-    uint32_t m_height;
+    uint32_t m_width; ///< 0 段目の幅 [px]。
+    uint32_t m_height; ///< 0 段目の高さ [px]。
 };
 
 /// @note GPU へ渡された段と画素だけを記録する。ファイル生成やミップ生成は代行しない。
 class MipmapRecordingRenderer final : public renderer::IRenderer {
 public:
-    std::vector<renderer::DecodedTextureRGBA8::Mip> m_uploaded;
+    std::vector<renderer::DecodedTextureMips::Mip> m_uploaded; ///< 最後に渡されたミップの段。0 段目から順に並ぶ。
+    renderer::TexturePixelFormat m_uploadedFormat = renderer::TexturePixelFormat::RGBA8; ///< 最後に渡された 0 段目の形式。
     void Shutdown() override {}
     void BeginFrame() override {}
     void EndFrame() override {}
@@ -143,7 +149,7 @@ public:
     std::unique_ptr<renderer::IBuffer> CreateNativeIndexBuffer(const void*, uint32_t) override { return {}; }
     std::unique_ptr<renderer::ITexture> CreateNativeTexture(const std::string& path) override
     {
-        renderer::DecodedTextureRGBA8 image;
+        renderer::DecodedTextureMips image;
         if (!renderer::DecodeTextureFileRGBA8(path, image)) {
             return {};
         }
@@ -160,8 +166,10 @@ public:
         m_uploaded.clear();
         for (uint32_t level = 0; level < count; ++level) {
             const auto& mip = mips[level];
-            m_uploaded.push_back({mip.width, mip.height, {mip.rgba, mip.rgba + static_cast<size_t>(mip.width) * mip.height * 4}});
+            EXPECT_EQ(mip.format, mips[0].format) << "1 つのミップ列に形式を混ぜない";
+            m_uploaded.push_back({mip.width, mip.height, {mip.pixels, mip.pixels + renderer::TextureMipBytes(mip.format, mip.width, mip.height)}});
         }
+        m_uploadedFormat = count ? mips[0].format : renderer::TexturePixelFormat::RGBA8;
         return count ? std::make_unique<MipmapTexture>(mips[0].width, mips[0].height) : nullptr;
     }
     std::unique_ptr<renderer::ITexture> CreateNativeTexture3DFromData(const uint8_t*, uint32_t, uint32_t, uint32_t) override { return {}; }
@@ -175,9 +183,9 @@ public:
 
 class TextureMipmapTest : public testkit::EngineFixture {
 protected:
-    testkit::TempDir m_temp{"TextureMipmap"};
-    MipmapRecordingRenderer m_renderer;
-    renderer::ResourceManager m_resources{m_renderer};
+    testkit::TempDir m_temp{"TextureMipmap"}; ///< Assets フォルダーを置く一時フォルダー。
+    MipmapRecordingRenderer m_renderer; ///< GPU へ渡された段と画素を記録するレンダラー。
+    renderer::ResourceManager m_resources{m_renderer}; ///< m_renderer でテクスチャを作るリソース管理。
 
     void SetUp() override
     {
@@ -192,37 +200,55 @@ protected:
         asset::AssetManager::UnloadAll();
         testkit::EngineFixture::TearDown();
     }
-    template<size_t Size>
-    std::string WriteImage(const std::string& name, const uint8_t (&bytes)[Size])
+    std::string WriteImage(const std::string& name, std::span<const uint8_t> bytes)
     {
         const auto path = m_temp.File("Assets/" + name);
-        std::ofstream file(path, std::ios::binary);
-        file.write(static_cast<const char*>(static_cast<const void*>(bytes)), Size);
+        EXPECT_TRUE(util::file_io::WriteBinary(path, bytes.data(), bytes.size()));
         return path.generic_string();
     }
-    void SaveSettings(const std::string& path, bool mipmaps, bool srgb = true)
+    void ExpectMidtonePixel(const std::string& path)
+    {
+        renderer::DecodedTextureMips image;
+        std::string error;
+        ASSERT_TRUE(renderer::DecodeTextureFileRGBA8(path, image, &error)) << error;
+        ASSERT_EQ(image.mips.size(), 1u);
+        EXPECT_EQ(image.mips[0].pixels, std::vector<uint8_t>(MIDTONE_PIXEL.begin(), MIDTONE_PIXEL.end())) << path;
+    }
+    void SaveSettings(const std::string& path, bool mipmaps, bool srgb = true,
+                      asset::TextureCompression compression = asset::TextureCompression::Auto, uint32_t maxSize = 4096)
     {
         asset::TextureAsset texture;
         texture.sourcePath = path;
         texture.settings = asset::DefaultSettingsForType(asset::TextureType::Color);
         texture.settings.mipmaps = mipmaps;
         texture.settings.srgb = srgb;
+        texture.settings.compression = compression;
+        texture.settings.maxSize = maxSize;
         ASSERT_TRUE(asset::TexDescSerializer{}.Save(texture, path + ".meta"));
         asset::InvalidateTextureImportSettings(path);
     }
+    /// @brief ミップと sRGB は Color の既定のまま、最大辺だけを変えて保存する。
+    void SaveMaxSize(const std::string& path, uint32_t maxSize)
+    {
+        SaveSettings(path, true, true, asset::TextureCompression::Auto, maxSize);
+    }
     void DecodeAndUpload(const std::string& path, asset::AssetQuality quality = 0)
     {
-        auto channel = asset::CreateTextureStreamChannel(m_resources);
+        DecodeAndUpload(*asset::CreateTextureStreamChannel(m_resources), path, quality);
+    }
+    /// @note 裏で進む圧縮は経路が持つ。完了を待つテストは同じ経路を使い続ける。
+    void DecodeAndUpload(asset::IAssetStreamChannel& channel, const std::string& path, asset::AssetQuality quality = 0)
+    {
         asset::AssetJobInput input;
         input.quality = quality;
         std::string error;
-        ASSERT_TRUE(channel->Snapshot(path, input, error)) << error;
-        auto result = channel->Decode(input);
+        ASSERT_TRUE(channel.Snapshot(path, input, error)) << error;
+        auto result = channel.Decode(input);
         ASSERT_NE(result.decoded, nullptr) << result.message;
         uint64_t token = 0;
-        auto candidate = channel->BeginUpload(*result.decoded, token, error);
+        auto candidate = channel.BeginUpload(*result.decoded, token, error);
         ASSERT_NE(candidate, nullptr) << error;
-        channel->Discard(*candidate, true);
+        channel.Discard(*candidate, true);
     }
     uint64_t SourceStamp(const std::string& path, const renderer::TextureMipSettings& settings)
     {
@@ -418,24 +444,66 @@ TEST_F(TextureMipmapTest, HandlesOddThinAndSinglePixelImages)
     EXPECT_EQ(m_renderer.m_uploaded.size(), 1u);
 }
 
+/// @brief PNG に sRGB やガンマの印が付いていても、保存された画素の値を変えずに読む。
+TEST_F(TextureMipmapTest, KeepsPngPixelsWhenTheFileCarriesColorSpaceMarks)
+{
+    const std::pair<const char*, PngColorMark> cases[]{
+        {"plain.png", PngColorMark::None}, {"srgb.png", PngColorMark::Srgb}, {"gamma.png", PngColorMark::Gamma}};
+
+    for (const auto& [name, mark] : cases) {
+        SCOPED_TRACE(name);
+        ExpectMidtonePixel(WriteImage(name, MakeMidtonePng(mark)));
+    }
+}
+
+/// @brief DDS と TGA も、sRGB の形式やガンマの記録に関係なく、保存された画素の値を変えずに読む。
+TEST_F(TextureMipmapTest, KeepsDdsAndTgaPixelsWhenTheFileCarriesColorSpaceMarks)
+{
+    // DX10 拡張ヘッダーを持つ 1x1 の DDS。形式は R8G8B8A8_UNORM_SRGB (29)、次元は 2D (3)、配列は 1 枚。
+    const std::array<uint32_t, 37> ddsHeader{0x20534444, 124, 0x1007, 1, 1, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        32, 4, 0x30315844, 0, 0, 0, 0, 0, 0x1000, 0, 0, 0, 0, 29, 3, 0, 1, 0};
+    std::vector<uint8_t> dds(sizeof(ddsHeader));
+    std::memcpy(dds.data(), ddsHeader.data(), dds.size());
+    dds.insert(dds.end(), MIDTONE_PIXEL.begin(), MIDTONE_PIXEL.end());
+    ExpectMidtonePixel(WriteImage("srgb.dds", dds));
+
+    // 非圧縮 32 ビットの 1x1 の TGA。画素は BGRA の順。末尾の拡張領域にガンマ 22/10 を記録する。
+    constexpr size_t EXTENSION_SIZE = 495;
+    constexpr size_t GAMMA_OFFSET = 478;
+    std::vector<uint8_t> tga{0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 32, 0x28,
+        MIDTONE_PIXEL[2], MIDTONE_PIXEL[1], MIDTONE_PIXEL[0], MIDTONE_PIXEL[3]};
+    const size_t extension = tga.size();
+    tga.resize(extension + EXTENSION_SIZE);
+    tga[extension] = EXTENSION_SIZE & 0xff;
+    tga[extension + 1] = EXTENSION_SIZE >> 8;
+    tga[extension + GAMMA_OFFSET] = 22;
+    tga[extension + GAMMA_OFFSET + 2] = 10;
+    tga[extension + EXTENSION_SIZE - 1] = 3; // アルファは通常の不透明度。
+    const std::array<uint8_t, 8> footer{static_cast<uint8_t>(extension), 0, 0, 0, 0, 0, 0, 0};
+    tga.insert(tga.end(), footer.begin(), footer.end());
+    constexpr char SIGNATURE[] = "TRUEVISION-XFILE.";
+    tga.insert(tga.end(), std::begin(SIGNATURE), std::end(SIGNATURE));
+    ExpectMidtonePixel(WriteImage("gamma.tga", tga));
+}
+
 /// @brief sRGB はリニア空間で縮小し、元画像の画素を変えずデータ画像の線形平均と区別する。
 TEST_F(TextureMipmapTest, FiltersSrgbInLinearSpaceAndPreservesBasePixels)
 {
     const auto path = WriteImage("gamma.png", PNG_BYTES);
-    renderer::DecodedTextureRGBA8 original;
+    renderer::DecodedTextureMips original;
     ASSERT_TRUE(renderer::DecodeTextureFileRGBA8(path, original));
     SaveSettings(path, true, true);
     ASSERT_TRUE(m_resources.Textures().Load(path).IsValid());
     ASSERT_EQ(m_renderer.m_uploaded.size(), 4u);
-    EXPECT_EQ(m_renderer.m_uploaded[0].rgba, original.mips[0].rgba);
-    EXPECT_GE(m_renderer.m_uploaded[1].rgba[0], 187u);
-    EXPECT_LE(m_renderer.m_uploaded[1].rgba[0], 189u);
+    EXPECT_EQ(m_renderer.m_uploaded[0].pixels, original.mips[0].pixels);
+    EXPECT_GE(m_renderer.m_uploaded[1].pixels[0], 187u);
+    EXPECT_LE(m_renderer.m_uploaded[1].pixels[0], 189u);
 
     SaveSettings(path, true, false);
     ASSERT_TRUE(m_resources.Textures().Reload(path).IsValid());
     ASSERT_EQ(m_renderer.m_uploaded.size(), 4u);
-    EXPECT_GE(m_renderer.m_uploaded[1].rgba[0], 127u);
-    EXPECT_LE(m_renderer.m_uploaded[1].rgba[0], 128u);
+    EXPECT_GE(m_renderer.m_uploaded[1].pixels[0], 127u);
+    EXPECT_LE(m_renderer.m_uploaded[1].pixels[0], 128u);
 }
 
 /// @brief ストリーミングは原画像・開発キャッシュの両方で設定を反映し品質段 1 では 4x2 以降を転送する。
@@ -471,13 +539,13 @@ TEST_F(TextureMipmapTest, KeepsQualityPixelsConsistentAndInvalidatesChangedColor
     DecodeAndUpload(path, 1);
     ASSERT_EQ(m_renderer.m_uploaded.size(), 3u);
     for (size_t level = 0; level < m_renderer.m_uploaded.size(); ++level)
-        EXPECT_EQ(m_renderer.m_uploaded[level].rgba, full[level + 1].rgba);
+        EXPECT_EQ(m_renderer.m_uploaded[level].pixels, full[level + 1].pixels);
 
     SaveSettings(path, true, false);
     DecodeAndUpload(path);
     ASSERT_EQ(m_renderer.m_uploaded.size(), 4u);
-    EXPECT_GE(m_renderer.m_uploaded[1].rgba[0], 127u);
-    EXPECT_LE(m_renderer.m_uploaded[1].rgba[0], 128u);
+    EXPECT_GE(m_renderer.m_uploaded[1].pixels[0], 127u);
+    EXPECT_LE(m_renderer.m_uploaded[1].pixels[0], 128u);
 }
 
 /// @brief 配布時に meta が未コピーでもコピー元の OFF 設定を使い、設定の異なるキャッシュを拒否する。
@@ -490,7 +558,7 @@ TEST_F(TextureMipmapTest, BakesWithSourceSettingsBeforeMetadataIsCopied)
 
     ASSERT_TRUE(asset::texturecache::BakeDistributionTexture(destination, error, source)) << error;
 
-    renderer::DecodedTextureRGBA8 cached;
+    renderer::DecodedTextureMips cached;
     ASSERT_TRUE(asset::texturecache::ReadQuality(destination + ".fztc", SourceStamp(destination, {false, true}), 0, cached));
     EXPECT_EQ(cached.mips.size(), 1u);
     EXPECT_FALSE(asset::texturecache::ReadQuality(destination + ".fztc", SourceStamp(destination, {true, true}), 0, cached));
@@ -518,6 +586,62 @@ TEST_F(TextureMipmapTest, AppliesSettingsToDistributionCacheAndImmediateLoad)
     EXPECT_EQ(m_renderer.m_uploaded.size(), 4u);
 }
 
+/// @brief BC7 を指定した画像は、最初は RGBA8 で待たせず表示し、圧縮が済んだ次の読み込みから BC7 で転送する。
+TEST_F(TextureMipmapTest, ShowsRgba8FirstAndSwitchesToBc7AfterBackgroundCompression)
+{
+    const auto path = WriteImage("compressed.png", PNG_BYTES);
+    SaveSettings(path, true, true, asset::TextureCompression::BC7);
+    const auto cachePath = asset::AssetManager::StreamCacheDir() + "/" + asset::texturecache::CacheFileName(path);
+    const auto channel = asset::CreateTextureStreamChannel(m_resources);
+
+    DecodeAndUpload(*channel, path);
+    ASSERT_EQ(m_renderer.m_uploaded.size(), 4u);
+    EXPECT_EQ(m_renderer.m_uploadedFormat, renderer::TexturePixelFormat::RGBA8);
+
+    // 8x4 の圧縮は一瞬で終わる。キャッシュは完成してから置き換わるので、現れた時点で読める。
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    while (!std::filesystem::exists(cachePath) && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    ASSERT_TRUE(std::filesystem::exists(cachePath));
+
+    DecodeAndUpload(*channel, path);
+    ASSERT_EQ(m_renderer.m_uploaded.size(), 4u);
+    EXPECT_EQ(m_renderer.m_uploadedFormat, renderer::TexturePixelFormat::BC7);
+    EXPECT_EQ(m_renderer.m_uploaded[0].width, 8u);
+    EXPECT_EQ(m_renderer.m_uploaded[0].pixels.size(), 32u) << "8x4 は 16 バイトのブロック 2 個";
+    EXPECT_EQ(m_renderer.m_uploaded[3].pixels.size(), 16u) << "1x1 の段も 1 ブロックを使う";
+}
+
+/// @brief BC7 以外の指定は、これまでどおり RGBA8 のままキャッシュして転送する。
+TEST_F(TextureMipmapTest, KeepsRgba8UnlessBc7IsRequested)
+{
+    const auto path = WriteImage("uncompressed.png", PNG_BYTES);
+    for (const auto compression : {asset::TextureCompression::Auto, asset::TextureCompression::BC1, asset::TextureCompression::None}) {
+        SaveSettings(path, true, true, compression);
+        DecodeAndUpload(path);
+        EXPECT_EQ(m_renderer.m_uploadedFormat, renderer::TexturePixelFormat::RGBA8);
+        DecodeAndUpload(path);
+        EXPECT_EQ(m_renderer.m_uploadedFormat, renderer::TexturePixelFormat::RGBA8);
+    }
+}
+
+/// @brief 配布キャッシュは BC7 で生成し、同期完了でも圧縮したまま転送する。
+TEST_F(TextureMipmapTest, BakesBc7ForDistributionAndUploadsItImmediately)
+{
+    const auto path = WriteImage("packaged_bc7.png", PNG_BYTES);
+    SaveSettings(path, true, true, asset::TextureCompression::BC7);
+    std::string error;
+    ASSERT_TRUE(asset::texturecache::BakeDistributionTexture(path, error)) << error;
+
+    auto channel = asset::CreateTextureStreamChannel(m_resources);
+    const auto key = channel->MakeKey(path);
+    ASSERT_TRUE(channel->LoadImmediately(channel->Reserve(key), key));
+
+    EXPECT_EQ(m_renderer.m_uploadedFormat, renderer::TexturePixelFormat::BC7);
+    EXPECT_EQ(m_renderer.m_uploaded.size(), 4u);
+}
+
 /// @brief ワーカー実行前に meta が変わっても Snapshot 時点の Mipmaps 設定で転送する。
 TEST_F(TextureMipmapTest, KeepsSnapshottedMipSettingDuringDecode)
 {
@@ -536,6 +660,177 @@ TEST_F(TextureMipmapTest, KeepsSnapshottedMipSettingDuringDecode)
     ASSERT_NE(candidate, nullptr) << error;
     EXPECT_EQ(m_renderer.m_uploaded.size(), 4u);
     channel->Discard(*candidate, true);
+}
+
+/// @brief 長い辺を最大辺に収めて縦横の比を保ち、縮めたときだけ、圧縮できる 4 の倍数へ切り捨てる。
+TEST_F(TextureMipmapTest, FitsTheLongestSideIntoMaxSize)
+{
+    using renderer::FitTextureExtent;
+    using renderer::TextureExtent;
+
+    EXPECT_EQ(FitTextureExtent({8192, 4096}, 4096), (TextureExtent{4096, 2048}));
+    EXPECT_EQ(FitTextureExtent({3000, 6000}, 4096), (TextureExtent{2048, 4096}));
+    EXPECT_EQ(FitTextureExtent({6000, 4000}, 4096), (TextureExtent{4096, 2728})) << "2730 を 4 の倍数へ切り捨てる";
+    EXPECT_EQ(FitTextureExtent({8192, 2}, 1024), (TextureExtent{1024, 1})) << "短い辺も 1 px は残す";
+    EXPECT_EQ(FitTextureExtent({7, 3}, 7), (TextureExtent{7, 3})) << "収まる画像には触れない";
+    EXPECT_EQ(FitTextureExtent({9001, 9001}, 0), (TextureExtent{9001, 9001})) << "0 は上限なし";
+}
+
+/// @brief 最大辺を超える画像は、同期ロードで縮めてからミップを作り、元画像の大きさも引ける。
+TEST_F(TextureMipmapTest, ShrinksImagesAboveMaxSizeAndKeepsTheSourceSize)
+{
+    const auto path = WriteImage("large.png", PNG_BYTES);
+    SaveMaxSize(path, 4);
+
+    const auto handle = m_resources.Textures().Load(path);
+
+    ASSERT_EQ(m_renderer.m_uploaded.size(), 3u);
+    EXPECT_EQ(m_renderer.m_uploaded[0].width, 4u);
+    EXPECT_EQ(m_renderer.m_uploaded[0].height, 2u);
+    EXPECT_EQ(m_renderer.m_uploaded[2].width, 1u);
+    const auto* texture = m_resources.Get(handle);
+    ASSERT_NE(texture, nullptr);
+    EXPECT_EQ(texture->GetWidth(), 4u);
+    EXPECT_EQ(texture->GetSourceWidth(), 8u);
+    EXPECT_EQ(texture->GetSourceHeight(), 4u);
+}
+
+/// @brief ミップを作らない画像も縮め、sRGB の画像はリニア空間で、データ画像は値のまま平均する。
+TEST_F(TextureMipmapTest, ShrinksInTheColorSpaceOfTheImageWithoutMipmaps)
+{
+    const auto path = WriteImage("striped.png", PNG_BYTES);
+    SaveSettings(path, false, true, asset::TextureCompression::Auto, 4);
+    ASSERT_TRUE(m_resources.Textures().Load(path).IsValid());
+    ASSERT_EQ(m_renderer.m_uploaded.size(), 1u);
+    EXPECT_NEAR(m_renderer.m_uploaded[0].pixels[0], 188, 1);
+
+    SaveSettings(path, false, false, asset::TextureCompression::Auto, 4);
+    ASSERT_TRUE(m_resources.Textures().Reload(path).IsValid());
+    ASSERT_EQ(m_renderer.m_uploaded.size(), 1u);
+    EXPECT_NEAR(m_renderer.m_uploaded[0].pixels[0], 127, 1);
+}
+
+/// @brief ミップを自動生成しない TGA も、半分でない倍率で最大辺に収める。ファイルが持つミップ列には触れない。
+TEST_F(TextureMipmapTest, ShrinksTgaToOneLevelAndLeavesStoredMipChains)
+{
+    // 圧縮していない 32 ビットの 16x16 の TGA。全ての画素が同じ値。
+    std::vector<uint8_t> tga{0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 16, 0, 32, 0x28};
+    tga.resize(tga.size() + 16 * 16 * 4, 90);
+    const auto path = WriteImage("flat.tga", tga);
+    renderer::TextureMipSettings settings;
+    settings.maxSize = 6;
+    renderer::DecodedTextureMips image;
+    ASSERT_TRUE(renderer::DecodeTextureFileRGBA8(path, image));
+
+    ASSERT_TRUE(renderer::PrepareTextureMipmaps(path, image, settings));
+
+    ASSERT_EQ(image.mips.size(), 1u);
+    EXPECT_EQ(image.mips[0].width, 4u);
+    EXPECT_EQ(image.mips[0].height, 4u);
+    EXPECT_EQ(image.sourceWidth, 16u);
+    ASSERT_EQ(image.mips[0].pixels.size(), 64u);
+    for (const uint8_t value : image.mips[0].pixels) {
+        EXPECT_NEAR(value, 90, 1) << "単色は縮めても変わらない";
+    }
+
+    settings.maxSize = 1;
+    image.mips.push_back(renderer::DownsampleRGBA8Box2x(image.mips[0]));
+    ASSERT_TRUE(renderer::PrepareTextureMipmaps(path, image, settings));
+    ASSERT_EQ(image.mips.size(), 2u);
+    EXPECT_EQ(image.mips[0].width, 4u);
+}
+
+/// @brief 大きさを焼き込んだ DDS には最大辺を渡さず、ほかの画像には設定どおり渡す。
+TEST_F(TextureMipmapTest, AppliesMaxSizeToEveryImageExceptDds)
+{
+    asset::TextureImportSettings settings;
+    settings.maxSize = 512;
+
+    EXPECT_EQ(asset::ToTextureMipSettings(settings, "Assets/a.png").maxSize, 512u);
+    EXPECT_EQ(asset::ToTextureMipSettings(settings, "Assets/a.tga").maxSize, 512u);
+    EXPECT_EQ(asset::ToTextureMipSettings(settings, "Assets/Lightmap.DDS").maxSize, 0u);
+}
+
+/// @brief 最大辺を変えて大きさが変わる画像は、作り済みのキャッシュを使わずに読み直す。
+TEST_F(TextureMipmapTest, RebuildsTheStreamCacheWhenMaxSizeChangesTheImage)
+{
+    const auto path = WriteImage("limited.png", PNG_BYTES);
+    DecodeAndUpload(path);
+    ASSERT_EQ(m_renderer.m_uploaded[0].width, 8u);
+
+    SaveMaxSize(path, 4);
+    DecodeAndUpload(path);
+    ASSERT_EQ(m_renderer.m_uploaded.size(), 3u);
+    EXPECT_EQ(m_renderer.m_uploaded[0].width, 4u);
+    DecodeAndUpload(path, 1);
+    ASSERT_EQ(m_renderer.m_uploaded.size(), 2u);
+    EXPECT_EQ(m_renderer.m_uploaded[0].width, 2u) << "品質段は縮めた画像から数える";
+
+    SaveMaxSize(path, 8);
+    DecodeAndUpload(path);
+    ASSERT_EQ(m_renderer.m_uploaded.size(), 4u);
+    EXPECT_EQ(m_renderer.m_uploaded[0].width, 8u);
+}
+
+/// @brief 最大辺を変えても大きさが変わらない画像のキャッシュは残し、上限を超えたまま作られたキャッシュだけを拒む。
+TEST_F(TextureMipmapTest, KeepsCachesThatAlreadyFitMaxSize)
+{
+    const auto path = WriteImage("kept.png", PNG_BYTES);
+    DecodeAndUpload(path);
+    const auto cachePath = asset::AssetManager::StreamCacheDir() + "/" + asset::texturecache::CacheFileName(path);
+    const auto stamp = SourceStamp(path, {});
+
+    renderer::DecodedTextureMips cached;
+    EXPECT_TRUE(asset::texturecache::ReadQuality(cachePath, stamp, 0, cached, nullptr, 4096));
+    EXPECT_TRUE(asset::texturecache::ReadQuality(cachePath, stamp, 0, cached, nullptr, 8));
+    EXPECT_FALSE(asset::texturecache::ReadQuality(cachePath, stamp, 0, cached, nullptr, 4));
+}
+
+/// @brief 画面上の大きさから選ぶ品質段は、最大辺で縮めた後の大きさを基準にする。
+TEST_F(TextureMipmapTest, ChoosesStreamedQualityFromTheLimitedSize)
+{
+    const auto path = WriteImage("limited_distance.png", PNG_BYTES);
+    SaveMaxSize(path, 4);
+
+    const auto texture = RenderFrames(path, 1.0f);
+
+    ASSERT_NE(m_resources.Get(texture), nullptr);
+    EXPECT_EQ(m_resources.Get(texture)->GetWidth(), 2u) << "元画像の 8 px から選ぶと、縮めた分をもう一度落として 1 px になる";
+}
+
+/// @brief 縮めて載せた画像でも、Sprite の換算に使う大きさは元画像のまま。同期ロードした実体を借りても変わらない。
+TEST_F(TextureMipmapTest, ReportsTheSourceSizeOfShrunkTexturesToSprites)
+{
+    const auto path = WriteImage("sheet.png", PNG_BYTES);
+    SaveMaxSize(path, 4);
+    const auto loaded = m_resources.Textures().Load(path);
+    ASSERT_NE(m_resources.Get(loaded), nullptr);
+    ASSERT_EQ(m_resources.Get(loaded)->GetWidth(), 4u);
+    ASSERT_EQ(RenderFrames(path, 0.0f), loaded);
+
+    uint32_t width = 0;
+    uint32_t height = 0;
+    const auto resolved = asset::StreamedTextureResolver::Engine().ResolveGpuWithSourceSize(m_resources, path, width, height);
+
+    EXPECT_EQ(resolved, loaded);
+    EXPECT_EQ(width, 8u);
+    EXPECT_EQ(height, 4u);
+}
+
+/// @brief 設定を保存した後の読み直しは、載っている版だけをハンドルを変えずに作り直す。
+TEST_F(TextureMipmapTest, ReloadsOnlyTheLoadedVariantAfterSettingsAreSaved)
+{
+    const auto path = WriteImage("applied.png", PNG_BYTES);
+    const auto flipped = m_resources.Textures().Load(path, true);
+    ASSERT_NE(m_resources.Get(flipped), nullptr);
+    ASSERT_EQ(m_resources.Get(flipped)->GetWidth(), 8u);
+    SaveMaxSize(path, 4);
+
+    m_resources.Textures().ReloadLoaded(path);
+
+    ASSERT_NE(m_resources.Get(flipped), nullptr);
+    EXPECT_EQ(m_resources.Get(flipped)->GetWidth(), 4u);
+    EXPECT_FALSE(m_resources.Textures().FindCached(path).IsValid()) << "読み込んでいない版は読まない";
 }
 
 } /// @note namespace

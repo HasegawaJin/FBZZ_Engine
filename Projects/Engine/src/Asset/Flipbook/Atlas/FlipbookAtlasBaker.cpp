@@ -59,6 +59,13 @@ bool LoadFrame(const std::filesystem::path& path, DirectX::ScratchImage& rgba,
         outError = "Cannot load image: " + path.string();
         return false;
     }
+    // コマに sRGB の印が付いていると、下の Convert が色を線形へ直して暗くする。アトラスには保存された画素の値をそのまま並べるので、
+    // 画素には触れずに、形式の名前だけを印の無いものへ付け替える (ゲームの読み込みの DecodeTextureFileRGBA8 と同じ扱い)。
+    const DXGI_FORMAT storedFormat = DirectX::MakeLinear(loaded.GetMetadata().format);
+    if (storedFormat != loaded.GetMetadata().format && !loaded.OverrideFormat(storedFormat)) {
+        outError = "Cannot read the color format: " + path.string();
+        return false;
+    }
 
     const DirectX::Image* source = loaded.GetImage(0, 0, 0);
     hr = DirectX::Convert(*source, DXGI_FORMAT_R8G8B8A8_UNORM,

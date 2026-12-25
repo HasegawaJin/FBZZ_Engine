@@ -98,7 +98,7 @@ renderer::ResourceHandle<renderer::TextureTag> CreateProceduralCaustics(renderer
     // 縮小されて見えるコースティクスの細い線は、ミップマップを最後まで作らないと、遠くや斜めの面でモアレ (しま模様のちらつき) が出る。
     /// @see https://www.pbr-book.org/4ed/Textures_and_Materials/Image_Texture PBRT v4, Image Texture Evaluation.
     // 元の画像から、箱型フィルター (2 × 2 の平均) で縮小した画像を、1 × 1 になるまで作り、GPU へ送る形式に直す。
-    DecodedTextureRGBA8 texture;
+    DecodedTextureMips texture;
     texture.sourceWidth = texture.sourceHeight = size;
     texture.mips.push_back({size, size, std::move(pixels)});
     while (texture.mips.back().width > 1u || texture.mips.back().height > 1u) {

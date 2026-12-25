@@ -5,6 +5,7 @@
 /// @note SRV / UAV などのネイティブ表現を上位から隠す。
 /// @note ファイル読み込みと生成は ResourceManager / AssetManager 経由にする。
 #pragma once
+#include <cstddef>
 #include <cstdint>
 
 namespace fbzz::renderer
@@ -18,13 +19,47 @@ namespace fbzz::renderer
         RGBA8,   ///< 4 チャンネル 8bit
     };
 
-    /// @note CPU で焼いたミップ連鎖 1 段ぶんの RGBA8 データ。
-    /// @note rgba は width*height*4 バイトを指し、転送が終わるまで有効であること。
+    /// @brief CPU から GPU へ送るミップ連鎖の画素形式。
+    enum class TexturePixelFormat : std::uint8_t
+    {
+        RGBA8,   ///< 1 画素 4 バイト。
+        BC7,     ///< 4x4 画素を 16 バイトにまとめるブロック圧縮。1 画素あたり 1 バイトで、RGBA の意味は RGBA8 と同じ。
+    };
+
+    /// @brief ブロック圧縮の 1 ブロックが覆う縦横の画素数。
+    /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d11/bc7-format BC7 format
+    inline constexpr std::uint32_t TEXTURE_BLOCK_SIZE = 4u;
+
+    /// @brief 隙間なく詰めた 1 行のバイト数。BC7 の 1 行は縦 4 画素ぶんのブロックの並び。
+    [[nodiscard]] constexpr std::size_t TextureMipRowBytes(TexturePixelFormat format, std::uint32_t width)
+    {
+        if (format == TexturePixelFormat::BC7) {
+            constexpr std::size_t BLOCK_BYTES = 16u;
+            return (static_cast<std::size_t>(width) + TEXTURE_BLOCK_SIZE - 1u) / TEXTURE_BLOCK_SIZE * BLOCK_BYTES;
+        }
+        return static_cast<std::size_t>(width) * 4u;
+    }
+
+    /// @brief 1 段を構成する行の数。BC7 では 4 に満たない端の画素も 1 行に数える。
+    [[nodiscard]] constexpr std::uint32_t TextureMipRowCount(TexturePixelFormat format, std::uint32_t height)
+    {
+        return format == TexturePixelFormat::BC7 ? (height + TEXTURE_BLOCK_SIZE - 1u) / TEXTURE_BLOCK_SIZE : height;
+    }
+
+    /// @brief 隙間なく詰めた 1 段のバイト数。
+    [[nodiscard]] constexpr std::size_t TextureMipBytes(TexturePixelFormat format, std::uint32_t width, std::uint32_t height)
+    {
+        return TextureMipRowBytes(format, width) * TextureMipRowCount(format, height);
+    }
+
+    /// @note CPU で焼いたミップ連鎖 1 段ぶんのデータ。1 つの連鎖の中で format を混ぜない。
+    /// @note pixels は TextureMipBytes(format, width, height) バイトを指し、転送が終わるまで有効であること。
     struct TextureMipData
     {
-        const std::uint8_t* rgba   = nullptr; ///< 呼び出し元が所有する RGBA8 画素列。1 行は width × 4 バイト。
+        const std::uint8_t* pixels = nullptr; ///< 呼び出し元が所有する画素列。行の間に隙間を持たない。
         std::uint32_t       width  = 0; ///< このミップ段の横幅 [px]。
         std::uint32_t       height = 0; ///< このミップ段の高さ [px]。
+        TexturePixelFormat  format = TexturePixelFormat::RGBA8; ///< pixels の形式。
     };
 
     /// @note bindless 非対応、またはこのテクスチャが永続ディスクリプタ枠を持たないことを表す添字。
@@ -40,6 +75,18 @@ namespace fbzz::renderer
         virtual std::uint32_t GetWidth() const = 0;
         /// @brief 高さ [px] を返す。
         virtual std::uint32_t GetHeight() const = 0;
+
+        /// @brief 元画像の幅 [px] を返す。縮めて載せた画像だけ、GetWidth より大きい。
+        /// @note Sprite の矩形のように、元画像の画素で書いた値を UV へ直すときに使う。
+        std::uint32_t GetSourceWidth() const { return m_sourceWidth != 0 ? m_sourceWidth : GetWidth(); }
+        /// @brief 元画像の高さ [px] を返す。縮めて載せた画像だけ、GetHeight より大きい。
+        std::uint32_t GetSourceHeight() const { return m_sourceHeight != 0 ? m_sourceHeight : GetHeight(); }
+        /// @brief 元画像の大きさを控える。画像ファイルから作った側が、使い始める前に呼ぶ。
+        void SetSourceSize(std::uint32_t width, std::uint32_t height)
+        {
+            m_sourceWidth = width;
+            m_sourceHeight = height;
+        }
 
         /// @note シェーダーが ResourceDescriptorHeap[] へ渡す永続ディスクリプタ添字。ディスクリプタ
         /// @note テーブル経路と違い、テクスチャが生きている限り不変で «テクスチャの識別子» として載せられる。
@@ -57,6 +104,9 @@ namespace fbzz::renderer
         /// @note 奥行きを持つのはフロクセルボリュームのような一部の生成テクスチャだけで、
         /// @note       全実装に強制する意味がない。
         virtual std::uint32_t GetDepth() const { return 1u; }
+
+        /// @brief 0 段目の 1 画素あたりのバイト数。メモリ使用量の概算に使う。
+        virtual std::uint32_t GetBytesPerTexel() const { return 4u; }
 
         /// @note テクスチャ内の矩形領域を CPU 側のピクセルで差し替える。RenderTargetStore::CreateDynamicTexture()
         /// @note で作ったテクスチャのみ対応し、それ以外 (ファイル由来 / Immutable / RenderTarget 由来) は false。
@@ -78,5 +128,10 @@ namespace fbzz::renderer
         virtual void AdoptContentVersion(std::uint64_t /*previousVersion*/) {}
         /// @note Immutable, linear HDR TextureCube loaded from raw DDS; render-target and convolved cube provenance is not implied.
         virtual bool IsRayEnvironmentTexture() const { return false; }
+
+        private:
+        /// @note 描画 API によらず同じ値なので、実装ごとに持たせずここに置く。0 は GPU 上の大きさと同じことを表す。
+        std::uint32_t m_sourceWidth = 0; ///< 元画像の幅 [px]。
+        std::uint32_t m_sourceHeight = 0; ///< 元画像の高さ [px]。
     };
 } // namespace fbzz::renderer

@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-19
 #include <Engine/Asset/Streaming/TextureStreamChannel.hpp>
+#include "TextureCompressionQueue.hpp"
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Asset/Streaming/AssetStreamChannel.hpp>
@@ -25,8 +26,6 @@ namespace fbzz::asset {
 
 namespace {
 
-/// @note 落とせる品質段。4 段で 1/16 (面積 1/256) まで縮む。
-constexpr AssetQuality kLowestTextureQuality = 4;
 /// @brief 生画像と G 反転画像の品質段を別々に追跡する。
 std::string TextureVariantKey(const std::string& sourcePath, bool flipGreen)
 {
@@ -36,6 +35,7 @@ std::string TextureVariantKey(const std::string& sourcePath, bool flipGreen)
 /// @brief メインスレッドで確定させた import 設定と、GPU 実体が既にあるかの判定。
 struct TextureJobContext final : AssetJobContext {
     TextureImportSettings settings; ///< メインスレッドで確定した import 設定。
+    renderer::TextureMipSettings mipSettings; ///< settings から取り出した、最大辺・ミップ生成・圧縮の設定。
     bool gpuAlreadyResident = false; ///< 同じ画像が同じ品質で ResourceManager に載っていれば画素は要らない (転送もしない)。
     std::string cachePath; ///< 品質段キャッシュ (.fztc) の場所と、元画像の世代。場所が空ならキャッシュを使わない。
     uint64_t    sourceStamp = 0; ///< 元画像の世代。キャッシュが古いかの判定に使う。
@@ -45,7 +45,7 @@ struct TextureJobContext final : AssetJobContext {
 struct DecodedTexture final : IDecodedAsset {
     std::string                   sourcePath; ///< 元画像のパス。
     TextureImportSettings         settings; ///< デコードに使った import 設定。
-    renderer::DecodedTextureRGBA8 pixels; ///< デコードした画素 (RGBA8)。
+    renderer::DecodedTextureMips pixels; ///< デコードした画素 (RGBA8)。
     AssetQuality                  quality = 0; ///< デコードした品質段。
     bool nativeUpload = false; ///< true ならデコードせず GPU へ直接アップロードする。
 
@@ -63,7 +63,7 @@ public:
     explicit TextureStreamChannel(renderer::ResourceManager& resources) : m_resources(resources) {}
 
     [[nodiscard]] bool SupportsQuality() const override { return true; }
-    [[nodiscard]] AssetQuality LowestQuality() const override { return kLowestTextureQuality; }
+    [[nodiscard]] AssetQuality LowestQuality() const override { return texturecache::LOWEST_QUALITY; }
 
     [[nodiscard]] bool LoadImmediately(RawAssetHandle handle, const std::string& key) override
     {
@@ -73,9 +73,8 @@ public:
             return false;
         }
         const auto& context = static_cast<const TextureJobContext&>(*input.context);
-        renderer::DecodedTextureRGBA8 pixels;
-        if (context.gpuAlreadyResident || context.packagedCachePath.empty()
-            || !texturecache::ReadQuality(context.packagedCachePath, context.sourceStamp, 0, pixels)) {
+        renderer::DecodedTextureMips pixels;
+        if (context.gpuAlreadyResident || !ReadCachedPixels(context, 0, pixels)) {
             return AssetStreamChannel<TextureAsset>::LoadImmediately(handle, key);
         }
         if (context.settings.flipGreen) {
@@ -89,6 +88,7 @@ public:
         if (!uploaded.IsValid()) {
             return false;
         }
+        RememberSourceSize(uploaded, pixels);
         auto texture = std::make_unique<TextureAsset>();
         texture->sourcePath = input.resolvedPath;
         texture->settings = context.settings;
@@ -120,6 +120,7 @@ public:
         context->settings = settingsLoaded
             ? scratch.settings
             : DefaultSettingsForType(GuessTextureType(util::path_util::GetFilename(sourcePath)));
+        context->mipSettings = ToTextureMipSettings(context->settings, sourcePath);
         context->gpuAlreadyResident = IsResidentAtQuality(sourcePath, out.quality,
                                                           context->settings.flipGreen);
 
@@ -138,7 +139,7 @@ public:
                 context->packagedCachePath = sourcePath + ".fztc";
                 context->sourceStamp = texturecache::MakeSourceStamp(
                     static_cast<uint64_t>(size), static_cast<int64_t>(writeTime.time_since_epoch().count()),
-                    {context->settings.mipmaps, context->settings.srgb});
+                    context->mipSettings);
             }
         }
 
@@ -167,27 +168,39 @@ public:
         return result;
     }
 
-    /// @brief ワーカー: 品質段キャッシュから要る段だけを読む。無ければ元画像を全体展開してキャッシュを作る。
-    /// @note 元画像の展開とミップ生成は同期経路と共通の DecodeTextureFileRGBA8 / PrepareTextureMipmaps を通す。
-    static bool DecodePixels(const AssetJobInput& input, const TextureJobContext& context,
-                             renderer::DecodedTextureRGBA8& out, std::string& outError)
+    /// @brief 配布用、開発用の順に品質段キャッシュを探し、要る段だけを読む。
+    [[nodiscard]] static bool ReadCachedPixels(const TextureJobContext& context, AssetQuality quality,
+                                               renderer::DecodedTextureMips& out)
     {
-        if (!context.packagedCachePath.empty()
-            && texturecache::ReadQuality(context.packagedCachePath, context.sourceStamp, input.quality, out)) {
+        const auto read = [&](const std::string& path) {
+            return !path.empty()
+                && texturecache::ReadQuality(path, context.sourceStamp, quality, out, nullptr, context.mipSettings.maxSize);
+        };
+        return read(context.packagedCachePath) || read(context.cachePath);
+    }
+
+    /// @brief ワーカー: 品質段キャッシュから要る段だけを読む。無ければ元画像を全体展開してキャッシュを作る。
+    /// @note 元画像の展開、最大辺に収める縮小、ミップ生成は、同期経路と共通の DecodeTextureFileRGBA8 / PrepareTextureMipmaps を通す。
+    /// @note 圧縮する画像は、今回は RGBA8 のまま表示に回し、圧縮済みのキャッシュは別スレッドで作る。
+    bool DecodePixels(const AssetJobInput& input, const TextureJobContext& context,
+                      renderer::DecodedTextureMips& out, std::string& outError)
+    {
+        if (ReadCachedPixels(context, input.quality, out)) {
             return true;
         }
-        if (!context.cachePath.empty()
-            && texturecache::ReadQuality(context.cachePath, context.sourceStamp, input.quality, out)) {
-            return true;
-        }
-        renderer::DecodedTextureRGBA8 full;
+        renderer::DecodedTextureMips full;
         if (!renderer::DecodeTextureFileRGBA8(input.resolvedPath, full, &outError)
-            || !renderer::PrepareTextureMipmaps(input.resolvedPath, full,
-                {context.settings.mipmaps, context.settings.srgb}, &outError)) {
+            || !renderer::PrepareTextureMipmaps(input.resolvedPath, full, context.mipSettings, &outError)) {
             return false;
         }
-        if (!context.cachePath.empty()
-            && !texturecache::Write(context.cachePath, context.sourceStamp, full, kLowestTextureQuality)) {
+
+        const bool needsCompression = context.mipSettings.format != renderer::TexturePixelFormat::RGBA8;
+        if (!context.cachePath.empty() && needsCompression) {
+            // 圧縮を待つと画像が何十秒も出ない。RGBA8 を先に見せ、次の読み込みから圧縮済みのキャッシュに替える。
+            m_compression.Request({ input.resolvedPath, context.cachePath, context.sourceStamp, context.mipSettings });
+        }
+        else if (!context.cachePath.empty()
+            && !texturecache::Write(context.cachePath, context.sourceStamp, full, texturecache::LOWEST_QUALITY)) {
             // 任意のキャッシュ処理に失敗しても、正常にデコード済みの元画像のテクスチャは利用できるようにする。
             FBZZ_LOG_WARN("TextureStreamChannel: cache write failed source='%s' cache='%s'; using decoded pixels",
                 input.resolvedPath.c_str(), context.cachePath.c_str());
@@ -222,8 +235,8 @@ public:
                 texture.sourcePath, texture.settings.flipGreen);
             if (candidate->asset->sourceWidth == 0) {
                 if (const renderer::ITexture* resident = m_resources.Get(candidate->asset->gpuHandle)) {
-                    candidate->asset->sourceWidth = resident->GetWidth();
-                    candidate->asset->sourceHeight = resident->GetHeight();
+                    candidate->asset->sourceWidth = resident->GetSourceWidth();
+                    candidate->asset->sourceHeight = resident->GetSourceHeight();
                 }
             }
             return candidate;
@@ -241,6 +254,7 @@ public:
             return nullptr;
         }
         candidate->ownsGpuHandle = true;
+        RememberSourceSize(candidate->asset->gpuHandle, texture.pixels);
         // 画素は公開まで残す。転送中にデバイスが作り直されたら、ここから転送し直す。
         return candidate;
     }
@@ -269,8 +283,8 @@ public:
             if (!native) {
                 return false;
             }
-            texture.asset->sourceWidth = native->GetWidth();
-            texture.asset->sourceHeight = native->GetHeight();
+            texture.asset->sourceWidth = native->GetSourceWidth();
+            texture.asset->sourceHeight = native->GetSourceHeight();
         }
         if (texture.ownsGpuHandle) {
             const auto uploaded = texture.asset->gpuHandle;
@@ -349,6 +363,15 @@ protected:
     }
 
 private:
+    /// @brief 転送したテクスチャに、縮める前の画像の大きさを控える。
+    /// @note 同じ画像を同期 Load で引いた側も、Sprite の矩形を元の大きさで換算できるようにする。
+    void RememberSourceSize(renderer::ResourceHandle<renderer::TextureTag> handle, const renderer::DecodedTextureMips& pixels)
+    {
+        if (renderer::ITexture* texture = m_resources.Get(handle)) {
+            texture->SetSourceSize(pixels.sourceWidth, pixels.sourceHeight);
+        }
+    }
+
     /// @brief パスキャッシュの実体がその品質で作られたものか。同期経路で載ったものは最高品質として扱う。
     [[nodiscard]] bool IsResidentAtQuality(const std::string& sourcePath, AssetQuality quality,
                                            bool flipGreen) const
@@ -362,6 +385,7 @@ private:
     }
 
     renderer::ResourceManager& m_resources; ///< リソース管理。所有はしない。
+    TextureCompressionQueue m_compression; ///< 圧縮済みキャッシュを裏で作る。複数のワーカーから依頼できる。
     std::unordered_map<std::string, AssetQuality> m_residentQuality; ///< この経路がパスキャッシュへ載せた実体の品質段。載っていなければ同期経路の最高品質。
 };
 

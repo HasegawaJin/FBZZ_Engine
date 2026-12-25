@@ -152,8 +152,8 @@ renderer::ResourceHandle<renderer::TextureTag> StreamedTextureResolver::ResolveG
         handle = ResolveGpu(resources, reference);
     }
     if ((outSourceWidth == 0 || outSourceHeight == 0) && resources.Get(handle) != nullptr) {
-        outSourceWidth = resources.Get(handle)->GetWidth();
-        outSourceHeight = resources.Get(handle)->GetHeight();
+        outSourceWidth = resources.Get(handle)->GetSourceWidth();
+        outSourceHeight = resources.Get(handle)->GetSourceHeight();
     }
     return handle;
 }
@@ -196,7 +196,10 @@ void StreamedTextureResolver::EndFrame()
                 if (const TextureAsset* asset = streamer.TryGet(entry.lease.Handle()); asset
                     && asset->settings.mipmaps
                     && GetTextureTypeTraits(asset->settings.type).mipStreamable) {
-                    quality = QualityForScreenSize(asset->sourceWidth, asset->sourceHeight,
+                    // 品質段は、最大辺に収めて縮めた後の画像を半分ずつにしたもの。元画像の大きさで選ぶと、縮めた分をもう一度落とす。
+                    const renderer::TextureExtent loaded = renderer::FitTextureExtent(
+                        { asset->sourceWidth, asset->sourceHeight }, asset->settings.maxSize);
+                    quality = QualityForScreenSize(loaded.width, loaded.height,
                                                    entry.maxScreenPixels, kAutoQualityLowest);
                     if (quality != 0 && !renderer::SupportsAutomaticTextureMips(asset->sourcePath)) {
                         quality = 0;

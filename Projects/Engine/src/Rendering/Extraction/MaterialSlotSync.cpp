@@ -101,7 +101,7 @@ void ApplyAlbedoSpriteUv(std::string_view albedoReference,
 
     // 矩形の取り出しは ResolveSpriteReference が持つ (ID / 名前 / 暗黙 Single と
     // .meta のキャッシュまで含めて 1 箇所)。ここは UV への合成だけを受け持つ。
-    // 矩形はピクセル単位なので元画像の寸法で換算する。品質段で縮小して常駐していても GPU 実体の寸法は使わない。
+    // 矩形はピクセル単位なので元画像の寸法で換算する。最大辺や品質段で縮小して常駐していても GPU 実体の寸法は使わない。
     asset::StreamedTextureResolver& resolver = asset::StreamedTextureResolver::Engine();
     uint32_t sourceWidth = 0;
     uint32_t sourceHeight = 0;
@@ -109,14 +109,14 @@ void ApplyAlbedoSpriteUv(std::string_view albedoReference,
         sourceWidth = textureAsset->sourceWidth;
         sourceHeight = textureAsset->sourceHeight;
         if ((sourceWidth == 0 || sourceHeight == 0) && resources.Get(textureAsset->gpuHandle)) {
-            sourceWidth = resources.Get(textureAsset->gpuHandle)->GetWidth();
-            sourceHeight = resources.Get(textureAsset->gpuHandle)->GetHeight();
+            sourceWidth = resources.Get(textureAsset->gpuHandle)->GetSourceWidth();
+            sourceHeight = resources.Get(textureAsset->gpuHandle)->GetSourceHeight();
         }
     } else if (resolver.GetMissPolicy() == asset::StreamedTextureResolver::MissPolicy::Synchronous) {
         const std::string absoluteTexturePath = asset::AssetManager::ResolveAssetPath(texturePath);
         if (const renderer::ITexture* texture = resources.Get(resources.Textures().Load(absoluteTexturePath))) {
-            sourceWidth = texture->GetWidth();
-            sourceHeight = texture->GetHeight();
+            sourceWidth = texture->GetSourceWidth();
+            sourceHeight = texture->GetSourceHeight();
         }
     }
     if (sourceWidth == 0 || sourceHeight == 0) {

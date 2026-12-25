@@ -37,7 +37,7 @@ private:
     virtual std::unique_ptr<ITexture> CreateNativeTexture(const std::string& path) = 0;
     virtual std::unique_ptr<ITexture> CreateNativeTextureFromData(const uint8_t* rgba, uint32_t width, uint32_t height) = 0;
     /// @note CPU で焼いたミップ連鎖からテクスチャを作る。未対応バックエンドは nullptr を返してよい。
-    /// @note 引数は 0 段目から順に並んだ RGBA8 (各段の行ピッチは width*4 固定)。ドライバの自動生成に
+    /// @note 引数は 0 段目から順に並んだミップ列 (各段は隙間なく詰めた画素、形式は TextureMipData::format)。ドライバの自動生成に
     /// @note       任せないのは、勾配を格納したテクスチャのように «どう縮小すれば正しいか» を呼び出し側
     /// @note       しか知らない場合があるため。
     virtual std::unique_ptr<ITexture> CreateNativeTextureFromDataMips(

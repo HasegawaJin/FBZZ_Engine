@@ -51,7 +51,12 @@ public:
     FBZZ_GRAPHICS_API ResourceHandle<TextureTag> Load(std::string_view path, bool flipGreen = false);
     /// @note 同名ファイルを上書きした際、既存ハンドルを維持したまま GPU テクスチャを差し替える。
     /// @note IBL ベイク後もパスキャッシュが古い DDS を返し続けるため、明示的な再ロードが必要。
+    /// @return 差し替えた既存のハンドル。読み直しに失敗したら元の内容のまま。載っていないか、実体が返却済みなら Load の結果。
     FBZZ_GRAPHICS_API ResourceHandle<TextureTag> Reload(std::string_view path, bool flipGreen = false);
+    /// @brief 取り込み設定を保存した後に呼び、読み込み済みのテクスチャへすぐに反映する。
+    /// @param[in] path 元画像のパス。法線の G を反転した版も、載っていれば読み直す。
+    /// @note まだ読み込んでいない画像は読まない。次の Load が新しい設定で読む。
+    FBZZ_GRAPHICS_API void ReloadLoaded(std::string_view path);
 
     /// @note path (またはそのフォルダ配下) のテクスチャをキャッシュから外し、GPU 実体を解放する。
     /// @note Load はパスキャッシュに当たった時点で即返すため、ファイルを消してもエディタを再起動するまで古い絵が出続ける。
@@ -69,6 +74,7 @@ public:
     /// @return Load で配られたことがある (誰かがハンドルを持っているかもしれない) なら false で何もしない。
     FBZZ_GRAPHICS_API bool EvictStreamed(std::string_view path, bool flipGreen = false);
     /// @brief パスキャッシュに載っているテクスチャを引く。読み込みはしない。
+    /// @return 生きているハンドル。載っていないか、実体が返却済みなら無効ハンドル。
     [[nodiscard]] FBZZ_GRAPHICS_API ResourceHandle<TextureTag> FindCached(std::string_view path,
                                                                           bool flipGreen = false) const;
     /// @brief 転送を終えたテクスチャを path のキャッシュへ載せ、以後の Load が同じ実体を返すようにする。
@@ -84,7 +90,7 @@ public:
     /// @{
     FBZZ_GRAPHICS_API ResourceHandle<TextureTag> Create(const uint8_t* rgba, uint32_t width, uint32_t height,
                                                         Where where = Where::current());
-    /// @note CPU で焼いたミップ連鎖 (RGBA8) からテクスチャを作る。
+    /// @note CPU で焼いたミップ連鎖 (RGBA8 か BC7) からテクスチャを作る。
     /// @param[in] mips 0 段目から順。空、または未対応バックエンドでは無効ハンドルを返す。
     /// @note 縮小を CPU 側で決めたいテクスチャ (水面のさざ波勾配タイルなど) 用。
     FBZZ_GRAPHICS_API ResourceHandle<TextureTag> CreateWithMips(const TextureMipData* mips, uint32_t mipCount,
@@ -124,7 +130,7 @@ public:
     FBZZ_GRAPHICS_API bool ReplaceContents(ResourceHandle<TextureTag> target, ResourceHandle<TextureTag> uploaded);
     /// @}
 
-    /// @brief テクスチャ 1 枚の概算バイト数 (RGBA8 換算)。無効なハンドルは 0。
+    /// @brief テクスチャ 1 枚の概算バイト数 (0 段目だけ)。無効なハンドルは 0。
     [[nodiscard]] FBZZ_GRAPHICS_API std::size_t GetBytes(ResourceHandle<TextureTag> handle) const;
     /// @note テクスチャ未設定のフォールバックが共有する 1x1 白テクスチャ。
     /// @note 呼ぶたびに Create すると «誰も返さない 1 枚» が実体ごとに増える。
@@ -133,10 +139,12 @@ public:
 
     /// @brief ITexture の寸法から概算したバイト数。登録簿の生存資源の集計 (申告バイト) に使う。
     /// @param[in] texture 数える対象。
-    /// @param[in] bytesPerTexel 1 テクセルあたりのバイト数。既定は RGBA8。
-    /// @note ITexture が公開するのは寸法だけでフォーマット/ミップ数はバックエンドの内側にあるため、RGBA8 換算で近似する。
-    /// @note       ブロック圧縮 DDS は過大に、HDR/ミップ付きは過小に出る。RenderTargetStore も同じ見積もりを使う。
-    static FBZZ_GRAPHICS_API std::size_t EstimateBytes(const ITexture& texture, std::size_t bytesPerTexel = 4);
+    /// @param[in] bytesPerTexel 1 テクセルあたりのバイト数。
+    /// @note ミップ数はバックエンドの内側にあるため数えず、ミップ付きは過小に出る。RenderTargetStore も同じ見積もりを使う。
+    static FBZZ_GRAPHICS_API std::size_t EstimateBytes(const ITexture& texture, std::size_t bytesPerTexel);
+    /// @brief 1 テクセルあたりのバイト数をテクスチャ自身に尋ねる版。
+    /// @note 申告しない実装は RGBA8 とみなすため、HDR は過小に出る。
+    static FBZZ_GRAPHICS_API std::size_t EstimateBytes(const ITexture& texture);
 
 private:
     /// @note Reset と終了でパスキャッシュを畳めるのは寿命の部品だけ。ハンドルを残したままキャッシュだけ落とすと二重読み込みになる。

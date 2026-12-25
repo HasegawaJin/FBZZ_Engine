@@ -34,8 +34,8 @@ public:
     FBZZ_GRAPHICS_API ~DX12Texture() override;
     FBZZ_GRAPHICS_API bool Init(DX12Context* context, const std::string& path);
     FBZZ_GRAPHICS_API bool InitFromData(DX12Context* context, const uint8_t* rgba, uint32_t width, uint32_t height);
-    /// @note CPU で焼いたミップ連鎖 (RGBA8) をそのまま全段転送する。
-    /// @param[in] mips 0 段目から順。行ピッチは width*4 固定。
+    /// @note CPU で焼いたミップ連鎖 (RGBA8 か BC7) をそのまま全段転送する。
+    /// @param[in] mips 0 段目から順。隙間なく詰めた画素で、全段が同じ形式。
     FBZZ_GRAPHICS_API bool InitFromDataMips(DX12Context* context, const TextureMipData* mips, uint32_t mipCount);
     /// @brief InitFromDataMips の待たない版。転送を graphics queue へ投入して戻る。
     /// @param[out] outUploadFence 転送完了で通過するフェンス値。
@@ -75,9 +75,12 @@ public:
     uint32_t GetWidth() const override { return m_width; }
     uint32_t GetHeight() const override { return m_height; }
     uint32_t GetDepth() const override { return m_depth; }
+    /// @note 4x4 画素で 16 バイトの BC7 だけが 1。ほかは RGBA8 換算の概算値 4 を返す。
+    uint32_t GetBytesPerTexel() const override { return m_format == DXGI_FORMAT_BC7_UNORM ? 1u : 4u; }
     uint64_t GetContentVersion() const override { return m_contentVersion; }
     bool IsRayMaterialTexture() const override { return m_contentVersion != 0 && !m_isDynamic
-        && !m_isCube && m_depth == 1 && m_format == DXGI_FORMAT_R8G8B8A8_UNORM; }
+        && !m_isCube && m_depth == 1
+        && (m_format == DXGI_FORMAT_R8G8B8A8_UNORM || m_format == DXGI_FORMAT_BC7_UNORM); }
     void AdoptContentVersion(uint64_t previousVersion) override {
         if (m_contentVersion) {
             m_contentVersion = previousVersion == UINT64_MAX ? 0 : previousVersion + 1;

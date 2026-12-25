@@ -115,6 +115,53 @@ TEST_F(TextureStoreTest, PublishRejectsAHandleThatIsNotLive)
     EXPECT_FALSE(resources.Textures().FindCached("Textures/c.png").IsValid());
 }
 
+/// @brief 公開した実体が返却された後の FindCached は、失効したハンドルではなく無効ハンドルを返す。
+TEST_F(TextureStoreTest, FindCachedDoesNotReturnAReleasedTexture)
+{
+    renderer::ResourceManager resources(m_device);
+    const auto texture = MakeTexture(resources);
+    ASSERT_TRUE(resources.Textures().Publish("Textures/released.png", texture) == texture);
+
+    resources.Release(texture);
+
+    EXPECT_FALSE(resources.Textures().FindCached("Textures/released.png").IsValid());
+}
+
+/// @brief 公開した実体が返却された後の Load は、キャッシュ命中とせずに読み直し、載せ直した実体は以後のキャッシュ命中で返す。
+TEST_F(TextureStoreTest, LoadReadsAgainAfterTheCachedTextureWasReleased)
+{
+    renderer::ResourceManager resources(m_device);
+    const auto texture = MakeTexture(resources);
+    ASSERT_TRUE(resources.Textures().Publish("Textures/released.png", texture) == texture);
+    resources.Release(texture);
+
+    // 代役の描画器はファイルを読めないので、読み直しは失敗して無効ハンドルになる。読み直した事実は同期読み込みの計測値で分かる。
+    const auto reloaded = resources.Textures().Load("Textures/released.png");
+
+    EXPECT_FALSE(reloaded.IsValid());
+    EXPECT_EQ(resources.Textures().GetSynchronousLoadStats().attempts, 1u);
+
+    const auto replacement = MakeTexture(resources);
+    ASSERT_TRUE(resources.Textures().Publish("Textures/released.png", replacement) == replacement);
+    EXPECT_TRUE(resources.Textures().Load("Textures/released.png") == replacement);
+    EXPECT_EQ(resources.Textures().GetSynchronousLoadStats().attempts, 1u);
+}
+
+/// @brief 公開した実体が返却された後の Reload は、差し替え先が無いので未読み込みと同じ扱いで読み直し、失効したハンドルを返さない。
+TEST_F(TextureStoreTest, ReloadReadsAgainAfterTheCachedTextureWasReleased)
+{
+    renderer::ResourceManager resources(m_device);
+    const auto texture = MakeTexture(resources);
+    ASSERT_TRUE(resources.Textures().Publish("Textures/released.png", texture) == texture);
+    resources.Release(texture);
+
+    // 代役の描画器はファイルを読めないので、読み直しは失敗して無効ハンドルになる。
+    const auto reloaded = resources.Textures().Reload("Textures/released.png");
+
+    EXPECT_FALSE(reloaded.IsValid());
+    EXPECT_EQ(resources.Textures().GetSynchronousLoadStats().attempts, 1u);
+}
+
 /// @brief Evict は単独のパスとフォルダ配下をまとめて外して実体を返し、名前が似た隣のフォルダは残す。
 TEST_F(TextureStoreTest, EvictRemovesAPathOrAFolderAndKeepsNeighbours)
 {

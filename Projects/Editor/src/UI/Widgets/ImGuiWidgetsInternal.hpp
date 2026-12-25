@@ -63,8 +63,8 @@ struct AssetPickerState {
 struct PickerThumb {
     void*  texId = nullptr;              ///< 画像 / マテリアルのアルベドテクスチャ
     ImVec4 color = { 0.0f, 0.0f, 0.0f, 0.0f }; ///< マテリアルのアルベド色 (テクスチャ無し時, a>0 で有効)
-    uint32_t width = 0; ///< サムネイルの幅 [画素]。
-    uint32_t height = 0; ///< サムネイルの高さ [画素]。
+    uint32_t width = 0; ///< 元画像の幅 [画素]。Sprite の矩形を UV へ直すのに使う。
+    uint32_t height = 0; ///< 元画像の高さ [画素]。
 };
 
 /// @note ピッカーが並べる Sprite 一覧。.meta の書き込み時刻で必ず作り直す。

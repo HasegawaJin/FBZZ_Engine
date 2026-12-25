@@ -16,6 +16,8 @@
 #include <string_view>
 #include <vector>
 
+namespace fbzz::renderer { struct TextureMipSettings; }
+
 namespace fbzz::asset {
 
 enum class TextureType        { Color, Normal, Data, HDR, UI, Sprite };
@@ -164,7 +166,7 @@ struct TextureImportSettings {
     float              mipBias           = 0.0f; ///< ミップレベルの選択に加えるバイアス。
     bool               normalizeMipmaps  = false; ///< true ならミップ生成後に法線を正規化し直す。
     bool               flipGreen         = false; ///< true なら法線マップの緑チャンネルを反転する。
-    uint32_t           maxSize           = 4096; ///< 読み込み時に収める最大辺 [px]。
+    uint32_t           maxSize           = 4096; ///< 読み込み時に収める最大辺 [px]。超える画像は縦横の比を保って縮める。DDS には効かない。
     TextureWrap        wrapU             = TextureWrap::Repeat; ///< U 方向のラップモード。
     TextureWrap        wrapV             = TextureWrap::Repeat; ///< V 方向のラップモード。
     TextureFilter      filter            = TextureFilter::Trilinear; ///< サンプリングのフィルター。
@@ -180,6 +182,13 @@ struct TextureImportSettings {
 
 /// @brief type からデフォルト設定を返す。.tex ローダーはこれを基にして TOML 値で上書きする。
 [[nodiscard]] FBZZ_ENGINE_API TextureImportSettings DefaultSettingsForType(TextureType type);
+
+/// @brief インポート設定から、画素の準備 (最大辺に収める縮小・ミップ生成・ブロック圧縮) に要る値を取り出す。
+/// @param[in] settings 確定したインポート設定。
+/// @param[in] sourcePath 元画像のパス。大きさとミップを焼き済みの DDS は、縮小も圧縮もしない。
+/// @note 圧縮するのは compression に BC7 を明示した画像だけ。ほかの指定と、緑を反転する画像は RGBA8 のまま使う。
+[[nodiscard]] FBZZ_ENGINE_API renderer::TextureMipSettings ToTextureMipSettings(
+    const TextureImportSettings& settings, const std::string& sourcePath);
 
 /// @brief テクスチャ型のファイルパスから TextureType をヒューリスティックで推定する。
 /// @note _n.png → Normal, _d.png → Color 等。
@@ -276,7 +285,7 @@ struct TextureAsset {
     std::string                                    sourcePath; ///< .tex なら source フィールドが指す画像パス、直参照なら自身のパス
     TextureImportSettings                          settings; ///< インポート設定。
     renderer::ResourceHandle<renderer::TextureTag> gpuHandle; ///< ロード後に設定
-    /// @note 元画像の寸法。品質段で縮小して常駐していても元の値。0 は未知 (GPU 実体の寸法を使う)。
+    /// @note 元画像の寸法。最大辺や品質段で縮小して常駐していても元の値。0 は未知 (GPU 実体の寸法を使う)。
     /// @note スプライト矩形はピクセル単位で書かれているので、UV への換算は必ずこの寸法で行う。
     uint32_t                                       sourceWidth  = 0; ///< 元画像の幅 [px]。
     uint32_t                                       sourceHeight = 0; ///< 元画像の高さ [px]。
