@@ -17,8 +17,9 @@ protected:
     {
         testkit::EngineFixture::SetUp();
         const math::Vector3 positions[]{{0,0,0}, {0,-1,0}, {1,0,0}, {1,0,0}, {0,-1,0}, {1,-1,0}};
-        for (const auto& p : positions) m_mesh.cpuVertices.push_back({p, {0,0,1}, {1,0,0}, {p.x, -p.y}});
-        m_mesh.cpuVertices[3].uv = {0,0};
+        auto& vertices = m_mesh.cpuVertices.Edit();
+        for (const auto& p : positions) vertices.push_back({p, {0,0,1}, {1,0,0}, {p.x, -p.y}});
+        vertices[3].uv = {0,0};
         m_mesh.cpuIndices = {0,1,2,3,4,5};
     }
     asset::ClothAsset Sewn()
@@ -43,7 +44,7 @@ protected:
             skin.boneWeights[0] = 2.0f;
             skin.boneWeights[1] = 1.0f;
             skin.boneWeights[2] = 1.0f;
-            m_mesh.cpuSkinnedVertices.push_back(skin);
+            m_mesh.cpuSkinnedVertices.Edit().push_back(skin);
         }
         asset::Skeleton skeleton;
         skeleton.bones.push_back({"Left", 0, math::Matrix4::Identity()});
@@ -195,15 +196,15 @@ TEST_F(ClothAssetTest, InvalidSkinWeightsNamesAndSeamRejectWithoutReplacingOutpu
     auto cloth = Sewn();
     m_mesh.isSkinned = true;
     const uint32_t mapping[]{0,1,2,2,1,3};
-    m_mesh.cpuSkinnedVertices[3].boneWeights[0] = 4.0f;
+    m_mesh.cpuSkinnedVertices.Edit()[3].boneWeights[0] = 4.0f;
     EXPECT_FALSE(asset::CreateSkinnedClothAsset(m_mesh, skeleton, mapping, cloth));
     EXPECT_TRUE(cloth.skinWeights.empty());
-    m_mesh.cpuSkinnedVertices[3].boneWeights[0] = -1.0f;
+    m_mesh.cpuSkinnedVertices.Edit()[3].boneWeights[0] = -1.0f;
     EXPECT_FALSE(asset::CreateSkinnedClothAsset(m_mesh, skeleton, {}, cloth));
-    m_mesh.cpuSkinnedVertices[3].boneWeights[0] = 2.0f;
-    m_mesh.cpuSkinnedVertices[3].boneIndices[0] = 99;
+    m_mesh.cpuSkinnedVertices.Edit()[3].boneWeights[0] = 2.0f;
+    m_mesh.cpuSkinnedVertices.Edit()[3].boneIndices[0] = 99;
     EXPECT_FALSE(asset::CreateSkinnedClothAsset(m_mesh, skeleton, {}, cloth));
-    m_mesh.cpuSkinnedVertices[3].boneIndices[0] = 0;
+    m_mesh.cpuSkinnedVertices.Edit()[3].boneIndices[0] = 0;
     skeleton.bones[1].name = "Left";
     EXPECT_FALSE(asset::CreateSkinnedClothAsset(m_mesh, skeleton, {}, cloth));
     EXPECT_EQ(cloth.particles.size(), 4u);

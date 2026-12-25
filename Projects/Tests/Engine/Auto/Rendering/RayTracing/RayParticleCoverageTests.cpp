@@ -473,11 +473,12 @@ protected:
         m_mesh.vertexBuffer = {11, 2};
         m_mesh.indexBuffer = {12, 3};
         m_mesh.vertexCount = m_mesh.indexCount = 3;
-        m_mesh.cpuVertices.resize(3);
-        m_mesh.cpuVertices[0].position = {0, 0, 0};
-        m_mesh.cpuVertices[1].position = {1, 0, 0};
-        m_mesh.cpuVertices[2].position = {0, 0, 1};
-        for (auto& vertex : m_mesh.cpuVertices) vertex.normal = {0, 1, 0};
+        auto& vertices = m_mesh.cpuVertices.Edit();
+        vertices.resize(3);
+        vertices[0].position = {0, 0, 0};
+        vertices[1].position = {1, 0, 0};
+        vertices[2].position = {0, 0, 1};
+        for (auto& vertex : vertices) vertex.normal = {0, 1, 0};
         m_mesh.cpuIndices = {0, 2, 1};
     }
     void TearDown() override
@@ -617,7 +618,7 @@ TEST_F(RayFiberCoverageTest, FinAndBladeCountProofMatchesEmptyNonmanifoldAndProd
     EXPECT_FALSE(renderer::BuildFiberFins(m_mesh, fins));
     EXPECT_TRUE(renderer::RayUnsupportedEffectsOf(Snapshot().View()).empty());
     m_mesh.cpuIndices = {0, 2, 1};
-    m_mesh.cpuVertices[2].position = m_mesh.cpuVertices[1].position;
+    m_mesh.cpuVertices.Edit()[2].position = m_mesh.cpuVertices[1].position;
     ASSERT_TRUE(renderer::BuildFiberFins(m_mesh, fins));
     ASSERT_TRUE(fins.m_indices.empty());
     EXPECT_TRUE(renderer::RayUnsupportedEffectsOf(Snapshot().View()).empty());

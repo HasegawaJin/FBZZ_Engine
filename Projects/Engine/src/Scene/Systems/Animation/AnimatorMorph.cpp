@@ -68,9 +68,9 @@ void UpdateMorphVertexBuffers(SkinnedMeshRenderer& smr,
 
         auto& buffer = smr.morphVertexBuffers[meshIndex];
         if (mesh->isSkinned) {
-            UploadMorphedVertices(*mesh, smr, mesh->cpuSkinnedVertices, buffer, resources);
+            UploadMorphedVertices(*mesh, smr, mesh->cpuSkinnedVertices.Values(), buffer, resources);
         } else {
-            UploadMorphedVertices(*mesh, smr, mesh->cpuVertices, buffer, resources);
+            UploadMorphedVertices(*mesh, smr, mesh->cpuVertices.Values(), buffer, resources);
         }
     }
     smr.appliedMorphWeights = smr.morphWeights;

@@ -123,8 +123,8 @@ Mesh* StorePrimitiveMesh(std::unique_ptr<Mesh>& cachedMesh, ResourceManager& res
 
     mesh->vertexCount = static_cast<uint32_t>(vertices.size());
     mesh->indexCount = static_cast<uint32_t>(indices.size());
-    mesh->cpuVertices.assign(vertices.begin(), vertices.end());
-    mesh->cpuIndices.assign(indices.begin(), indices.end());
+    mesh->cpuVertices = std::vector<Vertex>(vertices.begin(), vertices.end());
+    mesh->cpuIndices = std::vector<uint32_t>(indices.begin(), indices.end());
     UploadPrimitiveMesh(resources, *mesh);
     mesh->ComputeBounds();
 

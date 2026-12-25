@@ -179,12 +179,13 @@ protected:
             return prepared;
         }
         r::Mesh mesh;
-        mesh.cpuVertices.resize(4);
-        mesh.cpuVertices[0].position = {0, 0, 0};
-        mesh.cpuVertices[1].position = {50, 0, 0};
-        mesh.cpuVertices[2].position = {0, 0, 50};
-        mesh.cpuVertices[3].position = {50, 0, 50};
-        for (auto& vertex : mesh.cpuVertices) vertex.normal = {0, 1, 0};
+        auto& vertices = mesh.cpuVertices.Edit();
+        vertices.resize(4);
+        vertices[0].position = {0, 0, 0};
+        vertices[1].position = {50, 0, 0};
+        vertices[2].position = {0, 0, 50};
+        vertices[3].position = {50, 0, 50};
+        for (auto& vertex : vertices) vertex.normal = {0, 1, 0};
         mesh.cpuIndices = {0, 2, 1, 1, 2, 3};
         mesh.ComputeBounds();
         r::FiberPaintData paint;

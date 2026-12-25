@@ -4,6 +4,7 @@
 /// @date    2026-12-07
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
+#include <TestKit/Engine/SharedMeshContent.hpp>
 #include <Graphics/RHI/Resources/AccelerationStructure.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Graphics/RHI/Geometry/MeshletGeometry.hpp>
@@ -15,6 +16,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <vector>
 
 namespace fbzz::tests {
 namespace {
@@ -194,6 +196,61 @@ TEST_F(BufferStoreTest, ReleaseMeshBuffersReturnsBothBuffersAndClearsTheMesh)
     EXPECT_FALSE(mesh.indexBuffer.IsValid());
     EXPECT_EQ(m_device.m_buffersAlive, 0u);
     EXPECT_EQ(resources.Buffers().ReleaseMeshBuffers(mesh), 0u);
+}
+
+/// @brief ShareMeshContent の後のバッファは、自分のコピーの代わりに Mesh の配列を読む。描画に使う頂点の形式はスキンの有無で選ぶ。
+TEST_F(BufferStoreTest, ShareMeshContentLetsTheBuffersReadTheArraysOfTheMesh)
+{
+    renderer::ResourceManager resources(m_device);
+    std::vector<renderer::Vertex> vertices(3);
+    std::vector<renderer::SkinnedVertex> skinnedVertices(3);
+    vertices[1].position = { 1.0f, 2.0f, 3.0f };
+    skinnedVertices[1].position = { 4.0f, 5.0f, 6.0f };
+    for (const bool skinned : { false, true }) {
+        SCOPED_TRACE(skinned);
+        renderer::Mesh mesh;
+        mesh.isSkinned = skinned;
+        mesh.cpuVertices = vertices;
+        mesh.cpuSkinnedVertices = skinnedVertices;
+        mesh.cpuIndices = { 0, 2, 1 };
+        mesh.vertexBuffer = skinned
+            ? resources.Buffers().CreateVertex(skinnedVertices.data(), 3 * sizeof(renderer::SkinnedVertex), sizeof(renderer::SkinnedVertex))
+            : resources.Buffers().CreateVertex(vertices.data(), 3 * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
+        mesh.indexBuffer = resources.Buffers().CreateIndex(mesh.cpuIndices.data(), 3);
+
+        resources.Buffers().ShareMeshContent(mesh);
+
+        const renderer::IBuffer* const vertexBuffer = resources.Get(mesh.vertexBuffer);
+        if (skinned) {
+            testkit::ExpectBufferSharesTheArray(vertexBuffer, mesh.cpuSkinnedVertices);
+        } else {
+            testkit::ExpectBufferSharesTheArray(vertexBuffer, mesh.cpuVertices);
+        }
+        testkit::ExpectBufferSharesTheArray(resources.Get(mesh.indexBuffer), mesh.cpuIndices);
+    }
+}
+
+/// @brief 配列の一部からしか作っていないバッファや、まだ作っていないバッファでは、共有しない。
+TEST_F(BufferStoreTest, ShareMeshContentSkipsBuffersThatDoNotHoldTheWholeArray)
+{
+    renderer::ResourceManager resources(m_device);
+    renderer::Mesh mesh;
+    mesh.cpuVertices = std::vector<renderer::Vertex>(3);
+    mesh.cpuIndices = { 0, 2, 1, 1, 2, 0 };
+    mesh.indexBuffer = resources.Buffers().CreateIndex(mesh.cpuIndices.data(), 3);
+    const auto* const vertices = mesh.cpuVertices.data();
+    const auto* const indices = mesh.cpuIndices.data();
+
+    resources.Buffers().ShareMeshContent(mesh);
+
+    // 誰とも共有していない配列は、書き換えても同じ場所に残る。
+    mesh.cpuVertices.Edit()[0].position.x = 1.0f;
+    mesh.cpuIndices.Edit()[0] = 2;
+    EXPECT_EQ(mesh.cpuVertices.data(), vertices);
+    EXPECT_EQ(mesh.cpuIndices.data(), indices);
+    std::uint32_t first = 9;
+    ASSERT_TRUE(resources.Get(mesh.indexBuffer)->CopyData(0, sizeof(first), &first));
+    EXPECT_EQ(first, 0u);
 }
 
 /// @brief 構造化・定数バッファの生成は生存数に反映され、バックエンドの失敗は無効ハンドルになる。

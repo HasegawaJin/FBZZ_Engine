@@ -81,6 +81,7 @@ void CreateMeshBuffers(renderer::ResourceManager& resources, renderer::Mesh& mes
         mesh.indexBuffer = resources.Buffers().CreateIndex(mesh.cpuIndices.data(),
                                                        static_cast<uint32_t>(mesh.cpuIndices.size()));
     }
+    resources.Buffers().ShareMeshContent(mesh);
 }
 
 /// @brief 同期でしか読めない形式 (.mesh / DCC 直読み) かどうかを、メインスレッドで決めて渡す。

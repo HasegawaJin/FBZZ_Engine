@@ -106,7 +106,7 @@ TEST_F(ClothPinBrushTest, ExportSkinnedSubmeshTransfersWeightsAndRejectsInvalidS
         vertex.normal = {0,0,1};
         vertex.tangent = {1,0,0};
         vertex.boneWeights[0] = 1.0f;
-        mesh->cpuSkinnedVertices.push_back(vertex);
+        mesh->cpuSkinnedVertices.Edit().push_back(vertex);
     }
     mesh->cpuIndices = {0,1,2};
     m_exportModel.meshes.push_back(std::move(mesh));

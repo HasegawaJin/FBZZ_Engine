@@ -6,6 +6,7 @@
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <cstring>
+#include <memory>
 #include <span>
 #include <unordered_map>
 #include <vector>
@@ -378,34 +379,58 @@ private:
             }
         }
         ~Buffer() override { --m_count; }
+        /// @note 共有した内容は書き換えない。実際のバッファと同じく、続きを引き継いだ自分のコピーへ戻してから書く。
         void Update(const void* data, size_t size) override
         {
-            if (data && size <= m_bytes.size()) {
-                std::memcpy(m_bytes.data(), data, size);
+            const auto readable = Readable();
+            if (!data || size > readable.size()) {
+                return;
             }
+            if (m_shared) {
+                m_bytes.assign(readable.begin(), readable.end());
+                m_shared.reset();
+            }
+            std::memcpy(m_bytes.data(), data, size);
         }
         bool CopyData(size_t offset, size_t size, void* output) const override
         {
             if (!output) {
                 return false;
             }
-            if (offset > m_bytes.size() || size > m_bytes.size() - offset) {
+            const auto readable = Readable();
+            if (offset > readable.size() || size > readable.size() - offset) {
                 return false;
             }
 
-            std::memcpy(output, m_bytes.data() + offset, size);
+            std::memcpy(output, readable.data() + offset, size);
             return true;
         }
         /// @note 手放した後の CopyData は失敗する。CPU から見えない GPU メモリに置かれた実際のバッファと同じ。
-        void ReleaseCpuCopy() override { m_bytes.clear(); }
+        void ReleaseCpuCopy() override
+        {
+            m_bytes.clear();
+            m_shared.reset();
+        }
+        void ShareCpuCopy(std::shared_ptr<const void> content) override
+        {
+            m_shared = std::move(content);
+            m_bytes.clear();
+        }
         size_t GetSize() const override { return m_size; }
         uint32_t GetStride() const override { return m_stride; }
         uint32_t GetBindlessSrvIndex() const override { return m_bindlessSrvIndex; }
     private:
+        /// @return CPU から読める今の内容。手放した後は空。
+        std::span<const uint8_t> Readable() const
+        {
+            return m_shared ? std::span<const uint8_t>(static_cast<const uint8_t*>(m_shared.get()), m_size) : std::span<const uint8_t>(m_bytes);
+        }
+
         size_t m_size; ///< 全バッファの容量（バイト）。
         uint32_t m_stride; ///< 頂点 1 個あたりのバイト数。添字バッファでは 0。
         size_t& m_count; ///< 生成元が持つ生存頂点・添字バッファの合計数。
         std::vector<uint8_t> m_bytes; ///< 生成・更新時に受け取った転送内容。
+        std::shared_ptr<const void> m_shared; ///< 作った側が持つ同じ内容。あれば m_bytes の代わりに読む。
         uint32_t m_bindlessSrvIndex; ///< シェーダーから読む SRV の添字。メッシュシェーダーに対応したふりをしている間だけ有効な値 (それ以外は INVALID_BINDLESS_INDEX)。
     };
     /// @return 新しい頂点・添字バッファに与える SRV の添字。メッシュレットの構築は SRV を持つバッファだけを使うので、メッシュシェーダー対応のときだけ番号を振る。

@@ -119,7 +119,7 @@ bool CaptureLightmapReceiver(GameObject& owner, std::vector<asset::LightmapVerte
         const auto normal = (normalMatrix * math::Vector4{vertex.normal, 0.0f}).XYZ();
         vertices.push_back({position, normal, mesh.cpuLightmapUvs[index]});
     }
-    indices = mesh.cpuIndices;
+    indices = mesh.cpuIndices.Values();
     return true;
 }
 

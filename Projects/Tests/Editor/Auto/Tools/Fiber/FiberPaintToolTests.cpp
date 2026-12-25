@@ -70,12 +70,13 @@ protected:
         Context().projectRoot = util::path_util::ToUtf8(ProjectRoot());
         asset::AssetManager::Init(m_resources,util::path_util::ToUtf8(ProjectRoot()/"Assets"));
         auto& scene = AttachScene();
-        m_mesh.cpuVertices.resize(4);
-        m_mesh.cpuVertices[0].position = {-2, 0, -2};
-        m_mesh.cpuVertices[1].position = {2, 0, -2};
-        m_mesh.cpuVertices[2].position = {-2, 0, 2};
-        m_mesh.cpuVertices[3].position = {2, 0, 2};
-        for (auto& vertex : m_mesh.cpuVertices) vertex.normal = {0,1,0};
+        auto& vertices = m_mesh.cpuVertices.Edit();
+        vertices.resize(4);
+        vertices[0].position = {-2, 0, -2};
+        vertices[1].position = {2, 0, -2};
+        vertices[2].position = {-2, 0, 2};
+        vertices[3].position = {2, 0, 2};
+        for (auto& vertex : vertices) vertex.normal = {0,1,0};
         m_mesh.cpuIndices = {0, 2, 1, 1, 2, 3};
         m_mesh.ComputeBounds();
         auto& go = scene.CreateGameObject("Ground");
@@ -229,7 +230,7 @@ TEST_F(FiberPaintToolTest, InvalidStrokeAndChangedTopologyDoNotMutateOrCreateHis
     EXPECT_FALSE(Stroke(2).ok);
     EXPECT_TRUE(Paint()->data == before);
     EXPECT_EQ(m_undo.GetHistorySize(), 1u);
-    m_mesh.cpuVertices[0].position.x += 1;
+    m_mesh.cpuVertices.Edit()[0].position.x += 1;
     EXPECT_FALSE(Stroke().ok);
     EXPECT_TRUE(Paint()->data == before);
     EXPECT_EQ(m_undo.GetHistorySize(), 1u);

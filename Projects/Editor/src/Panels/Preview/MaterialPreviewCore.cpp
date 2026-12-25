@@ -612,7 +612,7 @@ renderer::Mesh* WaterGrid(renderer::ResourceManager& resources, int segments)
     mesh->vertexCount = static_cast<std::uint32_t>(vertices.size());
     mesh->indexCount  = static_cast<std::uint32_t>(surface->cpuIndices.size());
     mesh->cpuVertices = surface->cpuVertices;
-    for (auto& vertex : mesh->cpuVertices) {
+    for (auto& vertex : mesh->cpuVertices.Edit()) {
         vertex.position = vertex.position * WATER_PREVIEW_EXTENT;
     }
     mesh->cpuIndices  = surface->cpuIndices;

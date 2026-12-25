@@ -42,8 +42,13 @@ public:
     FBZZ_GRAPHICS_API D3D12_VERTEX_BUFFER_VIEW GetVertexView(DX12UploadArena& arena);
     FBZZ_GRAPHICS_API D3D12_INDEX_BUFFER_VIEW GetIndexView(DX12UploadArena& arena);
 
-    /// @brief 初期データを格納した実体、または GPU 書き込み用の実体を返す。CPU 更新後の内容は描画ビューから読む。
+    /// @brief 今ある実体 (初期データを格納したもの、または GPU 書き込み用) を返す。CPU 更新後の内容は描画ビューから読む。
+    /// @return 中身なしで予約したバッファは、EnsureResource で作るまで nullptr。
     ID3D12Resource*             GetResource() const { return m_resource.Get(); }
+    /// @brief 実体が無ければ UPLOAD に作って返す。書き込む前のバッファを GPU へ見せるときと、番地だけが要るときに使う。
+    /// @return 作れなければ nullptr。
+    /// @note 描画スレッドか、描画スレッドが止まっている間だけ呼ぶ。
+    FBZZ_GRAPHICS_API ID3D12Resource* EnsureResource();
     bool                        IsGpuWritable() const { return m_uavCpuIndex != INVALID_BINDLESS_INDEX; }
     FBZZ_GRAPHICS_API D3D12_CPU_DESCRIPTOR_HANDLE GetUav() const;
 
@@ -58,19 +63,25 @@ public:
     ID3D12Resource* GetSrvResource() const { return m_srvResource.Get(); }
     FBZZ_GRAPHICS_API bool CopyData(size_t offset, size_t sizeBytes, void* output) const override;
     FBZZ_GRAPHICS_API void ReleaseCpuCopy() override;
-    /// @brief CPU 側に残しているコピーの大きさ [byte]。手放した後と、もともと残さない小さいバッファでは 0。
+    FBZZ_GRAPHICS_API void ShareCpuCopy(std::shared_ptr<const void> content) override;
+    /// @brief 自分で持っているコピーの大きさ [byte]。手放した後・作った側と共有している間・もともと残さない小さいバッファ・書き込む前の予約では 0。
     size_t GetCpuCopyBytes() const { return m_cpuData.size(); }
 
 private:
+    /// @brief CPU から読み返せる今の内容の先頭を返す。どこにも残していなければ nullptr。
+    const uint8_t* ReadableContent() const;
+    /// @brief CPU から直接書けるヒープに m_size バイトの実体を作り、Map したままにする。失敗したら何も変えない。
+    bool CreateMapped(D3D12_HEAP_TYPE type);
     FBZZ_GRAPHICS_API D3D12_GPU_VIRTUAL_ADDRESS PrepareForSubmit(DX12UploadArena& arena);
     FBZZ_GRAPHICS_API bool CreateRawReadSnapshot(size_t readableBytes, Microsoft::WRL::ComPtr<ID3D12Resource>& readable) const;
-    std::vector<uint8_t> m_cpuData;  ///< GPU_UPLOAD・DEFAULT に置いた初期値の読み取り用コピー、または CPU 更新後の最新内容。
-    size_t m_dataSize = 0;  ///< m_cpuData の有効なバイト数。
+    std::vector<uint8_t> m_cpuData;  ///< GPU_UPLOAD・DEFAULT に置いた初期値の読み取り用コピー、または CPU 更新後の最新内容。空でなければ m_dataSize バイト。
+    std::shared_ptr<const void> m_sharedContent;  ///< 作った側が持つ初期値。m_cpuData の代わりに読み返す。CPU から更新したら手放す。
+    size_t m_dataSize = 0;  ///< 有効な内容のバイト数。予約した大きさ (m_size) ではなく、書かれた一番後ろまで。
     uint64_t m_cachedEpoch = 0;  ///< m_cachedAddress を配ったアップロードアリーナの世代。
     D3D12_GPU_VIRTUAL_ADDRESS m_cachedAddress = 0;  ///< 前回配られた GPU アドレス。同じ世代なら使い回す。
     bool m_dirty = false;  ///< GPU へ未転送の変更があるか。
     bool m_cpuUpdated = false; ///< 初回の CPU 更新以降は初期データの実体と異なる領域へ描画用データを転送する。
-    Microsoft::WRL::ComPtr<ID3D12Resource> m_resource;  ///< GPU 側のバッファ資源。
+    Microsoft::WRL::ComPtr<ID3D12Resource> m_resource;  ///< GPU 側のバッファ資源。中身なしで予約した間は空。
     uint32_t m_uavCpuIndex = INVALID_BINDLESS_INDEX;  ///< UAV の CPU 側記述子の番号。UAV が無ければ無効値。
     /// @note 下の 4 つの mutable は、添字と読み取り用スナップショットを初回参照まで確保しない遅延初期化のキャッシュ。
     /// @note       const の GetBindless*Index が返す添字は、内容バージョン (m_contentVersion) が同じ間は変わらない。

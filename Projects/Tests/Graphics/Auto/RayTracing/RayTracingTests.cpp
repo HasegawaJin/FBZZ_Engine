@@ -359,6 +359,10 @@ TEST_F(RayTracingTest, RejectsInvalidGeometryRangesAndInstanceTransforms)
     ASSERT_TRUE(device.BuildAccelerationStructure(bottomLevel, resources));
     const auto partialVertices = resources.Buffers().CreateVertex(nullptr, 524288, sizeof(math::Vector3));
     resources.Update(partialVertices, triangle, sizeof(triangle));
+    // 予約してから書いたバッファでも、書いた範囲からは加速構造を作れる。
+    const auto reservedStructure = CreateBottomLevel({partialVertices, {}, 0, 3});
+    ASSERT_TRUE(reservedStructure.IsValid());
+    EXPECT_TRUE(device.BuildAccelerationStructure(reservedStructure, resources));
     const std::vector<uint8_t> overflowData(524288, 0);
     const auto overflowVertices = resources.Buffers().CreateVertex(overflowData.data(), overflowData.size(), 4294836228u);
     const uint32_t invalidIndices[] = {0, 1, 3};

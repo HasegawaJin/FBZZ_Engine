@@ -551,7 +551,7 @@ protected:
                 vertex.tangent = source.tangent;
                 vertex.uv = source.uv;
                 vertex.boneWeights[0] = 1;
-                mesh->cpuSkinnedVertices.push_back(vertex);
+                mesh->cpuSkinnedVertices.Edit().push_back(vertex);
             }
             mesh->cpuIndices = m_mesh->cpuIndices;
             mesh->vertexCount = static_cast<uint32_t>(mesh->cpuSkinnedVertices.size());

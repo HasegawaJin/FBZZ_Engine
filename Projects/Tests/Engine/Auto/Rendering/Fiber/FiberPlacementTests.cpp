@@ -20,12 +20,13 @@ namespace {
 renderer::Mesh Ground(float size = 4)
 {
     renderer::Mesh mesh;
-    mesh.cpuVertices.resize(4);
-    mesh.cpuVertices[0].position = {0, 0, 0};
-    mesh.cpuVertices[1].position = {size, 0, 0};
-    mesh.cpuVertices[2].position = {0, 0, size};
-    mesh.cpuVertices[3].position = {size, 0, size};
-    for (auto& vertex : mesh.cpuVertices) vertex.normal = {0,1,0};
+    auto& vertices = mesh.cpuVertices.Edit();
+    vertices.resize(4);
+    vertices[0].position = {0, 0, 0};
+    vertices[1].position = {size, 0, 0};
+    vertices[2].position = {0, 0, size};
+    vertices[3].position = {size, 0, size};
+    for (auto& vertex : vertices) vertex.normal = {0,1,0};
     mesh.cpuIndices = {0, 2, 1, 1, 2, 3};
     mesh.ComputeBounds();
     return mesh;
@@ -158,9 +159,9 @@ TEST_F(FiberPlacementTest, OverlappingUvSurfacesHaveIndependentPaint)
     const auto top = mesh.cpuVertices;
     for (auto vertex : top) {
         vertex.position.y = -0.2f;
-        mesh.cpuVertices.push_back(vertex);
+        mesh.cpuVertices.Edit().push_back(vertex);
     }
-    mesh.cpuIndices.insert(mesh.cpuIndices.end(),{4,6,5,5,6,7});
+    mesh.cpuIndices = {0,2,1,1,2,3,4,6,5,5,6,7};
     renderer::FiberPaintData paint;
     ASSERT_TRUE(renderer::CreateFiberPaintData(mesh,0.25f,0,paint));
     renderer::FiberPaintStroke stroke;
@@ -193,7 +194,7 @@ TEST_F(FiberPlacementTest, RejectsBudgetTopologyAndNonFiniteInputWithoutReplacin
     options.width = std::numeric_limits<float>::quiet_NaN();
     EXPECT_FALSE(renderer::UpdateFiberPlacement(mesh,paint,options,cache));
     options.width = 0.015f;
-    mesh.cpuVertices[0].position.x += 0.1f;
+    mesh.cpuVertices.Edit()[0].position.x += 0.1f;
     EXPECT_FALSE(renderer::UpdateFiberPlacement(mesh,paint,options,cache));
     EXPECT_EQ(Positions(cache),positions);
 }

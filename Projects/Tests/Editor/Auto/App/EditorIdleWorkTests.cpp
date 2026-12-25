@@ -348,12 +348,14 @@ TEST_F(EditorIdleWorkTest, HierarchyGroupKeepsSelectedDescendantsAndSupportsRedo
 TEST_F(EditorIdleWorkTest, MeshRayIndexKeepsTriangleOrderAndRefreshesOnPublication)
 {
     renderer::Mesh mesh;
+    auto& vertices = mesh.cpuVertices.Edit();
+    auto& indices = mesh.cpuIndices.Edit();
     for (uint32_t i = 0; i < 256; ++i) {
         const float x = static_cast<float>(i) * 4;
-        mesh.cpuVertices.push_back({{x, -1, 0}});
-        mesh.cpuVertices.push_back({{x + 2, -1, 0}});
-        mesh.cpuVertices.push_back({{x + 1, 1, 0}});
-        mesh.cpuIndices.insert(mesh.cpuIndices.end(), {i * 3, i * 3 + 1, i * 3 + 2});
+        vertices.push_back({{x, -1, 0}});
+        vertices.push_back({{x + 2, -1, 0}});
+        vertices.push_back({{x + 1, 1, 0}});
+        indices.insert(indices.end(), {i * 3, i * 3 + 1, i * 3 + 2});
     }
     const auto world = math::Matrix4::Translate({0, 0, 5}) * math::Matrix4::Scale({-2, 3, 0.5f});
     const math::Ray ray{{-2, 0, 0}, math::Vector3::FORWARD};
@@ -365,7 +367,7 @@ TEST_F(EditorIdleWorkTest, MeshRayIndexKeepsTriangleOrderAndRefreshesOnPublicati
     EXPECT_EQ(offsets.front(), 0u);
     EXPECT_LT(offsets.size(), 32u);
     EXPECT_TRUE(std::is_sorted(offsets.begin(), offsets.end()));
-    for (auto& vertex : mesh.cpuVertices) vertex.position.y += 20;
+    for (auto& vertex : mesh.cpuVertices.Edit()) vertex.position.y += 20;
     mesh.InvalidateCpuGeometry();
     mesh.ComputeBounds();
     EXPECT_FALSE(editor::CollectRayTriangleOffsets(mesh, false, world, ray, offsets));

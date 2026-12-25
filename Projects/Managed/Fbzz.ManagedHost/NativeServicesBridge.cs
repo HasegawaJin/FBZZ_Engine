@@ -6,6 +6,7 @@ using System;
 using System.Buffers;
 using System.Buffers.Binary;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Text;
 using Fbzz;
 
@@ -114,6 +115,8 @@ public static unsafe partial class EntryPoint
             if (result.Text.Length != 3) throw new InvalidDataException("Malformed portable store document response.");
             return PortableStoreDocument.TryRead(type, defaults, result.Text[0], result.Text[1], result.Text[2], out value);
         }
+        // 1 フレームに数千回通る。入力は使う長さを毎回すべて書き、応答は書かれた長さだけを読むので、2 KB のスタックを先に 0 で埋めない。
+        [SkipLocalsInit]
         public NativeServiceResult InvokeService(ScriptExecutionScope scope, ulong objectId, uint service, uint method,
             long integer, ReadOnlySpan<float> values, ReadOnlySpan<string> text, GameObject? related, bool readOnly)
         {

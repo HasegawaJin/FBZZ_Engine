@@ -32,7 +32,7 @@ renderer::Mesh ClosedCube()
     for (const auto& position : positions) {
         renderer::Vertex vertex;
         vertex.position = position;
-        mesh.cpuVertices.push_back(vertex);
+        mesh.cpuVertices.Edit().push_back(vertex);
     }
     mesh.cpuIndices = {
         0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7,
@@ -57,8 +57,8 @@ TEST_F(MeshOcclusionTest, ProvesTheUnitInteriorBallAcrossWeldedVertexSeams)
     EXPECT_LE(cube.occlusionRadius, 1.0f);
     renderer::Mesh split;
     for (const auto index : cube.cpuIndices) {
-        split.cpuIndices.push_back(static_cast<uint32_t>(split.cpuVertices.size()));
-        split.cpuVertices.push_back(cube.cpuVertices[index]);
+        split.cpuIndices.Edit().push_back(static_cast<uint32_t>(split.cpuVertices.size()));
+        split.cpuVertices.Edit().push_back(cube.cpuVertices[index]);
     }
     split.vertexCount = static_cast<uint32_t>(split.cpuVertices.size());
     split.indexCount = static_cast<uint32_t>(split.cpuIndices.size());
@@ -74,20 +74,21 @@ TEST_F(MeshOcclusionTest, RejectsOpenReversedDegenerateAndNonmanifoldSurfaces)
     for (int shape = 0; shape < 4; ++shape) {
         SCOPED_TRACE(shape);
         auto mesh = ClosedCube();
+        auto& indices = mesh.cpuIndices.Edit();
         if (shape == 0) {
-            mesh.cpuIndices.resize(mesh.cpuIndices.size() - 6);
+            indices.resize(indices.size() - 6);
         }
         if (shape == 1) {
-            std::swap(mesh.cpuIndices[1], mesh.cpuIndices[2]);
-            std::swap(mesh.cpuIndices[4], mesh.cpuIndices[5]);
+            std::swap(indices[1], indices[2]);
+            std::swap(indices[4], indices[5]);
         }
         if (shape == 2) {
-            mesh.cpuIndices[1] = mesh.cpuIndices[0];
+            indices[1] = indices[0];
         }
         if (shape == 3) {
-            mesh.cpuIndices.insert(mesh.cpuIndices.end(), {0, 2, 1});
+            indices.insert(indices.end(), {0, 2, 1});
         }
-        mesh.indexCount = static_cast<uint32_t>(mesh.cpuIndices.size());
+        mesh.indexCount = static_cast<uint32_t>(indices.size());
 
         mesh.ComputeBounds();
 
@@ -102,19 +103,19 @@ TEST_F(MeshOcclusionTest, RejectsMalformedIndicesAndNonfiniteGeometry)
         SCOPED_TRACE(invalid);
         auto mesh = ClosedCube();
         if (invalid == 0) {
-            mesh.cpuIndices[0] = static_cast<uint32_t>(mesh.cpuVertices.size());
+            mesh.cpuIndices.Edit()[0] = static_cast<uint32_t>(mesh.cpuVertices.size());
         }
         if (invalid == 1) {
-            mesh.cpuIndices.pop_back();
+            mesh.cpuIndices.Edit().pop_back();
         }
         if (invalid == 2) {
             --mesh.indexCount;
         }
         if (invalid == 3) {
-            mesh.cpuVertices[0].position.x = std::numeric_limits<float>::quiet_NaN();
+            mesh.cpuVertices.Edit()[0].position.x = std::numeric_limits<float>::quiet_NaN();
         }
         if (invalid == 4) {
-            mesh.cpuVertices[0].position.x = std::numeric_limits<float>::infinity();
+            mesh.cpuVertices.Edit()[0].position.x = std::numeric_limits<float>::infinity();
         }
 
         mesh.ComputeBounds();
@@ -133,7 +134,7 @@ TEST_F(MeshOcclusionTest, RejectsSkinnedAndMorphingGeometry)
             mesh.isSkinned = true;
         }
         if (deformation == 1) {
-            mesh.cpuSkinnedVertices.resize(3);
+            mesh.cpuSkinnedVertices.Edit().resize(3);
         }
         if (deformation == 2) {
             mesh.morphTargets.emplace_back();
@@ -157,7 +158,7 @@ TEST_F(MeshOcclusionTest, RefreshesTheInteriorProofWithoutReplacingImportedOuter
     EXPECT_FLOAT_EQ(mesh.boundsRadius, 7.0f);
     EXPECT_VEC3_NEAR(mesh.boundsExtents, (math::Vector3{1, 1, 1}), testkit::kTolerance);
     EXPECT_NEAR(mesh.occlusionRadius, 1.0f, 0.0001f);
-    mesh.cpuIndices.clear();
+    mesh.cpuIndices = {};
     mesh.indexCount = 0;
     mesh.ComputeBoundsExtents();
     EXPECT_FLOAT_EQ(mesh.occlusionRadius, 0.0f);

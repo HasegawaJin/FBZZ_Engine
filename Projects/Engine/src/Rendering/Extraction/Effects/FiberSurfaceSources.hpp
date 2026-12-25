@@ -169,6 +169,7 @@ inline void GenerateFiberTerrainPatch(renderer::Mesh& mesh, const TerrainCompone
     const int x = rect.x, z = rect.z, nx = rect.nx, nz = rect.nz;
     const bool holes = terrain.holeData.size() == terrain.CellCount();
     const auto weightAt = [&](int gx, int gz) { return layer < 0 ? 1.0f : terrain.GetLayerWeightAtGrid(gx, gz, layer); };
+    std::vector<uint32_t> indices;
     for (int iz = 0; iz < nz; ++iz) for (int ix = 0; ix < nx; ++ix) {
         const int cx = x + ix, cz = z + iz;
         if (holes && terrain.IsHoleCell(cx, cz)) {
@@ -178,12 +179,13 @@ inline void GenerateFiberTerrainPatch(renderer::Mesh& mesh, const TerrainCompone
             continue;
         }
         const uint32_t a = static_cast<uint32_t>(iz * (nx + 1) + ix), b = a + static_cast<uint32_t>(nx + 1);
-        mesh.cpuIndices.insert(mesh.cpuIndices.end(), {a, b, a + 1, a + 1, b, b + 1});
+        indices.insert(indices.end(), {a, b, a + 1, a + 1, b, b + 1});
     }
-    if (mesh.cpuIndices.empty()) {
+    if (indices.empty()) {
         return;
     }
-    mesh.cpuVertices.reserve(static_cast<size_t>(nx + 1) * (nz + 1));
+    std::vector<renderer::Vertex> vertices;
+    vertices.reserve(static_cast<size_t>(nx + 1) * (nz + 1));
     for (int iz = 0; iz <= nz; ++iz) for (int ix = 0; ix <= nx; ++ix) {
         renderer::Vertex vertex;
         vertex.position = {static_cast<float>(x + ix) * terrain.cellSize,
@@ -197,8 +199,10 @@ inline void GenerateFiberTerrainPatch(renderer::Mesh& mesh, const TerrainCompone
             mesh = {};
             return;
         }
-        mesh.cpuVertices.push_back(vertex);
+        vertices.push_back(vertex);
     }
+    mesh.cpuVertices = std::move(vertices);
+    mesh.cpuIndices = std::move(indices);
     mesh.ComputeBounds();
     mesh.vertexCount = static_cast<uint32_t>(mesh.cpuVertices.size());
     mesh.indexCount = static_cast<uint32_t>(mesh.cpuIndices.size());

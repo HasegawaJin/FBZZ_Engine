@@ -591,9 +591,9 @@ TEST_F(ManagedRenderComponentServicesTest, GeometryReadsReturnTheCurrentArrays)
     model.cpuIndices = {1, 0, 1};
     mesh.mesh = &model;
     ASSERT_EQ(ReadMesh(MeshSelector::GET_VERTICES), RenderStatus::OK);
-    EXPECT_EQ(m_result.borrowedText, Bytes(model.cpuVertices));
+    EXPECT_EQ(m_result.borrowedText, Bytes(model.cpuVertices.Values()));
     ASSERT_EQ(ReadMesh(MeshSelector::GET_INDICES), RenderStatus::OK);
-    EXPECT_EQ(m_result.borrowedText, Bytes(model.cpuIndices));
+    EXPECT_EQ(m_result.borrowedText, Bytes(model.cpuIndices.Values()));
     ASSERT_EQ(ReadMesh(MeshSelector::GET_INDEX_COUNT), RenderStatus::OK);
     EXPECT_EQ(m_result.integer, 3);
 

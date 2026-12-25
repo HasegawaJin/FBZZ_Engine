@@ -298,7 +298,7 @@ bool ReadSubmeshVertices(const ModelReadContext& ctx, const FzSubmeshHeader& smH
                          renderer::Mesh& mesh)
 {
     if (!mesh.isSkinned) {
-        if (!ReadStaticVertices(ctx.r, smHdr.vertexCount, ctx.hasVertexColor, mesh.cpuVertices)) {
+        if (!ReadStaticVertices(ctx.r, smHdr.vertexCount, ctx.hasVertexColor, mesh.cpuVertices.Edit())) {
             FBZZ_LOG_ERROR("ModelAssetImporter: truncated static vertices lod=%u submesh=%u count=%u [%s]",
                            id.lod, id.submesh, smHdr.vertexCount, ctx.absPath.c_str());
             return false;
@@ -311,9 +311,9 @@ bool ReadSubmeshVertices(const ModelReadContext& ctx, const FzSubmeshHeader& smH
         }
         return true;
     }
-    mesh.cpuSkinnedVertices.resize(smHdr.vertexCount);
-    if (!ctx.r.ReadBytes(mesh.cpuSkinnedVertices.data(),
-                         smHdr.vertexCount * sizeof(renderer::SkinnedVertex))) {
+    auto& vertices = mesh.cpuSkinnedVertices.Edit();
+    vertices.resize(smHdr.vertexCount);
+    if (!ctx.r.ReadBytes(vertices.data(), smHdr.vertexCount * sizeof(renderer::SkinnedVertex))) {
         FBZZ_LOG_ERROR("ModelAssetImporter: truncated skinned vertices lod=%u submesh=%u count=%u [%s]",
                        id.lod, id.submesh, smHdr.vertexCount, ctx.absPath.c_str());
         return false;
@@ -336,9 +336,9 @@ bool ReadSubmeshVertices(const ModelReadContext& ctx, const FzSubmeshHeader& smH
 bool ReadSubmeshIndices(const ModelReadContext& ctx, const FzSubmeshHeader& smHdr, SubmeshId id,
                         renderer::Mesh& mesh)
 {
-    mesh.cpuIndices.resize(smHdr.indexCount);
-    if (!ctx.r.ReadBytes(mesh.cpuIndices.data(),
-                         smHdr.indexCount * sizeof(uint32_t))) {
+    auto& indices = mesh.cpuIndices.Edit();
+    indices.resize(smHdr.indexCount);
+    if (!ctx.r.ReadBytes(indices.data(), smHdr.indexCount * sizeof(uint32_t))) {
         FBZZ_LOG_ERROR("ModelAssetImporter: truncated indices lod=%u submesh=%u count=%u [%s]",
                        id.lod, id.submesh, smHdr.indexCount, ctx.absPath.c_str());
         return false;
@@ -356,6 +356,7 @@ bool ReadSubmeshIndices(const ModelReadContext& ctx, const FzSubmeshHeader& smHd
     if (ctx.resources) {
         mesh.indexBuffer = ctx.resources->Buffers().CreateIndex(
             mesh.cpuIndices.data(), smHdr.indexCount);
+        ctx.resources->Buffers().ShareMeshContent(mesh);
     }
     return true;
 }

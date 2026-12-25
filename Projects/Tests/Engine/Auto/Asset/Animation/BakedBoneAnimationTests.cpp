@@ -143,7 +143,7 @@ asset::Model MakeBoneBakeRuntimeTestModel()
     renderer::SkinnedVertex vertex{};
     vertex.position = {3, 0, 0};
     vertex.boneWeights[0] = 1;
-    mesh->cpuSkinnedVertices.push_back(vertex);
+    mesh->cpuSkinnedVertices.Edit().push_back(vertex);
     model.meshes.push_back(std::move(mesh));
     return model;
 }
@@ -1768,7 +1768,7 @@ TEST_F(BakedBoneAnimationTest, BakedDistanceLodRevalidatesSampleRateAndModelWith
         ASSERT_FALSE(animator.poseEvaluatedThisFrame);
         auto replacement = MakeBoneBakeRuntimeTestModel();
         replacement.skeleton = std::move(world.model.skeleton);
-        replacement.meshes.front()->cpuSkinnedVertices.front().position={30,0,0};
+        replacement.meshes.front()->cpuSkinnedVertices.Edit().front().position={30,0,0};
         const auto previousSource=animator.boneBake.source;
         world.SkinnedRenderer().model = &replacement;
         world.Step();
@@ -1971,7 +1971,7 @@ TEST_F(BakedBoneAnimationTest, GpuPoseReimportKeepsPreviousHistoryInvalid)
 TEST_F(BakedBoneAnimationTest, RejectedBakeMeshCanRecoverAfterItsImportGenerationChanges)
 {
     BoneBakeLodTestWorld world(scene::BoneBakeMode::GPU_POSE_SHARED);
-    auto& vertex = world.model.meshes.front()->cpuSkinnedVertices.front();
+    auto& vertex = world.model.meshes.front()->cpuSkinnedVertices.Edit().front();
     const auto original = vertex;
     vertex.boneWeights[0] = -1.0f;
     world.Step(0.25f);
@@ -2006,7 +2006,7 @@ TEST_F(BakedBoneAnimationTest, GpuPoseStableCpuFallbackKeepsTheOrdinaryDistanceL
     for (const auto mode : {scene::BoneBakeMode::LEGACY, scene::BoneBakeMode::GPU_POSE_SHARED}) {
         SCOPED_TRACE(static_cast<int>(mode));
         BoneBakeLodTestWorld world(mode);
-        world.model.meshes.front()->cpuSkinnedVertices.front().boneWeights[0] = -1.0f;
+        world.model.meshes.front()->cpuSkinnedVertices.Edit().front().boneWeights[0] = -1.0f;
         world.Step();
         auto& animator = world.Animator();
         ASSERT_FALSE(animator.boneBake.active);

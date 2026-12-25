@@ -23,6 +23,18 @@
 #include <vector>
 
 namespace fbzz::renderer {
+namespace {
+/// @brief values の全体から作ったバッファに、読み返し用のコピーの代わりとして values を渡す。
+/// @param[in,out] buffer 作ったばかりのバッファ。作れなかったときは null。
+/// @param[in] values バッファの初期値にした配列。
+template<typename T>
+void ShareContent(IBuffer* buffer, const SharedArray<T>& values)
+{
+    if (buffer && buffer->GetSize() == values.size() * sizeof(T)) {
+        buffer->ShareCpuCopy(values.Content());
+    }
+}
+} // namespace
 
 // バッファー (頂点・インデックス・定数・構造化) を作る窓口を、リソース管理に結び付ける。
 BufferStore::BufferStore(ResourceManager& manager)
@@ -64,6 +76,17 @@ ResourceHandle<BufferTag> BufferStore::CreateIndex(const void* data, uint32_t co
     m_registry.RegisterBufferMetadata(handle, sizeBytes, sizeof(uint32_t),
                                        {.cpuReadable = data != nullptr && count != 0, .indexBuffer = true});
     return handle;
+}
+
+void BufferStore::ShareMeshContent(const Mesh& mesh)
+{
+    IBuffer* const vertices = m_registry.Get(mesh.vertexBuffer);
+    if (mesh.isSkinned) {
+        ShareContent(vertices, mesh.cpuSkinnedVertices);
+    } else {
+        ShareContent(vertices, mesh.cpuVertices);
+    }
+    ShareContent(m_registry.Get(mesh.indexBuffer), mesh.cpuIndices);
 }
 
 /// @brief 定数バッファー (シェーダーへ渡す小さなパラメーターの置き場) を作る。

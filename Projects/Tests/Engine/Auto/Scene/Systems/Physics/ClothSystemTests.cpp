@@ -126,7 +126,7 @@ protected:
         for (const auto& p : source.particles) source.skinWeights.push_back({p, {0,1,0,0}, {0.25f,0.75f,0,0}});
         source.pins = {0};
         if (bindRender) {
-            mesh.cpuVertices.push_back({{0.25f,-0.25f,0.05f},{0,0,1},{1,0,0},{0.25f,0.25f}});
+            mesh.cpuVertices.Edit().push_back({{0.25f,-0.25f,0.05f},{0,0,1},{1,0,0},{0.25f,0.25f}});
             mesh.cpuIndices = {0,1,3,1,2,3,2,0,3};
             asset::ClothAsset bound;
             ASSERT_TRUE(asset::BindClothRenderMesh(source,mesh,0.1f,bound));

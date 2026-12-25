@@ -259,10 +259,11 @@ protected:
         auto model = std::make_unique<asset::Model>();
         auto mesh = std::make_unique<renderer::Mesh>();
         mesh->isSkinned = true;
-        mesh->cpuSkinnedVertices.resize(3);
+        auto& vertices = mesh->cpuSkinnedVertices.Edit();
+        vertices.resize(3);
         const std::array<math::Vector3, 3> positions{{{-1, -1, z}, {0, 1, z}, {1, -1, z}}};
         for (size_t i = 0; i < positions.size(); ++i) {
-            auto& vertex = mesh->cpuSkinnedVertices[i];
+            auto& vertex = vertices[i];
             vertex.position = positions[i];
             vertex.normal = {0, 0, -1};
             vertex.tangent = {1, 0, 0};
@@ -565,7 +566,7 @@ TEST_F(ThreadedRaySkinningTest, IdleBufferReadsPreserveIndependentActorsAndPrevi
     BeginFrame();
     ASSERT_EQ(ExecuteView(), 2u);
     EXPECT_EQ(ExecuteView(), 0u);
-    auto changed = m_model->meshes[0]->cpuSkinnedVertices;
+    auto changed = m_model->meshes[0]->cpuSkinnedVertices.Values();
     for (auto& vertex : changed) vertex.position.z = 5;
     retainedSource->Update(changed.data(), changed.size() * sizeof(renderer::SkinnedVertex));
     ASSERT_GT(retainedSource->GetContentVersion(), sourceVersion);
@@ -601,7 +602,7 @@ TEST_F(ThreadedRaySkinningTest, BatchPreservesDistinctSourceGroupsAndCurrentGpuO
 
     BeginFrame();
     EXPECT_EQ(ExecuteView(), 0u);
-    auto changed = m_otherModel->meshes[0]->cpuSkinnedVertices;
+    auto changed = m_otherModel->meshes[0]->cpuSkinnedVertices.Values();
     for (auto& vertex : changed) vertex.position.z = 8;
     auto* retainedSource = m_resources->Get(m_otherModel->meshes[0]->vertexBuffer);
     ASSERT_NE(retainedSource, nullptr);
@@ -965,7 +966,7 @@ TEST_F(RaySkinningTest, SameFrameModelRoundTripAndSourceVersionUpdateNeverReuseO
     const auto output=Skinned().ResolveSlotSkinnedVertexBuffer(0);
     const uint64_t version=OutputVersion();
     auto& mesh=*m_otherModel->meshes[0];
-    auto updated=mesh.cpuSkinnedVertices;
+    auto updated=mesh.cpuSkinnedVertices.Values();
     for(auto& vertex:updated)vertex.position.z=7;
     m_resources->Update(mesh.vertexBuffer,updated.data(),updated.size()*sizeof(renderer::SkinnedVertex));
     EXPECT_FLOAT_EQ(mesh.cpuSkinnedVertices[0].position.z,5.0f);
@@ -1633,9 +1634,10 @@ TEST_F(RaySkinningTest, CanonicalSkinnedMaterialRequiresVerifiedCurrentDeformati
     EndFrameWithoutRead();
     Object().RemoveComponent<scene::SkinnedMeshRenderer>();
     renderer::Mesh staticMesh;
-    staticMesh.cpuVertices.resize(3);
-    for (size_t i = 0; i < staticMesh.cpuVertices.size(); ++i)
-        staticMesh.cpuVertices[i].position = m_model->meshes[0]->cpuSkinnedVertices[i].position;
+    auto& staticVertices = staticMesh.cpuVertices.Edit();
+    staticVertices.resize(3);
+    for (size_t i = 0; i < staticVertices.size(); ++i)
+        staticVertices[i].position = m_model->meshes[0]->cpuSkinnedVertices[i].position;
     staticMesh.vertexCount = 3;
     staticMesh.vertexBuffer = m_resources->Buffers().CreateVertex(staticMesh.cpuVertices.data(),
         staticMesh.cpuVertices.size() * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
@@ -1675,7 +1677,7 @@ TEST_F(RaySkinningTest, CanonicalSkinnedMaterialRequiresVerifiedCurrentDeformati
 /// @brief スキニングは現在のモーフ頂点スナップショットを使い、その変更でキャッシュを失効させる。
 TEST_F(RaySkinningTest, MorphSnapshotRatherThanOriginalCpuVerticesIsSkinnedAndItsUpdateInvalidatesTheCache)
 {
-    auto morphed = m_model->meshes[0]->cpuSkinnedVertices;
+    auto morphed = m_model->meshes[0]->cpuSkinnedVertices.Values();
     for (auto& vertex : morphed) vertex.position.z = 4;
     const auto source = m_resources->Buffers().CreateVertex(morphed.data(), morphed.size() * sizeof(renderer::SkinnedVertex),
         sizeof(renderer::SkinnedVertex));
@@ -1733,7 +1735,7 @@ TEST_F(RaySkinningTest, SameHandleBaseSourceUpdateUsesCurrentBufferBytesRatherTh
     auto pixels = ReadAndEndFrame();
     ASSERT_EQ(pixels.size(), 4u);
     EXPECT_NEAR(pixels[2], 2, 0.001f);
-    auto updated = mesh.cpuSkinnedVertices;
+    auto updated = mesh.cpuSkinnedVertices.Values();
     for (auto& vertex : updated) vertex.position.z = 7;
     m_resources->Update(source, updated.data(), updated.size() * sizeof(renderer::SkinnedVertex));
     EXPECT_EQ(mesh.vertexBuffer, source);
@@ -1768,7 +1770,7 @@ TEST_F(RaySkinningTest, SameHandleTopologyGrowthReallocatesOutputAndPublishesAll
     ASSERT_EQ(pixels.size(), 4u);
     EXPECT_NEAR(pixels[2], 2, 0.001f);
 
-    auto grown = mesh.cpuSkinnedVertices;
+    auto grown = mesh.cpuSkinnedVertices.Values();
     grown.insert(grown.end(), mesh.cpuSkinnedVertices.begin(), mesh.cpuSkinnedVertices.end());
     for (size_t i = 0; i < grown.size(); ++i) grown[i].position.z = i < 3 ? 7.0f : 9.0f;
     mesh.cpuSkinnedVertices = std::move(grown);
@@ -1860,7 +1862,7 @@ TEST_F(RaySkinningTest, ModelAndSourceHandleGenerationsInvalidatePreviousOutputA
     auto& mesh = *m_otherModel->meshes[0];
     const auto oldSource = mesh.vertexBuffer;
     m_resources->Release(mesh.vertexBuffer);
-    for (auto& vertex : mesh.cpuSkinnedVertices) vertex.position.z = 7;
+    for (auto& vertex : mesh.cpuSkinnedVertices.Edit()) vertex.position.z = 7;
     mesh.vertexBuffer = m_resources->Buffers().CreateVertex(mesh.cpuSkinnedVertices.data(),
         mesh.cpuSkinnedVertices.size() * sizeof(renderer::SkinnedVertex), sizeof(renderer::SkinnedVertex));
     EXPECT_NE(mesh.vertexBuffer, oldSource);
@@ -1886,7 +1888,7 @@ TEST_F(RaySkinningTest, ResourceResetRecreatesStaleOutputAndNeverReusesPreviousD
         CreateReadResources((iteration & 1u) == 0);
         auto& mesh = *m_model->meshes[0];
         const float expected = 9 + static_cast<float>(iteration);
-        for (auto& vertex : mesh.cpuSkinnedVertices) vertex.position.z = expected;
+        for (auto& vertex : mesh.cpuSkinnedVertices.Edit()) vertex.position.z = expected;
         mesh.vertexBuffer = m_resources->Buffers().CreateVertex(mesh.cpuSkinnedVertices.data(),
             mesh.cpuSkinnedVertices.size() * sizeof(renderer::SkinnedVertex), sizeof(renderer::SkinnedVertex));
         BeginFrame();
@@ -2066,7 +2068,7 @@ TEST_F(ThreadedRaySkinningTest, DirectSignatureReuseDetectsPublicPoseAndBorrowed
     EXPECT_EQ(m_fullPreparation, 1u);
     auto* retained = m_resources->Get(m_model->meshes[0]->vertexBuffer);
     ASSERT_NE(retained, nullptr);
-    auto vertices = m_model->meshes[0]->cpuSkinnedVertices;
+    auto vertices = m_model->meshes[0]->cpuSkinnedVertices.Values();
     for (auto& vertex : vertices) vertex.position.z = 4;
     retained->Update(vertices.data(), vertices.size() * sizeof(renderer::SkinnedVertex));
     EXPECT_EQ(ExecuteComparedView(context), 1u);

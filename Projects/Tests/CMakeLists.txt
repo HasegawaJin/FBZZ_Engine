@@ -262,6 +262,7 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Scene/Serialization/SceneAssetReferencesTests.cpp
         Engine/Auto/Scene/Managed/ManagedScriptAssetPersistenceTests.cpp
         Engine/Auto/Asset/Registry/AssetPartialIoTests.cpp
+        Engine/Auto/Asset/Model/MeshArraySharingTests.cpp
         Engine/Auto/Asset/Texture/TextureMipmapTests.cpp
         Engine/Auto/Asset/Texture/TextureCompressionTests.cpp
         Engine/Auto/Asset/Texture/TextureMemoryEstimateTests.cpp
@@ -764,6 +765,7 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Geometry/OcclusionCullerTests.cpp
         Graphics/Auto/Geometry/ParticleBillboardTests.cpp
         Graphics/Auto/Geometry/ParticleDrawLogicTests.cpp
+        Graphics/Auto/Geometry/SharedArrayTests.cpp
         Graphics/Auto/Geometry/SurfacePatchLodTests.cpp
         Graphics/Auto/Geometry/SurfacePatchMorphTests.cpp
         Graphics/Auto/Geometry/TerrainChunkSelectionTests.cpp

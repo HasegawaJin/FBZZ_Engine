@@ -11,6 +11,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include "Graphics/RHI/Geometry/SharedArray.hpp"
 #include "Graphics/RHI/Resources/ResourceHandle.hpp"
 #include <Math/LinearAlgebra/Vector2.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
@@ -66,10 +67,11 @@ struct Mesh {
     __declspec(property(get=IsSkinned, put=SetSkinned)) bool isSkinned; ///< スキン付き頂点形式のメッシュか。
     bool IsSkinned() const { return m_shadowInput.isSkinned; }
     FBZZ_GRAPHICS_API bool SetSkinned(bool value);
-    std::vector<Vertex>        cpuVertices;  ///< CPU 側の頂点 (スキンなし)。
+    /// @note 頂点と添字は、GPU バッファの読み返し用のコピーと共有できる (BufferStore::ShareMeshContent)。書き換えは SharedArray::Edit を通す。
+    SharedArray<Vertex>        cpuVertices;  ///< CPU 側の頂点 (スキンなし)。
     std::vector<math::Vector2>  cpuLightmapUvs; ///< 静的頂点順の UV2。未作成のメッシュでは空。
-    std::vector<SkinnedVertex> cpuSkinnedVertices;  ///< CPU 側の頂点 (スキンあり)。
-    std::vector<uint32_t>      cpuIndices;  ///< CPU 側のインデックス。
+    SharedArray<SkinnedVertex> cpuSkinnedVertices;  ///< CPU 側の頂点 (スキンあり)。
+    SharedArray<uint32_t>      cpuIndices;  ///< CPU 側のインデックス。
     std::vector<MorphTarget>   morphTargets;  ///< モーフターゲット。
 
     /// @note フラスタム/オクルージョンカリング用バウンディング球 (ローカル空間)。

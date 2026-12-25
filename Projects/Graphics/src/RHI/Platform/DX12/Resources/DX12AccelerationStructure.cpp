@@ -130,7 +130,8 @@ bool ValidTriangleIndices(const auto& source, const DX12Buffer* indices)
 D3D12_GPU_VIRTUAL_ADDRESS BufferAddress(DX12Buffer* buffer, DX12UploadArena* arena, bool vertex)
 {
     if (!arena) {
-        return buffer->GetResource()->GetGPUVirtualAddress();
+        ID3D12Resource* resource = buffer->EnsureResource();
+        return resource ? resource->GetGPUVirtualAddress() : 0;
     }
     return vertex ? buffer->GetVertexView(*arena).BufferLocation : buffer->GetIndexView(*arena).BufferLocation;
 }

@@ -205,9 +205,9 @@ bool ReadFzMeshVertices(BinaryReader& reader, const FzMeshHeader& hdr, const std
 {
     const bool hasVertexColor = hdr.version >= FZMESH_VERSION_VERTEX_COLOR;
     if (mesh.isSkinned) {
-        mesh.cpuSkinnedVertices.resize(hdr.vertexCount);
-        if (!reader.ReadBytes(mesh.cpuSkinnedVertices.data(),
-                              hdr.vertexCount * sizeof(renderer::SkinnedVertex))) {
+        auto& vertices = mesh.cpuSkinnedVertices.Edit();
+        vertices.resize(hdr.vertexCount);
+        if (!reader.ReadBytes(vertices.data(), hdr.vertexCount * sizeof(renderer::SkinnedVertex))) {
             FBZZ_LOG_ERROR("AssetManager: truncated .mesh skinned vertices [%s]", absPath.c_str());
             return false;
         }
@@ -217,7 +217,7 @@ bool ReadFzMeshVertices(BinaryReader& reader, const FzMeshHeader& hdr, const std
             sizeof(renderer::SkinnedVertex));
         return true;
     }
-    if (!ReadStaticVertices(reader, hdr.vertexCount, hasVertexColor, mesh.cpuVertices)) {
+    if (!ReadStaticVertices(reader, hdr.vertexCount, hasVertexColor, mesh.cpuVertices.Edit())) {
         FBZZ_LOG_ERROR("AssetManager: truncated .mesh vertices [%s]", absPath.c_str());
         return false;
     }
@@ -238,8 +238,9 @@ bool ReadFzMeshVertices(BinaryReader& reader, const FzMeshHeader& hdr, const std
 bool ReadFzMeshIndices(BinaryReader& reader, const FzMeshHeader& hdr, const std::string& absPath,
                        renderer::ResourceManager& resources, renderer::Mesh& mesh)
 {
-    mesh.cpuIndices.resize(hdr.indexCount);
-    if (!reader.ReadBytes(mesh.cpuIndices.data(), hdr.indexCount * sizeof(uint32_t))) {
+    auto& indices = mesh.cpuIndices.Edit();
+    indices.resize(hdr.indexCount);
+    if (!reader.ReadBytes(indices.data(), hdr.indexCount * sizeof(uint32_t))) {
         FBZZ_LOG_ERROR("AssetManager: truncated .mesh indices [%s]", absPath.c_str());
         return false;
     }
@@ -252,6 +253,7 @@ bool ReadFzMeshIndices(BinaryReader& reader, const FzMeshHeader& hdr, const std:
         }
     }
     mesh.indexBuffer = resources.Buffers().CreateIndex(mesh.cpuIndices.data(), hdr.indexCount);
+    resources.Buffers().ShareMeshContent(mesh);
     // ヘッダーは球しか持たないので AABB だけ頂点から補う (遮蔽者に使えるかの判定材料)。
     mesh.ComputeBoundsExtents();
     mesh.PublishCpuGeometry();

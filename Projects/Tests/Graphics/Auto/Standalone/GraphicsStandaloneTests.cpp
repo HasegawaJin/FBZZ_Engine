@@ -44,7 +44,10 @@
 #include <array>
 #include <filesystem>
 #include <future>
+#include <memory>
+#include <numeric>
 #include <string>
+#include <utility>
 #include <vector>
 #include "../../Fixtures/EmptyOwnerFixture.hpp"
 
@@ -134,7 +137,7 @@ TEST_F(DX12RecordingTest, MeshBuffersKeepInitialDataResidentUntilFirstUpdate)
         }
     }
 
-    // しきい値未満と、容量だけを指定して後で埋めるバッファは従来どおり UPLOAD に置く。
+    // しきい値未満のバッファは UPLOAD に置く。容量だけを指定したものは、番地が要るときに初めて UPLOAD へ作る。
     Buffer smallBuffer;
     ASSERT_TRUE(smallBuffer.Init(&context, data.data(), bytes - sizeof(uint32_t), sizeof(uint32_t), Buffer::Kind::Index));
     D3D12_HEAP_PROPERTIES heap{};
@@ -142,8 +145,181 @@ TEST_F(DX12RecordingTest, MeshBuffersKeepInitialDataResidentUntilFirstUpdate)
     EXPECT_EQ(heap.Type, D3D12_HEAP_TYPE_UPLOAD);
     Buffer dynamic;
     ASSERT_TRUE(dynamic.Init(&context, nullptr, bytes, sizeof(uint32_t), Buffer::Kind::Vertex));
+    EXPECT_EQ(dynamic.GetResource(), nullptr);
+    auto* created = dynamic.EnsureResource();
+    ASSERT_NE(created, nullptr);
+    EXPECT_EQ(dynamic.EnsureResource(), created);
     ASSERT_TRUE(SUCCEEDED(dynamic.GetResource()->GetHeapProperties(&heap, nullptr)));
     EXPECT_EQ(heap.Type, D3D12_HEAP_TYPE_UPLOAD);
+}
+
+/// @brief 大きく予約したバッファは、GPU の実体を作らず、書いた分だけを CPU に持つ。書き足しても短く書き直しても、書き換えない部分は残る。
+TEST_F(DX12RecordingTest, ReservedBuffersHoldOnlyWhatWasWritten)
+{
+    renderer::DX12Context context;
+    ASSERT_TRUE(context.Initialize(m_window, WINDOW_SIZE, WINDOW_SIZE));
+    constexpr size_t RESERVED_BYTES = 64 * 1024;
+    renderer::DX12UploadArena arena;
+    ASSERT_TRUE(arena.Initialize(context.GetDevice(), RESERVED_BYTES));
+    arena.BeginFrame(0);
+
+    using Buffer = renderer::DX12Buffer;
+    Buffer buffer;
+    ASSERT_TRUE(buffer.Init(&context, nullptr, RESERVED_BYTES, sizeof(uint32_t), Buffer::Kind::Vertex));
+    EXPECT_EQ(buffer.GetSize(), RESERVED_BYTES);
+    EXPECT_EQ(buffer.GetCpuCopyBytes(), 0u);
+    EXPECT_EQ(buffer.GetBindlessSrvIndex(), renderer::INVALID_BINDLESS_INDEX);
+
+    // 描画ビューも SRV も、書いた分だけを見せる。GPU の実体は最後まで要らない。
+    constexpr std::array<uint32_t, 3> FIRST{1, 2, 3};
+    buffer.Update(FIRST.data(), sizeof(FIRST));
+    EXPECT_EQ(buffer.GetCpuCopyBytes(), sizeof(FIRST));
+    const auto view = buffer.GetVertexView(arena);
+    EXPECT_NE(view.BufferLocation, 0u);
+    EXPECT_EQ(view.SizeInBytes, sizeof(FIRST));
+    ASSERT_NE(buffer.GetBindlessSrvIndex(), renderer::INVALID_BINDLESS_INDEX);
+    EXPECT_EQ(buffer.GetSrvResource()->GetDesc().Width, sizeof(FIRST));
+    EXPECT_EQ(buffer.GetResource(), nullptr);
+
+    // 長い更新で広がり、その後の短い更新では後ろの内容が残る。書いていない範囲は読めない。
+    constexpr std::array<uint32_t, 5> LONGER{4, 5, 6, 7, 8};
+    constexpr uint32_t REPLACEMENT = 9;
+    buffer.Update(LONGER.data(), sizeof(LONGER));
+    buffer.Update(&REPLACEMENT, sizeof(REPLACEMENT));
+    EXPECT_EQ(buffer.GetCpuCopyBytes(), sizeof(LONGER));
+    std::array<uint32_t, 5> content{};
+    ASSERT_TRUE(buffer.CopyData(0, sizeof(content), content.data()));
+    EXPECT_EQ(content, (std::array<uint32_t, 5>{REPLACEMENT, 5, 6, 7, 8}));
+    uint32_t beyond = 0;
+    EXPECT_FALSE(buffer.CopyData(sizeof(content), sizeof(beyond), &beyond));
+}
+
+/// @brief 初期値のある小さいバッファは、最初の更新で書き換えない続きを引き継ぐ。
+TEST_F(DX12RecordingTest, FirstUpdateKeepsTheRestOfSmallInitialData)
+{
+    renderer::DX12Context context;
+    ASSERT_TRUE(context.Initialize(m_window, WINDOW_SIZE, WINDOW_SIZE));
+    constexpr size_t ARENA_BYTES = 1024;
+    renderer::DX12UploadArena arena;
+    ASSERT_TRUE(arena.Initialize(context.GetDevice(), ARENA_BYTES));
+    arena.BeginFrame(0);
+
+    using Buffer = renderer::DX12Buffer;
+    constexpr std::array<uint32_t, 4> INITIAL{1, 2, 3, 4};
+    constexpr uint32_t REPLACEMENT = 9;
+    Buffer filled;
+    ASSERT_TRUE(filled.Init(&context, INITIAL.data(), sizeof(INITIAL), 0, Buffer::Kind::Index));
+    filled.Update(&REPLACEMENT, sizeof(REPLACEMENT));
+    std::array<uint32_t, 4> content{};
+    ASSERT_TRUE(filled.CopyData(0, sizeof(content), content.data()));
+    EXPECT_EQ(content, (std::array<uint32_t, 4>{REPLACEMENT, 2, 3, 4}));
+    EXPECT_EQ(filled.GetIndexView(arena).SizeInBytes, sizeof(INITIAL));
+}
+
+/// @brief 書き込む前の予約を描いても、GPU には予約した大きさの実体を見せる。
+TEST_F(DX12RecordingTest, UnwrittenReservationsStillHaveAGpuAddress)
+{
+    renderer::DX12Context context;
+    ASSERT_TRUE(context.Initialize(m_window, WINDOW_SIZE, WINDOW_SIZE));
+    constexpr size_t RESERVED_BYTES = 1024;
+    renderer::DX12UploadArena arena;
+    ASSERT_TRUE(arena.Initialize(context.GetDevice(), RESERVED_BYTES));
+    arena.BeginFrame(0);
+
+    renderer::DX12Buffer unwritten;
+    ASSERT_TRUE(unwritten.Init(&context, nullptr, RESERVED_BYTES, sizeof(uint32_t), renderer::DX12Buffer::Kind::Vertex));
+    const auto view = unwritten.GetVertexView(arena);
+    ASSERT_NE(unwritten.GetResource(), nullptr);
+    EXPECT_EQ(view.BufferLocation, unwritten.GetResource()->GetGPUVirtualAddress());
+    EXPECT_EQ(view.SizeInBytes, RESERVED_BYTES);
+}
+
+/// @brief 作った側と内容を共有したバッファは、自分のコピーを持たない。GPU が読むものと、CPU から読み返せる内容は変わらない。
+TEST_F(DX12RecordingTest, SharedContentReplacesTheOwnCopyUntilTheFirstUpdate)
+{
+    renderer::DX12Context context;
+    ASSERT_TRUE(context.Initialize(m_window, WINDOW_SIZE, WINDOW_SIZE));
+    constexpr uint32_t COUNT = 4 * 1024;
+    constexpr size_t BYTES = COUNT * sizeof(uint32_t);
+    std::vector<uint32_t> ascending(COUNT);
+    std::iota(ascending.begin(), ascending.end(), 0u);
+    renderer::SharedArray<uint32_t> source(std::move(ascending));
+    renderer::DX12UploadArena arena;
+    ASSERT_TRUE(arena.Initialize(context.GetDevice(), 2 * BYTES));
+    arena.BeginFrame(0);
+
+    // 共有しても、GPU が読む番地・大きさ・SRV はそのまま残る。
+    using Buffer = renderer::DX12Buffer;
+    Buffer buffer;
+    ASSERT_TRUE(buffer.Init(&context, source.data(), BYTES, 0, Buffer::Kind::Index));
+    ASSERT_EQ(buffer.GetCpuCopyBytes(), BYTES);
+    const auto srv = buffer.GetBindlessSrvIndex();
+    const auto before = buffer.GetIndexView(arena);
+    std::shared_ptr<const void> content = source.Content();
+    const std::weak_ptr<const void> shared = content;
+    buffer.ShareCpuCopy(std::move(content));
+    EXPECT_EQ(buffer.GetCpuCopyBytes(), 0u);
+    const auto after = buffer.GetIndexView(arena);
+    EXPECT_EQ(after.BufferLocation, before.BufferLocation);
+    EXPECT_EQ(after.SizeInBytes, before.SizeInBytes);
+    EXPECT_EQ(buffer.GetBindlessSrvIndex(), srv);
+
+    // 作った側が配列を書き換えても捨てても、バッファから読む内容は変わらない。
+    source.Edit().assign(COUNT, 0u);
+    ASSERT_FALSE(shared.expired());
+    uint32_t second = 0;
+    ASSERT_TRUE(buffer.CopyData(sizeof(second), sizeof(second), &second));
+    EXPECT_EQ(second, 1u);
+    EXPECT_TRUE(buffer.ValidateIndexRange(0, COUNT, COUNT));
+    EXPECT_FALSE(buffer.ValidateIndexRange(0, COUNT, COUNT - 1));
+
+    // 最初の更新で自分のコピーへ戻り、書き換えない続きを引き継いで、共有を終える。
+    constexpr std::array<uint32_t, 2> REPLACEMENT{ 7, 8 };
+    buffer.Update(REPLACEMENT.data(), sizeof(REPLACEMENT));
+    EXPECT_EQ(buffer.GetCpuCopyBytes(), BYTES);
+    EXPECT_TRUE(shared.expired());
+    std::array<uint32_t, 3> front{};
+    uint32_t last = 0;
+    ASSERT_TRUE(buffer.CopyData(0, sizeof(front), front.data()));
+    ASSERT_TRUE(buffer.CopyData(BYTES - sizeof(last), sizeof(last), &last));
+    EXPECT_EQ(front, (std::array<uint32_t, 3>{ 7, 8, 2 }));
+    EXPECT_EQ(last, COUNT - 1);
+    EXPECT_EQ(buffer.GetIndexView(arena).SizeInBytes, BYTES);
+
+    // 読み返しは、CPU からは遅い GPU 側の実体ではなく、渡された内容から行う。見分けるため、ここだけ初期値と違う値を渡す。
+    Buffer marked;
+    ASSERT_TRUE(marked.Init(&context, source.data(), BYTES, 0, Buffer::Kind::Index));
+    marked.ShareCpuCopy(renderer::SharedArray<uint32_t>(std::vector<uint32_t>(COUNT, 5u)).Content());
+    ASSERT_TRUE(marked.CopyData(0, sizeof(second), &second));
+    EXPECT_EQ(second, 5u);
+}
+
+/// @brief 更新した後のバッファと、もともとコピーを残さない小さいバッファは、渡された内容を抱えない。
+TEST_F(DX12RecordingTest, BuffersWithoutAnInitialCopyDoNotHoldSharedContent)
+{
+    renderer::DX12Context context;
+    ASSERT_TRUE(context.Initialize(m_window, WINDOW_SIZE, WINDOW_SIZE));
+    using Buffer = renderer::DX12Buffer;
+    constexpr std::array<uint32_t, 3> INITIAL{ 1, 2, 3 };
+    constexpr uint32_t REPLACEMENT = 9;
+    for (const bool updated : { false, true }) {
+        SCOPED_TRACE(updated);
+        Buffer buffer;
+        ASSERT_TRUE(buffer.Init(&context, INITIAL.data(), sizeof(INITIAL), 0, Buffer::Kind::Index));
+        if (updated) {
+            buffer.Update(&REPLACEMENT, sizeof(REPLACEMENT));
+        }
+        std::array<uint32_t, 3> before{};
+        ASSERT_TRUE(buffer.CopyData(0, sizeof(before), before.data()));
+
+        const auto content = std::make_shared<std::array<uint32_t, 3>>();
+        buffer.ShareCpuCopy(content);
+
+        EXPECT_EQ(content.use_count(), 1);
+        std::array<uint32_t, 3> after{};
+        ASSERT_TRUE(buffer.CopyData(0, sizeof(after), after.data()));
+        EXPECT_EQ(after, before);
+    }
 }
 
 /// @brief 読み返し用のコピーを手放しても、GPU が読む番地・大きさ・SRV は変わらない。CPU から更新した後のコピーは、描画の元データなので残る。

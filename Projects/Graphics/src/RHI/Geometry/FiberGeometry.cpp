@@ -35,15 +35,17 @@ struct EdgeUse {
 /// @brief スキニングメッシュの位置・法線・UV だけを写した通常のメッシュを作る。
 Mesh MakeSurfaceMesh(const Mesh& mesh)
 {
-    Mesh surface;
-    surface.cpuIndices = mesh.cpuIndices;
+    std::vector<Vertex> vertices;
     for (const auto& v : mesh.cpuSkinnedVertices) {
         Vertex vertex;
         vertex.position = v.position;
         vertex.normal = v.normal;
         vertex.uv = v.uv;
-        surface.cpuVertices.push_back(vertex);
+        vertices.push_back(vertex);
     }
+    Mesh surface;
+    surface.cpuVertices = std::move(vertices);
+    surface.cpuIndices = mesh.cpuIndices;
     return surface;
 }
 

@@ -67,6 +67,10 @@ public:
                                                                         Where where = Where::current());
     FBZZ_GRAPHICS_API ResourceHandle<BufferTag> CreateIndex(const void* data, uint32_t count,
                                                             Where where = Where::current());
+    /// @brief mesh の頂点・添字バッファに、読み返し用のコピーを持たせず、mesh と同じ配列を読ませる。
+    /// @param[in] mesh 今の CPU 側の配列から、両方のバッファを作ったばかりのメッシュ。
+    /// @note 後で mesh の配列を書き換えても、バッファが読む内容は変わらない (SharedArray::Edit が写しへ移る)。
+    FBZZ_GRAPHICS_API void ShareMeshContent(const Mesh& mesh);
     FBZZ_GRAPHICS_API ResourceHandle<ConstantBufferTag> CreateConstant(size_t sizeBytes,
                                                                        Where where = Where::current());
     /// @note GPU Instancing 用 StructuredBuffer。elementCount 個・stride バイトの DYNAMIC バッファを作成する。

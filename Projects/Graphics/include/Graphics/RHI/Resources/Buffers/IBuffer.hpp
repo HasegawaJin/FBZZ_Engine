@@ -7,6 +7,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 
 /// @note INVALID_BINDLESS_INDEX の正本。
 #include "Graphics/RHI/Resources/Textures/ITexture.hpp"
@@ -50,6 +51,11 @@ namespace fbzz::renderer
         /// @note 作った後は CPU から更新も読み返しもしないバッファだけに、描画へ使い始める前に呼ぶ。
         /// @note 手放した後の CopyData は、失敗するか、GPU のメモリを読むのでとても遅い。
         virtual void ReleaseCpuCopy() {}
+
+        /// @brief CPU が読み返すためのコピーを自分では持たず、作った側が持つ同じ内容を読む。GPU が使う内容は変わらない。
+        /// @param[in] content 初期値と同じバイト列。受け取った側が手放すまで、誰も書き換えないこと。
+        /// @note 作った直後、描画へ使い始める前に呼ぶ。CPU から更新した後のバッファは、また自分のコピーを持つ。
+        virtual void ShareCpuCopy(std::shared_ptr<const void> /*content*/) {}
     };
 
 } // namespace fbzz::renderer

@@ -229,8 +229,8 @@ bool BindClothRenderMesh(const ClothAsset& simulation, const renderer::Mesh& ren
         || renderMesh.cpuVertices.size() * (result.simulationIndices.size()/3) > 20000000u) {
         return false;
     }
-    result.vertices = renderMesh.cpuVertices;
-    result.indices = renderMesh.cpuIndices;
+    result.vertices = renderMesh.cpuVertices.Values();
+    result.indices = renderMesh.cpuIndices.Values();
     result.renderToParticle.clear();
     result.renderBindings.clear();
     for (const auto& vertex : result.vertices) {
@@ -443,8 +443,8 @@ bool CreateClothAsset(const renderer::Mesh& mesh, std::span<const uint32_t> mapp
         return false;
     }
     ClothAsset result;
-    result.vertices = mesh.cpuVertices;
-    result.indices = mesh.cpuIndices;
+    result.vertices = mesh.cpuVertices.Values();
+    result.indices = mesh.cpuIndices.Values();
     for (size_t i = 0; i < result.vertices.size(); ++i) {
         const uint32_t id = mapping.empty() ? static_cast<uint32_t>(i) : mapping[i];
         if (id >= result.vertices.size()) {
@@ -576,8 +576,7 @@ bool CreateSkinnedClothAsset(const renderer::Mesh& mesh, const Skeleton& skeleto
         return false;
     }
 
-    renderer::Mesh baked;
-    baked.cpuIndices = mesh.cpuIndices;
+    std::vector<renderer::Vertex> vertices;
     std::vector<ClothSkinWeight> skins;
     for (const auto& vertex : mesh.cpuSkinnedVertices) {
         ClothSkinWeight skin;
@@ -586,8 +585,11 @@ bool CreateSkinnedClothAsset(const renderer::Mesh& mesh, const Skeleton& skeleto
             return false;
         }
         skins.push_back(skin);
-        baked.cpuVertices.push_back({position, vertex.normal, vertex.tangent, vertex.uv});
+        vertices.push_back({position, vertex.normal, vertex.tangent, vertex.uv});
     }
+    renderer::Mesh baked;
+    baked.cpuVertices = std::move(vertices);
+    baked.cpuIndices = mesh.cpuIndices;
     ClothAsset result;
     if (!CreateClothAsset(baked, mapping, result)) {
         return false;

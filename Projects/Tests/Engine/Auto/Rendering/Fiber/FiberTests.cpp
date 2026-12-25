@@ -28,11 +28,12 @@ namespace {
 renderer::Mesh FiberTriangle()
 {
     renderer::Mesh mesh;
-    mesh.cpuVertices.resize(3);
-    mesh.cpuVertices[0].position = {0, 0, 0};
-    mesh.cpuVertices[1].position = {1, 0, 0};
-    mesh.cpuVertices[2].position = {0, 0, 1};
-    for (auto& v : mesh.cpuVertices) v.normal = {0, 1, 0};
+    auto& vertices = mesh.cpuVertices.Edit();
+    vertices.resize(3);
+    vertices[0].position = {0, 0, 0};
+    vertices[1].position = {1, 0, 0};
+    vertices[2].position = {0, 0, 1};
+    for (auto& v : vertices) v.normal = {0, 1, 0};
     mesh.cpuIndices = {0, 2, 1};
     return mesh;
 }
@@ -223,13 +224,14 @@ TEST_F(FiberTest, BuildsBoundaryFinsWithFixedRootsAndUnitHeightTips)
 TEST_F(FiberTest, WeldsUvSeamsWithoutDuplicatingSharedEdges)
 {
     auto mesh = FiberTriangle();
-    mesh.cpuVertices.push_back(mesh.cpuVertices[1]);
-    mesh.cpuVertices.push_back(mesh.cpuVertices[2]);
-    mesh.cpuVertices.push_back(mesh.cpuVertices[0]);
-    mesh.cpuVertices[3].uv = {0.7f, 0.8f};
-    mesh.cpuVertices[4].uv = {0.1f, 0.2f};
-    mesh.cpuVertices[5].position = {1, 0, 1};
-    mesh.cpuIndices.insert(mesh.cpuIndices.end(), {3, 4, 5});
+    auto& vertices = mesh.cpuVertices.Edit();
+    vertices.push_back(vertices[1]);
+    vertices.push_back(vertices[2]);
+    vertices.push_back(vertices[0]);
+    vertices[3].uv = {0.7f, 0.8f};
+    vertices[4].uv = {0.1f, 0.2f};
+    vertices[5].position = {1, 0, 1};
+    mesh.cpuIndices = {0, 2, 1, 3, 4, 5};
     renderer::FiberFinMesh fins;
     ASSERT_TRUE(renderer::BuildFiberFins(mesh, fins));
     EXPECT_EQ(fins.m_vertices.size(), 50u);
@@ -240,7 +242,7 @@ TEST_F(FiberTest, WeldsUvSeamsWithoutDuplicatingSharedEdges)
 TEST_F(FiberTest, KeepsOutputWhenIndicesAreInvalid)
 {
     auto mesh = FiberTriangle();
-    mesh.cpuIndices[1] = 99;
+    mesh.cpuIndices.Edit()[1] = 99;
     renderer::FiberFinMesh fins;
     fins.m_indices = {17};
     EXPECT_FALSE(renderer::BuildFiberFins(mesh, fins));
@@ -256,7 +258,7 @@ TEST_F(FiberTest, RejectsNonManifoldEdgesAndNonFinitePositions)
     renderer::FiberFinMesh fins;
     EXPECT_FALSE(renderer::BuildFiberFins(mesh, fins));
     mesh = FiberTriangle();
-    mesh.cpuVertices[0].position.x = std::numeric_limits<float>::quiet_NaN();
+    mesh.cpuVertices.Edit()[0].position.x = std::numeric_limits<float>::quiet_NaN();
     EXPECT_FALSE(renderer::BuildFiberFins(mesh, fins));
 }
 
@@ -417,7 +419,7 @@ TEST_F(FiberTest, CarriesBoneWeightsIntoEveryFinHeight)
         skinned.boneWeights[0]=0.75f;
         skinned.boneIndices[1]=9;
         skinned.boneWeights[1]=0.25f;
-        mesh.cpuSkinnedVertices.push_back(skinned);
+        mesh.cpuSkinnedVertices.Edit().push_back(skinned);
     }
     renderer::FiberFinMesh fins;
     ASSERT_TRUE(renderer::BuildFiberFins(mesh,fins));
@@ -482,7 +484,7 @@ TEST_F(FiberTest, VertexAlphaDensityKeepsWhiteMeshRootsIdentical)
 TEST_F(FiberTest, VertexAlphaDensityDropsBladesWhereAlphaIsZero)
 {
     auto mesh=FiberTriangle();
-    for (auto& vertex:mesh.cpuVertices) vertex.color.w=0.0f;
+    for (auto& vertex:mesh.cpuVertices.Edit()) vertex.color.w=0.0f;
     std::vector<renderer::FiberBladeRoot> blades;
     ASSERT_TRUE(renderer::BuildFiberBlades(mesh,40,0.02f,17,blades,true));
     EXPECT_TRUE(blades.empty());
@@ -499,7 +501,7 @@ TEST_F(FiberTest, RejectsInvalidBladeInputWithoutReplacingOutput)
     output[0].m_rank=0.25f;
     EXPECT_FALSE(renderer::BuildFiberBlades(mesh,100000,0.02f,1,output));
     EXPECT_FALSE(renderer::BuildFiberBlades(mesh,10,std::numeric_limits<float>::quiet_NaN(),1,output));
-    mesh.cpuIndices[0]=99;
+    mesh.cpuIndices.Edit()[0]=99;
     EXPECT_FALSE(renderer::BuildFiberBlades(mesh,10,0.02f,1,output));
     ASSERT_EQ(output.size(),1u);
     EXPECT_FLOAT_EQ(output[0].m_rank,0.25f);

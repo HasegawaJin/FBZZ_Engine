@@ -18,14 +18,14 @@ protected:
         EngineFixture::SetUp();
         renderer::Mesh low;
         for (const math::Vector3 p : {math::Vector3{0,0,0}, {2,0,0}, {0,2,0}})
-            low.cpuVertices.push_back({p,{0,0,1},{1,0,0},{}});
+            low.cpuVertices.Edit().push_back({p,{0,0,1},{1,0,0},{}});
         low.cpuIndices = {0,1,2};
         ASSERT_TRUE(asset::CreateClothAsset(low,{},m_low));
         m_low.pins = {0};
         m_low.skinBones = {{"Root",math::Matrix4::Identity()}};
         for (const auto& p : m_low.particles) m_low.skinWeights.push_back({p,{0,0,0,0},{1,0,0,0}});
         for (const math::Vector3 p : {math::Vector3{0,0,0.1f}, {2,0,0.1f}, {0,2,0.1f}, {0.5f,0.5f,0.1f}})
-            m_high.cpuVertices.push_back({p,{0,0,1},{1,0,0},{p.x,p.y}});
+            m_high.cpuVertices.Edit().push_back({p,{0,0,1},{1,0,0},{p.x,p.y}});
         m_high.cpuIndices = {0,1,3,1,2,3,2,0,3};
     }
 };
