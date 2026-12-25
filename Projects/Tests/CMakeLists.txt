@@ -799,6 +799,7 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Resources/DX12BindlessSlotAllocatorTests.cpp
         Graphics/Auto/Resources/DX12RenderTargetStateTests.cpp
         Graphics/Auto/Resources/DX12RootBindingCacheTests.cpp
+        Graphics/Auto/Resources/DynamicFontSourceTests.cpp
         Graphics/Auto/Resources/FeatureOwnerResourcesTests.cpp
         Graphics/Auto/Resources/QueuedTextureUploadTests.cpp
         Graphics/Auto/Resources/ResourceEpochTests.cpp

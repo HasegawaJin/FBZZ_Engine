@@ -242,6 +242,7 @@ std::size_t PushElementClip(GameObject& element, const UITransform2D& elementTra
 }
 
 /// @param[in] groupOpacity 上位の UICanvasGroup を掛け合わせた透明度。
+/// @pre element の親までが有効であること。降りるたびに、自身の有効フラグだけを確かめる。
 void RenderCanvasRecursive(GameObject& element,
                            const UITransform2D& parentTransform,
                            const CanvasPaint& paint,
@@ -249,7 +250,7 @@ void RenderCanvasRecursive(GameObject& element,
                            std::size_t depth,
                            float groupOpacity)
 {
-    if (!element.activeInHierarchy()) {
+    if (!element.activeSelf()) {
         return;
     }
     const CanvasDrawContext& draw = paint.draw;
@@ -298,7 +299,8 @@ void DrawCanvases(const std::vector<CanvasEntry>& canvases,
                     const UIRenderView& view)
 {
     for (const CanvasEntry& entry : canvases) {
-        if (!ShouldRenderCanvas(*entry.canvas, view.targetView, context.sceneDepthAvailable)) {
+        if (!entry.go->activeInHierarchy()
+            || !ShouldRenderCanvas(*entry.canvas, view.targetView, context.sceneDepthAvailable)) {
             continue;
         }
 

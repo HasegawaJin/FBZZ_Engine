@@ -120,6 +120,7 @@ struct DynamicFontSource::Impl {
     int   atlasSize  = ATLAS_SIZE_MAX;   ///< ページ 1 枚の一辺 (px)。Load で解像度から決める
 
     std::vector<std::unique_ptr<Page>> pages;
+    std::unordered_map<std::uint64_t, float> kernings;   ///< 一度調べた文字の組の字詰め量 (px)。上位 32 ビットが前の文字、下位が次の文字
 
     /// @note 新しいページを確保して CPU バッファとパッカーを初期化する。
     /// @note GPU テクスチャは呼び出し側 (AddGlyphs) が作って結び付ける。
@@ -262,6 +263,8 @@ bool DynamicFontSource::Load(const std::string& fontPath, float pixelHeight)
     // 2 割ほどずれる。em 基準に揃えることで静的/動的フォントの印象が一致する。
     m_impl->scale     = stbtt_ScaleForMappingEmToPixels(&m_impl->font, pixelHeight);
     m_impl->atlasSize = ResolveAtlasSize(pixelHeight);
+    // 前のフォントや前の大きさで求めた字詰め量は使えない。
+    m_impl->kernings.clear();
 
     // フォント全体の縦方向の寸法 (ベースラインより上の高さ ascent など) を取得する。ここではベースライン位置の計算にだけ使う。
     int ascent = 0, descent = 0, lineGap = 0;
@@ -306,15 +309,21 @@ float DynamicFontSource::GetFallbackAdvance() const
     return m_impl->fallbackAdvance;
 }
 
-// 隣り合う 2 文字の字詰め量 (カーニング: 「AV」のように、組み合わせで間隔を詰める調整) を px で返す。
+/// @brief 隣り合う 2 文字の字詰め量 (カーニング: 「AV」のように、組み合わせで間隔を詰める調整) を px で返す。
+/// @note フォントの表を引く処理は重く、画面の文字は毎フレームほぼ同じなので、文字の組ごとに結果を覚えておく。
 float DynamicFontSource::GetKerning(char32_t previous, char32_t next) const
 {
     if (!m_impl->valid) {
         return 0.0f;
     }
-    const int kern = stbtt_GetCodepointKernAdvance(
-        &m_impl->font, static_cast<int>(previous), static_cast<int>(next));
-    return static_cast<float>(kern) * m_impl->scale;
+    const std::uint64_t pair = (static_cast<std::uint64_t>(previous) << 32) | static_cast<std::uint64_t>(next);
+    const auto [entry, added] = m_impl->kernings.try_emplace(pair, 0.0f);
+    if (added) {
+        const int kern = stbtt_GetCodepointKernAdvance(
+            &m_impl->font, static_cast<int>(previous), static_cast<int>(next));
+        entry->second = static_cast<float>(kern) * m_impl->scale;
+    }
+    return entry->second;
 }
 
 /// @see https://github.com/nothings/stb/blob/master/stb_truetype.h stbtt_GetCodepointHMetrics: advance はフォント単位で取得する。

@@ -17,10 +17,13 @@
 #include <Engine/Scene/UI/UIPointer.hpp>
 #include <Core/Util/FileIO.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include "../../../../../Engine/src/Scene/Systems/UI/UIRuntimeGeometry.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdint>
 #include <iterator>
+#include <optional>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -244,14 +247,14 @@ TEST_F(UIInteractionTest, DrawsFilledImageThenTextBeforeAndAfterResourceReset)
         EXPECT_EQ(textDraw.textures[0], glyphTexture);
         EXPECT_EQ(textDraw.vertexCount, 12u);
         EXPECT_NE(imageDraw.vertexBuffer, textDraw.vertexBuffer);
-        // HUD の短いラベルは画像と同じ容量のプールを利用し、同時に使う実体は分ける。
+        // HUD の短いラベルは画像と同じ容量のプールを利用し、同時に使う実体は分ける。大きさは確保の単位 1 つに収める。
         renderer::BufferResourceMetadata imageInfo{};
         renderer::BufferResourceMetadata textInfo{};
         ASSERT_TRUE(resources.Buffers().GetMetadata(imageDraw.vertexBuffer, imageInfo));
         ASSERT_TRUE(resources.Buffers().GetMetadata(textDraw.vertexBuffer, textInfo));
         EXPECT_EQ(textInfo.sizeBytes, imageInfo.sizeBytes);
         EXPECT_GE(textInfo.sizeBytes, textDraw.vertexCount * sizeof(scene::UIVertex2D));
-        EXPECT_LE(textInfo.sizeBytes, 256u * sizeof(scene::UIVertex2D));
+        EXPECT_LE(textInfo.sizeBytes, renderer::DynamicVertexBufferPool::ALLOCATION_BYTES);
 
         std::array<scene::UIVertex2D, 6> imageVertices{};
         const auto* imageBuffer = resources.Get(imageDraw.vertexBuffer);
@@ -547,5 +550,44 @@ TEST_F(UIInteractionTest, ReusingContextForAnotherSceneInTheSameFrameProcessesTh
     ++m_view.frameCount;
     scene::UpdateUIInteraction(other, m_context, m_view, false);
     EXPECT_TRUE(button.onClick);
+}
+
+/// @brief 子は sortOrder の小さい順に並び、同じ値どうしは Hierarchy の順を保つ。画像と文字の両方を持つ子は、大きい方の値で並べる。
+TEST_F(UIInteractionTest, ChildrenFollowTheSortOrderAndKeepTheHierarchyOrderOnTies)
+{
+    auto& parent = m_scene.CreateGameObject("Sorted parent");
+    const auto addChild = [&](const char* name, std::optional<int> image, std::optional<int> text) {
+        auto& child = m_scene.CreateGameObject(name);
+        child.SetParent(parent);
+        if (image) {
+            child.AddComponent<scene::UIImage>().sortOrder = *image;
+        }
+        if (text) {
+            child.AddComponent<scene::UIText>().sortOrder = *text;
+        }
+    };
+    using Names = std::vector<std::string>;
+    const auto sortedNames = [&] {
+        std::vector<scene::GameObject*> children;
+        scene::ui_runtime_detail::SortUIChildren(parent, children);
+        Names names;
+        for (const auto* child : children) {
+            names.push_back(child->name);
+        }
+        return names;
+    };
+
+    EXPECT_EQ(sortedNames(), Names{});
+    addChild("Plain", {}, {});
+    EXPECT_EQ(sortedNames(), Names{"Plain"});
+    // すでに並んでいる子は、Hierarchy の順のまま返す。
+    addChild("Tie", 0, {});
+    addChild("Front", 5, {});
+    EXPECT_EQ(sortedNames(), (Names{"Plain", "Tie", "Front"}));
+
+    addChild("TextOverImage", 1, 3);
+    addChild("Behind", -2, {});
+    addChild("LateTie", {}, 3);
+    EXPECT_EQ(sortedNames(), (Names{"Behind", "Plain", "Tie", "TextOverImage", "LateTie", "Front"}));
 }
 } /// @note namespace fbzz::tests

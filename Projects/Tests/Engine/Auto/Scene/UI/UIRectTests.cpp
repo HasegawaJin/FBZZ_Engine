@@ -16,10 +16,27 @@
 
 #include <Math/LinearAlgebra/Vector2.hpp>
 
+#include <random>
+#include <vector>
+
 namespace fbzz::tests {
 namespace {
 
 constexpr math::Vector2 kParent{ 1000.0f, 600.0f };
+
+/// @brief 有効な Canvas を、階層をそのまま深さ優先でたどって集める。CollectCanvasEntities の答え合わせに使う。
+void CollectCanvasesDepthFirst(scene::GameObject& object, std::vector<scene::EntityID>& result)
+{
+    if (!object.activeSelf()) {
+        return;
+    }
+    if (const auto* canvas = object.GetComponent<scene::UICanvas>(); canvas && canvas->enabled) {
+        result.push_back(object.GetID());
+    }
+    for (int index = 0; index < object.GetChildCount(); ++index) {
+        CollectCanvasesDepthFirst(*object.GetChild(index), result);
+    }
+}
 
 } /// @note namespace
 
@@ -66,6 +83,57 @@ TEST_F(UIRectTest, CanvasWorklistFollowsRootSiblingAndParentChanges)
     a.SetParent(second);
     EXPECT_EQ(scene::ui_detail::CollectCanvasEntities(world),
         (std::vector<scene::EntityID>{c.GetID(), a.GetID(), b.GetID()}));
+}
+
+/// @brief 親の付け替え・並べ替え・破棄・有効の切り替えをどう重ねても、階層をたどった順と一致する。
+TEST_F(UIRectTest, CanvasWorklistMatchesADepthFirstWalkThroughRandomChanges)
+{
+    constexpr int OBJECT_COUNT = 40;
+    scene::Scene world;
+    std::vector<scene::EntityID> ids;
+    for (int index = 0; index < OBJECT_COUNT; ++index) {
+        auto& object = world.CreateGameObject("object");
+        if (index % 3 == 0) {
+            object.AddComponent<scene::UICanvas>();
+        }
+        ids.push_back(object.GetID());
+    }
+
+    std::mt19937 random(20261224u);
+    const auto pick = [&random](int count) { return std::uniform_int_distribution<int>(0, count - 1)(random); };
+    for (int step = 0; step < 500; ++step) {
+        auto* object = world.GetGameObject(ids[static_cast<size_t>(pick(OBJECT_COUNT))]);
+        auto* other = world.GetGameObject(ids[static_cast<size_t>(pick(OBJECT_COUNT))]);
+        if (!object || !other) {
+            continue;
+        }
+        switch (pick(6)) {
+        case 0:
+        case 1:
+            (void)object->SetParent(other);
+            break;
+        case 2:
+            (void)object->ClearParent();
+            break;
+        case 3:
+            (void)object->SetSiblingIndex(pick(6));
+            break;
+        case 4:
+            object->SetActive(!object->activeSelf());
+            break;
+        default:
+            // 親を破棄すると子孫も消える。減りすぎないように、たまにだけ試す。
+            if (step % 25 == 0) {
+                (void)world.DestroyGameObject(object->GetID());
+            }
+            break;
+        }
+        std::vector<scene::EntityID> expected;
+        for (auto* root : world.GetRootGameObjects()) {
+            CollectCanvasesDepthFirst(*root, expected);
+        }
+        ASSERT_EQ(scene::ui_detail::CollectCanvasEntities(world), expected) << step;
+    }
 }
 
 /// @brief Canvas worklist reevaluates empty single disabled and new members.

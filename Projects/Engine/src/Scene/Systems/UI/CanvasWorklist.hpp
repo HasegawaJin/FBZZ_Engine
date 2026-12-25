@@ -8,7 +8,7 @@
 #include <Engine/Scene/Components/UI/UICanvas.hpp>
 #include <algorithm>
 #include <cstdint>
-#include <unordered_map>
+#include <iterator>
 #include <utility>
 #include <vector>
 
@@ -31,35 +31,35 @@ inline std::vector<EntityID> CollectCanvasEntities(Scene& scene)
     struct OrderedCanvas {
         EntityID entity;
         std::vector<int> path;
-        const GameObject* root = nullptr;
-        size_t rootOrder = SIZE_MAX;
+        EntityID root;
+        size_t rootOrder = 0;
     };
     std::vector<OrderedCanvas> ordered;
     ordered.reserve(entities.size());
-    std::unordered_map<const GameObject*, size_t> rootOrders;
+    std::vector<EntityID> roots;
     for (const auto id : entities) {
         const auto* object = scene.GetGameObject(id);
-        OrderedCanvas entry{id, {}};
+        OrderedCanvas entry{id, {}, {}};
         while (const auto* parent = object->GetParent()) {
             entry.path.push_back(object->GetSiblingIndex());
             object = parent;
         }
-        entry.root = object;
-        rootOrders.try_emplace(object, SIZE_MAX);
+        // 解決不能な親を持つ個体はルートではないので、その下の Canvas は描かない。
+        if (object->HasParentId()) {
+            continue;
+        }
+        entry.root = object->GetID();
+        if (std::find(roots.begin(), roots.end(), entry.root) == roots.end()) {
+            roots.push_back(entry.root);
+        }
         std::reverse(entry.path.begin(), entry.path.end());
         ordered.push_back(std::move(entry));
     }
-    // 解決不能な親を持つ個体をルートに含めないよう、Scene のルート列から所属と順序を確定する。
-    size_t rootOrder = 0;
-    for (const auto* root : scene.GetRootGameObjects()) {
-        if (const auto found = rootOrders.find(root); found != rootOrders.end()) {
-            found->second = rootOrder++;
-        }
-    }
+    // ルートの前後は Scene の所有順で決まる。Canvas を持つルートだけを並べ、シーン全体は走査しない。
+    scene.SortEntitiesBySceneOrder(roots);
     for (auto& entry : ordered) {
-        entry.rootOrder = rootOrders.find(entry.root)->second;
+        entry.rootOrder = static_cast<size_t>(std::distance(roots.begin(), std::find(roots.begin(), roots.end(), entry.root)));
     }
-    std::erase_if(ordered, [](const auto& entry) { return entry.rootOrder == SIZE_MAX; });
     // 同じルートでは、親の短いキーを子孫のキーより前に置いて深さ優先順を再現する。
     std::sort(ordered.begin(), ordered.end(), [](const auto& a, const auto& b) {
         if (a.rootOrder != b.rootOrder) {

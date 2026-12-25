@@ -24,6 +24,7 @@
 #include <cmath>
 #include <optional>
 #include <string_view>
+#include <vector>
 #include "CanvasWorklist.hpp"
 namespace fbzz::scene::ui_runtime_detail {
 struct CanvasEntry {
@@ -60,6 +61,12 @@ inline int GetUISortOrder(GameObject& go)
     return order;
 }
 
+/// @brief 並べ替えの間だけ使う、子と並び順の組。
+struct UIChildOrder {
+    int order = 0; ///< GetUISortOrder の値。
+    GameObject* child = nullptr; ///< 並べる子。
+};
+
 /// @note 子を sortOrder 順に out へ並べる。
 /// @note 出力引数なのは UI ノード 1 つにつき毎フレーム呼ばれるため (vector を返すと
 /// @note 確保と解放が規模 × フレームレートで走り続ける)。
@@ -74,11 +81,29 @@ inline void SortUIChildren(GameObject& go, std::vector<GameObject*>& out)
             out.push_back(child);
         }
     }
+    if (out.size() < 2) {
+        return;
+    }
+
+    // 並び順を読むには部品を 2 種類探すので、比べるたびに読まず、子ごとに 1 回だけ読む。
+    thread_local std::vector<UIChildOrder> orders;
+    orders.clear();
+    bool sorted = true;
+    for (GameObject* child : out) {
+        const int order = GetUISortOrder(*child);
+        sorted = sorted && (orders.empty() || orders.back().order <= order);
+        orders.push_back({order, child});
+    }
+    if (sorted) {
+        return;
+    }
+
     // 同値時は Hierarchy 順を維持し、既存シーンの見た目を変えない。
-    std::stable_sort(out.begin(), out.end(),
-        [](GameObject* a, GameObject* b) {
-            return GetUISortOrder(*a) < GetUISortOrder(*b);
-        });
+    std::stable_sort(orders.begin(), orders.end(),
+        [](const UIChildOrder& a, const UIChildOrder& b) { return a.order < b.order; });
+    for (size_t i = 0; i < orders.size(); ++i) {
+        out[i] = orders[i].child;
+    }
 }
 
 /// @note 再帰の深さごとに 1 本ずつ領域を貸す。1 本を共有すると最初の子を降りた先で

@@ -59,6 +59,7 @@ public:
     /// @brief 2 文字間のカーニング量 (アトラスピクセル単位)。
     /// @note stb_truetype が読むのは旧来の `kern` テーブルのみで、GPOS ベースのカーニングしか
     /// @note       持たない現代的なフォントでは 0 が返る。
+    /// @note 調べた結果を文字の組ごとに控えるので、const でも複数のスレッドから同時に呼べない。
     [[nodiscard]] FBZZ_GRAPHICS_API float GetKerning(char32_t previous, char32_t next) const;
 
     /// @note ラスタライズとページ確保を行わず、AddGlyphs と同じ送り幅を返す。

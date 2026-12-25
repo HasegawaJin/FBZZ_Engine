@@ -108,11 +108,12 @@ math::Vector2 ComputeTextLogicalSize(UIText& text,
     return { width, height };
 }
 
+/// @pre go の親までが有効であること。降りるたびに、自身の有効フラグだけを確かめる。
 void UpdateTextSizesRecursive(GameObject& go,
                               UIInteractionContext& ctx,
                                const asset::UIThemeStyle* theme)
 {
-    if (!go.activeInHierarchy()) {
+    if (!go.activeSelf()) {
         return;
     }
     if (auto* text = go.GetComponent<UIText>(); text && text->enabled && !text->text.empty()) {
@@ -146,6 +147,9 @@ void UITextSizeSystem(const std::vector<CanvasEntry>& canvases,
                       float viewportHeight)
 {
     for (const CanvasEntry& entry : canvases) {
+        if (!entry.go->activeInHierarchy()) {
+            continue;
+        }
         // 描画と同じ解像度のアトラスを引く。寸法は段が違っても変わらないが、
         // 計測側が別のアトラスを触ると同じ字を 2 つの実体へ焼くことになる。
         ctx.textPixelScale =
@@ -455,11 +459,12 @@ void ApplyContentSizeFitter(GameObject& go, const UIContentSizeFitter& fitter)
                   fitter.minSize.y, fitter.maxSize.y, scale.y);
 }
 
+/// @pre go の親までが有効であること。降りるたびに、自身の有効フラグだけを確かめる。
 void ApplyUILayoutRecursive(GameObject& go, const math::Vector2& containerSize,
                             float canvasScale, UIInteractionContext& ctx,
                             const asset::UIThemeStyle* theme)
 {
-    if (!go.activeInHierarchy()) {
+    if (!go.activeSelf()) {
         return;
     }
 
@@ -1052,6 +1057,9 @@ void UILayoutSystem(const std::vector<CanvasEntry>& canvases, UIInteractionConte
                     float viewportWidth, float viewportHeight)
 {
     for (const CanvasEntry& entry : canvases) {
+        if (!entry.go->activeInHierarchy()) {
+            continue;
+        }
         const float scale = ResolveCanvasScale(*entry.canvas, viewportWidth, viewportHeight);
         // 並べる基準はセーフエリアの内側。Canvas 直付けの Layout Group が
         // 余白を無視して端まで詰めると、避けたはずの領域へ戻ってしまう。
