@@ -8,6 +8,7 @@
 #include <Graphics/RHI/Commands/RenderThread.hpp>
 #include <Core/Util/FunctionRef.hpp>
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <functional>
 #include <mutex>
@@ -89,6 +90,10 @@ public:
         Record(std::forward<Command>(command), false, origin, VertexBufferAccess::PRESERVING);
     }
 
+    /// @brief フレームの開始処理を積む。EndCpuFrame は、これが描画スレッドで終わるまで戻らない。
+    /// @param[in] frameBegin 描画スレッドで実行する開始処理。GPU が前のフレームを描き終えるのを待つ処理を含む。頂点バッファーは変更しないこと。
+    FBZZ_GRAPHICS_API void RecordFrameBegin(std::function<void()> frameBegin);
+
     /// @brief フレーム末尾へ回す操作を預ける。EndCpuFrame まで通常のコマンド列へ入れない。
     /// @return 預けられたら true。描画スレッド上、または CPU フレームが閉じていれば false。
     FBZZ_GRAPHICS_API bool RecordFrameTail(std::function<void()> operation);
@@ -105,8 +110,9 @@ public:
 
     /// @brief フレーム末尾の操作を積み、frameEnd を最後に記録し、CPU フレームを閉じて公開する。
     /// @param[in] frameEnd フレーム終了処理。フレーム末尾の操作の後に描画スレッドで実行する。
-    /// @note 順序: フレーム末尾の操作を移す → frameEnd を記録 → フレームを閉じる → 公開。
+    /// @note 順序: フレーム末尾の操作を移す → frameEnd を記録 → フレームを閉じる → 公開 → 開始処理の終わりを待つ。
     /// @note 前のフレームが処理中なら、終わるまで待つ。同じフレームの途中で渡したパケットだけが処理中なら、待たずに続きとして後ろへ並べる。
+    /// @note 公開した後は、RecordFrameBegin で積んだ開始処理が終わるまで待つ。GPU が追い付かないときに、次の更新だけが先へ進まないようにするため。
     FBZZ_GRAPHICS_API void EndCpuFrame(std::function<void()> frameEnd);
 
     /// @brief 描画スレッドが空いていれば、積んだコマンド列をその時点までで渡す。CPU フレームが閉じている、または描画スレッド上なら何もしない。
@@ -143,7 +149,11 @@ public:
     /// @brief 呼び出しが描画スレッド上か。
     bool IsRenderThread() const { return m_thread.IsCurrentThread(); }
     /// @brief 完了待ちの間に呼ぶポンプを設定する。起動時に生産側が設定する。
-    void SetWaitPump(void (*pump)()) { m_thread.SetWaitPump(pump); }
+    void SetWaitPump(void (*pump)())
+    {
+        m_waitPump = pump;
+        m_thread.SetWaitPump(pump);
+    }
     /// @brief BeginCpuFrame で受けたアプリケーション側のフレーム番号。生産側スレッドから読む。
     uint64_t ApplicationSerial() const { return m_applicationSerial; }
 
@@ -159,15 +169,21 @@ private:
     };
     bool SubmitCommands(PacketOrder order);
     void WaitForSubmissionSlot();
+    void WaitForFrameBegin();
     void Flush();
 
     /// @note 宣言順により worker の Stop/join が storage 破棄より先になる。
     CommandStoragePool m_commandStorage; ///< 送信済みコマンド列の容量を再利用する。
+    std::mutex m_frameBeginMutex; ///< m_begunSerial を守る。
+    std::condition_variable m_frameBegun; ///< 開始処理が終わったことを、待っている生産側へ知らせる。
+    uint64_t m_begunSerial = 0; ///< 描画スレッドで終わった、最後の開始処理の番号。
     RenderThread m_thread; ///< コマンド列を実行する描画スレッド。
     CommandList m_commands; ///< 未送信のコマンド列。m_commandsMutex で守る。
     CommandList m_frameTailOperations; ///< EndCpuFrame まで同期操作へ渡さない遅延命令。
     uint64_t m_applicationSerial = 0; ///< BeginCpuFrame で受けたアプリケーション側のフレーム番号。
     uint64_t m_submissionSerial = 0; ///< 最後に送信したパケットの番号。
+    uint64_t m_frameBeginSerial = 0; ///< 最後に積んだ開始処理の番号。フレーム番号は巻き戻ることがあるので、別に数える。
+    void (*m_waitPump)() = nullptr; ///< 待っている間に呼ぶポンプ。
     std::atomic<uint64_t> m_bufferReadRevision{0}; ///< 呼び出しのたびに進む、バッファー読み取りの版。
     const std::thread::id m_producerThread = std::this_thread::get_id(); ///< 生産側スレッド。
     bool m_cpuFrameOpen = false; ///< BeginCpuFrame から EndCpuFrame までの間か。

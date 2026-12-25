@@ -416,6 +416,96 @@ TEST_F(RenderCommandTransportTest, EndCpuFrameWaitsForThePreviousFrame)
     EXPECT_EQ(m_log.Snapshot(), (std::vector<int>{1, 2, 3}));
 }
 
+/// @brief 開始処理が終わるまで、EndCpuFrame は戻らない。GPU が追い付かないときに、次の更新だけが先へ進まないようにするため。
+TEST_F(RenderCommandTransportTest, EndCpuFrameWaitsUntilTheFrameHasBegun)
+{
+    std::binary_semaphore entered{0};
+    std::binary_semaphore resume{0};
+    m_transport.BeginCpuFrame(1);
+    m_transport.RecordFrameBegin([&] {
+        entered.release();
+        resume.acquire();
+        m_log.Add(1);
+    });
+    m_transport.PublishPendingCommands();
+    entered.acquire();
+
+    m_transport.Record([this] { m_log.Add(2); });
+    const bool waited = WaitsWhileTheWorkerIsBlocked(m_transport, resume, [this] {
+        m_transport.EndCpuFrame([this] { m_log.Add(3); });
+    });
+    EXPECT_TRUE(waited);
+    if (!waited) {
+        resume.release();
+    }
+    m_transport.WaitForCpuFrame();
+    EXPECT_EQ(m_log.Snapshot(), (std::vector<int>{1, 2, 3}));
+}
+
+/// @brief 途中で渡さなかったフレームでも、開始処理が終わるまで待つ。フレーム番号が前より小さくなっても変わらない。
+TEST_F(RenderCommandTransportTest, EndCpuFrameWaitsForTheBeginOfAFrameSentWhole)
+{
+    m_transport.BeginCpuFrame(100);
+    m_transport.RecordFrameBegin([this] { m_log.Add(1); });
+    m_transport.EndCpuFrame([] {});
+    m_transport.WaitForCpuFrame();
+
+    std::binary_semaphore resume{0};
+    m_transport.BeginCpuFrame(1);
+    m_transport.RecordFrameBegin([&] {
+        resume.acquire();
+        m_log.Add(2);
+    });
+    const bool waited = WaitsWhileTheWorkerIsBlocked(m_transport, resume, [this] {
+        m_transport.EndCpuFrame([this] { m_log.Add(3); });
+    });
+    EXPECT_TRUE(waited);
+    if (!waited) {
+        resume.release();
+    }
+    m_transport.WaitForCpuFrame();
+    EXPECT_EQ(m_log.Snapshot(), (std::vector<int>{1, 2, 3}));
+}
+
+/// @brief 開始処理が終わっていれば、残りの描画が処理中でも EndCpuFrame は待たない。CPU が上限の場面で、次の更新を遅らせないため。
+TEST_F(RenderCommandTransportTest, EndCpuFrameDoesNotWaitOnceTheFrameHasBegun)
+{
+    std::binary_semaphore entered{0};
+    std::binary_semaphore resume{0};
+    m_transport.BeginCpuFrame(1);
+    m_transport.RecordFrameBegin([this] { m_log.Add(1); });
+    m_transport.Record([&] {
+        entered.release();
+        resume.acquire();
+        m_log.Add(2);
+    });
+    m_transport.PublishPendingCommands();
+    entered.acquire();
+
+    const bool waited = WaitsWhileTheWorkerIsBlocked(m_transport, resume, [this] {
+        m_transport.EndCpuFrame([this] { m_log.Add(3); });
+    });
+    EXPECT_FALSE(waited);
+    if (!waited) {
+        resume.release();
+    }
+    m_transport.WaitForCpuFrame();
+    EXPECT_EQ(m_log.Snapshot(), (std::vector<int>{1, 2, 3}));
+}
+
+/// @brief 取り消したフレームの開始処理は実行されない。その後のフレームは、それを待ち続けない。
+TEST_F(RenderCommandTransportTest, DiscardedFrameBeginDoesNotStopTheNextFrame)
+{
+    m_transport.BeginCpuFrame(1);
+    m_transport.RecordFrameBegin([this] { m_log.Add(1); });
+    m_transport.CancelCpuFrame();
+
+    m_transport.BeginCpuFrame(2);
+    m_transport.EndCpuFrame([this] { m_log.Add(2); });
+    m_transport.WaitForCpuFrame();
+    EXPECT_EQ(m_log.Snapshot(), (std::vector<int>{2}));
+}
+
 /// @brief 前のフレームの続きが並んでいる間の同期は、両方が終わってから実行される。
 TEST_F(RenderCommandTransportTest, SyncRunsAfterBothPacketsOfThePreviousFrame)
 {

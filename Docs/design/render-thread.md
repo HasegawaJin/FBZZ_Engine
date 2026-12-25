@@ -69,8 +69,9 @@ Win32 の入力と OS ウィンドウ操作はメインスレッドで行う。R
 
 `RenderCommandTransport` (`RenderCommandTransport.hpp` / `.cpp`) は実デバイスを知らず、次を持つ。
 
-- 記録: `Record` / `RecordBufferStatePreserving` / `RecordFrameTail`。CPU フレームが閉じていれば同期へ切り替える。
-- 公開: `EndCpuFrame` がフレーム末尾の操作と終了処理を積んで 1 パケットにして描画スレッドへ送る。`PublishPendingCommands` と `TrySubmitPendingCommands` はフレームの途中で送る。描画スレッドが前のパケットを処理中なら、待たずに列へ残す。残した命令は次の送信が同じ順番で運ぶ。`EndCpuFrame` は前のフレームの完了を待つ。処理中なのが同じフレームの途中で渡したパケットだけなら、待たずに続きをその後ろへ並べる (`RenderThread::SubmitFollowUp`)。未完了のフレームは 1 つ、パケットは 2 個までなので、入力から表示までの遅れは増えない。ほかに完了を待つのは同期だけにする。
+- 記録: `Record` / `RecordBufferStatePreserving` / `RecordFrameBegin` / `RecordFrameTail`。CPU フレームが閉じていれば同期へ切り替える。
+- 公開: `EndCpuFrame` がフレーム末尾の操作と終了処理を積んで 1 パケットにして描画スレッドへ送る。`PublishPendingCommands` と `TrySubmitPendingCommands` はフレームの途中で送る。描画スレッドが前のパケットを処理中なら、待たずに列へ残す。残した命令は次の送信が同じ順番で運ぶ。`EndCpuFrame` は前のフレームの完了を待つ。処理中なのが同じフレームの途中で渡したパケットだけなら、待たずに続きをその後ろへ並べる (`RenderThread::SubmitFollowUp`)。未完了のフレームは 1 つ、パケットは 2 個まで。ほかに完了を待つのは同期だけにする。
+- 次の更新を始める時刻: `EndCpuFrame` は、渡した後に、そのフレームの開始処理 (`RecordFrameBegin`) が描画スレッドで終わるまで待つ。開始処理は、GPU が 2 つ前のフレームを描き終えるのを待つ。GPU が上限の場面でここを待たずに更新だけを進めると、更新で決めた位置と入力が列で待たされ、絵ができるまでの時間が延びて、フレームごとにばらつく。Formula の Singwan (GPU が休まず動いて 1 フレーム約 5 ms) の実測で、更新の開始から絵ができるまでは 11.2〜12.3 ms → 9.8〜10.0 ms、動きのゆれは 1.5〜1.6 ms → 0.9 ms になり、1 フレームの時間は GPU の時間のまま変わらない。CPU が上限の場面では、開始処理は先に終わっているので待たない (タイトルの実測で 1 フレーム 0.02〜0.06 ms)。同じフレームのパケットの完了まで待つ方式は、タイトルで 1 フレーム 0.6 ms 遅くなるので採らない。
 - 描画スレッドの起動と終了: 構築で `RenderThread` を起動し、`Shutdown` が (CPU フレーム待ち → 終了処理を同期実行 → 停止) の順で行う。2 回目以降は何もしない。
 - 同期と待ち: `Sync` (結果を返す)、`WaitForCpuFrame`、`CancelCpuFrame`。
 - 読み取り境界の観測: `TryObserveIdleReadBoundary` / `TryWithStableBufferStates`。待たずに判定する。

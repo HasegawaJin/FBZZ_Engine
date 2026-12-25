@@ -272,6 +272,7 @@ struct RhiResult {
     std::function<void()> bufferSizeProbe;
     size_t bufferSizeProbeSkip = 0;
     std::function<void()> structuredSizeProbe;
+    std::function<void()> beginFrame; ///< 実デバイスの BeginFrame の中で実行する処理。
     bool bufferTracksWrites = false;
     bool tryDispatchResult = false;
     bool blockFirstCompute = false;
@@ -443,7 +444,12 @@ class TestRhi : public renderer::IRenderer {
 public:
     explicit TestRhi(RhiResult& result) : m_result(result) {}
     void Shutdown() override {}
-    void BeginFrame() override {}
+    void BeginFrame() override
+    {
+        if (m_result.beginFrame) {
+            m_result.beginFrame();
+        }
+    }
     void EndFrame() override {}
     void Clear(const math::Vector4&) override {}
     void Submit(const renderer::DrawCall& call, renderer::ResourceManager&) override
@@ -1903,6 +1909,35 @@ TEST_F(ThreadedRhiTest, AllowsNextGameUpdateWhilePreviousDrawIsProcessing)
     m_bundle.renderer->EndFrame();
     m_bundle.renderer->WaitForCpuFrame();
     EXPECT_EQ(m_result.draws, (std::vector<int>{31, 47}));
+}
+
+thread_local std::binary_semaphore* s_nativeBeginFrame = nullptr; ///< 止めてある実デバイスの BeginFrame。生産側が待ちに入ったら進める。
+
+void ResumeNativeBeginFrame()
+{
+    if (s_nativeBeginFrame) {
+        std::exchange(s_nativeBeginFrame, nullptr)->release();
+    }
+}
+
+/// @brief EndFrame は、実デバイスの BeginFrame (GPU の順番待ちを含む) が終わってから戻る。
+TEST_F(ThreadedRhiTest, EndFrameReturnsAfterTheNativeFrameHasBegun)
+{
+    std::binary_semaphore resume{0};
+    std::atomic<bool> begun{false};
+    m_result.beginFrame = [&] {
+        resume.acquire();
+        begun.store(true);
+    };
+    s_nativeBeginFrame = &resume;
+    m_bundle.renderer->SetRenderWaitPump(&ResumeNativeBeginFrame);
+    m_bundle.renderer->BeginCpuFrame(1);
+    m_bundle.renderer->BeginFrame();
+    m_bundle.renderer->EndFrame();
+    m_bundle.renderer->SetRenderWaitPump(nullptr);
+    EXPECT_TRUE(begun.load());
+    ResumeNativeBeginFrame();
+    m_bundle.renderer->WaitForCpuFrame();
 }
 
 /// @brief Does not report queued unsupported dispatch as recorded.

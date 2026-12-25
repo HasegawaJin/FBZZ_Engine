@@ -128,13 +128,14 @@ void ThreadedRenderer::BeginFrame()
     }
     const auto serial = m_transport.ApplicationSerial();
     const bool recording = profiler::Profiler::IsEnabled();
-    m_transport.RecordBufferStatePreserving([this, serial, recording] {
+    // 実デバイスの BeginFrame は、GPU が前のフレームを描き終えるのを待つ。次の更新は、その後に始まる。
+    m_transport.RecordFrameBegin([this, serial, recording] {
         m_workerFrameTimeline = profiler::frame_timeline::Begin(profiler::frame_timeline::Event::WORKER_FRAME, {}, 0, true);
         profiler::Profiler::SetEnabled(recording);
         profiler::Profiler::BeginFrame(serial, profiler::ProfileRecorder::NowMs());
         CloseRecordedGpuViews();
         m_native->BeginFrame();
-    }, OpaqueQueueOrigin::BEGIN_FRAME);
+    });
 }
 
 // 1 フレームの終わりを記録し、公開する。描画スレッドで native のフレームを終えたあと、GPU プロファイラーの結果を控える。

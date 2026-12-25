@@ -9,12 +9,15 @@
 #include <Core/Profiler/FrameTimeline.hpp>
 #include <array>
 #include <cassert>
+#include <chrono>
 #include <limits>
 #include <memory>
 #include <utility>
 
 namespace fbzz::renderer {
 namespace {
+
+constexpr std::chrono::milliseconds WAIT_PUMP_INTERVAL{1}; ///< 待っている間に、ポンプを呼ぶ間隔。
 
 /// @brief 記録の由来ごとの診断ラベル。
 // 命令列に積まれた「リソース更新以外の命令」の由来ごとに付ける診断ラベル。計測ツールで、どの種類の命令が早期送信を妨げたかを見分けるために使う。
@@ -180,7 +183,7 @@ void RenderCommandTransport::CancelCpuFrame()
 }
 
 /// @brief フレーム末尾用の命令 (結果を待たない処理) を列に移し、フレーム終了の命令を積んで、まとめて描画スレッドへ送る。
-/// @note 前のフレームは終わるまで待つ。同じフレームの途中で渡した分だけが処理中なら、待たずに後ろへ並べて、次のゲーム更新へ進む。
+/// @note 前のフレームは終わるまで待つ。同じフレームの途中で渡した分だけが処理中なら、待たずに後ろへ並べる。
 void RenderCommandTransport::EndCpuFrame(std::function<void()> frameEnd)
 {
     {
@@ -207,6 +210,50 @@ void RenderCommandTransport::EndCpuFrame(std::function<void()> frameEnd)
     }
     if (submit) {
         SubmitCommands(order);
+        WaitForFrameBegin();
+    }
+}
+
+/// @brief フレームの開始処理を積む。終わったら番号を記録して、EndCpuFrame の待ちを解く。
+void RenderCommandTransport::RecordFrameBegin(std::function<void()> frameBegin)
+{
+    RecordBufferStatePreserving([this, serial = ++m_frameBeginSerial, begin = std::move(frameBegin)] {
+        begin();
+        {
+            const std::lock_guard lock(m_frameBeginMutex);
+            m_begunSerial = serial;
+        }
+        m_frameBegun.notify_all();
+    }, OpaqueQueueOrigin::BEGIN_FRAME);
+}
+
+/// @brief 積んだ開始処理が、描画スレッドで終わるまで待つ。終わっていれば、何もせずに戻る。
+/// @note GPU が追い付かないと、開始処理は GPU が前のフレームを描き終えるのを待つ。ここで待たずに次の更新へ進むと、
+/// 更新で決めた位置と入力が列で待たされ、絵ができるまでの時間が延びて、フレームごとにばらつく。
+void RenderCommandTransport::WaitForFrameBegin()
+{
+    const auto begun = [this] { return m_begunSerial >= m_frameBeginSerial; };
+    std::unique_lock lock(m_frameBeginMutex);
+    if (begun()) {
+        return;
+    }
+    FBZZ_PROFILE_SCOPE("ThreadedRenderer::WaitForFrameBegin");
+    const cpu_trace::WaitKindScope traceKind(cpu_trace::WaitKind::SLOT);
+    const cpu_trace::WaitScope traceWait(cpu_trace::HasSelectedFrame());
+    const profiler::frame_timeline::Scope timelineWait(profiler::frame_timeline::Event::WAIT_SLOT);
+    while (!m_frameBegun.wait_for(lock, WAIT_PUMP_INTERVAL, begun)) {
+        // ポンプは描画へ再入し得るので、鍵を放してから呼ぶ。
+        lock.unlock();
+        // 取り消したフレームの開始処理は、実行されない。渡した分がすべて終わっていれば、待つ相手はもういない。
+        if (m_thread.IsIdle()) {
+            return;
+        }
+        if (m_waitPump) {
+            const cpu_trace::PumpScope tracePump;
+            const profiler::frame_timeline::Scope timelinePump(profiler::frame_timeline::Event::WAIT_PUMP);
+            m_waitPump();
+        }
+        lock.lock();
     }
 }
 
