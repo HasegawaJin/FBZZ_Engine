@@ -1,8 +1,9 @@
 /// @file    NativeCommandExecution.cpp
-/// @brief   実デバイスへ直接出す CullDraw と連続ディスパッチの実装。
+/// @brief   実デバイスへ直接出す CullDraw・連続ディスパッチ・計算と合成の組の実装。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include "NativeCommandExecution.hpp"
+#include "QueuedComputeComposite.hpp"
 #include <Graphics/RHI/Diagnostics/RenderCpuTrace.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
@@ -100,6 +101,22 @@ void CullDraw(IRenderContext& renderer, ResourceManager& resources, const Comput
     const cpu_trace::SourceScope gpuFallbackTrace(cpu_trace::Source::UNKNOWN, "GpuIndirect::NativeFallback");
     FBZZ_PROFILE_SCOPE("Render::GpuIndirect::NativeFallback");
     renderer.Submit(fallback, resources);
+}
+
+/// @brief 計算の起動 → 描画先の切り替え → 合成の描画を順に記録する。
+/// @note 計算を記録できなければ、古い結果を重ねないように描画先へ触れない。
+void ComputeComposite(IRenderContext& renderer, ResourceManager& resources, const ComputeCall& compute,
+    ResourceHandle<RenderTargetTag> target, const DrawCall& composite, ComputeCompositeReceipt* receipt)
+{
+    const bool recorded = renderer.TryDispatch(compute, resources);
+    if (receipt) {
+        receipt->recorded.store(recorded);
+    }
+    if (!recorded) {
+        return;
+    }
+    renderer.SetRenderTarget(target, resources);
+    renderer.Submit(composite, resources);
 }
 
 } // namespace native_command_execution

@@ -10,6 +10,7 @@
 #include "QueuedComputeComposite.hpp"
 #include "RenderCommandTransport.hpp"
 #include "RenderFacadeRegistry.hpp"
+#include "RenderThreadBoundary.hpp"
 #include "ThreadedRenderer.hpp"
 #include <Graphics/RHI/Diagnostics/RenderCpuTrace.hpp>
 #include <Graphics/RHI/Geometry/SkinningReadAhead.hpp>
@@ -99,19 +100,17 @@ void gpu_cull_detail::TryDispatchSequence(IRenderContext& renderer, ResourceMana
     }
 }
 
-// 計算シェーダーで描いた結果を、描画先へ合成する一連の処理を提出する。
-// 描画スレッド構成なら窓口経由。そうでなければ、計算の起動 → 描画先の切り替え → 合成の描画を順に直接実行する。
+/// @brief 計算シェーダーで描いた結果を、描画先へ合成する一連の処理を提出する。
+/// @note 描画スレッド構成なら窓口経由で記録し、そうでなければその場で直接実行する。
 void compute_composite_detail::Submit(IRenderContext& renderer, ResourceManager& resources,
-    const ComputeCall& compute, ResourceHandle<RenderTargetTag> target, const DrawCall& composite)
+    const ComputeCall& compute, ResourceHandle<RenderTargetTag> target, const DrawCall& composite,
+    std::shared_ptr<ComputeCompositeReceipt> receipt)
 {
-    auto* owner = RenderFacadeRegistry::Find(renderer);
-    if (owner) {
-        owner->ComputeComposite(compute, target, composite, resources);
+    if (auto* owner = RenderFacadeRegistry::Find(renderer)) {
+        owner->ComputeComposite(compute, target, composite, resources, std::move(receipt));
+        return;
     }
-    else if (renderer.TryDispatch(compute, resources)) {
-        renderer.SetRenderTarget(target, resources);
-        renderer.Submit(composite, resources);
-    }
+    native_command_execution::ComputeComposite(renderer, resources, compute, target, composite, receipt.get());
 }
 
 // 呼び出し元が、描画スレッドとは別のスレッドで描画命令を記録する側 (producer) かを返す。
@@ -162,6 +161,32 @@ bool buffer_state_detail::TryWithStableBufferStates(IRenderContext& renderer, vo
     auto* owner = lookup.owner;
     lookup.lock.unlock();
     return owner->Transport().TryWithStableBufferStates(read, context);
+}
+
+/// @brief 描画スレッドが引く表の書き換えを、描画スレッドが止まっている間に行う。
+void render_thread_boundary::RunWhileIdle(IRenderContext& renderer, util::FunctionRef<void()> operation)
+{
+    auto* owner = RenderFacadeRegistry::Find(renderer);
+    if (!owner || owner->Transport().IsRenderThread()) {
+        operation();
+        return;
+    }
+    owner->Transport().RunWhileWorkerIsIdle(operation);
+}
+
+/// @brief 描画スレッドが止まっているか。描画スレッドが無い構成では、いつでも書き換えられる。
+bool render_thread_boundary::IsIdle(IRenderContext& renderer)
+{
+    auto* owner = RenderFacadeRegistry::Find(renderer);
+    return !owner || owner->Transport().IsRenderThread() || owner->Transport().IsWorkerIdle();
+}
+
+/// @brief 描画スレッドが空いていれば、積んだ命令をここまでで渡す。
+void render_thread_boundary::PublishPendingCommands(IRenderContext& renderer)
+{
+    if (auto* owner = RenderFacadeRegistry::Find(renderer)) {
+        owner->Transport().PublishPendingCommands();
+    }
 }
 
 // 範囲の間だけ「この描画器のバッファー状態を保つ転送」という目印を立てる。前の値は覚えておく。

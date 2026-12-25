@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <semaphore>
 #include <thread>
 #include <vector>
 
@@ -297,6 +298,201 @@ TEST_F(RenderCommandTransportTest, PublishPendingCommandsSendsCommandsBeforeEndO
     m_transport.EndCpuFrame([this] { m_log.Add(3); });
     m_transport.WaitForCpuFrame();
     EXPECT_EQ(m_log.Snapshot(), (std::vector<int>{1, 2, 3}));
+}
+
+/// @brief 止めた描画スレッドを、生産側の待ちに入ったときだけ起こすための状態。
+struct BusyWorkerPumpState {
+    std::binary_semaphore* resume = nullptr; ///< 描画スレッドが待っている合図。
+    bool waited = false; ///< 生産側が待ちに入ったか。
+};
+thread_local BusyWorkerPumpState* s_busyWorkerPump = nullptr;
+
+void ResumeBusyWorkerFromWaitPump()
+{
+    if (s_busyWorkerPump && !s_busyWorkerPump->waited) {
+        s_busyWorkerPump->waited = true;
+        s_busyWorkerPump->resume->release();
+    }
+}
+
+/// @brief 描画スレッドが前のパケットを処理中なら、PublishPendingCommands は待たずに戻る。残ったコマンドは次の送信で順番どおりに流れる。
+TEST_F(RenderCommandTransportTest, PublishPendingCommandsLeavesCommandsPendingWhileTheWorkerIsBusy)
+{
+    std::binary_semaphore entered{0};
+    std::binary_semaphore resume{0};
+    m_transport.BeginCpuFrame(1);
+    m_transport.Record([&] {
+        entered.release();
+        resume.acquire();
+        m_log.Add(1);
+    });
+    m_transport.PublishPendingCommands();
+    entered.acquire();
+
+    // 待つ実装ではポンプが描画スレッドを起こす。テストは止まらず、待ったことが分かる。
+    BusyWorkerPumpState pump{.resume = &resume};
+    s_busyWorkerPump = &pump;
+    m_transport.SetWaitPump(&ResumeBusyWorkerFromWaitPump);
+    m_transport.Record([this] { m_log.Add(2); });
+    m_transport.PublishPendingCommands();
+    m_transport.SetWaitPump(nullptr);
+    s_busyWorkerPump = nullptr;
+    EXPECT_FALSE(pump.waited);
+
+    if (!pump.waited) {
+        resume.release();
+    }
+    m_transport.EndCpuFrame([this] { m_log.Add(3); });
+    m_transport.WaitForCpuFrame();
+    EXPECT_EQ(m_log.Snapshot(), (std::vector<int>{1, 2, 3}));
+}
+
+/// @brief 描画スレッドを止めた状態で operation を呼び、生産側が待ちに入ったかを返す。待ちに入ったときは、ポンプが描画スレッドを進めるのでテストは止まらない。
+template<typename Operation>
+bool WaitsWhileTheWorkerIsBlocked(RenderCommandTransport& transport, std::binary_semaphore& resume, Operation operation)
+{
+    BusyWorkerPumpState pump{.resume = &resume};
+    s_busyWorkerPump = &pump;
+    transport.SetWaitPump(&ResumeBusyWorkerFromWaitPump);
+    operation();
+    transport.SetWaitPump(nullptr);
+    s_busyWorkerPump = nullptr;
+    return pump.waited;
+}
+
+/// @brief 同じフレームの途中で渡したパケットが処理中なら、EndCpuFrame は待たずに続きを後ろへ並べる。
+TEST_F(RenderCommandTransportTest, EndCpuFrameQueuesBehindAPacketOfTheSameFrame)
+{
+    std::binary_semaphore entered{0};
+    std::binary_semaphore resume{0};
+    m_transport.BeginCpuFrame(1);
+    m_transport.Record([&] {
+        entered.release();
+        resume.acquire();
+        m_log.Add(1);
+    });
+    m_transport.PublishPendingCommands();
+    entered.acquire();
+
+    m_transport.Record([this] { m_log.Add(2); });
+    const bool waited = WaitsWhileTheWorkerIsBlocked(m_transport, resume, [this] {
+        m_transport.EndCpuFrame([this] { m_log.Add(3); });
+    });
+    EXPECT_FALSE(waited);
+    if (!waited) {
+        EXPECT_TRUE(m_log.Snapshot().empty());
+        resume.release();
+    }
+    m_transport.WaitForCpuFrame();
+    EXPECT_EQ(m_log.Snapshot(), (std::vector<int>{1, 2, 3}));
+}
+
+/// @brief 前のフレームが処理中なら、EndCpuFrame は終わるまで待つ。ゲームの更新が表示より 2 フレーム以上先へ進まないようにするため。
+TEST_F(RenderCommandTransportTest, EndCpuFrameWaitsForThePreviousFrame)
+{
+    std::binary_semaphore entered{0};
+    std::binary_semaphore resume{0};
+    m_transport.BeginCpuFrame(1);
+    m_transport.Record([&] {
+        entered.release();
+        resume.acquire();
+        m_log.Add(1);
+    });
+    m_transport.EndCpuFrame([] {});
+    entered.acquire();
+
+    // 途中で渡そうとしても、前のフレームが処理中なので列に残る。
+    m_transport.BeginCpuFrame(2);
+    m_transport.Record([this] { m_log.Add(2); });
+    m_transport.PublishPendingCommands();
+    const bool waited = WaitsWhileTheWorkerIsBlocked(m_transport, resume, [this] {
+        m_transport.EndCpuFrame([this] { m_log.Add(3); });
+    });
+    EXPECT_TRUE(waited);
+    if (!waited) {
+        resume.release();
+    }
+    m_transport.WaitForCpuFrame();
+    EXPECT_EQ(m_log.Snapshot(), (std::vector<int>{1, 2, 3}));
+}
+
+/// @brief 前のフレームの続きが並んでいる間の同期は、両方が終わってから実行される。
+TEST_F(RenderCommandTransportTest, SyncRunsAfterBothPacketsOfThePreviousFrame)
+{
+    std::binary_semaphore entered{0};
+    std::binary_semaphore resume{0};
+    m_transport.BeginCpuFrame(1);
+    m_transport.Record([&] {
+        entered.release();
+        resume.acquire();
+        m_log.Add(1);
+    });
+    m_transport.PublishPendingCommands();
+    entered.acquire();
+    EXPECT_FALSE(WaitsWhileTheWorkerIsBlocked(m_transport, resume, [this] {
+        m_transport.EndCpuFrame([this] { m_log.Add(2); });
+    }));
+
+    m_transport.BeginCpuFrame(2);
+    m_transport.Record([this] { m_log.Add(3); });
+    EXPECT_TRUE(WaitsWhileTheWorkerIsBlocked(m_transport, resume, [this] {
+        m_transport.Sync([this] { m_log.Add(4); });
+    }));
+    EXPECT_EQ(m_log.Snapshot(), (std::vector<int>{1, 2, 3, 4}));
+    m_transport.CancelCpuFrame();
+}
+
+/// @brief 途中のパケットと続きのパケットを何フレーム重ねても、命令は積んだ順に 1 回ずつ実行される。
+TEST_F(RenderCommandTransportTest, FollowUpPacketsKeepTheRecordedOrderOverManyFrames)
+{
+    constexpr int FRAMES = 2000;
+    std::vector<int> expected;
+    for (int frame = 0; frame < FRAMES; ++frame) {
+        const int first = frame * 3;
+        m_transport.BeginCpuFrame(static_cast<uint64_t>(frame) + 1);
+        m_transport.Record([this, first] { m_log.Add(first); });
+        m_transport.PublishPendingCommands();
+        m_transport.Record([this, first] { m_log.Add(first + 1); });
+        m_transport.EndCpuFrame([this, first] { m_log.Add(first + 2); });
+        expected.insert(expected.end(), {first, first + 1, first + 2});
+    }
+    m_transport.WaitForCpuFrame();
+    EXPECT_EQ(m_log.Snapshot(), expected);
+}
+
+/// @brief RunWhileWorkerIsIdle は、渡し済みのパケットが終わってから記録側で実行する。積んだだけの命令は流さない。
+TEST_F(RenderCommandTransportTest, RunWhileWorkerIsIdleWaitsForSentPacketsAndKeepsPendingCommands)
+{
+    std::binary_semaphore entered{0};
+    std::binary_semaphore resume{0};
+    m_transport.BeginCpuFrame(1);
+    m_transport.Record([&] {
+        entered.release();
+        resume.acquire();
+        m_log.Add(1);
+    });
+    m_transport.EndCpuFrame([] {});
+    entered.acquire();
+    EXPECT_FALSE(m_transport.IsWorkerIdle());
+
+    m_transport.BeginCpuFrame(2);
+    m_transport.Record([this] { m_log.Add(3); });
+    std::thread::id runner;
+    EXPECT_TRUE(WaitsWhileTheWorkerIsBlocked(m_transport, resume, [&] {
+        m_transport.RunWhileWorkerIsIdle([&] {
+            runner = std::this_thread::get_id();
+            m_log.Add(2);
+        });
+    }));
+    EXPECT_EQ(runner, std::this_thread::get_id());
+    EXPECT_EQ(m_log.Snapshot(), (std::vector<int>{1, 2}));
+    EXPECT_TRUE(m_transport.IsWorkerIdle());
+
+    // 空いていれば、待ちの合図も無しに実行する。
+    EXPECT_FALSE(WaitsWhileTheWorkerIsBlocked(m_transport, resume, [&] { m_transport.RunWhileWorkerIsIdle([] {}); }));
+    m_transport.EndCpuFrame([this] { m_log.Add(4); });
+    m_transport.WaitForCpuFrame();
+    EXPECT_EQ(m_log.Snapshot(), (std::vector<int>{1, 2, 3, 4}));
 }
 
 /// @brief CPU フレームが閉じていれば、PublishPendingCommands は何もしない。

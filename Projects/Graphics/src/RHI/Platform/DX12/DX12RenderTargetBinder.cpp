@@ -27,10 +27,13 @@
 #include "../RenderTargetCapture.hpp"
 #include <cstring>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <chrono>
+#include <optional>
+#include <span>
 
 namespace fbzz::renderer {
 
@@ -44,6 +47,52 @@ bool IsValidColorOnlyAttachment(const DX12RenderTarget* target, uint32_t colorIn
         return false;
     }
     return target->GetWidth() == width && target->GetHeight() == height && target->GetColorFormat() == format;
+}
+
+/// @brief 検証済みの色面の組。1 回の MRT の束縛に使う。
+struct ResolvedColorSet {
+    std::array<ID3D12Resource*, DX12RenderTarget::MAX_COLOR> resources{}; ///< 色面の資源。MRT 上の位置の順で、所有しない。
+    std::array<D3D12_CPU_DESCRIPTOR_HANDLE, DX12RenderTarget::MAX_COLOR> views{}; ///< 色面の RTV。resources と同じ添字。
+    uint32_t width = 0; ///< 全面に共通の幅 (ピクセル)。
+    uint32_t height = 0; ///< 全面に共通の高さ (ピクセル)。
+};
+
+/// @brief 色面の組を検証し、束縛に使う資源を集める。
+/// @param[in] colors 束縛する色面。MRT 上の位置の順。
+/// @param[in] resources colors を解決する管理者。
+/// @return 束縛できる組の資源。1 つでも条件に合わなければ空。
+/// @note 描画先の作成後に変わらない属性だけを読むので、生産側と描画スレッドのどちらで呼んでも同じ答えになる。
+std::optional<ResolvedColorSet> ResolveColorSet(std::span<const RenderTargetColorAttachment> colors, ResourceManager& resources)
+{
+    if (colors.empty() || colors.size() > DX12RenderTarget::MAX_COLOR) {
+        return std::nullopt;
+    }
+    // 先頭の面を基準に、寸法・形式・資源の重複を調べる。
+    const auto* firstTarget = static_cast<const DX12RenderTarget*>(resources.Get(colors.front().target));
+    if (!firstTarget) {
+        return std::nullopt;
+    }
+    ResolvedColorSet resolved;
+    resolved.width = firstTarget->GetWidth();
+    resolved.height = firstTarget->GetHeight();
+    const auto format = firstTarget->GetColorFormat();
+    for (size_t index = 0; index < colors.size(); ++index) {
+        const auto& attachment = colors[index];
+        const auto* target = static_cast<const DX12RenderTarget*>(resources.Get(attachment.target));
+        if (!IsValidColorOnlyAttachment(target, attachment.colorIndex, resolved.width, resolved.height, format)) {
+            return std::nullopt;
+        }
+        resolved.resources[index] = target->GetColorResource(attachment.colorIndex);
+        resolved.views[index] = target->GetRtv(attachment.colorIndex);
+        // 同じ資源が 2 度並んでいないかを確認する。同じ資源への同時書き込みは未定義の結果になるため。
+        const auto previousColors = std::span{resolved.resources}.first(index);
+        const bool alreadyAttached = std::find(previousColors.begin(), previousColors.end(), resolved.resources[index])
+            != previousColors.end();
+        if (!resolved.resources[index] || !resolved.views[index].ptr || alreadyAttached) {
+            return std::nullopt;
+        }
+    }
+    return resolved;
 }
 
 } // namespace
@@ -292,60 +341,39 @@ void DX12RenderTargetBinder::SetRenderTarget(ResourceHandle<RenderTargetTag> han
     SetRasterRegion(*commands, 0, 0, width, height);
 }
 
+bool DX12RenderTargetBinder::CanSetRenderTargetColors(std::span<const RenderTargetColorAttachment> colors, ResourceManager& resources)
+{
+    return ResolveColorSet(colors, resources).has_value();
+}
+
 bool DX12RenderTargetBinder::SetRenderTargetColors(std::span<const RenderTargetColorAttachment> colors, ResourceManager& resources)
 {
     // 複数のテクスチャを、別々の色面として同時に描き込む (MRT: マルチレンダーターゲット)。
-    // 全部の入力を先に検証して、1 つでも不正なら状態を変えずに false を返す。
     // 描画用のコマンドを記録中でなければ設定できない。
     const bool graphicsRecording = m_context.GetFrameSync().IsFrameOpen() && !m_context.GetFrameSync().IsComputeListOpen();
     if (!graphicsRecording) {
-        return false;
-    }
-    if (colors.empty() || colors.size() > DX12RenderTarget::MAX_COLOR) {
         return false;
     }
     auto* commands = m_context.GetFrameSync().GetCommandList();
     if (!commands) {
         return false;
     }
-    // 色面の資源と RTV を集める配列。同じ資源を 2 度束縛しないかの確認にも使う。
-    std::array<ID3D12Resource*, DX12RenderTarget::MAX_COLOR> nativeColors{};
-    std::array<D3D12_CPU_DESCRIPTOR_HANDLE, DX12RenderTarget::MAX_COLOR> rtvs{};
-    // 先頭の面を基準に、寸法・形式・資源の重複を状態変更前に調べる。
-    const auto* firstTarget = static_cast<const DX12RenderTarget*>(resources.Get(colors.front().target));
-    if (!firstTarget) {
+    // 全面を検証してから遷移と束縛を変更し、入力不正で既存の出力状態を失わない。
+    const auto resolved = ResolveColorSet(colors, resources);
+    if (!resolved) {
         return false;
     }
-    const uint32_t width = firstTarget->GetWidth();
-    const uint32_t height = firstTarget->GetHeight();
-    const auto format = firstTarget->GetColorFormat();
-    for (size_t index = 0; index < colors.size(); ++index) {
-        const auto& attachment = colors[index];
-        const auto* target = static_cast<const DX12RenderTarget*>(resources.Get(attachment.target));
-        if (!IsValidColorOnlyAttachment(target, attachment.colorIndex, width, height, format)) {
-            return false;
-        }
-        nativeColors[index] = target->GetColorResource(attachment.colorIndex);
-        rtvs[index] = target->GetRtv(attachment.colorIndex);
-        // 同じ資源が 2 度並んでいないかを確認する。同じ資源への同時書き込みは未定義の結果になるため。
-        const auto previousColors = std::span{nativeColors}.first(index);
-        const bool alreadyAttached = std::find(previousColors.begin(), previousColors.end(), nativeColors[index])
-            != previousColors.end();
-        if (!nativeColors[index] || !rtvs[index].ptr || alreadyAttached) {
-            return false;
-        }
-    }
-    // 全面を検証してから遷移と束縛を変更し、入力不正で既存の出力状態を失わない。
+
     // 直前の描画先は、この後テクスチャとして読まれるかもしれないので、読み取り状態へ切り替える予約をする。
     TransitionCurrentTargetForRead();
     for (size_t index = 0; index < colors.size(); ++index) {
-        m_stateTracker.QueueTransition(nativeColors[index], D3D12_RESOURCE_STATE_RENDER_TARGET);
+        m_stateTracker.QueueTransition(resolved->resources[index], D3D12_RESOURCE_STATE_RENDER_TARGET);
     }
     m_stateTracker.FlushBarriers(commands);
     // 記録状態へ、個別の色面の束縛を記憶させる (後でクリアや復帰で使う)。
     m_targetState.SelectColorAttachments(colors, resources.GetInstanceId());
-    commands->OMSetRenderTargets(m_targetState.GetColorAttachmentCount(), rtvs.data(), FALSE, nullptr);
-    SetRasterRegion(*commands, 0, 0, width, height);
+    commands->OMSetRenderTargets(m_targetState.GetColorAttachmentCount(), resolved->views.data(), FALSE, nullptr);
+    SetRasterRegion(*commands, 0, 0, resolved->width, resolved->height);
     return true;
 }
 

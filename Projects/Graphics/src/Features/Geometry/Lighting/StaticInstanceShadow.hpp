@@ -6,6 +6,7 @@
 #include "ShadowCasterKeys.hpp"
 #include "../Instancing/InstanceCpuSelector.hpp"
 #include "../Instancing/InstanceInputRules.hpp"
+#include "../Instancing/InstanceLodRules.hpp"
 #include "../Instancing/InstanceMaterialRules.hpp"
 #include "../Instancing/InstancePassPlan.hpp"
 #include "../Instancing/InstanceSetSubmitter.hpp"
@@ -68,7 +69,7 @@ inline bool AppendShadowOpacity(uint64_t& key, ResourceManager& resources, const
 
 /// @brief 実際に選ばれた LOD・配置行列・深度設定と参照バッファを照合する。
 inline bool AppendPlacementKey(uint64_t& key, ResourceManager& resources, const RenderInstanceInput& input,
-    const instancing::InstanceSource& source, const instancing::InstanceCpuSelector::VisibleSlots& visible,
+    const instancing::InstanceSource& source, const instancing::InstanceCpuSelector::VisibleInstances& visible,
     std::vector<ResourceHandle<BufferTag>>& buffers)
 {
     AppendContentHash(key, input.identity[0]);
@@ -79,8 +80,8 @@ inline bool AppendPlacementKey(uint64_t& key, ResourceManager& resources, const 
         }
         AppendContentHash(key, lod);
         AppendContentHash(key, visible[lod].size());
-        for (const auto slot : visible[lod]) {
-            AppendMatrixContentHash(key, source.rows[slot].world);
+        for (const auto instance : visible[lod]) {
+            AppendMatrixContentHash(key, source.rows[instancing::VisibleInstanceSlot(instance)].world);
         }
         for (const auto& part : input.parts) {
             if (part.lod != lod) {
@@ -158,15 +159,15 @@ inline void CollectStaticPlacements(const ViewVisibility& visibility, RenderPass
     if (indices.empty()) {
         return;
     }
-    // 実体の内容版はまとめて取得し、頂点・インデックスの差し替えも検出する。
-    std::vector<BufferResourceState> states(buffers.size());
-    resources.Buffers().GetStates(buffers, states);
-    for (const auto& state : states) {
-        if (!state.contentVersion) {
+    // 内容の版はまとめて取得し、頂点・インデックスの差し替えも検出する。CPU から書くメッシュだけなら、描画スレッドを待たない。
+    std::vector<uint64_t> versions(buffers.size());
+    resources.Buffers().GetContentVersions(buffers, versions);
+    for (const auto version : versions) {
+        if (version == 0) {
             indices.clear();
             return;
         }
-        AppendContentHash(signature, state.contentVersion);
+        AppendContentHash(signature, version);
     }
     AppendContentHash(key, signature);
 }

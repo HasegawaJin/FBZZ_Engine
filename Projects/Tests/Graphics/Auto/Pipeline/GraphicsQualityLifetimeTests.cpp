@@ -18,6 +18,7 @@
 #include <Graphics/Features/Geometry/Surfaces/TerrainRenderPass.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
 #include "../../../../Graphics/src/Features/PostProcess/PostProcessGraphPasses.hpp"
+#include "../../../../Graphics/src/RHI/Commands/QueuedComputeComposite.hpp"
 #include <Graphics/Features/Pipeline/View/ViewPipeline.hpp>
 #include <Graphics/Features/Pipeline/View/ViewPreparation.hpp>
 #include <Graphics/Frame/Visibility/InstanceBatch.hpp>
@@ -1330,7 +1331,7 @@ TEST_F(GraphicsQualityShaderTest, ViewGraphWritesOutputWhenTheFinalEffectIsOverr
     EXPECT_EQ(written, expected);
 }
 
-/// @brief SSR の合成や入力が無効なビューでは TAA が前フレームの反射を引き継がない。
+/// @brief SSR の合成や入力が無効なビューでは TAA が前フレームの反射を引き継がない。計算と合成をまとめる構成と分ける構成で、判定は同じになる。
 TEST_F(GraphicsQualityShaderTest, RasterSsrHistoryFollowsCurrentViewComposition)
 {
     auto& rendering = m_resources->Lifetime().AcquireOwnedSystem<renderer::RenderResources>();
@@ -1361,9 +1362,20 @@ TEST_F(GraphicsQualityShaderTest, RasterSsrHistoryFollowsCurrentViewComposition)
     postProcessRes.taaShader = m_taa;
     ASSERT_TRUE(deferredRes.gbufferShader && postProcessRes.ssrShader && postProcessRes.ssrResolveShader && shared.causticsPSO);
 
+    /// @brief 無効にするパスと、そのときの SSR の経路。
+    struct Composition {
+        const char* disabledPass; ///< 無効にするパス名。空なら上書き無しで、計算と合成を 1 つの記録にまとめる。
+        bool composed; ///< SSR が HDR へ届くか。
+        bool separateDispatch; ///< 計算の記録結果を待ってから、別のパスで合成する構成か。
+        uint32_t epochStep; ///< 直前のフレームから TAA の照明履歴の世代が進む数。
+    };
+    constexpr std::array COMPOSITIONS{
+        Composition{"", true, false, 1u}, Composition{"MotionBlur", true, true, 0u}, Composition{"SSRResolve", false, false, 1u},
+        Composition{"DepthNormalPrepass", false, false, 0u}, Composition{"", true, false, 1u}};
+
     const auto renderInputs = std::make_shared<r::RenderInputs>();
     uint64_t previousEpoch = 0;
-    for (const char* disabledPass : {"", "SSRResolve", "DepthNormalPrepass", ""}) {
+    for (const auto& [disabledPass, composed, separateDispatch, epochStep] : COMPOSITIONS) {
         SCOPED_TRACE(disabledPass);
         settings.graph.passOverrides.clear();
         if (*disabledPass) {
@@ -1389,11 +1401,13 @@ TEST_F(GraphicsQualityShaderTest, RasterSsrHistoryFollowsCurrentViewComposition)
         ASSERT_TRUE(view.pipeline.Execute(context, outputs));
         End();
 
-        const bool composed = !*disabledPass;
-        EXPECT_EQ(view.pipeline.Blackboard().Value(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED), composed);
+        EXPECT_EQ(view.pipeline.Blackboard().Value(fbzz::renderer::bbkey::SSR_DISPATCH_RECORDED), separateDispatch);
+        EXPECT_EQ(view.pipeline.Blackboard().Value(fbzz::renderer::bbkey::SSR_CONTRIBUTION_SUBMITTED), composed);
+        ASSERT_TRUE(view.ssrComposite);
+        EXPECT_TRUE(view.ssrComposite->recorded.load());
         ASSERT_TRUE(view.taa.provider.valid);
         EXPECT_EQ(view.taa.provider.screenReflectionActive, composed);
-        EXPECT_EQ(view.taa.provider.epoch, previousEpoch + (std::string_view(disabledPass) == "DepthNormalPrepass" ? 0u : 1u));
+        EXPECT_EQ(view.taa.provider.epoch, previousEpoch + epochStep);
         previousEpoch = view.taa.provider.epoch;
     }
 }

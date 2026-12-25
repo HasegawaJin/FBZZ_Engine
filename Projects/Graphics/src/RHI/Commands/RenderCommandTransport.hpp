@@ -106,9 +106,11 @@ public:
     /// @brief フレーム末尾の操作を積み、frameEnd を最後に記録し、CPU フレームを閉じて公開する。
     /// @param[in] frameEnd フレーム終了処理。フレーム末尾の操作の後に描画スレッドで実行する。
     /// @note 順序: フレーム末尾の操作を移す → frameEnd を記録 → フレームを閉じる → 公開。
+    /// @note 前のフレームが処理中なら、終わるまで待つ。同じフレームの途中で渡したパケットだけが処理中なら、待たずに続きとして後ろへ並べる。
     FBZZ_GRAPHICS_API void EndCpuFrame(std::function<void()> frameEnd);
 
-    /// @brief 積んだコマンド列を、その時点までで描画スレッドへ公開する。CPU フレームが閉じている、または描画スレッド上なら何もしない。
+    /// @brief 描画スレッドが空いていれば、積んだコマンド列をその時点までで渡す。CPU フレームが閉じている、または描画スレッド上なら何もしない。
+    /// @note 前のパケットを処理中なら待たずに戻る。コマンドは列に残り、次の公開・同期・EndCpuFrame のどれかが順番どおりに運ぶ。
     FBZZ_GRAPHICS_API void PublishPendingCommands();
 
     /// @brief 溜まった記録を早期に描画スレッドへ公開する。ロックが取れなければ待たずに結果で返す。
@@ -122,6 +124,16 @@ public:
 
     /// @brief 頂点バッファーの状態が安定している間だけ read を呼ぶ。条件が揃わなければ待たずに false。
     FBZZ_GRAPHICS_API bool TryWithStableBufferStates(void (*read)(void*), void* context);
+
+    /// @brief 描画スレッドが止まっている間に、operation を記録側で実行する。処理中のパケットがあれば、終わるまで待つ。
+    /// @param[in] operation 描画スレッドも引く表 (資源のプールなど) の書き換え。戻るまでの間、新しいパケットは渡らない。
+    /// @note 積んだだけの命令は流さない。operation の後で、書き換えた表を見て実行される。
+    /// @pre 描画スレッド自身から呼ばないこと。
+    FBZZ_GRAPHICS_API void RunWhileWorkerIsIdle(util::FunctionRef<void()> operation);
+
+    /// @brief 渡したパケットがすべて終わっているか。待たない。
+    /// @pre 描画スレッド自身から呼ばないこと。
+    [[nodiscard]] FBZZ_GRAPHICS_API bool IsWorkerIdle();
 
     /// @brief 描画スレッドで workerTeardown を実行し、描画スレッドを止める。2 回目以降は何もしない。
     /// @param[in] workerTeardown 描画スレッドで行う実デバイスの終了処理。
@@ -140,7 +152,12 @@ private:
     FBZZ_GRAPHICS_API void RecordCommand(RenderCommand command, bool cpuShadowTransfer,
         OpaqueQueueOrigin opaqueOrigin, VertexBufferAccess bufferAccess);
     void ExecuteAndWait(util::FunctionRef<void()> operation);
-    bool SubmitCommands();
+    /// @brief パケットを渡す順番の守り方。
+    enum class PacketOrder : uint8_t {
+        AFTER_COMPLETION, ///< 前のパケットの完了を待ってから渡す。
+        BEHIND_SAME_FRAME ///< 同じフレームのパケットの後ろへ、完了を待たずに並べる。
+    };
+    bool SubmitCommands(PacketOrder order);
     void WaitForSubmissionSlot();
     void Flush();
 
@@ -154,6 +171,7 @@ private:
     std::atomic<uint64_t> m_bufferReadRevision{0}; ///< 呼び出しのたびに進む、バッファー読み取りの版。
     const std::thread::id m_producerThread = std::this_thread::get_id(); ///< 生産側スレッド。
     bool m_cpuFrameOpen = false; ///< BeginCpuFrame から EndCpuFrame までの間か。
+    bool m_framePacketSent = false; ///< 開いている CPU フレームのパケットを渡したか。渡していれば、前のフレームの分は完了している。m_commandsMutex で守る。
     bool m_resourceUpdatesOnly = true; ///< 未送信のコマンドが CPU 影転送だけか。
     bool m_pendingBufferMutation = false; ///< 未送信のパケットが頂点バッファーを変更し得るか。
     uint64_t m_bufferMutationSerial = 0; ///< 頂点バッファーを変更し得る最新の送信番号。

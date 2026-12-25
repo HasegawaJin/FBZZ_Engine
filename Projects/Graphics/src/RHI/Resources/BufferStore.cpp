@@ -5,6 +5,7 @@
 /// @note ハンドルの解決・返却・内容の更新は ResourceRegistry.cpp にある。ここは実体を作って登録簿のプールへ入れる側。
 #include <Graphics/RHI/Resources/BufferStore.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include "../Commands/RenderThreadBoundary.hpp"
 #include "../Materials/MaterialTransferPayload.hpp"
 #include "Buffers/BufferStateReadScope.hpp"
 #include <Graphics/RHI/Diagnostics/RenderCpuTrace.hpp>
@@ -19,6 +20,7 @@
 #include <functional>
 #include <mutex>
 #include <utility>
+#include <vector>
 
 namespace fbzz::renderer {
 
@@ -64,14 +66,21 @@ ResourceHandle<BufferTag> BufferStore::CreateIndex(const void* data, uint32_t co
     return handle;
 }
 
-// 定数バッファー (シェーダーへ渡す小さなパラメーターの置き場) を作る。
+/// @brief 定数バッファー (シェーダーへ渡す小さなパラメーターの置き場) を作る。
+/// @note 積んだ命令の実行を待たずに作れる。登録簿は描画スレッドも引くので、載せる間だけは止まっているのを待つ。
 ResourceHandle<ConstantBufferTag> BufferStore::CreateConstant(size_t sizeBytes, Where where)
 {
-    return m_registry.m_constantBuffers.Insert(m_registry.m_renderer.CreateNativeConstantBuffer(sizeBytes), sizeBytes,
-                                    "ConstantBuffer", where.file_name(), static_cast<int>(where.line()));
+    auto buffer = m_registry.m_renderer.CreateNativeConstantBuffer(sizeBytes);
+    ResourceHandle<ConstantBufferTag> handle;
+    render_thread_boundary::RunWhileIdle(m_registry.m_renderer, [&] {
+        handle = m_registry.m_constantBuffers.Insert(std::move(buffer), sizeBytes,
+            "ConstantBuffer", where.file_name(), static_cast<int>(where.line()));
+    });
+    return handle;
 }
 
-// 構造化バッファー (同じ形の要素を並べた配列。シェーダーから添字で読む) を作る。失敗したらログを出して null ハンドルを返す。
+/// @brief 構造化バッファー (同じ形の要素を並べた配列。シェーダーから添字で読む) を作る。失敗したらログを出して null ハンドルを返す。
+/// @note 待ち方は CreateConstant と同じ。
 ResourceHandle<StructuredBufferTag> BufferStore::CreateStructured(const void* data, uint32_t elementCount, uint32_t stride,
                                                                             Where where)
 {
@@ -80,8 +89,12 @@ ResourceHandle<StructuredBufferTag> BufferStore::CreateStructured(const void* da
         FBZZ_LOG_ERROR("BufferStore::CreateStructured failed (count=%u stride=%u)", elementCount, stride);
         return ResourceHandle<StructuredBufferTag>::Null();
     }
-    return m_registry.m_structuredBuffers.Insert(std::move(sb), static_cast<std::size_t>(elementCount) * stride,
-                                      "StructuredBuffer", where.file_name(), static_cast<int>(where.line()));
+    ResourceHandle<StructuredBufferTag> handle;
+    render_thread_boundary::RunWhileIdle(m_registry.m_renderer, [&] {
+        handle = m_registry.m_structuredBuffers.Insert(std::move(sb), static_cast<std::size_t>(elementCount) * stride,
+            "StructuredBuffer", where.file_name(), static_cast<int>(where.line()));
+    });
+    return handle;
 }
 
 // GPU 専用メモリに置く構造化バッファーを作る。CPU からは直接書けない代わりに、GPU からの読み出しが速い。
@@ -305,6 +318,47 @@ bool BufferStore::GetMetadata(ResourceHandle<BufferTag> handle, BufferResourceMe
     }
     out = metadata;
     return true;
+}
+
+/// @brief 頂点・インデックスの内容の版をまとめて読む。
+/// @note CPU から書くバッファーの版は、更新を記録したときに登録簿で進む。だから描画スレッドを待たずに読める。
+void BufferStore::GetContentVersions(std::span<const ResourceHandle<BufferTag>> handles, std::span<uint64_t> out)
+{
+    assert(handles.size() == out.size());
+    if (handles.size() != out.size()) {
+        return;
+    }
+
+    // 登録簿の値で答える。GPU が書くバッファーだけは登録簿が版を知らないので、あとでまとめて実体から読む。
+    std::vector<size_t> gpuWritten;
+    for (size_t index = 0; index < handles.size(); ++index) {
+        out[index] = 0;
+        BufferResourceMetadata metadata;
+        if (!GetMetadata(handles[index], metadata)) {
+            continue;
+        }
+        if (metadata.gpuWritable) {
+            gpuWritten.push_back(index);
+            continue;
+        }
+        // 一度も書かれていないバッファーは内容が決まっていない。版が無いのと同じに扱う。
+        out[index] = metadata.cpuReadable ? metadata.contentVersion : 0;
+    }
+    if (gpuWritten.empty()) {
+        return;
+    }
+
+    // 記録済みの命令が終わるのを待って、GPU が書いたバッファーの版を読む。
+    std::vector<ResourceHandle<BufferTag>> nativeHandles;
+    nativeHandles.reserve(gpuWritten.size());
+    for (const size_t index : gpuWritten) {
+        nativeHandles.push_back(handles[index]);
+    }
+    std::vector<BufferResourceState> states(nativeHandles.size());
+    GetStates(nativeHandles, states);
+    for (size_t index = 0; index < gpuWritten.size(); ++index) {
+        out[gpuWritten[index]] = states[index].contentVersion;
+    }
 }
 
 // バッファーへのアクセスを同期する (GPU の書き込みが済むまで待つ)。nativeRead は描画 API の実体を読む場合。

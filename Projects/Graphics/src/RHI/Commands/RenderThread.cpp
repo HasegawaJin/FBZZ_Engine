@@ -81,8 +81,24 @@ bool RenderThread::Submit(uint64_t serial, std::unique_ptr<IRenderFrame> frame)
         return false;
     }
     auto lock = AcquireRenderThreadMutex(m_mutex);
-    Wait(lock, [this] { return !m_busy || m_stopping; });
+    Wait(lock, [this] { return m_unfinished == 0 || m_stopping; });
     if (m_stopping || serial <= m_submittedSerial) {
+        return false;
+    }
+    return SubmissionReservation(*this, serial, std::move(lock)).Publish(std::move(frame));
+}
+
+/// @brief 先に渡した入力の完了を待たずに、その続きを後ろへ 1 個だけ並べる。
+/// @note 上限に達していれば待たずに断る。同じフレームの続きにだけ使うので、未完了のフレームは 1 つのまま変わらない。
+bool RenderThread::SubmitFollowUp(uint64_t serial, std::unique_ptr<IRenderFrame> frame)
+{
+    // 描画スレッド自身から渡すと、自分の後ろに自分の続きを並べることになるので、呼び出し側のバグとして検出する。
+    assert(!CalledFromWorker());
+    if (CalledFromWorker() || !frame || serial == 0) {
+        return false;
+    }
+    auto lock = AcquireRenderThreadMutex(m_mutex);
+    if (m_stopping || m_unfinished >= MAX_UNFINISHED || serial <= m_submittedSerial) {
         return false;
     }
     return SubmissionReservation(*this, serial, std::move(lock)).Publish(std::move(frame));
@@ -95,14 +111,14 @@ RenderThread::SubmissionReservation RenderThread::TryReserveSubmission(uint64_t 
         return {};
     }
     std::unique_lock lock(m_mutex, std::try_to_lock);
-    if (!lock.owns_lock() || m_busy || m_stopping || serial <= m_submittedSerial) {
+    if (!lock.owns_lock() || m_unfinished != 0 || m_stopping || serial <= m_submittedSerial) {
         return {};
     }
     return SubmissionReservation(*this, serial, std::move(lock));
 }
 
-// 予約した権利を使って、フレームを描画スレッドへ公開し、起こす。
-// 通し番号と計測用の文脈を記録してから、フレームを置いて「実行中」にする。
+/// @brief 予約した権利を使って、フレームを描画スレッドへ公開し、起こす。
+/// @note 通し番号と計測用の文脈を添えて列の最後へ置き、「未完了」として数える。
 bool RenderThread::SubmissionReservation::Publish(std::unique_ptr<IRenderFrame> frame)
 {
     if (!IsValid() || !frame) {
@@ -111,11 +127,11 @@ bool RenderThread::SubmissionReservation::Publish(std::unique_ptr<IRenderFrame> 
 
     auto* owner = m_owner;
     owner->m_submittedSerial = m_serial;
-    owner->m_frameTimeline = profiler::frame_timeline::CurrentContext();
-    owner->m_frameTimeline.submissionSerial = m_serial;
-    profiler::frame_timeline::Mark(profiler::frame_timeline::Event::PACKET_ACCEPT, owner->m_frameTimeline);
-    owner->m_frame = std::move(frame);
-    owner->m_busy = true;
+    auto timeline = profiler::frame_timeline::CurrentContext();
+    timeline.submissionSerial = m_serial;
+    profiler::frame_timeline::Mark(profiler::frame_timeline::Event::PACKET_ACCEPT, timeline);
+    owner->m_queue.push_back({std::move(frame), m_serial, timeline});
+    ++owner->m_unfinished;
 
     m_owner = nullptr;
     // 鍵を放してから描画スレッドを起こす。起きた側がすぐ鍵を取れるようにするため。
@@ -146,7 +162,19 @@ bool RenderThread::TryIsIdle()
         return false;
     }
     std::unique_lock lock(m_mutex, std::try_to_lock);
-    return lock.owns_lock() && !m_busy && !m_frame;
+    return lock.owns_lock() && m_unfinished == 0;
+}
+
+/// @brief 描画スレッドが何も実行しておらず、渡されたフレームも無いかを確かめる。
+/// @note 鍵は待つが、実行中のフレームは待たない。
+bool RenderThread::IsIdle()
+{
+    assert(!CalledFromWorker());
+    if (CalledFromWorker()) {
+        return false;
+    }
+    const auto lock = AcquireRenderThreadMutex(m_mutex);
+    return m_unfinished == 0;
 }
 
 // 待たずに、通し番号 serial のフレームが完了済みかを確かめる。鍵が取れなければ false。
@@ -156,7 +184,7 @@ bool RenderThread::TryHasCompleted(uint64_t serial)
     return lock.owns_lock() && m_completedSerial >= serial;
 }
 
-// 実行中のフレームがなくなるまで待つ。
+/// @brief 受け付けたフレームが、並べた続きも含めてすべて終わるまで待つ。
 void RenderThread::WaitIdle()
 {
     assert(!CalledFromWorker());
@@ -164,7 +192,7 @@ void RenderThread::WaitIdle()
         return;
     }
     auto lock = AcquireRenderThreadMutex(m_mutex);
-    Wait(lock, [this] { return !m_busy; });
+    Wait(lock, [this] { return m_unfinished == 0; });
 }
 
 // 描画スレッドを止める。停止の印を立てて起こし、実行中のフレームが終わるのを待ってからスレッドを合流 (join) させる。
@@ -197,13 +225,16 @@ void RenderThread::Run()
         {
             std::unique_lock lock(m_mutex);
             // フレームが渡されるか、停止の指示が来るまで眠る。
-            m_wakeup.wait(lock, [this] { return m_frame != nullptr || m_stopping; });
-            if (!m_frame) {
+            m_wakeup.wait(lock, [this] { return !m_queue.empty() || m_stopping; });
+            if (m_queue.empty()) {
                 return;
             }
-            frame = std::move(m_frame);
-            serial = m_submittedSerial;
-            timelineContext = m_frameTimeline;
+            // 渡された順に、先頭から 1 つ取り出す。
+            auto& next = m_queue.front();
+            frame = std::move(next.frame);
+            serial = next.serial;
+            timelineContext = next.timeline;
+            m_queue.erase(m_queue.begin());
         }
         cpu_trace::PacketScope tracePacket(this, serial);
         const profiler::frame_timeline::ContextScope timelineOrigin(timelineContext);
@@ -223,9 +254,9 @@ void RenderThread::Run()
         tracePacket.FinishedDestruction();
         {
             std::lock_guard lock(m_mutex);
-            // 完了した通し番号を記録して「実行中」を解除し、待っているスレッドを全員起こす。
+            // 完了した通し番号を記録して「未完了」から外し、待っているスレッドを全員起こす。
             m_completedSerial = serial;
-            m_busy = false;
+            --m_unfinished;
         }
         m_completed.notify_all();
     }

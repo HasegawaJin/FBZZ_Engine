@@ -21,11 +21,16 @@ constexpr size_t COUNTER_COUNT = static_cast<size_t>(Counter::COUNT);
 using Context = detail::Context;
 using Stamp = detail::Stamp;
 
-/// 計測対象のスレッドの記録。何フレーム見たか、いま受け取り待ちのパケットはどれか、など。
+/// 描画スレッドへ渡して、まだ記録が終わっていないパケット。番号と、記録する行。
+struct PendingPacket {
+    uint64_t serial = 0;
+    uint32_t row = INVALID_ROW;
+};
+/// 計測対象のスレッドの記録。何フレーム見たか、いま受け取り待ちのパケットはどれか、など。未完了のパケットは、実行中の 1 個とその続きの 1 個まで。
 struct ThreadEntry {
     const void* address = nullptr;
-    uint64_t id = 0, framesSeen = 0, serial = 0;
-    uint32_t pendingPacket = INVALID_ROW;
+    uint64_t id = 0, framesSeen = 0;
+    std::array<PendingPacket, 2> pending{};
     bool stopped = false;
 };
 /// 時間の区間 1 つ分。壁時計の時間 (wall)・カーネル時間・ユーザー時間・CPU サイクル数。取得できなかった項目は available の旗が false。

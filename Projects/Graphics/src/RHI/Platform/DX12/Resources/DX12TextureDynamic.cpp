@@ -8,10 +8,12 @@
 
 #include "../DX12Context.hpp"
 #include "../Commands/DX12StateTracker.hpp"
+#include "../../../Resources/Buffers/BufferStateReadScope.hpp"
 #include <Core/Logger/Logger.hpp>
 #include <algorithm>
 #include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace fbzz::renderer {
@@ -80,16 +82,11 @@ bool DX12Texture::InitDynamic(DX12Context* context, DX12StateTracker* tracker,
     return true;
 }
 
-// 動的テクスチャの一部分 (x, y から width x height) を新しい画素で書き換える。
-// 描画スレッド以外から呼ばれたときは、描画スレッドへ処理を依頼してから結果を返す (D3D12 のコマンド記録は 1 スレッドで行うため)。
+/// @brief 動的テクスチャの一部分 (x, y から width x height) を新しい画素で書き換える。
+/// @note D3D12 のコマンド記録は 1 スレッドで行うので、描画スレッド以外から呼ばれたときは命令列へ積む。
 bool DX12Texture::UpdateRegion(uint32_t x, uint32_t y, uint32_t width, uint32_t height,
                                const void* pixels, uint32_t srcRowPitch)
 {
-    if (m_context && m_context->GetCpuExecutor() && !m_context->GetCpuExecutor()->IsRenderThread()) {
-        bool updated = false;
-        m_context->GetCpuExecutor()->ExecuteResourceOperation([&] { updated = UpdateRegion(x, y, width, height, pixels, srcRowPitch); });
-        return updated;
-    }
     if (!m_isDynamic || !m_resource || !m_context || !pixels) {
         return false;
     }
@@ -104,17 +101,51 @@ bool DX12Texture::UpdateRegion(uint32_t x, uint32_t y, uint32_t width, uint32_t 
         return false;
     }
 
+    const DX12TextureRegion region{x, y, width, height};
+    IRenderer* const executor = m_context->GetCpuExecutor();
+    const bool accepted = executor && !executor->IsRenderThread()
+        ? QueueRegionUpload(*executor, region, pixels, srcRowPitch)
+        : UploadRegionOnRenderThread(region, pixels, srcRowPitch);
+    if (!accepted) {
+        return false;
+    }
+    ++m_contentVersion;
+    return true;
+}
+
+/// @brief 矩形の画素を写して、描画スレッドの命令列へ転送を積む。
+/// @note 前のフレームの描画が終わるのを待たないので、毎フレーム書き換える画像でも CPU が止まらない。
+bool DX12Texture::QueueRegionUpload(IRenderer& executor, const DX12TextureRegion& region, const void* pixels, uint32_t srcRowPitch)
+{
+    // 呼び出し元は戻った後に画素を書き換えられる。矩形ぶんだけを詰めて写す。
+    const size_t rowBytes = static_cast<size_t>(region.width) * m_bytesPerPixel;
+    std::vector<uint8_t> owned;
+    owned.reserve(rowBytes * region.height);
+    for (uint32_t row = 0; row < region.height; ++row) {
+        const auto* const source = static_cast<const uint8_t*>(pixels) + static_cast<size_t>(row) * srcRowPitch;
+        owned.insert(owned.end(), source, source + rowBytes);
+    }
+
+    // テクスチャの解放は、積んだ命令を流し切ってから描画スレッドで行われる (ResourceRegistry::ReleaseOnRenderThread)。this は転送が済むまで残る。
+    const buffer_state_detail::BufferStatePreservingTransferScope preserving(executor);
+    return executor.RecordResourceUpdate([this, region, rowBytes, owned = std::move(owned)] {
+        if (!UploadRegionOnRenderThread(region, owned.data(), static_cast<uint32_t>(rowBytes))) {
+            FBZZ_LOG_ERROR("DX12Texture::UpdateRegion: failed to upload region (%u,%u,%u,%u)",
+                           region.x, region.y, region.width, region.height);
+        }
+    });
+}
+
+/// @brief 描画スレッドで、矩形の画素を GPU へ送る。
+bool DX12Texture::UploadRegionOnRenderThread(const DX12TextureRegion& region, const void* pixels, uint32_t srcRowPitch)
+{
     // 前のパスがコンピュートで読んだ場合も、実際に記録した状態から転送へ移行する。
     // 転送の前後で状態を切り替えるため、現在の状態を調べる。
     auto currentState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
     if (m_tracker && !m_context->GetFrameSync().IsFrameOpen()) {
         (void)m_tracker->ReadState(m_resource.Get(), currentState);
     }
-    if (!UploadRegionInternal({x, y, width, height}, pixels, srcRowPitch, currentState)) {
-        return false;
-    }
-    ++m_contentVersion;
-    return true;
+    return UploadRegionInternal(region, pixels, srcRowPitch, currentState);
 }
 
 // 画素データを一時の Upload バッファへ詰め、GPU でテクスチャの一部へコピーする。

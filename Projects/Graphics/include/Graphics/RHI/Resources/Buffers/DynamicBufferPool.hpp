@@ -7,6 +7,7 @@
 #include "Graphics/RHI/Resources/ResourceHandle.hpp"
 #include "Graphics/RHI/Resources/ResourceManager.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -61,8 +62,7 @@ template <typename Tag, typename Factory = detail::DynamicBufferFactory<Tag>>
 class DynamicBufferPool {
 
 public:
-    /// @param[in] minCapacity 容量クラスの下限 (要素数)。要求はこれ以上の 2 の冪へ切り上げる。
-    /// @note UI の矩形のように 1 回が数頂点で本数が多い用途は小さく取る (本数 × 下限が常駐する)。
+    /// @param[in] minCapacity 容量クラスの下限 (要素数)。ALLOCATION_BYTES ぶんに満たなければ、そこまで広げる。要求はこれの 2 の冪倍へ切り上げる。
     explicit DynamicBufferPool(std::size_t minCapacity = Factory::kMinCapacity)
         : m_minCapacity(minCapacity == 0 ? 1 : minCapacity) {}
     ~DynamicBufferPool() { ReleaseAll(); }
@@ -111,8 +111,9 @@ public:
             }
         }
 
-        // 2 の冪へ切り上げて確保し、要素数が少し増えるたびに再確保が走るのを避ける。
-        std::size_t capacity = m_minCapacity;
+        // 2 の冪倍へ切り上げて確保し、要素数が少し増えるたびに再確保が走るのを避ける。
+        // 確保の単位より細かい段は、メモリーを減らさずに列だけを分ける。画面に映る数が変わるたびに別の列へ移り、描画の途中で作り直しが続く。
+        std::size_t capacity = (std::max)(m_minCapacity, ALLOCATION_BYTES / stride);
         while (capacity < count) {
             capacity *= 2;
         }
@@ -207,6 +208,10 @@ public:
     /// @note       持てば、列の周期と GPU フレームがずれても書く列は読み終わっている。
     static constexpr std::size_t kFramesInFlight = 3;
 
+    /// @brief バッファー 1 つが実際に占めるメモリーの単位 [byte]。これより小さく作っても、占める量は変わらない。
+    /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d12/uploading-resources#buffer-alignment
+    static constexpr std::size_t ALLOCATION_BYTES = 64 * 1024;
+
 private:
     void Swap(DynamicBufferPool& other) noexcept
     {
@@ -233,7 +238,7 @@ private:
                 return bucket;
             }
         }
-        // 容量は 2 の冪なので種類は高々十数個。線形探索で足りる。
+        // 容量は下限の 2 の冪倍なので種類は高々十数個。線形探索で足りる。
         m_buckets.push_back(Bucket{ capacity, stride, 0, {} });
         return m_buckets.back();
     }

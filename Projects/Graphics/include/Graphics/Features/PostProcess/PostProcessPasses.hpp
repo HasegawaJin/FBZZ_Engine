@@ -162,7 +162,7 @@ public:
         const CommonRenderResources& common; ///< カメラの定数バッファと、全画面描画のパイプライン状態。
         const PostProcessResources& postProcessResources; ///< SSR と合成のシェーダー・ポストプロセス定数バッファ。
         const SkyResources& sky; ///< IBL の BRDF 積分テーブル。
-        const RenderViewResources& view; ///< ビュー専用の SSR の結果テクスチャと拡張グラフィックス定数バッファ。
+        RenderViewResources& view; ///< ビュー専用の拡張グラフィックス定数バッファと、まとめた記録の受領証 (最初の記録で作るため非 const)。
     };
 
     std::string_view Name() const override { return "SSR"; }

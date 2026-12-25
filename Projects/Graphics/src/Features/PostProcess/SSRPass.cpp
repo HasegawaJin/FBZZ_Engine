@@ -21,6 +21,7 @@
 #include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 #include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
 #include <Graphics/Features/Geometry/Surfaces/WaterOpticsReads.hpp>
+#include <memory>
 
 namespace fbzz::renderer {
 
@@ -80,7 +81,7 @@ void SSRPass::Run(PassResources& passResources, const Inputs& in, RenderPassOutp
     // 呼ばれる時期: ライティングが終わって HDR が出来たあと。
     // Compute Shader が画素ごとに視線の反射方向へ画面上を進み (レイマーチ)、反射先の色を探す。
     // 結果テクスチャは、グラフの一時資源として論理名から引く。確保されていなければ何もしない。
-    const auto& view = in.view;
+    auto& view = in.view;
     const auto ssrResult = passResources.Texture(resname::SSR_RESULT);
     if (!ssrResult.IsValid()) {
         return;
@@ -165,9 +166,15 @@ void SSRPass::Run(PassResources& passResources, const Inputs& in, RenderPassOutp
         if (!resources.Get(post.ssrResolveShader) || !resources.Get(in.common.causticsPSO)) {
             return;
         }
-        // キュー内の合成は記録に成功した場合だけ行い、CPU へ成功状態を公開しない。
-        // 計算と合成をまとめてキューへ送る。
-        compute_composite_detail::Submit(r, resources, ssrDC, passResources.Target(resname::HDR), CompositeDraw(post, in.common, view, ssrResult));
+        // 計算と合成をまとめてキューへ送る。計算を記録できなければ合成も行われず、HDR は変わらない。
+        if (!view.ssrComposite) {
+            view.ssrComposite = std::make_shared<ComputeCompositeReceipt>();
+        }
+        compute_composite_detail::Submit(r, resources, ssrDC, passResources.Target(resname::HDR),
+            CompositeDraw(post, in.common, view, ssrResult), view.ssrComposite);
+        // TAA が履歴を照合する合図は、最後に終わった記録の結果で代える。今回の結果を待つと、積んだ全命令の完了までゲームが止まる。
+        // 記録に失敗すると次のフレームで合図が変わり、TAA は履歴を 1 回捨てる。失敗が続いても合図は変わらないので、毎フレーム捨てることはない。
+        passResources.Blackboard(bbkey::SSR_CONTRIBUTION_SUBMITTED) = view.ssrComposite->recorded.load();
         return;
     }
     // 通常の経路: 計算だけを記録し、成功したかを合図に残す。合成は SSRResolvePass が行う。

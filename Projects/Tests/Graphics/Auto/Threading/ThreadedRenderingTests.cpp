@@ -16,9 +16,11 @@
 #include <objbase.h>
 #pragma comment(lib, "ole32.lib")
 #include <array>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <semaphore>
 #include <vector>
 
 namespace fbzz::tests {
@@ -163,6 +165,54 @@ TEST_F(ThreadedRenderingTest, RecordsRealDrawAndKeepsSubmittedConstantBytes)
     EXPECT_NEAR(second.x, 0.0f, 0.02f);
     EXPECT_NEAR(second.y, 0.0f, 0.02f);
     EXPECT_NEAR(second.z, 0.0f, 0.02f);
+}
+
+/// @brief 動的テクスチャの書き換えは、先に積んだ命令の完了を待たずに画素を取り込み、続く描画に反映する。
+TEST_F(ThreadedRenderingTest, DynamicTextureUpdateTakesItsPixelsWithoutWaitingForEarlierCommands)
+{
+    constexpr uint32_t SIZE = 2;
+    constexpr uint32_t ROW_PITCH = 12; // 2 画素 (8 バイト) の後に 4 バイトの余白がある行。
+    const auto copy = m_resources->Shaders().Load((std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT)
+        / "PostProcess/Color/CopyColor.hlsl").generic_string());
+    const auto state = m_resources->Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
+        renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
+    const auto dynamic = m_resources->RenderTargets().CreateDynamicTexture(SIZE, SIZE, renderer::DynamicTextureFormat::RGBA8);
+    ASSERT_TRUE(copy && state && dynamic);
+    auto* const texture = m_resources->Get(dynamic);
+    ASSERT_NE(texture, nullptr);
+    std::array<uint8_t, static_cast<size_t>(ROW_PITCH) * SIZE> pixels{};
+    for (const size_t red : {0, 4, 12, 16}) {
+        pixels[red] = 255;
+        pixels[red + 3] = 255;
+    }
+
+    // 先に積む命令は、書き換えの呼び出しが戻るまで終わらない。完了を待つ実装なら、ここが時間切れになる。
+    Begin(1);
+    std::binary_semaphore returned{0};
+    bool waited = false;
+    ASSERT_TRUE(m_bundle.renderer->RecordResourceUpdate([&] { waited = !returned.try_acquire_for(std::chrono::seconds(2)); }));
+    const uint64_t version = texture->GetContentVersion();
+    EXPECT_TRUE(texture->UpdateRegion(0, 0, SIZE, SIZE, pixels.data(), ROW_PITCH));
+    returned.release();
+    EXPECT_EQ(texture->GetContentVersion(), version + 1);
+
+    // 戻った後に元の画素を消しても、転送する画素は変わらない。
+    pixels.fill(0);
+    renderer::DrawCall draw;
+    draw.shader = copy;
+    draw.pipelineState = state;
+    draw.vertexCount = 3;
+    draw.textures[5] = dynamic;
+    m_bundle.renderer->Submit(draw, *m_resources);
+    End();
+
+    const auto color = Read();
+    EXPECT_FALSE(waited);
+    EXPECT_NEAR(color.x, 1.0f, 0.02f);
+    EXPECT_NEAR(color.y, 0.0f, 0.02f);
+    EXPECT_NEAR(color.z, 0.0f, 0.02f);
+    EXPECT_FALSE(texture->UpdateRegion(1, 1, SIZE, SIZE, pixels.data(), ROW_PITCH));
+    EXPECT_EQ(texture->GetContentVersion(), version + 1);
 }
 
 /// @brief Queued compute composite uses current pixels and skips rejected dispatch.

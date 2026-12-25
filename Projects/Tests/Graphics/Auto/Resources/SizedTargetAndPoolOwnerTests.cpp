@@ -48,7 +48,7 @@ TEST_F(SizedTargetAndPoolOwnerTest, TransientDrawBuffersRestoreEachLaneAndCapaci
     for (int cycle = 0; cycle < 2; ++cycle) {
         renderer::BeginTransientDrawBuffers(resources);
         const auto extra = pool.Acquire(resources, 4, 16);
-        const auto large = pool.Acquire(resources, 200, 16);
+        const auto large = pool.Acquire(resources, 5000, 16);
         resources.Lifetime().AdvanceFrame();
         const auto next = pool.Acquire(resources, 4, 16);
         ASSERT_EQ(pool.GetBufferCount(), 4u);
@@ -62,6 +62,32 @@ TEST_F(SizedTargetAndPoolOwnerTest, TransientDrawBuffersRestoreEachLaneAndCapaci
         resources.Lifetime().AdvanceFrame();
         EXPECT_EQ(pool.Acquire(resources, 4, 16), edit);
     }
+}
+
+/// @brief バッファー 1 つが占めるメモリーの単位より細かい大きさの違いでは、別の列へ分かれない。超えた要求だけが別の列になる。
+TEST_F(SizedTargetAndPoolOwnerTest, RequestsBelowTheAllocationGranularityShareTheirBuffers)
+{
+    renderer::ResourceManager resources(m_device);
+    constexpr uint32_t STRIDE = 16;
+    constexpr size_t FRAMES_IN_FLIGHT = renderer::DynamicStructuredBufferPool::kFramesInFlight;
+    renderer::DynamicStructuredBufferPool pool{1};
+
+    // 画面に映る数が毎フレーム変わっても、GPU が読み終わるまでに要る数だけ作れば足りる。
+    for (uint32_t frame = 0; frame < 24; ++frame) {
+        const uint32_t count = 1u << (frame % 8);
+        const auto buffer = pool.Acquire(resources, count, STRIDE);
+        ASSERT_NE(resources.Get(buffer), nullptr);
+        EXPECT_GE(resources.Get(buffer)->GetElementCount(), count);
+        resources.Lifetime().AdvanceFrame();
+    }
+    EXPECT_EQ(pool.GetBufferCount(), FRAMES_IN_FLIGHT);
+
+    constexpr uint32_t LARGE_COUNT = 5000;
+    const auto large = pool.Acquire(resources, LARGE_COUNT, STRIDE);
+    ASSERT_NE(resources.Get(large), nullptr);
+    EXPECT_GE(resources.Get(large)->GetElementCount(), LARGE_COUNT);
+    EXPECT_EQ(pool.GetBufferCount(), FRAMES_IN_FLIGHT + 1);
+    pool.ReleaseAll(resources);
 }
 
 /// @brief 持ち主が Release した描画ターゲットは、Reset 後の Ensure で作り直され、古いハンドルの返却は新しい実体を壊さない。

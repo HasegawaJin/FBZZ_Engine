@@ -16,6 +16,7 @@ namespace fbzz::renderer {
 /// @brief 実行完了時に結果を返す資源生成・読み戻しを、RenderCommandTransport の同期で実デバイスへ転送する ThreadedRenderer の基底。
 /// @note 同期処理中は入力・出力への参照が有効。描画命令のキューには参照を持ち越さない。
 /// @note スレッド親和性: 全メソッドが生産側スレッドから呼ばれ、描画スレッドの完了を待つ。描画スレッド上なら直接実行する。
+/// @note 表で WHILE_IDLE の生成だけは、積んだ命令を実行させず、描画スレッドが空くのを待って生産側スレッドで作る。
 class ThreadedRendererResources : public IRenderer {
 protected:
     /// @param[in] transport 同期の入口。派生クラス (ThreadedRenderer) のメンバーを借用するため、構築中は参照するだけで使わない。
@@ -36,6 +37,21 @@ private:
         return m_transport.Sync([this, method, &args...] {
             return std::invoke(method, *m_native, args...);
         }, caller);
+    }
+
+    /// @brief 描画スレッドが空いている間に、生産側のスレッドで実デバイスに作らせる。積んだだけの命令は、そのまま残る。
+    /// @tparam CallId 呼び出しを表す表の行。表で WHILE_IDLE と宣言されていなければコンパイルエラー。
+    /// @note 積んだ命令の列には大きなテクスチャの転送も並ぶ。ここで流すと、小さなバッファー 1 つのためにその完了までゲームが止まる。
+    template<RendererCall CallId, typename Method, typename... Args>
+    std::invoke_result_t<Method, IRenderer&, Args&...> CreateWhileIdle(Method method, Args&... args) const
+    {
+        static_assert(KindOf(CallId) == RendererCallKind::WHILE_IDLE, "Only calls declared WHILE_IDLE in the table may use CreateWhileIdle");
+        if (m_transport.IsRenderThread()) {
+            return std::invoke(method, *m_native, args...);
+        }
+        std::invoke_result_t<Method, IRenderer&, Args&...> created{};
+        m_transport.RunWhileWorkerIsIdle([&] { created = std::invoke(method, *m_native, args...); });
+        return created;
     }
 
     bool BakeSkyLight(ResourceHandle<RenderTargetTag> target, ResourceManager& resources,
@@ -79,7 +95,7 @@ private:
 
     std::unique_ptr<IConstantBuffer> CreateNativeConstantBuffer(size_t bytes) override
     {
-        return Call<RendererCall::CreateNativeConstantBuffer>(&IBufferFactory::CreateNativeConstantBuffer, Where::current(), bytes);
+        return CreateWhileIdle<RendererCall::CreateNativeConstantBuffer>(&IBufferFactory::CreateNativeConstantBuffer, bytes);
     }
 
     std::unique_ptr<IShader> CreateNativeShader(const std::string& path) override
@@ -190,7 +206,7 @@ private:
 
     std::unique_ptr<IStructuredBuffer> CreateNativeStructuredBuffer(const void* data, uint32_t count, uint32_t stride) override
     {
-        return Call<RendererCall::CreateNativeStructuredBuffer>(&IBufferFactory::CreateNativeStructuredBuffer, Where::current(), data, count, stride);
+        return CreateWhileIdle<RendererCall::CreateNativeStructuredBuffer>(&IBufferFactory::CreateNativeStructuredBuffer, data, count, stride);
     }
 
     std::unique_ptr<IStructuredBuffer> CreateNativeGpuLocalStructuredBuffer(const void* data, uint32_t count, uint32_t stride) override

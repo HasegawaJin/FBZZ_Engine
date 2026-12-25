@@ -126,6 +126,30 @@ TEST_F(BufferStoreTest, GetStatesReportsLiveBuffersAndEmptiesTheRest)
     EXPECT_FALSE(states[2].live);
 }
 
+/// @brief 内容版は記録した更新のたびに進み、失効・空・別の Manager のハンドルは 0 になる。
+TEST_F(BufferStoreTest, ContentVersionsCountRecordedUpdatesAndRejectUnusableHandles)
+{
+    renderer::ResourceManager resources(m_device);
+    renderer::ResourceManager stranger(m_device);
+    const std::array<std::uint8_t, 16> bytes = {};
+    const std::array<std::uint32_t, 3> indices = { 0, 1, 2 };
+    const auto vertex = resources.Buffers().CreateVertex(bytes.data(), bytes.size(), 4);
+    const auto index = resources.Buffers().CreateIndex(indices.data(), 3);
+    const auto released = resources.Buffers().CreateVertex(bytes.data(), bytes.size(), 4);
+    const auto foreign = stranger.Buffers().CreateVertex(bytes.data(), bytes.size(), 4);
+    resources.Release(released);
+    const std::array<renderer::ResourceHandle<renderer::BufferTag>, 5> handles = {
+        vertex, released, renderer::ResourceHandle<renderer::BufferTag>::Null(), foreign, index };
+    std::array<std::uint64_t, 5> versions = { 9, 9, 9, 9, 9 };
+
+    resources.Buffers().GetContentVersions(handles, versions);
+    EXPECT_EQ(versions, (std::array<std::uint64_t, 5>{ 1, 0, 0, 0, 1 }));
+
+    resources.Update(vertex, bytes.data(), bytes.size());
+    resources.Buffers().GetContentVersions(handles, versions);
+    EXPECT_EQ(versions, (std::array<std::uint64_t, 5>{ 2, 0, 0, 0, 1 }));
+}
+
 /// @brief UpdateConstantBuffers は各エントリの区間を対応する定数バッファへ書き、範囲外のバッチは丸ごと無視する。
 TEST_F(BufferStoreTest, UpdateConstantBuffersWritesEachEntryAndRejectsABadBatch)
 {

@@ -9,12 +9,54 @@
 #include "Graphics/RHI/Resources/Buffers/IConstantBuffer.hpp"
 #include "Graphics/RHI/Shaders/IShader.hpp"
 #include "MaterialTransferPayload.hpp"
+#include <algorithm>
 #include <cstring>
 #include <utility>
 
 namespace fbzz::renderer {
 
 namespace {
+
+/// @brief テクスチャの有無のビット列と bindless の番号を、定数の配列へ書き込む。
+/// @param[in] resources テクスチャの実体を引く管理器。
+/// @param[in] desc 書き込む位置を決めるシェーダーの記述子。
+/// @param[in] textures スロット番号で並んだテクスチャ。
+/// @param[in,out] params 定数の配列。
+void WriteTextureFields(ResourceManager& resources, const ShaderDescriptor& desc,
+    std::span<const ResourceHandle<TextureTag>> textures, std::span<uint8_t> params)
+{
+    // textureMask を textures の有効性から計算して書き込む。
+    // エディターでテクスチャを差し替えても自動反映されるよう毎フレーム再計算する。
+    if (desc.textureMaskOffset != UINT32_MAX
+        && desc.textureMaskOffset + 4 <= static_cast<uint32_t>(params.size()))
+    {
+        uint32_t mask = 0;
+        for (size_t i = 0; i < textures.size() && i < 8; ++i) {
+            if (textures[i].IsValid()) {
+                mask |= (1u << i);
+            }
+        }
+        std::memcpy(params.data() + desc.textureMaskOffset, &mask, sizeof(uint32_t));
+    }
+
+    // bindless の添字を MaterialConstants へ毎フレーム書き込む。添字はテクスチャの生存に
+    // 紐づき、差し替え・再読み込み・ホットリロードで変わるため、焼き込むと前のテクスチャが
+    // 貼られたままになる。未割り当てを INVALID で埋めるのは、0 がヒープ先頭の有効な
+    // ディスクリプタで「差していない」と区別できないため。シェーダーは添字の有効判定で分岐する。
+    for (const auto& bind : desc.textures) {
+        if (bind.constantOffset == UINT32_MAX
+            || bind.constantOffset + sizeof(uint32_t) > params.size()) {
+            continue;
+        }
+        uint32_t index = INVALID_BINDLESS_INDEX;
+        if (bind.slot < textures.size()) {
+            if (const ITexture* texture = resources.Get(textures[bind.slot])) {
+                index = texture->GetBindlessIndex();
+            }
+        }
+        std::memcpy(params.data() + bind.constantOffset, &index, sizeof(uint32_t));
+    }
+}
 
 /// @note 作成元が終了済みなら返却せず、別の Manager を経由しない。
 // マテリアルが持つ定数バッファー (シェーダーへ渡すパラメーターの置き場) を解放して、ハンドルを空にする。
@@ -133,8 +175,10 @@ Material::Material(Material&& other) noexcept
     , paramData(std::move(other.paramData))
     , shaderPath(std::move(other.shaderPath))
     , dielectric(other.dielectric)
+    , m_sentBuffer(other.m_sentBuffer)
 {
     other.paramsBuffer = {};
+    other.m_sentBuffer = {};
 }
 
 // ムーブ代入。自分の古い定数バッファーを先に解放してから中身を移し、移し元のハンドルを空にする。
@@ -150,7 +194,9 @@ Material& Material::operator=(Material&& other) noexcept
     paramData    = std::move(other.paramData);
     shaderPath   = std::move(other.shaderPath);
     dielectric   = other.dielectric;
+    m_sentBuffer = other.m_sentBuffer;
     other.paramsBuffer = {};
+    other.m_sentBuffer = {};
     return *this;
 }
 
@@ -175,6 +221,7 @@ void Material::Init(ResourceManager& resources, uint32_t cbufferSize, Where wher
     // CPU 側の配列を必要なサイズへそろえ、0 で埋める。
     if (paramData.size() != cbufferSize) {
         paramData.assign(cbufferSize, 0u);
+        m_sentBuffer = {};
     }
     const auto* buffer = resources.Get(paramsBuffer);
     if (buffer && cbufferSize > 0 && buffer->GetSize() >= cbufferSize) {
@@ -203,39 +250,35 @@ void Material::Upload(ResourceManager& resources, const ShaderDescriptor& desc, 
     if (paramData.size() != desc.cbufferSize) {
         return;
     }
+    WriteTextureFields(resources, desc, textures, paramData);
+    Transfer(resources);
+}
 
-    // textureMask を textures の有効性から計算し paramData に書き込む。
-    // エディターでテクスチャを差し替えても自動反映されるよう毎フレーム再計算する。
-    if (desc.textureMaskOffset != UINT32_MAX
-        && desc.textureMaskOffset + 4 <= static_cast<uint32_t>(paramData.size()))
-    {
-        uint32_t mask = 0;
-        for (size_t i = 0; i < textures.size() && i < 8; ++i) {
-            if (textures[i].IsValid()) {
-                mask |= (1u << i);
-            }
+/// @brief 中身が前回と変わったときだけ、マテリアルのパラメーターを GPU へ送る。
+/// @note 定数バッファーは CPU 側に控えを持ち、送り直さなくても次のフレームで同じ中身が使われる。
+void Material::UploadIfChanged(ResourceManager& resources, const ShaderDescriptor& desc, std::span<uint8_t> params, Where where)
+{
+    Init(resources, desc.cbufferSize, where);
+    const bool transferable = paramsBuffer.IsValid() && params.size() == desc.cbufferSize;
+    if (transferable) {
+        WriteTextureFields(resources, desc, textures, params);
+        if (m_sentBuffer == paramsBuffer && std::equal(params.begin(), params.end(), paramData.begin(), paramData.end())) {
+            return;
         }
-        std::memcpy(paramData.data() + desc.textureMaskOffset, &mask, sizeof(uint32_t));
     }
 
-    // bindless の添字を MaterialConstants へ毎フレーム書き込む。添字はテクスチャの生存に
-    // 紐づき、差し替え・再読み込み・ホットリロードで変わるため、焼き込むと前のテクスチャが
-    // 貼られたままになる。未割り当てを INVALID で埋めるのは、0 がヒープ先頭の有効な
-    // ディスクリプタで「差していない」と区別できないため。シェーダーは添字の有効判定で分岐する。
-    for (const auto& bind : desc.textures) {
-        if (bind.constantOffset == UINT32_MAX
-            || bind.constantOffset + sizeof(uint32_t) > paramData.size()) {
-            continue;
-        }
-        uint32_t index = INVALID_BINDLESS_INDEX;
-        if (bind.slot < textures.size()) {
-            if (const ITexture* texture = resources.Get(textures[bind.slot])) {
-                index = texture->GetBindlessIndex();
-            }
-        }
-        std::memcpy(paramData.data() + bind.constantOffset, &index, sizeof(uint32_t));
+    // 送る条件がそろわないときも、CPU 側の値だけは新しくしておく。
+    paramData.assign(params.begin(), params.end());
+    m_sentBuffer = {};
+    if (transferable) {
+        Transfer(resources);
     }
+}
 
+/// @brief paramData を GPU の定数バッファーへ送り、送った先を覚える。
+void Material::Transfer(ResourceManager& resources)
+{
+    m_sentBuffer = paramsBuffer;
     // 転送の範囲内で同じ内容を共有できるならそのコピーを渡し、そうでなければ通常の更新で書き込む。
     if (auto payload = material_transfer_detail::MaterialTransferPayloadScope::CopyOrReuse(resources, paramData)) {
         resources.Buffers().UpdateOwnedMaterialBytes(paramsBuffer, std::move(payload));

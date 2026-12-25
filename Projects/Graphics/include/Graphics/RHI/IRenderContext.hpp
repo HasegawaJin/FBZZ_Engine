@@ -61,6 +61,12 @@ public:
     /// @note カラー面の所有権は ResourceManager に残す。通常の SetRenderTarget で解除できる。
     /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-omsetrendertargets OMSetRenderTargets independent descriptor array.
     virtual bool SetRenderTargetColors(std::span<const RenderTargetColorAttachment>, ResourceManager&) { return false; }
+    /// @brief SetRenderTargetColors が受け付ける組かを、記録も描画スレッドの待ちもせずに答える。
+    /// @param[in] colors 束縛する色面。MRT 上の位置の順。
+    /// @param[in] resources colors を解決する管理器。
+    /// @return 同寸法・同形式の深度なしカラー面が 1〜8 面そろい、重複が無ければ true。未対応のバックエンドは false。
+    /// @note 作成後に変わらない属性だけで決める。フレームを記録中かどうかは答えに含めない (記録の外では、後続の描画も捨てられる)。
+    [[nodiscard]] virtual bool CanSetRenderTargetColors(std::span<const RenderTargetColorAttachment>, ResourceManager&) const { return false; }
     /// @brief 束縛中の RT の深度を最遠値へ戻す (RenderTargetDesc::reversedZ なら 0、それ以外は 1)。
     /// @note 値を引数で受けないのは、RT の深度の向きと食い違ったクリアで深度テストが全滅するため。
     virtual void ClearDepth() = 0;

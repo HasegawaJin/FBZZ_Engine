@@ -61,29 +61,36 @@ Win32 の入力と OS ウィンドウ操作はメインスレッドで行う。R
 
 `Application` の Editor/Standalone 共通ループから `BeginCpuFrame` を開始する。Scene 抽出、パス構築、Script の描画 callback はメインスレッドに残し、`ThreadedRenderer` が DrawCall/ComputeCall と所有済みの転送元を `RenderCommandTransport` へ積む。`EndFrame` が専用 executor へ渡し、native backend のコマンド記録と Present を処理する。
 
-各呼び出しが記録 (RECORD)、同期 (SYNC)、即時 (LOCAL)、フレーム (FRAME) のどれかは `Projects/Graphics/src/RHI/Commands/ThreadedRendererCalls.hpp` の表で宣言し、`ThreadedRenderer.hpp` の宣言も同じ順に並べる。本体は `RecordCall` / `SyncCall` で書き、表と食い違う分類はコンパイルエラーになる。
+各呼び出しが記録 (RECORD)、同期 (SYNC)、空き待ち (WHILE_IDLE)、即時 (LOCAL)、フレーム (FRAME) のどれかは `Projects/Graphics/src/RHI/Commands/ThreadedRendererCalls.hpp` の表で宣言し、`ThreadedRenderer.hpp` の宣言も同じ順に並べる。本体は `RecordCall` / `SyncCall` で書き、表と食い違う分類はコンパイルエラーになる。
 
 ### 受け渡しと代行の分担
 
-`ThreadedRenderer` は IRenderer の代行だけを持つ。表の分類どおりに、実デバイスへ渡す処理を値で捕まえて `RenderCommandTransport` へ積む。資源生成・読み戻しは基底の `ThreadedRendererResources` が `Call<RendererCall::X>` で同期に変える。
+`ThreadedRenderer` は IRenderer の代行だけを持つ。表の分類どおりに、実デバイスへ渡す処理を値で捕まえて `RenderCommandTransport` へ積む。資源生成・読み戻しは基底の `ThreadedRendererResources` が `Call<RendererCall::X>` で同期に変える。定数バッファーと、CPU から書く構造化バッファーの生成だけは `CreateWhileIdle<RendererCall::X>` を使う。
 
 `RenderCommandTransport` (`RenderCommandTransport.hpp` / `.cpp`) は実デバイスを知らず、次を持つ。
 
 - 記録: `Record` / `RecordBufferStatePreserving` / `RecordFrameTail`。CPU フレームが閉じていれば同期へ切り替える。
-- 公開: `EndCpuFrame` がフレーム末尾の操作と終了処理を積んで 1 パケットにして描画スレッドへ送る。`PublishPendingCommands` と `TrySubmitPendingCommands` はフレームの途中で送る。
+- 公開: `EndCpuFrame` がフレーム末尾の操作と終了処理を積んで 1 パケットにして描画スレッドへ送る。`PublishPendingCommands` と `TrySubmitPendingCommands` はフレームの途中で送る。描画スレッドが前のパケットを処理中なら、待たずに列へ残す。残した命令は次の送信が同じ順番で運ぶ。`EndCpuFrame` は前のフレームの完了を待つ。処理中なのが同じフレームの途中で渡したパケットだけなら、待たずに続きをその後ろへ並べる (`RenderThread::SubmitFollowUp`)。未完了のフレームは 1 つ、パケットは 2 個までなので、入力から表示までの遅れは増えない。ほかに完了を待つのは同期だけにする。
 - 描画スレッドの起動と終了: 構築で `RenderThread` を起動し、`Shutdown` が (CPU フレーム待ち → 終了処理を同期実行 → 停止) の順で行う。2 回目以降は何もしない。
 - 同期と待ち: `Sync` (結果を返す)、`WaitForCpuFrame`、`CancelCpuFrame`。
 - 読み取り境界の観測: `TryObserveIdleReadBoundary` / `TryWithStableBufferStates`。待たずに判定する。
+- 表の書き換え: `RunWhileWorkerIsIdle`。渡し済みのパケットが終わるのを待ち、描画スレッドも引く表 (資源のプール) をメインスレッドで書き換える。積んだだけの命令は流さない。資源の窓口からは `RenderThreadBoundary.hpp` の入口を使う。
 
 ロックの順序は常に `m_executionMutex` → `m_commandsMutex`。生産側スレッド以外から待つ操作を呼ばない。描画スレッド上の `Record` と `Sync` はその場で実行する。
 
-他の責務は次の型に分けた。ImGui の描画データの複製と描画側コンテキストは `ThreadedImGuiRenderer` (`OwnedImGuiDrawData` を使う)。パス側の `IRenderer&` から窓口を引く登録簿は `RenderFacadeRegistry`、その登録簿を使う他モジュール向けのフックは `ThreadedRendererHooks.cpp`。窓口が無い IRenderer へ直接出す CullDraw と連続ディスパッチは `NativeCommandExecution`。フックは `ThreadedRenderer::Transport()` から受け渡し口を直接呼ぶ。表の所属が `TRANSPORT_ONLY` の行がその入口で、`RenderCommandTransportTests` が GPU なしで順序・同期・終了を確かめる。
+他の責務は次の型に分けた。ImGui の描画データの複製と描画側コンテキストは `ThreadedImGuiRenderer` (`OwnedImGuiDrawData` を使う)。パス側の `IRenderer&` から窓口を引く登録簿は `RenderFacadeRegistry`、その登録簿を使う他モジュール向けのフックは `ThreadedRendererHooks.cpp`。実デバイスへ直接出す CullDraw・連続ディスパッチ・計算と合成の組は `NativeCommandExecution`。フックは `ThreadedRenderer::Transport()` から受け渡し口を直接呼ぶ。表の所属が `TRANSPORT_ONLY` の行がその入口で、`RenderCommandTransportTests` が GPU なしで順序・同期・終了を確かめる。
 
-表の 3 列目は、その呼び出しを宣言するインターフェースである。`IRenderer` は `IRenderContext` (描画・Compute の記録)・`IRenderResourceOperations` (読み戻し・空の畳み込み・資源更新の直列化)・資源の種類ごとの生成 (`IBufferFactory`・`ITextureFactory`・`IRenderTargetFactory`・`IShaderFactory`・`IPipelineStateFactory`)・`IGpuProfiler` (GpuProf*)・`IRenderFrameControl` (フレームの境界・同期・設定)・`IRendererInfo` (読み取り専用の能力) を継承する束ねで、宣言との一致は `RendererInterfaceSplitTests` がコンパイル時に確かめる。資源生成・読み戻しの 29 個は `ThreadedRendererResources` が `Call<RendererCall::X>` で転送し、表で SYNC でなければコンパイルエラーになる。
+表の 3 列目は、その呼び出しを宣言するインターフェースである。`IRenderer` は `IRenderContext` (描画・Compute の記録)・`IRenderResourceOperations` (読み戻し・空の畳み込み・資源更新の直列化)・資源の種類ごとの生成 (`IBufferFactory`・`ITextureFactory`・`IRenderTargetFactory`・`IShaderFactory`・`IPipelineStateFactory`)・`IGpuProfiler` (GpuProf*)・`IRenderFrameControl` (フレームの境界・同期・設定)・`IRendererInfo` (読み取り専用の能力) を継承する束ねで、宣言との一致は `RendererInterfaceSplitTests` がコンパイル時に確かめる。資源生成・読み戻しは `ThreadedRendererResources` が `Call<RendererCall::X>` (SYNC の行) か `CreateWhileIdle<RendererCall::X>` (WHILE_IDLE の行) で転送し、表と食い違えばコンパイルエラーになる。
 
-`TryDispatch`、加速構造構築、リソース生成、読み戻しは実際の処理結果を返す同期境界とする。CPU shadow/内容版を読む Buffer 解決も保留中の更新を確定する。GPU 成功 receipt を、単なる非同期受付として返さない。
+`TryDispatch`、加速構造構築、リソース生成、読み戻しは実際の処理結果を返す同期境界とする。CPU shadow や native の内容版を読む Buffer 解決も保留中の更新を確定する。GPU 成功 receipt を、単なる非同期受付として返さない。
+
+定数バッファーと、CPU から書く構造化バッファーの生成は、積んだ命令を流さない (WHILE_IDLE)。DX12 では UPLOAD ヒープの確保とディスクリプタの作成だけで済み、コマンドリストも、積んだ命令の結果も使わない。渡し済みのパケットが終わるのを待ってメインスレッドで作り、登録簿へ載せる。同期にすると、バッファー 1 つのために、そのフレームで積んだ全命令 (大きなテクスチャの転送を含む) の完了までゲームが止まる (Formula の実測で 1 回 29〜41 ms)。
+
+`SetRenderTargetColors` は記録で済ませる。受け付けられる組かは `CanSetRenderTargetColors` が、描画先の作成後に変わらない属性 (寸法・形式・資源の有無と重複) だけで答えるため、生産側で確かめてから積めばよい。実デバイスも同じ関数で検証する。TAA が毎フレーム使うので、ここを同期にすると積んだ全命令の完了までゲームが止まる。
 
 隣接するBufferのnative値は`BufferStore::GetStates`でまとめて読む。有効な入力がある場合だけ既存のCPU-frame drainを一回実行し、pumpが終了してから各handleの世代を解決する。返すのはsize、stride、native内容版、UAV添字の値だけで、native pointerを保持しない。新しいoperation packetは追加しない。これはGPU fenceの完了確認ではなく、CPU側のnative記録の完了境界である。
+
+頂点・インデックスが書き換わったかだけを知りたいときは`BufferStore::GetContentVersions`を使う。CPU から書くバッファーの版は、更新を記録したときに登録簿で進むので、描画スレッドを待たずに答えられる。版を読んだ後に積む描画は、その更新の後に実行される。GPU が書くバッファーが混ざるときだけ、その分をまとめて`GetStates`で読む。静的な影のキャッシュ (`StaticShadowCache`・`StaticInstanceShadow`) がこれを使う。
 
 Skinningのsignatureは当該actorのsource/outputをこの境界で読み、資源の更新・生成を挟まないsignatureと既存出力の再利用判定だけに使う。pump後にScene世代、Component lifetime、ResourceManagerのowner/reset/frameと現在のhandleを照合し、poseの所有者も引き直す。handleが変われば従来の照会へ戻る。入力CopyData、出力確保、native dispatch成功と書込版の最終確認は従来の境界を保ち、非同期受付時に進む`BufferStore::GetMetadata`のCPU内容版で代用しない。
 
@@ -97,11 +104,13 @@ DrawData の snapshot は完了後に再利用する。pool 以外の shared_ptr
 
 ## 同期要求のpacket統合
 
-SSRの非同期命令も、旧TryDispatchと同じ位置で保留命令列を提出する。EndFrameまでnative処理の開始を遅らせず、既存の提出枠上限を維持して当該packetの完了receiptだけを待たない。
+SSRの非同期命令は、積んだ位置で保留命令列を渡そうとする。描画スレッドが空いていればnative処理がEndFrameより早く始まる。処理中なら待たずに列へ残す。フレームの途中で渡すpacketは最大一個のままで、当該packetの完了receiptも待たない。
 
-Raster の SSR と合成は、TAA・Hybrid の反射選択・パス上書きがない場合に限り、パラメーターを所有する一つの命令にまとめる。ネイティブの TryDispatch が成功した場合だけ同じ命令内で HDR へ合成する。SSR パスが HDR の ReadWrite を宣言し、後続パスとの順序を維持する。この経路は CPU へ記録結果を返さず、SSRResolve は実行しない。Hybrid の反射選択は同期 TryDispatch の結果を、TAA はその結果を参照する HDR 描画の投入を確認する。
+Raster の SSR と合成は、Hybrid の反射選択・パス上書きがない場合に限り、パラメーターを所有する一つの命令にまとめる。ネイティブの TryDispatch が成功した場合だけ同じ命令内で HDR へ合成する。SSR パスが HDR の ReadWrite を宣言し、後続パスとの順序を維持する。この経路では SSRResolve を実行しない。Hybrid の反射選択は同期 TryDispatch の結果を確認する。
 
-同期APIはpending commandと同期operationを一つの所有済みpacketへまとめ、実際のoperation完了を一回だけ待つ。producer上のcommand順、値の所有、未完了packet最大一個、TryDispatchの成功receiptは変えない。従来のpending packet完了待ちと別の同期packet完了待ちの二往復を除く。Render Threadからの再入はその場で実行し、資源破棄・リサイズ・読み戻しの必要な完了境界は維持する。
+まとめた記録の成否は、描画スレッドがビューごとの受領証 (`ComputeCompositeReceipt`) へ書く。生産側は積んだ直後にそれを読み、`SSR_CONTRIBUTION_SUBMITTED` として TAA へ渡す。値は最後に終わった記録の結果なので、失敗は次のフレームで伝わり、TAA はそのとき履歴を 1 回捨てる。失敗が続く間は値が変わらないため、毎フレーム捨てることはない。今回の結果を待つと、積んだ全命令の完了までゲームが止まる (Formula の実測で 1 フレームあたり 0.8〜2.5 ms)。
+
+同期APIはpending commandと同期operationを一つの所有済みpacketへまとめ、実際のoperation完了を一回だけ待つ。producer上のcommand順、値の所有、前のpacketがすべて完了してから渡すこと、TryDispatchの成功receiptは変えない。従来のpending packet完了待ちと別の同期packet完了待ちの二往復を除く。Render Threadからの再入はその場で実行し、資源破棄・リサイズ・読み戻しの必要な完了境界は維持する。
 
 Main側のSync、CPU frame wait、packet提出のbackpressureをProfilerの個別scopeで記録する。並行するworker時間と足してframe時間を作らず、完成したapplication frameのwall時間と合わせて確認する。
 

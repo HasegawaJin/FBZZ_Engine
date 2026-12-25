@@ -56,16 +56,17 @@ void ApplyWaterPassOverrides(RenderViewInputs& context, RenderViewResources& vie
 }
 
 /// @brief SSR の計算と合成を 1 つのキュー内の記録にまとめてよいかを判定する。判定の唯一の定義。
-/// @param[in] ctx 当該ビューの入力 (デバイスの能力・外部反射の計画・設定のうち TAA とパスの上書きを読む)。
+/// @param[in] ctx 当該ビューの入力 (デバイスの能力・外部反射の計画・設定のうちパスの上書きを読む)。
 /// @return まとめてよいとき true。結果は RenderScreenSpaceState::ssrQueueComposite へ載せる。
 /// @note ssrPassPlanned を決めるのと同じ時に 1 回だけ呼ぶ。SSR のパスは結果を状態から読む。
 bool ResolveSsrQueueComposite(const RenderViewInputs& ctx)
 {
-    // SSR の計算と合成を、描画キューとは別の「キュー内の記録」にまとめて入れてよいかを判定する。
-    // 条件が合わないとき (TAA 有効、外部反射の解決あり、パスの上書きありなど) は、通常どおりその場の順序で記録する。
+    // SSR の計算と合成を、切り離せない 1 つの記録にまとめて入れてよいかを判定する。まとめれば、計算を記録できたかを描画スレッドに聞いて待たずに済む。
+    // 条件が合わないとき (外部反射の解決あり、パスの上書きありなど) は、計算の結果を確かめてから別のパスで合成する。
     // bindless (テクスチャを番号で自由に参照できる仕組み) が使え、ほかの反射処理と順序を合わせる必要が無いときだけ true。
+    // TAA があってもまとめてよい。TAA が履歴の照合に使う合図は、SSRPass が受領証から作る。
     return ctx.info.GetCapabilities().bindless && !ctx.externalReflectionResolvePlanned
-        && !ctx.settings.taa.enabled && ctx.settings.graph.passOverrides.empty();
+        && ctx.settings.graph.passOverrides.empty();
 }
 
 bool IsSsrPlanned(const RenderViewInputs& context, const RenderViewResources& view, const OpaqueRenderPlan& opaquePlan)

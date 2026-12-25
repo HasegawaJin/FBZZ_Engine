@@ -6,12 +6,14 @@
 #include <Graphics/Api.hpp>
 
 #include <condition_variable>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <thread>
 #include <utility>
+#include <vector>
 #include <Core/Profiler/FrameTimeline.hpp>
 #include <Core/Util/FunctionRef.hpp>
 
@@ -27,6 +29,7 @@ public:
 };
 
 /// @note Submit/Wait は producer の同期点。ゲーム更新は Submit 間で処理中のフレームと並行できる。
+/// @note 未完了の入力は、Submit で渡した 1 個と、SubmitFollowUp で並べたその続き 1 個までに限る。
 /// @note Stop は新規入力を閉じ、受付済み入力の実行と破棄を待ってから thread を join する。
 /// @note この executor は ImGui/Scene/RHI を自動的に thread-safe にしない。入力の所有契約が前提。
 /// @see https://dev.epicgames.com/documentation/en-us/unreal-engine/threaded-rendering-in-unreal-engine Thread specific data structures.
@@ -70,6 +73,14 @@ public:
     /// @pre Render Thread 自身から呼ばないこと。
     [[nodiscard]] FBZZ_GRAPHICS_API bool Submit(uint64_t serial, std::unique_ptr<IRenderFrame> frame);
 
+    /// @brief 先に渡した入力の完了を待たずに、その続きを後ろへ 1 個だけ並べる。
+    /// @param[in] serial 入力の識別値。前に渡した値より大きくする。
+    /// @param[in] frame 続きの入力。先に渡した入力の実行と破棄が終わってから処理する。
+    /// @return 受付済みなら true。停止中、空入力、単調増加しない serial、または未完了の入力が上限に達していれば false。
+    /// @pre Render Thread 自身から呼ばないこと。
+    /// @note 1 つのフレームを分けて渡すときに使う。次のフレームの入力は Submit で渡し、前のフレームの完了を待つ。
+    [[nodiscard]] FBZZ_GRAPHICS_API bool SubmitFollowUp(uint64_t serial, std::unique_ptr<IRenderFrame> frame);
+
     /// @return 指定 serial 以上の CPU 処理と入力破棄が完了したら true。未受付の未来 serial なら false。
     /// @pre Render Thread 自身から呼ばないこと。
     [[nodiscard]] FBZZ_GRAPHICS_API bool WaitUntilCompleted(uint64_t serial);
@@ -83,6 +94,11 @@ public:
     /// @note ワーカーからの呼び出しやロック取得失敗時は、待機や処理の進行を行わず false を返す。true は確認時点の状態を示す。
     [[nodiscard]] FBZZ_GRAPHICS_API bool TryIsIdle();
 
+    /// @return 待ち行列に入力がなく、実行と入力の破棄も完了していれば true。
+    /// @pre Render Thread 自身から呼ばず、呼び出し元はこの実行器の予約を保持していないこと。
+    /// @note 状態を守るミューテックスは取るが、処理の完了は待たない。TryIsIdle と違い、空いているのにロックの競合で false を返すことはない。
+    [[nodiscard]] FBZZ_GRAPHICS_API bool IsIdle();
+
     /// @return 指定したパケットの実行と破棄が完了済みなら true。ロックを取得できなければ false。
     [[nodiscard]] FBZZ_GRAPHICS_API bool TryHasCompleted(uint64_t serial);
 
@@ -95,6 +111,14 @@ public:
     void SetWaitPump(void (*pump)()) { m_waitPump = pump; }
 
 private:
+    /// @brief 受け付けて、まだ実行を始めていない入力。
+    struct QueuedFrame {
+        std::unique_ptr<IRenderFrame> frame; ///< 実行する入力。
+        uint64_t serial = 0; ///< 入力の識別値。
+        profiler::frame_timeline::Context timeline; ///< 渡した側の、タイムライン計測の文脈。
+    };
+    static constexpr size_t MAX_UNFINISHED = 2; ///< 未完了の入力の上限。先に渡した 1 個と、その続きの 1 個。
+
     FBZZ_GRAPHICS_API void Run();
     [[nodiscard]] FBZZ_GRAPHICS_API bool CalledFromWorker() const;
     FBZZ_GRAPHICS_API void Wait(std::unique_lock<std::mutex>& lock, util::FunctionRef<bool()> ready);
@@ -102,11 +126,10 @@ private:
     std::mutex m_mutex;  ///< 共有状態を保護するミューテックス。
     std::condition_variable m_wakeup;  ///< ワーカーを起こす条件変数。
     std::condition_variable m_completed;  ///< フレームの完了を知らせる条件変数。
-    std::unique_ptr<IRenderFrame> m_frame;  ///< 実行待ちのフレーム。
-    profiler::frame_timeline::Context m_frameTimeline;  ///< フレームのタイムライン計測の文脈。
+    std::vector<QueuedFrame> m_queue;  ///< 実行待ちの入力。渡された順。
+    size_t m_unfinished = 0;  ///< 受け付けて、実行と破棄が終わっていない入力の数。
     uint64_t m_submittedSerial = 0;  ///< 提出済みのフレームの通し番号。
     uint64_t m_completedSerial = 0;  ///< 完了済みのフレームの通し番号。
-    bool m_busy = false;  ///< ワーカーがフレームを処理中か。
     bool m_stopping = false;  ///< 停止を要求したか。
     void (*m_waitPump)() = nullptr;
     std::jthread m_thread;  ///< 描画ワーカースレッド。

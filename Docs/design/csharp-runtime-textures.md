@@ -12,8 +12,8 @@ throws; ordinary asset loading and `TextureAssetRef` remain unchanged.
 origin. Zero pitch selects tightly packed rows. R8 consumes one byte and RGBA8
 four bytes per texel. The required span length is `(height-1)*pitch+rowBytes`.
 The complete rectangle is validated and copied into an unpublished reception
-before one renderer-thread `ITexture::UpdateRegion` call. Invalid input changes
-neither the CPU publication nor GPU texture. Backend rejection returns false.
+before one `ITexture::UpdateRegion` call. Invalid input changes neither the CPU
+publication nor GPU texture. Backend rejection returns false.
 Transport packets are bounded to 64 KiB; a texture or rectangle is not limited
 to one packet. Uncommitted receptions are discarded at the callback boundary.
 
@@ -38,8 +38,13 @@ R8/RGBA8 texture updates already used by the font atlas. This exposes resource
 creation, byte upload and binding; brush painting and UV rasterization remain
 ordinary game C# logic.
 
-DX12 records a frame-external update on the DIRECT queue before subsequent
-draws. `UpdateRegion` returns after native submission and fence signaling.
-The backend retains the upload buffer, command allocator, command list, and
-destination until that fence completes. Updates recorded in the active graphics
-list keep their order relative to surrounding draws.
+Called from the game thread, `ITexture::UpdateRegion` copies the rectangle, queues
+the transfer in the renderer's command stream and returns without waiting for
+earlier rendering. `true` then means that the update was accepted; a later device
+failure is logged. The transfer keeps its order relative to surrounding draws,
+and releasing the texture runs every queued transfer first.
+
+On the renderer thread, DX12 records a frame-external update on the DIRECT queue
+before subsequent draws. The backend retains the upload buffer, command allocator,
+command list, and destination until the fence completes. An update inside a frame
+is recorded in the active graphics list.

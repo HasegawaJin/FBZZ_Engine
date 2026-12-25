@@ -528,7 +528,7 @@ Plan に置いてよいもの・いけないもの:
 
 | インターフェース | 入口 | 呼ぶ側 |
 |---|---|---|
-| `IRenderContext` | `Clear`・`Submit`・`Dispatch`・`TryDispatch`・`Begin/EndComputeBatch`・`SetRenderTarget`・`SetRenderTargetColors`・`SetRenderTargetFace`・`SetViewport`・`ClearDepth`・`ClearDepthRegion` | 描画パス (`ViewCore::Commands`) |
+| `IRenderContext` | `Clear`・`Submit`・`Dispatch`・`TryDispatch`・`Begin/EndComputeBatch`・`SetRenderTarget`・`SetRenderTargetColors`・`CanSetRenderTargetColors`・`SetRenderTargetFace`・`SetViewport`・`ClearDepth`・`ClearDepthRegion` | 描画パス (`ViewCore::Commands`) |
 | `IRenderGraphCommands` | `SubmitGraphBarriers`・`RenderDebugPreview` | `RenderPipeline` (バリア)・`RenderPassCapture` (撮影のプレビュー)。文脈の `graphCommands` |
 | `IPipelinePrecompiler` | `PrecompileDraw`・`GetLatePipelineBuildCount` (と `DrawTargetBinding`) | `ThreadedRenderer` (先回り)・診断とテスト |
 
@@ -825,7 +825,7 @@ Engine をリンクしない `FBZZTestsGraphicsStandalone` を追加した。Eng
 - 計画: `RenderGraphPlanner::PlanBarriers` がパスごとの並び (`passBarriers`) と最後の受け渡し (`exitBarriers`) を作る。描画先とテクスチャの使い方の切り替え、一時資源の領域の引き継ぎ (`ALIASING` → `UNDEFINED` からの遷移 → `DISCARD`)、加速構造の同期 (`AS_SYNC`、読むパスごとに 1 本) を 1 つの並びに入れる。API に依らない形 (`GraphBarrier.hpp` の使い方・同期・アクセス・レイアウト) で持ち、DX12 の層 (`DX12BarrierTranslation`) が変換する。
 - 実行: `RenderPipeline::SubmitPlannedBarriers` → `IRenderContext::SubmitGraphBarriers` (旧 `ActivatePlacedRenderTarget`・`ActivatePlacedTexture` を置き換え。8.16 で `GraphBarrierSubmitter::Submit` → `IRenderGraphCommands::SubmitGraphBarriers` へ移した) → `DX12Renderer` が `DX12StateTracker` へ面ごとに溜めて 1 回で出す。Enhanced Barriers が使える機械は `Barrier`、使えない機械 (と `FBZZ_DX12_LEGACY_BARRIERS=1`) は `ResourceBarrier`。
 - 二重管理の解消: グラフが状態を決めた資源は `DX12StateTracker` が «保持中» として束縛のときの自動の遷移を出さない。計画と違う束縛は申告漏れとして数えて警告する (検証役)。`TransientResources` の活性化の一覧 (`ActivateBeforePass`・`OnFrameRecorded`)、`DX12RenderTarget::ActivatePlaced`、`DX12StateTracker::ActivateAliased`、加速構造の構築ごとの UAV バリアを消した。Dispatch 後の UAV バリアは `DX12StateTracker::RecordUavBarriers` に移し、数える。
-- 計測: `GpuProfilerSnapshot::barriers` (`GpuBarrierStats`) を Analysis パネルと `profiler.snapshot` に出す。前後の数は `Scratch/ReadabilityAudit/Measure-TransientBarriers.md`。
+- 計測: `GpuProfilerSnapshot::barriers` (`GpuBarrierStats`) を Profiler の Render Stats と `profiler.snapshot` に出す。前後の数は `Scratch/ReadabilityAudit/Measure-TransientBarriers.md`。
 - 振る舞いの変化: 専用ヒープの一時資源も毎フレーム領域を引き継ぐ (以前は作った直後の 1 フレームだけ)。グラフのシェーダー読み取りは、ピクセルとそれ以外の両方の読み取り状態にする。
 - 見送り: バッファの状態の計画 (申告から状態が決まらない)、split barrier (候補が少ない。実機で測ってから)。キューをまたぐ受け渡しは T5 (8.15) で入れた。
 

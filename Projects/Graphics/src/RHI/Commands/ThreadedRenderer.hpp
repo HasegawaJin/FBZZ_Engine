@@ -19,6 +19,7 @@
 #include <vector>
 
 namespace fbzz::renderer {
+struct ComputeCompositeReceipt;
 
 /// @brief 生産側スレッドの IRenderer 呼び出しを、RenderCommandTransport 経由で描画スレッドへ渡す IRenderer の代行。
 /// @note 責務: 各呼び出しを表 (ThreadedRendererCalls.hpp) の分類 (記録・同期・即時・フレーム) どおりに transport へ積む。
@@ -76,8 +77,13 @@ public:
     const GpuProfilerSnapshot& GpuProfGetSnapshot() const override;
     bool IsRenderThread() const override { return m_transport.IsRenderThread(); }
     void SetRenderWaitPump(void (*pump)()) override { m_transport.SetWaitPump(pump); }
-    /// @note 実デバイスの PrecompileDraw を生産側スレッドでそのまま呼ぶ (実デバイスが生産側からの呼び出しを許す唯一の入口)。
+    /// @note 実デバイスの PrecompileDraw を生産側スレッドでそのまま呼ぶ。実デバイスが生産側からの呼び出しを許す入口は、これと CanSetRenderTargetColors だけ。
     void PrecompileDraw(const DrawCall& call, const DrawTargetBinding& target, ResourceManager& resources) override;
+    /// @note 実デバイスへ生産側スレッドでそのまま問い合わせる。描画先の作成後に変わらない属性だけを読むので、描画スレッドの処理中でも答えは同じ。
+    [[nodiscard]] bool CanSetRenderTargetColors(std::span<const RenderTargetColorAttachment> colors, ResourceManager& resources) const override
+    {
+        return m_native->CanSetRenderTargetColors(colors, resources);
+    }
     /// @note 実デバイスへそのまま渡す。読み書きと作成の開始は実デバイスの PSO キャッシュが錠の下で行うので、生産側から呼んでよい。
     void SetPipelineCacheFile(const std::filesystem::path& path) override { m_native->SetPipelineCacheFile(path); }
 
@@ -108,9 +114,13 @@ public:
     /// @note 頂点バッファーを変更しない記録 (RECORD_BUFFER_PRESERVING)。
     void Clear(const math::Vector4& color) override;
     void SetRenderTarget(ResourceHandle<RenderTargetTag> target, ResourceManager& resources) override;
-    /// @note 記録 (RECORD_AND_PUBLISH)。積んだ直後に、その時点までのコマンド列を公開する。
+    /// @return CanSetRenderTargetColors が受け付ける組なら、積んで true。受け付けない組は積まず、描画先を変えない。
+    /// @note 束縛の完了は待たない。描画スレッド上で呼んだときだけ、その場で束縛した結果を返す。
+    bool SetRenderTargetColors(std::span<const RenderTargetColorAttachment> colors, ResourceManager& resources) override;
+    /// @note 記録 (RECORD_AND_PUBLISH)。描画スレッドが空いていれば、積んだ直後にその時点までのコマンド列を渡す。
+    /// @param[out] receipt 描画スレッドが実行した結果を書く受領証。結果が要らなければ空。
     void ComputeComposite(const ComputeCall& compute, ResourceHandle<RenderTargetTag> target,
-        const DrawCall& composite, ResourceManager& resources);
+        const DrawCall& composite, ResourceManager& resources, std::shared_ptr<ComputeCompositeReceipt> receipt);
 
     /// 【同期 (SYNC): 描画スレッドを止めて完了を待つ。フレーム中の多用は避ける】
 
@@ -118,7 +128,6 @@ public:
     bool TryDispatch(const ComputeCall& call, ResourceManager& resources) override;
     void TryDispatchSequence(std::span<const ComputeCall> calls, std::span<uint8_t> receipts,
         ResourceManager& resources, bool stopOnFailure);
-    bool SetRenderTargetColors(std::span<const RenderTargetColorAttachment> colors, ResourceManager& resources) override;
     uint64_t GetLatePipelineBuildCount() const override;
     bool BuildAccelerationStructure(ResourceHandle<AccelerationStructureTag> handle, ResourceManager& resources) override;
     bool GpuProfBeginView(const GpuProfilerViewMetadata& metadata) override;

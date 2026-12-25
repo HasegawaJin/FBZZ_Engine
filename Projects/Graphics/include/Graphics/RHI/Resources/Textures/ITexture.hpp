@@ -112,6 +112,7 @@ namespace fbzz::renderer
         /// @note で作ったテクスチャのみ対応し、それ以外 (ファイル由来 / Immutable / RenderTarget 由来) は false。
         /// @note pixels は更新矩形左上に対応する画素へのポインタ、srcRowPitch は更新元 1 行の
         /// @note       バイト数で width * 画素サイズより大きい値を許す (部分矩形コピー用)。
+        /// @note 戻った後は pixels を参照しない。前後に記録した描画との順序は保つが、GPU への転送の完了は待たない。
         /// @note 全実装に更新経路を強制すると Immutable なファイル由来テクスチャにも CPU 書き込みの
         /// @note       口が生えるため、対応するものだけが override し誤用は false で弾く。
         virtual bool UpdateRegion(std::uint32_t /*x*/, std::uint32_t /*y*/,

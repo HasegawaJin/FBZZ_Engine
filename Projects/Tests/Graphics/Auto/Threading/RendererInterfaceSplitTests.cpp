@@ -125,7 +125,7 @@ TEST_F(RendererInterfaceSplitTest, RepresentativeCallsBelongToTheirPurpose)
     EXPECT_EQ(static_cast<int>(renderer::InterfaceOf(RendererCall::TrySubmitPendingCommands)), static_cast<int>(RendererInterface::TRANSPORT_ONLY));
 }
 
-/// @brief 資源生成・読み戻しの全行は同期で、描画スレッドの完了を待って結果を返す。
+/// @brief 資源生成・読み戻しの行は同期で、描画スレッドの完了を待って結果を返す。コマンドリストを使わない 2 つの生成だけは、空くのを待って呼んだスレッドで作る。
 TEST_F(RendererInterfaceSplitTest, ResourceFactoryRowsAreSynchronousExceptResourceUpdateRecording)
 {
     for (const auto& info : renderer::RENDERER_CALLS) {
@@ -134,6 +134,11 @@ TEST_F(RendererInterfaceSplitTest, ResourceFactoryRowsAreSynchronousExceptResour
         }
         if (info.kind == renderer::RendererCallKind::RECORD) {
             EXPECT_EQ(std::string(info.name), "RecordResourceUpdate") << info.name << " は同期のはず";
+            continue;
+        }
+        if (info.kind == renderer::RendererCallKind::WHILE_IDLE) {
+            const std::string name = info.name;
+            EXPECT_TRUE(name == "CreateNativeConstantBuffer" || name == "CreateNativeStructuredBuffer") << name << " は同期のはず";
             continue;
         }
         EXPECT_EQ(static_cast<int>(info.kind), static_cast<int>(renderer::RendererCallKind::SYNC)) << info.name;

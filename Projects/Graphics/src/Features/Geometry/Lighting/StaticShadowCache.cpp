@@ -126,7 +126,7 @@ uint32_t PunctualEnabledViewMask(std::span<const PunctualShadowView> views)
 PunctualMeshSignatures CollectPunctualMeshSignatures(ResourceManager& resources, std::vector<ShadowCaster>& casters,
                                                      uint32_t enabledMask)
 {
-    // ラスタ抽出はバッファ内容版を読まない。静的候補だけをまとめて照会し、RHI との同期を一度にする。
+    // ラスタ抽出はバッファ内容版を読まない。静的候補だけをまとめて照会する。
     std::vector<ShadowCaster*> candidates;
     std::vector<ResourceHandle<BufferTag>> buffers;
     for (auto& caster : casters) {
@@ -136,16 +136,16 @@ PunctualMeshSignatures CollectPunctualMeshSignatures(ResourceManager& resources,
             buffers.push_back(caster.indexBuffer);
         }
     }
-    // 候補メッシュのバッファーの状態 (内容のバージョン) を、まとめて 1 回で問い合わせる。1 つずつ聞くより RHI との同期が少なくて済む。
-    std::vector<BufferResourceState> states(buffers.size());
-    resources.Buffers().GetStates(buffers, states);
+    // 候補メッシュの内容のバージョンを、まとめて 1 回で問い合わせる。CPU から書くメッシュだけなら、描画スレッドを待たない。
+    std::vector<uint64_t> versions(buffers.size());
+    resources.Buffers().GetContentVersions(buffers, versions);
 
     PunctualMeshSignatures signatures;
     // 候補の署名をビューごとに集計する。
     for (size_t candidateIndex = 0; candidateIndex < candidates.size(); ++candidateIndex) {
         auto& caster = *candidates[candidateIndex];
-        const uint64_t vertexVersion = states[candidateIndex * 2].contentVersion;
-        const uint64_t indexVersion = states[candidateIndex * 2 + 1].contentVersion;
+        const uint64_t vertexVersion = versions[candidateIndex * 2];
+        const uint64_t indexVersion = versions[candidateIndex * 2 + 1];
         // 内容のバージョンが 0 のバッファーは、内容が確定していないので、キャッシュ対象から外す。
         if (vertexVersion == 0 || indexVersion == 0) {
             caster.punctualCache = false;

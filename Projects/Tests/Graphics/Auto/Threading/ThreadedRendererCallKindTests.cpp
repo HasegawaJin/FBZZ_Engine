@@ -8,12 +8,15 @@
 #include "../../../../Graphics/src/RHI/Commands/ThreadedRendererCalls.hpp"
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstring>
 #include <functional>
 #include <memory>
+#include <semaphore>
 #include <set>
 #include <span>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace fbzz::tests {
@@ -21,6 +24,9 @@ namespace {
 
 using renderer::RendererCall;
 using renderer::RendererCallKind;
+
+/// @note 束縛できるかの問い合わせを同期にすると、TAA が毎フレーム、積んだ全命令の完了までゲームを止める。
+static_assert(renderer::KindOf(RendererCall::CanSetRenderTargetColors) == RendererCallKind::LOCAL);
 
 /// @brief 実デバイス側で呼び出しごとに数える。描画スレッドから書き、生産側から読む。
 class CallHits {
@@ -30,6 +36,31 @@ public:
 
 private:
     std::array<std::atomic<int>, renderer::RENDERER_CALL_COUNT> m_counts{}; ///< 呼び出しごとの到達回数。
+};
+
+/// @brief 大きさだけを持つ定数バッファー。
+class SizedConstantBuffer final : public renderer::IConstantBuffer {
+public:
+    explicit SizedConstantBuffer(size_t bytes) : m_bytes(bytes) {}
+    void Update(const void*, size_t) override {}
+    size_t GetSize() const override { return m_bytes; }
+
+private:
+    size_t m_bytes; ///< 大きさ [byte]。
+};
+
+/// @brief 要素の数と大きさだけを持つ構造化バッファー。
+class SizedStructuredBuffer final : public renderer::IStructuredBuffer {
+public:
+    SizedStructuredBuffer(uint32_t count, uint32_t stride) : m_count(count), m_stride(stride) {}
+    void Update(const void*, size_t) override {}
+    uint32_t GetElementCount() const override { return m_count; }
+    uint32_t GetStride() const override { return m_stride; }
+    size_t GetSize() const override { return static_cast<size_t>(m_count) * m_stride; }
+
+private:
+    uint32_t m_count; ///< 要素の数。
+    uint32_t m_stride; ///< 要素 1 つの大きさ [byte]。
 };
 
 class CountingRhi final : public renderer::IRenderer {
@@ -108,17 +139,26 @@ public:
         m_hits.Hit(RendererCall::BuildAccelerationStructure);
         return true;
     }
+    bool CanSetRenderTargetColors(std::span<const renderer::RenderTargetColorAttachment>, renderer::ResourceManager&) const override
+    {
+        return true;
+    }
     bool SetRenderTargetColors(std::span<const renderer::RenderTargetColorAttachment>, renderer::ResourceManager&) override
     {
         m_hits.Hit(RendererCall::SetRenderTargetColors);
         return true;
     }
     renderer::DrawTargetBinding lastPrecompileTarget; ///< 最後に PrecompileDraw へ渡った描画先。生産側スレッドで書く。
+    std::array<std::thread::id, 2> bufferThreads; ///< 最後に定数バッファー (0) と構造化バッファー (1) を作ったスレッド。
 
 private:
     std::unique_ptr<renderer::IBuffer> CreateNativeVertexBuffer(const void*, size_t, uint32_t) override { return {}; }
     std::unique_ptr<renderer::IBuffer> CreateNativeIndexBuffer(const void*, uint32_t) override { return {}; }
-    std::unique_ptr<renderer::IConstantBuffer> CreateNativeConstantBuffer(size_t) override { return {}; }
+    std::unique_ptr<renderer::IConstantBuffer> CreateNativeConstantBuffer(size_t bytes) override
+    {
+        bufferThreads[0] = std::this_thread::get_id();
+        return std::make_unique<SizedConstantBuffer>(bytes);
+    }
     std::unique_ptr<renderer::IShader> CreateNativeShader(const std::string&) override { return {}; }
     std::unique_ptr<renderer::ITexture> CreateNativeTexture(const std::string&) override { return {}; }
     std::unique_ptr<renderer::ITexture> CreateNativeTextureFromData(const uint8_t*, uint32_t, uint32_t) override { return {}; }
@@ -127,7 +167,11 @@ private:
     std::unique_ptr<renderer::IPipelineState> CreateNativePipelineState(const renderer::PipelineStateDesc&) override { return {}; }
     std::unique_ptr<renderer::IRenderTarget> CreateNativeRenderTarget(uint32_t, uint32_t, const renderer::RenderTargetDesc&) override { return {}; }
     std::unique_ptr<renderer::ITexture> CreateNativeComputeTexture(uint32_t, uint32_t) override { return {}; }
-    std::unique_ptr<renderer::IStructuredBuffer> CreateNativeStructuredBuffer(const void*, uint32_t, uint32_t) override { return {}; }
+    std::unique_ptr<renderer::IStructuredBuffer> CreateNativeStructuredBuffer(const void*, uint32_t count, uint32_t stride) override
+    {
+        bufferThreads[1] = std::this_thread::get_id();
+        return std::make_unique<SizedStructuredBuffer>(count, stride);
+    }
     std::unique_ptr<renderer::IStructuredBuffer> CreateNativeRWStructuredBuffer(const void*, uint32_t, uint32_t) override { return {}; }
     CallHits& m_hits; ///< 到達回数の記録先。
     renderer::PresentStatus m_presentStatus = renderer::PresentStatus::NOT_PRESENTED; ///< 実デバイス側で確定した表示結果。
@@ -178,12 +222,12 @@ std::vector<CallProbe> MakeProbes()
         {RendererCall::GpuProfCollect, RECORD, [](R& r, M&) { r.GpuProfCollect(); }},
         {RendererCall::Clear, PRESERVING, [](R& r, M&) { r.Clear(math::Vector4{}); }},
         {RendererCall::SetRenderTarget, PRESERVING, [](R& r, M& m) { r.SetRenderTarget({}, m); }},
-        {RendererCall::RenderDebugPreview, SYNC, [](R& r, M& m) { (void)r.RenderDebugPreview(renderer::DrawCall{}, {}, m); }},
-        {RendererCall::TryDispatch, SYNC, [](R& r, M& m) { (void)r.TryDispatch(renderer::ComputeCall{}, m); }},
-        {RendererCall::SetRenderTargetColors, SYNC, [](R& r, M& m) {
+        {RendererCall::SetRenderTargetColors, PRESERVING, [](R& r, M& m) {
             const std::array<renderer::RenderTargetColorAttachment, 1> colors{};
             (void)r.SetRenderTargetColors(colors, m);
         }},
+        {RendererCall::RenderDebugPreview, SYNC, [](R& r, M& m) { (void)r.RenderDebugPreview(renderer::DrawCall{}, {}, m); }},
+        {RendererCall::TryDispatch, SYNC, [](R& r, M& m) { (void)r.TryDispatch(renderer::ComputeCall{}, m); }},
         {RendererCall::GetLatePipelineBuildCount, SYNC, [](R& r, M&) { (void)r.GetLatePipelineBuildCount(); }},
         {RendererCall::BuildAccelerationStructure, SYNC, [](R& r, M& m) { (void)r.BuildAccelerationStructure({}, m); }},
         {RendererCall::GpuProfBeginView, SYNC, [](R& r, M&) { (void)r.GpuProfBeginView(renderer::GpuProfilerViewMetadata{}); }},
@@ -238,7 +282,7 @@ TEST_F(RendererCallTableTest, NamesAreUniqueAndIndexedByEnumeration)
 /// @brief 表の全ての分類に 1 行以上ある。
 TEST_F(RendererCallTableTest, EveryKindIsUsed)
 {
-    std::array<size_t, 6> counts{};
+    std::array<size_t, static_cast<size_t>(RendererCallKind::FRAME) + 1> counts{};
     for (const auto& info : renderer::RENDERER_CALLS) {
         ++counts[static_cast<size_t>(info.kind)];
     }
@@ -269,6 +313,60 @@ TEST_F(ThreadedRendererCallKindTest, ProbedCallsFollowTheirDeclaredKind)
         renderer.WaitForCpuFrame();
         EXPECT_EQ(m_hits.Get(probe.call), before + 1) << name << " は送信後に 1 回だけ実行される";
     }
+}
+
+/// @brief WHILE_IDLE の生成は、積んだ命令を描画スレッドへ流さず、呼んだスレッドで済む。
+TEST_F(ThreadedRendererCallKindTest, BuffersAreCreatedWithoutRunningPendingCommands)
+{
+    auto& renderer = *m_bundle.renderer;
+    renderer.BeginCpuFrame(1);
+    renderer.BeginFrame();
+    const int before = m_hits.Get(RendererCall::ClearDepth);
+    renderer.ClearDepth();
+
+    const auto constants = m_resources->Buffers().CreateConstant(256);
+    const auto structured = m_resources->Buffers().CreateStructured(nullptr, 4, sizeof(uint32_t));
+
+    EXPECT_NE(m_resources->Get(constants), nullptr);
+    EXPECT_NE(m_resources->Get(structured), nullptr);
+    EXPECT_EQ(m_rhi->bufferThreads[0], std::this_thread::get_id());
+    EXPECT_EQ(m_rhi->bufferThreads[1], std::this_thread::get_id());
+    EXPECT_EQ(m_hits.Get(RendererCall::ClearDepth), before) << "バッファーを作るために、積んだ命令の完了まで待った";
+
+    renderer.EndFrame();
+    renderer.WaitForCpuFrame();
+    EXPECT_EQ(m_hits.Get(RendererCall::ClearDepth), before + 1);
+    m_resources->Release(constants);
+    m_resources->Release(structured);
+}
+
+/// @brief WHILE_IDLE の生成も、渡し済みのパケットが終わるまでは待つ。描画スレッドが引いている最中の表は書き換えない。
+TEST_F(ThreadedRendererCallKindTest, BufferCreationWaitsForThePacketInFlight)
+{
+    auto& renderer = *m_bundle.renderer;
+    std::binary_semaphore entered{0};
+    std::binary_semaphore returned{0};
+    bool waited = false;
+    renderer.BeginCpuFrame(1);
+    renderer.BeginFrame();
+    EXPECT_TRUE(renderer.RecordResourceUpdate([&] {
+        entered.release();
+        // 待たない実装なら、すぐに作り終えて合図が来る。待つ実装でも、テストが止まらないように諦める。
+        waited = !returned.try_acquire_for(std::chrono::milliseconds(300));
+    }));
+    renderer.EndFrame();
+    entered.acquire();
+
+    renderer.BeginCpuFrame(2);
+    const auto constants = m_resources->Buffers().CreateConstant(256);
+    returned.release();
+    renderer.BeginFrame();
+    renderer.EndFrame();
+    renderer.WaitForCpuFrame();
+
+    EXPECT_TRUE(waited);
+    EXPECT_NE(m_resources->Get(constants), nullptr);
+    m_resources->Release(constants);
 }
 
 /// @brief 表示結果は描画スレッドの EndFrame 後に更新され、問い合わせでは実デバイスに同期しない。

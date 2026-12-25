@@ -14,6 +14,7 @@
 #include "Graphics/RHI/Shaders/ShaderDescriptor.hpp"
 #include <Graphics/RHI/Materials/SolidDielectricSettings.hpp>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -61,6 +62,21 @@ public:
     /// @note textureMask を textures の有効性から計算して paramData に書き込み、GPU へ転送する。
     FBZZ_GRAPHICS_API void Upload(ResourceManager& resources, const ShaderDescriptor& desc,
                 Where where = Where::current());
+
+    /// @brief params を定数の新しい中身にする。前回転送した中身と同じなら、GPU への転送を省く。
+    /// @param[in] resources GPU 資源の管理器。
+    /// @param[in] desc 定数の配置を決めるシェーダーの記述子。
+    /// @param[in,out] params 定数の中身。テクスチャの有無と番号は、この中で書き込む。
+    /// @param[in] where 定数バッファを作った場所の記録。
+    /// @note 前回の中身として paramData を使う。paramData を直接書き換えたときは Upload で転送すること。
+    FBZZ_GRAPHICS_API void UploadIfChanged(ResourceManager& resources, const ShaderDescriptor& desc,
+                std::span<uint8_t> params, Where where = Where::current());
+
+private:
+    /// @brief paramData を GPU の定数バッファへ転送する。
+    void Transfer(ResourceManager& resources);
+
+    ResourceHandle<ConstantBufferTag> m_sentBuffer; ///< いまの paramData を転送済みの定数バッファ。まだ転送していなければ無効。
 };
 
 } // namespace fbzz::renderer

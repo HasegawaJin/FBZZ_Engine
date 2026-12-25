@@ -76,6 +76,10 @@ public:
     [[nodiscard]] FBZZ_GRAPHICS_API bool GetVSync() const override;
     void SetRenderTarget(ResourceHandle<RenderTargetTag> handle, ResourceManager& resources) override { m_targets.SetRenderTarget(handle, resources); }
     bool SetRenderTargetColors(std::span<const RenderTargetColorAttachment> colors, ResourceManager& resources) override { return m_targets.SetRenderTargetColors(colors, resources); }
+    [[nodiscard]] bool CanSetRenderTargetColors(std::span<const RenderTargetColorAttachment> colors, ResourceManager& resources) const override
+    {
+        return DX12RenderTargetBinder::CanSetRenderTargetColors(colors, resources);
+    }
     void SetViewport(uint32_t x, uint32_t y, uint32_t width, uint32_t height) override { m_targets.SetViewport(x, y, width, height); }
     void SetRenderTargetFace(ResourceHandle<RenderTargetTag> rt, uint32_t face, uint32_t mip, ResourceManager& resources) override
     {

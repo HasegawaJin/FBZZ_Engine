@@ -34,6 +34,7 @@
 #include <array>
 #include <memory>
 #include <semaphore>
+#include <span>
 #include <thread>
 #include <vector>
 #include <cstring>
@@ -174,6 +175,78 @@ TEST_F(RenderThreadTest, StopDrainsAcceptedFrameAndClosesSubmission)
     m_thread->Stop();
 }
 
+/// @brief 続きの入力。実行したときに、先の入力の破棄まで終わっていたかを残す。
+class FollowUpRenderFrame final : public renderer::IRenderFrame {
+public:
+    FollowUpRenderFrame(std::shared_ptr<RenderFrameResult> first, int& executions, bool& sawFirstDestroyed)
+        : m_first(std::move(first)), m_executions(executions), m_sawFirstDestroyed(sawFirstDestroyed) {}
+    void Execute() override
+    {
+        ++m_executions;
+        m_sawFirstDestroyed = m_first->destroyed.load();
+    }
+private:
+    std::shared_ptr<RenderFrameResult> m_first; ///< 先に渡した入力の状態。
+    int& m_executions; ///< 続きを実行した回数。
+    bool& m_sawFirstDestroyed; ///< 実行した時点で、先の入力が破棄済みだったか。
+};
+
+/// @brief 続きの入力は、先の入力の完了を待たずに 1 個だけ受け付け、先の入力の破棄が終わってから処理する。
+TEST_F(RenderThreadTest, FollowUpIsAcceptedWithoutWaitingAndRunsAfterTheFirstInput)
+{
+    int executions = 0;
+    bool sawFirstDestroyed = false;
+    const auto followUp = [&] { return std::make_unique<FollowUpRenderFrame>(m_result, executions, sawFirstDestroyed); };
+    ASSERT_TRUE(m_thread->Submit(1, std::make_unique<OwnedRenderFrame>(std::vector<int>{7}, m_result)));
+    m_result->entered.acquire();
+
+    // 先の入力は止めたまま。受け付けはすぐ戻り、2 個目の続きは断る。
+    EXPECT_TRUE(m_thread->SubmitFollowUp(2, followUp()));
+    EXPECT_FALSE(m_thread->SubmitFollowUp(3, followUp()));
+    EXPECT_FALSE(m_result->destroyed.load());
+    EXPECT_FALSE(m_thread->IsIdle());
+    EXPECT_FALSE(m_thread->TryReserveSubmission(3).IsValid());
+
+    // 完了待ちは、並べた続きまで含む。
+    Resume();
+    m_thread->WaitIdle();
+    EXPECT_EQ(executions, 1);
+    EXPECT_TRUE(sawFirstDestroyed);
+    EXPECT_TRUE(m_thread->WaitUntilCompleted(2));
+    EXPECT_TRUE(m_thread->IsIdle());
+}
+
+/// @brief 続きの入力も、不正な入力と増えない番号を断る。先の入力がなければ、そのまま処理する。
+TEST_F(RenderThreadTest, FollowUpRejectsInvalidInputsAndRunsOnAnIdleThread)
+{
+    int executions = 0;
+    bool sawFirstDestroyed = false;
+    const auto followUp = [&] { return std::make_unique<FollowUpRenderFrame>(m_result, executions, sawFirstDestroyed); };
+    EXPECT_FALSE(m_thread->SubmitFollowUp(0, followUp()));
+    EXPECT_FALSE(m_thread->SubmitFollowUp(1, {}));
+    EXPECT_TRUE(m_thread->SubmitFollowUp(5, followUp()));
+    ASSERT_TRUE(m_thread->WaitUntilCompleted(5));
+    EXPECT_FALSE(m_thread->SubmitFollowUp(5, followUp()));
+    EXPECT_FALSE(m_thread->Submit(4, followUp()));
+    EXPECT_EQ(executions, 1);
+}
+
+/// @brief 停止は、並べた続きの処理まで待つ。停止した後は、続きも受け付けない。
+TEST_F(RenderThreadTest, StopDrainsTheFollowUpAndRejectsLaterOnes)
+{
+    int executions = 0;
+    bool sawFirstDestroyed = false;
+    const auto followUp = [&] { return std::make_unique<FollowUpRenderFrame>(m_result, executions, sawFirstDestroyed); };
+    ASSERT_TRUE(m_thread->Submit(1, std::make_unique<OwnedRenderFrame>(std::vector<int>{11}, m_result)));
+    m_result->entered.acquire();
+    ASSERT_TRUE(m_thread->SubmitFollowUp(2, followUp()));
+    Resume();
+    m_thread->Stop();
+    EXPECT_EQ(executions, 1);
+    EXPECT_TRUE(sawFirstDestroyed);
+    EXPECT_FALSE(m_thread->SubmitFollowUp(3, followUp()));
+}
+
 struct GuiCapture {
     ImGuiID viewport = 0;
     ImU32 color = 0;
@@ -206,6 +279,7 @@ struct RhiResult {
     std::vector<uint32_t> computeGroups;
     std::vector<uint32_t> submittedVertices;
     uint32_t compositeTargets = 0;
+    bool acceptColorSets = true; ///< 複数の色面の束縛を受け付けられると答えるか。生産側だけが読み書きする。
     std::vector<GuiCapture> gui;
     std::vector<std::thread::id> viewportChanges;
 };
@@ -413,6 +487,15 @@ public:
     uint32_t GetWidth() const override { return 1; }
     uint32_t GetHeight() const override { return 1; }
     void SetRenderTarget(renderer::ResourceHandle<renderer::RenderTargetTag>, renderer::ResourceManager&) override { ++m_result.compositeTargets; }
+    bool CanSetRenderTargetColors(std::span<const renderer::RenderTargetColorAttachment>, renderer::ResourceManager&) const override
+    {
+        return m_result.acceptColorSets;
+    }
+    bool SetRenderTargetColors(std::span<const renderer::RenderTargetColorAttachment> colors, renderer::ResourceManager&) override
+    {
+        m_result.operations.push_back("colors:" + std::to_string(colors.size()) + ":" + std::to_string(colors.back().colorIndex));
+        return true;
+    }
     void ClearDepth() override {}
     void SetViewport(uint32_t, uint32_t, uint32_t, uint32_t) override {}
 private:
@@ -659,6 +742,28 @@ protected:
         renderer::DrawCall call;
         call.constantBuffers[0] = m_constants;
         m_bundle.renderer->Submit(call, *m_resources);
+    }
+    /// @brief 1 フレーム目の描画の途中で描画スレッドを止め、2 フレーム目の記録を始める。
+    void BeginSecondFrameWhileWorkerIsBlocked()
+    {
+        m_result.blockFirst = true;
+        m_bundle.renderer->BeginCpuFrame(1);
+        m_bundle.renderer->BeginFrame();
+        Draw(31);
+        m_bundle.renderer->EndFrame();
+        m_result.entered.acquire();
+        m_bundle.renderer->BeginCpuFrame(2);
+        m_bundle.renderer->BeginFrame();
+    }
+    /// @brief 止めた描画スレッドを起こし、2 フレーム目を最後まで処理する。
+    void ResumeWorkerAndFinishSecondFrame()
+    {
+        if (!m_resumed) {
+            m_resumed = true;
+            m_result.resume.release();
+        }
+        m_bundle.renderer->EndFrame();
+        m_bundle.renderer->WaitForCpuFrame();
     }
     void InitGui()
     {
@@ -2234,6 +2339,20 @@ void EarlySubmitWaitPump()
     state->attemptResult = renderer::TrySubmitPendingResourceUpdates(*state->renderer);
 }
 
+/// @brief 描画スレッドが止まっている間に record を実行し、生産側が待ったかを返す。
+/// @note 待ちに入るとポンプが止めた側を起こす。待つ実装でもテストは止まらず、true が返る。
+template<typename Record>
+bool WaitsForBlockedWorker(renderer::IRenderer& renderer, RhiResult& result, bool& resumed, Record&& record)
+{
+    EarlySubmitPumpState state{.resume = &result.resume, .resumed = &resumed};
+    s_earlySubmitPump = &state;
+    renderer.SetRenderWaitPump(&EarlySubmitWaitPump);
+    record();
+    renderer.SetRenderWaitPump(nullptr);
+    s_earlySubmitPump = nullptr;
+    return state.invoked;
+}
+
 /// @brief バッファーを読む操作が、先行送信したパケットと同期する。
 TEST_F(ThreadedRhiTest, SkinningReadAheadSynchronizesAtFirstNativeBufferRead)
 {
@@ -2274,6 +2393,102 @@ TEST_F(ThreadedRhiTest, SkinningReadAheadSynchronizesAtFirstNativeBufferRead)
     EXPECT_EQ(states[0].contentVersion, 2u);
     m_bundle.renderer->EndFrame();
     m_bundle.renderer->WaitForCpuFrame();
+}
+
+/// @brief CPU が書くバッファの内容版は、描画スレッドの処理中でも待たずに、記録した更新を含めて読める。
+TEST_F(ThreadedRhiTest, ContentVersionsIncludeRecordedUpdatesWithoutWaitingForTheWorker)
+{
+    const int initial = 7;
+    const int updated = 11;
+    const auto buffer = m_resources->Buffers().CreateVertex(&initial, sizeof(initial), sizeof(int));
+    ASSERT_TRUE(buffer.IsValid());
+    BeginSecondFrameWhileWorkerIsBlocked();
+
+    const std::array handles{buffer};
+    std::array<uint64_t, 1> before{};
+    std::array<uint64_t, 1> after{};
+    const bool waited = WaitsForBlockedWorker(*m_bundle.renderer, m_result, m_resumed, [&] {
+        m_resources->Buffers().GetContentVersions(handles, before);
+        m_resources->Update(buffer, &updated, sizeof(updated));
+        m_resources->Buffers().GetContentVersions(handles, after);
+    });
+    ResumeWorkerAndFinishSecondFrame();
+
+    EXPECT_FALSE(waited);
+    EXPECT_EQ(before[0], 1u);
+    EXPECT_EQ(after[0], 2u);
+}
+
+/// @brief 複数の色面の束縛は、描画スレッドの処理中でも待たずに値で記録し、描画との順序を保つ。受け付けない組は記録しない。
+TEST_F(ThreadedRhiTest, ColorSetBindingIsRecordedInOrderWithoutWaitingForTheWorker)
+{
+    BeginSecondFrameWhileWorkerIsBlocked();
+
+    std::array<renderer::RenderTargetColorAttachment, 3> colors{};
+    colors.back().colorIndex = 1;
+    bool bound = false;
+    bool refused = true;
+    const bool waited = WaitsForBlockedWorker(*m_bundle.renderer, m_result, m_resumed, [&] {
+        bound = m_bundle.renderer->SetRenderTargetColors(colors, *m_resources);
+        // 呼び出し側の配列は、記録したあとに書き換わってもよい。
+        colors.back().colorIndex = 7;
+        Draw(32);
+        m_result.acceptColorSets = false;
+        refused = m_bundle.renderer->SetRenderTargetColors(colors, *m_resources);
+    });
+    ResumeWorkerAndFinishSecondFrame();
+
+    EXPECT_FALSE(waited);
+    EXPECT_TRUE(bound);
+    EXPECT_FALSE(refused);
+    EXPECT_EQ(m_result.operations, (std::vector<std::string>{"draw:31", "colors:3:1", "draw:32"}));
+}
+
+/// @brief 計算と合成の記録は、前のフレームを処理中の描画スレッドを待たず、フレームの終わりまでに 1 回だけ順番どおりに流れる。
+TEST_F(ThreadedRhiTest, QueuedCompositeDoesNotWaitWhileThePreviousFrameIsRunning)
+{
+    m_result.tryDispatchResult = true;
+    BeginSecondFrameWhileWorkerIsBlocked();
+
+    renderer::ComputeCall compute;
+    compute.dispatchX = 17;
+    renderer::DrawCall draw;
+    draw.vertexCount = 3;
+    const bool waited = WaitsForBlockedWorker(*m_bundle.renderer, m_result, m_resumed, [&] {
+        renderer::compute_composite_detail::Submit(*m_bundle.renderer, *m_resources, compute, {}, draw);
+    });
+    ResumeWorkerAndFinishSecondFrame();
+
+    EXPECT_FALSE(waited);
+    EXPECT_EQ(m_result.operations, (std::vector<std::string>{"draw:31", "sync:31", "draw:31"}));
+    EXPECT_EQ(m_result.computeGroups, (std::vector<uint32_t>{17}));
+}
+
+/// @brief 計算と合成の受領証は、最後に実行した計算の記録が成功したかを示す。描画スレッドの有無で変わらない。
+TEST_F(ThreadedRhiTest, CompositeReceiptReportsTheLastExecutedDispatch)
+{
+    const auto receipt = std::make_shared<renderer::ComputeCompositeReceipt>();
+    EXPECT_TRUE(receipt->recorded.load());
+
+    uint64_t frame = 0;
+    for (const bool accepted : {false, true, false}) {
+        m_result.tryDispatchResult = accepted;
+        m_bundle.renderer->BeginCpuFrame(++frame);
+        m_bundle.renderer->BeginFrame();
+        renderer::compute_composite_detail::Submit(*m_bundle.renderer, *m_resources, {}, {}, {}, receipt);
+        m_bundle.renderer->EndFrame();
+        m_bundle.renderer->WaitForCpuFrame();
+        EXPECT_EQ(receipt->recorded.load(), accepted);
+    }
+
+    RhiResult result;
+    TestRhi native(result);
+    renderer::ResourceManager resources(native);
+    for (const bool accepted : {true, false}) {
+        result.tryDispatchResult = accepted;
+        renderer::compute_composite_detail::Submit(native, resources, {}, {}, {}, receipt);
+        EXPECT_EQ(receipt->recorded.load(), accepted);
+    }
 }
 
 /// @brief 頂点に触れないパケットが実行中でも読み取れ、頂点更新の記録直後には従来経路に戻る。
@@ -2911,6 +3126,134 @@ TEST_F(MaterialTransferPayloadTest, ScopeNeverLendsEligibilityToOtherManagerOrRe
     mainMaterial.paramsBuffer = {};
     foreignMaterial.paramsBuffer = {};
     customMaterial.paramsBuffer = {};
+}
+
+
+/// @brief 中身が前回と同じ材質は送り直さず、1 バイトでも変われば送る。
+TEST_F(MaterialTransferPayloadTest, UnchangedParametersAreSentOnlyOnce)
+{
+    renderer::Material material;
+    std::vector<uint8_t> params(m_descriptor.cbufferSize, 37);
+    m_bundle.renderer->BeginCpuFrame(1);
+    material.UploadIfChanged(*m_resources, m_descriptor, params);
+    Draw(material, *m_resources);
+    material.UploadIfChanged(*m_resources, m_descriptor, params);
+    Draw(material, *m_resources);
+    Complete();
+    ASSERT_EQ(m_result.updates.size(), 1u);
+    EXPECT_EQ(material.paramData, params);
+
+    // 送り直さなかった次のフレームでも、描画は同じ中身を読む。
+    m_bundle.renderer->BeginCpuFrame(2);
+    material.UploadIfChanged(*m_resources, m_descriptor, params);
+    Draw(material, *m_resources);
+    Complete();
+    ASSERT_EQ(m_result.updates.size(), 1u);
+    ASSERT_EQ(m_result.draws.size(), 3u);
+    for (const auto& draw : m_result.draws) {
+        EXPECT_EQ(draw.bytes, params);
+    }
+
+    // 最後の 1 バイトだけの違いも、値を戻したことも見落とさない。
+    const auto first = params;
+    params.back() = 99;
+    m_bundle.renderer->BeginCpuFrame(3);
+    material.UploadIfChanged(*m_resources, m_descriptor, params);
+    Draw(material, *m_resources);
+    auto restored = first;
+    material.UploadIfChanged(*m_resources, m_descriptor, restored);
+    Draw(material, *m_resources);
+    Complete();
+    ASSERT_EQ(m_result.updates.size(), 3u);
+    EXPECT_EQ(m_result.draws[3].bytes, params);
+    EXPECT_EQ(m_result.draws[4].bytes, first);
+}
+
+/// @brief パラメーターが同じでも、テクスチャの有無や bindless の番号が変わった材質は送り直す。
+TEST_F(MaterialTransferPayloadTest, ChangedTexturesAreSentEvenWhenParametersStay)
+{
+    const uint8_t pixel[4]{255, 255, 255, 255};
+    const auto texture = m_resources->Textures().Create(pixel, 1, 1);
+    ASSERT_TRUE(texture.IsValid());
+    m_descriptor.textureMaskOffset = 16;
+    m_descriptor.textures.push_back({"texAlbedoIndex", 0, 20});
+    renderer::Material material;
+    material.textures = {texture};
+    const auto send = [&] {
+        // 呼び手は毎回、テクスチャの欄が空のままの中身から始める。
+        std::vector<uint8_t> params(m_descriptor.cbufferSize, 0);
+        material.UploadIfChanged(*m_resources, m_descriptor, params);
+        Draw(material, *m_resources);
+    };
+    m_bundle.renderer->BeginCpuFrame(1);
+    send();
+    send();
+    m_result.textureIndex.store(23);
+    send();
+    material.textures.clear();
+    send();
+    Complete();
+    ASSERT_EQ(m_result.updates.size(), 3u);
+    ASSERT_EQ(m_result.draws.size(), 4u);
+
+    const auto fieldOf = [&](size_t draw, size_t offset) {
+        uint32_t value = 0;
+        std::memcpy(&value, m_result.draws[draw].bytes.data() + offset, sizeof(value));
+        return value;
+    };
+    EXPECT_EQ(fieldOf(1, 16), 1u);
+    EXPECT_EQ(fieldOf(1, 20), 17u);
+    EXPECT_EQ(fieldOf(2, 20), 23u);
+    EXPECT_EQ(fieldOf(3, 16), 0u);
+    EXPECT_EQ(fieldOf(3, 20), renderer::INVALID_BINDLESS_INDEX);
+    m_resources->Release(texture);
+}
+
+/// @brief 送り先の定数バッファが作り直されたら、中身が同じでも送る。
+TEST_F(MaterialTransferPayloadTest, ReplacedBufferReceivesUnchangedParameters)
+{
+    renderer::Material material;
+    std::vector<uint8_t> params(m_descriptor.cbufferSize, 37);
+    m_bundle.renderer->BeginCpuFrame(1);
+    material.UploadIfChanged(*m_resources, m_descriptor, params);
+    Complete();
+    const auto oldBuffer = material.paramsBuffer;
+    m_resources->Lifetime().Reset();
+
+    m_bundle.renderer->BeginCpuFrame(2);
+    material.UploadIfChanged(*m_resources, m_descriptor, params);
+    Draw(material, *m_resources);
+    Complete();
+    ASSERT_NE(material.paramsBuffer, oldBuffer);
+    ASSERT_EQ(m_result.updates.size(), 2u);
+    ASSERT_EQ(m_result.draws.size(), 1u);
+    EXPECT_EQ(m_result.draws[0].bytes, params);
+}
+
+/// @brief 必ず送る Upload と混ぜて使っても、GPU の中身は最後に渡した値になる。
+TEST_F(MaterialTransferPayloadTest, DirectUploadAndMovedMaterialKeepTheSentState)
+{
+    renderer::Material material;
+    Initialize(material);
+    std::vector<uint8_t> params(m_descriptor.cbufferSize, 37);
+    m_bundle.renderer->BeginCpuFrame(1);
+    material.Upload(*m_resources, m_descriptor);
+    material.UploadIfChanged(*m_resources, m_descriptor, params);
+    EXPECT_EQ(material.paramData, params);
+
+    // 移した先は送り終えた中身を引き継ぐ。移した元は、新しいバッファへ送り直す。
+    renderer::Material moved = std::move(material);
+    moved.UploadIfChanged(*m_resources, m_descriptor, params);
+    Draw(moved, *m_resources);
+    material.UploadIfChanged(*m_resources, m_descriptor, params);
+    Draw(material, *m_resources);
+    Complete();
+    ASSERT_NE(material.paramsBuffer, moved.paramsBuffer);
+    ASSERT_EQ(m_result.updates.size(), 2u);
+    ASSERT_EQ(m_result.draws.size(), 2u);
+    EXPECT_NE(m_result.draws[0].owner, m_result.draws[1].owner);
+    EXPECT_EQ(m_result.draws[0].bytes, params);
+    EXPECT_EQ(m_result.draws[1].bytes, params);
 }
 
 

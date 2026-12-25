@@ -14,6 +14,7 @@ namespace fbzz::renderer {
 
 class DX12Context;
 class DX12StateTracker;
+class IRenderer;
 
 /// @brief 動的テクスチャの更新する矩形 (左上の x, y と大きさ、画素単位)。
 struct DX12TextureRegion {
@@ -106,6 +107,10 @@ public:
     /// @note SRV と UAV はディスクリプタが別物なので枠も別に取る。
     FBZZ_GRAPHICS_API uint32_t GetBindlessUavIndex() const override;
 
+    /// @brief 動的テクスチャの矩形を新しい画素で書き換える。
+    /// @return 引数が正しく、転送を受け付けたら true。描画スレッドの外から呼んだときの転送の失敗は、ログで知らせる。
+    /// @note 描画スレッドの外から呼ぶと、画素を写して命令列へ積み、転送を待たずに戻る。前後に記録した描画との順序は保たれる。
+    /// @note 内容の版は受け付けた時点で進む。版を読むのも進めるのも、描画を記録するスレッドだけ。
     FBZZ_GRAPHICS_API bool UpdateRegion(uint32_t x, uint32_t y, uint32_t width, uint32_t height,
                       const void* pixels, uint32_t srcRowPitch) override;
     FBZZ_GRAPHICS_API D3D12_CPU_DESCRIPTOR_HANDLE GetSrvCpu() const;
@@ -123,6 +128,19 @@ private:
     FBZZ_GRAPHICS_API bool UploadRegionInternal(const DX12TextureRegion& region,
                               const void* pixels, uint32_t srcRowPitch,
                               D3D12_RESOURCE_STATES currentState);
+    /// @brief 矩形の画素を写し、描画スレッドの命令列へ転送を積む。
+    /// @param[in,out] executor 命令を積む描画スレッドの窓口。
+    /// @param[in] region 更新する矩形。テクスチャの中に収まっていること。
+    /// @param[in] pixels 元の画素。戻った後は参照しない。
+    /// @param[in] srcRowPitch 元の画素の行の間隔 (バイト)。
+    /// @return 積めたら true。
+    bool QueueRegionUpload(IRenderer& executor, const DX12TextureRegion& region, const void* pixels, uint32_t srcRowPitch);
+    /// @brief 描画スレッドで、矩形の画素を GPU へ送る。
+    /// @param[in] region 更新する矩形。
+    /// @param[in] pixels 元の画素。
+    /// @param[in] srcRowPitch 元の画素の行の間隔 (バイト)。
+    /// @return 送れたら true。
+    bool UploadRegionOnRenderThread(const DX12TextureRegion& region, const void* pixels, uint32_t srcRowPitch);
     /// @brief 矩形ぶんの Upload バッファを作り、画素を D3D12 の行の間隔へ詰め替えて書き込む。
     /// @param[in] region 更新する矩形。
     /// @param[in] pixels 元の画素。

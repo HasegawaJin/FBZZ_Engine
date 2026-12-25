@@ -100,6 +100,14 @@ public:
     /// @param[out] out ハンドルの有効性を確認できたときだけ、バッファのメタデータを書き込む。
     /// @return 失効または未知のハンドルは false で、out は変わらない。
     [[nodiscard]] FBZZ_GRAPHICS_API bool GetMetadata(ResourceHandle<BufferTag> handle, BufferResourceMetadata& out) const;
+    /// @brief 頂点・インデックスの内容の版をまとめて読む。CPU から書くバッファだけなら、描画スレッドを待たない。
+    /// @param[in] handles 版を調べるバッファ。
+    /// @param[out] out handles と同じ添字に入れる版。失効・未知・内容が未設定のバッファは 0。
+    /// @pre 2 つの span は同じ大きさであること。
+    /// @note 版は更新を記録した時点で進むので、記録済みでまだ書かれていない更新も含む。この後に記録する描画が読む内容と一致する。
+    /// @note GPU が書くバッファの版は実体だけが知っている。1 つでも含むときだけ GetStates と同じ待ちが起きる。
+    FBZZ_GRAPHICS_API void GetContentVersions(std::span<const ResourceHandle<BufferTag>> handles,
+                                              std::span<uint64_t> out);
     /// @note 添付した facade 上で、ネイティブのデータを読む前、または読みを置き換える証明の前に待つ。
     /// @param[in] nativeRead ネイティブのバッファを読む待ちか (計測の分類に使う)。
     FBZZ_GRAPHICS_API void SynchronizeAccess(bool nativeRead);

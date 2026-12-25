@@ -240,21 +240,17 @@ void ThreadedRenderer::Dispatch(const ComputeCall& call, ResourceManager& resour
 
 // 計算シェーダーの結果を描画先へ合成する一連の命令を、1 つのまとまりとして積む。
 void ThreadedRenderer::ComputeComposite(const ComputeCall& compute, ResourceHandle<RenderTargetTag> target,
-    const DrawCall& composite, ResourceManager& resources)
+    const DrawCall& composite, ResourceManager& resources, std::shared_ptr<ComputeCompositeReceipt> receipt)
 {
     // 合成は target を束縛して描くので、その描画先で先回りし、以後の束縛としても覚える。
     const DrawTargetBinding binding{target, 0};
     PrecompileSubmittedDraw(composite, binding, resources);
     m_boundTarget = binding;
-    RecordCall<RendererCall::ComputeComposite>([this, compute, target, composite, &resources] {
+    RecordCall<RendererCall::ComputeComposite>([this, compute, target, composite, &resources, receipt = std::move(receipt)] {
         FBZZ_PROFILE_SCOPE("Render::ComputeComposite");
-        if (!m_native->TryDispatch(compute, resources)) {
-            return;
-        }
-        m_native->SetRenderTarget(target, resources);
-        m_native->Submit(composite, resources);
+        native_command_execution::ComputeComposite(*m_native, resources, compute, target, composite, receipt.get());
     });
-    // 積んだ直後に、その時点までのコマンド列を公開する。
+    // 描画スレッドが空いていれば、フレームの終わりを待たずにここまでを処理させる。
     m_transport.PublishPendingCommands();
 }
 
@@ -319,22 +315,29 @@ void ThreadedRenderer::SetRenderTarget(ResourceHandle<RenderTargetTag> target, R
     RecordBufferPreservingCall<RendererCall::SetRenderTarget>([this, target, &resources] { m_native->SetRenderTarget(target, resources); });
 }
 
-// 複数の色の描画先 (最大 8 枚) を同時に設定する。配列の中身は呼び出し側で消えうるので、固定長の配列にコピーして描画スレッドへ渡す。
+/// @brief 複数の色の描画先 (最大 8 枚) の同時設定を積む。
 bool ThreadedRenderer::SetRenderTargetColors(std::span<const RenderTargetColorAttachment> colors, ResourceManager& resources)
 {
-    if (colors.empty() || colors.size() > 8u) {
+    // 描画スレッド上の呼び出しは積まずにその場で束縛し、実際の結果を返す。
+    if (IsRenderThread()) {
+        return m_native->SetRenderTargetColors(colors, resources);
+    }
+    // 受け付けられない組は積まずに断る。答えは作成後に変わらない属性だけで決まるので、描画スレッドの完了を待たない。
+    constexpr size_t MAX_COLORS = 8;
+    if (colors.empty() || colors.size() > MAX_COLORS || !m_native->CanSetRenderTargetColors(colors, resources)) {
         return false;
     }
-    std::array<RenderTargetColorAttachment, 8> owned{};
+
+    // 配列の中身は呼び出し側で消えうるので、固定長の配列にコピーして描画スレッドへ渡す。
+    std::array<RenderTargetColorAttachment, MAX_COLORS> owned{};
     std::copy(colors.begin(), colors.end(), owned.begin());
-    const bool bound = SyncCall<RendererCall::SetRenderTargetColors>([this, owned, count = colors.size(), &resources] {
-        return m_native->SetRenderTargetColors(std::span{owned.data(), count}, resources);
+    // 先回りの鍵に使うため、生産側でも束縛中の描画先を覚える。
+    m_boundTarget = DrawTargetBinding{colors.front().target, static_cast<uint32_t>(colors.size())};
+    // 検証済みの組を実デバイスが断るのは、フレームを記録していないときだけ。そのときは後続の描画も捨てられる。
+    RecordBufferPreservingCall<RendererCall::SetRenderTargetColors>([this, owned, count = colors.size(), &resources] {
+        (void)m_native->SetRenderTargetColors(std::span{owned.data(), count}, resources);
     });
-    // 失敗したときは実デバイスの描画先も変わらないので、覚えている描画先もそのままにする。
-    if (bound) {
-        m_boundTarget = DrawTargetBinding{colors.front().target, static_cast<uint32_t>(colors.size())};
-    }
-    return bound;
+    return true;
 }
 
 // 描画中に慌ててコンパイルした PSO の数 (先行コンパイルが間に合わなかった回数) を、描画スレッドで読んで返す。

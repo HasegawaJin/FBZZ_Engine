@@ -22,10 +22,12 @@
 #include <Graphics/Frame/Constants/AdvancedGraphicsConstantsCB.hpp>
 #include <Graphics/RHI/IRendererInfo.hpp>
 #include <cstdint>
+#include <memory>
 #include <unordered_map>
 #include <vector>
 
 namespace fbzz::renderer {
+struct ComputeCompositeReceipt;
 /// @note GPU のボーンパレット契約。Engine の Skeleton と静的検証する。
 inline constexpr int RENDER_SKINNING_BONES = 128;
 /// @note RGBA16F: albedo / roughness、normal / metallic、線形 HDR emission / typed glass marker。
@@ -162,6 +164,8 @@ struct RenderViewResources {
     SizedRenderTarget occluderDepth;  ///< オクルージョン用の深度。
     /// @note 解像度非依存の LUT 等は機能ごとの持ち主 (ShadowResources など) が保持する。
     TaaHistoryResources taa; ///< このビューだけが所有する色・深度と位相別の履歴。
+    /// @note 計算と合成を 1 つにまとめた SSR の結果。描画スレッドが実行のたびに書き、SSRPass が次のフレームに読む。記録済みの命令も所有するので、ビューを先に解放してよい。
+    std::shared_ptr<ComputeCompositeReceipt> ssrComposite; ///< このビューの SSR が最後に HDR へ届いたか。SSRPass が最初の記録で作る。
     /// @note ビュー別定数バッファ / 再投影行列
     /// @note static で共有すると SceneView と GameView が互いのカメラ行列を引き、
     /// @note MotionBlur / TAA の再投影が常に壊れる。

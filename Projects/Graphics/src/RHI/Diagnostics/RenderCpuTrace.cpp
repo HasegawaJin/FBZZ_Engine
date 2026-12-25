@@ -36,6 +36,28 @@ namespace {
 // いま実行中のスレッドが待ち計測の範囲 (WaitScope) の中にいるなら、その最内の範囲。入れ子の親子をたどるのに使う。
 thread_local WaitScope* s_wait = nullptr;
 
+/// @brief 渡してまだ記録が終わっていないパケットを、番号から探す。無ければ nullptr。
+PendingPacket* FindPending(ThreadEntry& entry, uint64_t serial)
+{
+    for (auto& pending : entry.pending) {
+        if (pending.row != INVALID_ROW && pending.serial == serial) {
+            return &pending;
+        }
+    }
+    return nullptr;
+}
+
+/// @brief 次のパケットを覚える場所を返す。空きか、記録が終わったパケットの場所を使う。無ければ nullptr。
+PendingPacket* AcquirePending(const Capture& capture, ThreadEntry& entry)
+{
+    for (auto& pending : entry.pending) {
+        if (pending.row == INVALID_ROW || capture.packets[pending.row].complete) {
+            return &pending;
+        }
+    }
+    return nullptr;
+}
+
 } // namespace
 
 // 計測が有効か。
@@ -439,18 +461,13 @@ void BindPacket(const void* thread, uint64_t serial, uint64_t commands)
     if (!entry) {
         return;
     }
-    if (capture.packetCount == capture.packetLimit) {
-        Drop(capture);
-        entry->pendingPacket = INVALID_ROW;
-        return;
-    }
-    if (entry->pendingPacket != INVALID_ROW && !capture.packets[entry->pendingPacket].complete) {
+    auto* pending = AcquirePending(capture, *entry);
+    if (capture.packetCount == capture.packetLimit || !pending) {
         Drop(capture);
         return;
     }
     const auto row = capture.packetCount++;
-    entry->pendingPacket = row;
-    entry->serial = serial;
+    *pending = {serial, row};
     auto& packet = capture.packets[row];
     packet.context = s_context;
     packet.context.threadId = entry->id;
@@ -468,14 +485,15 @@ void PacketAccepted(const void* thread, uint64_t serial, bool accepted)
     std::lock_guard lock(state.mutex);
     auto& capture = *state.capture;
     auto* entry = FindThread(capture, thread);
-    if (!entry || entry->serial != serial || entry->pendingPacket == INVALID_ROW) {
+    auto* pending = entry ? FindPending(*entry, serial) : nullptr;
+    if (!pending) {
         return;
     }
-    auto& packet = capture.packets[entry->pendingPacket];
+    auto& packet = capture.packets[pending->row];
     packet.accepted = accepted;
     if (!accepted) {
         packet.complete = true;
-        entry->pendingPacket = INVALID_ROW;
+        *pending = {};
     }
 }
 
@@ -490,10 +508,11 @@ PacketScope::PacketScope(const void* thread, uint64_t serial)
         std::lock_guard lock(state.mutex);
         auto& capture = *state.capture;
         auto* entry = FindThread(capture, thread);
-        if (!entry || entry->serial != serial || entry->pendingPacket == INVALID_ROW) {
+        const auto* pending = entry ? FindPending(*entry, serial) : nullptr;
+        if (!pending) {
             return;
         }
-        m_row = entry->pendingPacket;
+        m_row = pending->row;
         m_previous = s_context;
         s_context = capture.packets[m_row].context;
         s_context.worker = true;

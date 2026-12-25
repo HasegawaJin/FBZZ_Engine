@@ -15,11 +15,13 @@ enum class RendererCallKind : uint8_t {
     RECORD,
     /// RECORD と同じ。頂点バッファーの内容を変えないことを宣言し、バッファー状態の読み取りを妨げない。
     RECORD_BUFFER_PRESERVING,
-    /// RECORD と同じ。積んだ直後に、その時点までのコマンド列を描画スレッドへ公開する。
+    /// RECORD と同じ。積んだ直後に描画スレッドが空いていれば、その時点までのコマンド列を渡す。処理中なら待たずに列へ残し、次の送信で一緒に渡す。
     RECORD_AND_PUBLISH,
     /// 描画スレッドを止めて完了を待ち、結果を返す。生産側のコマンド列はその前に描画スレッドへ流れる。
     SYNC,
-    /// 描画スレッドへ渡さず、生産側の保持値で答える。または try-lock で状態を見るだけで待たない。
+    /// 渡し済みのパケットが終わるのを待ち、生産側のスレッドで実デバイスを呼ぶ。積んだだけの命令は流さない。コマンドリストも、積んだ命令の結果も使わない生成だけが選べる。
+    WHILE_IDLE,
+    /// 描画スレッドへ渡さず、生産側の保持値か、作成後に変わらない属性で答える。または try-lock で状態を見るだけで待たない。
     LOCAL,
     /// フレームの開始・終了・取消・終了処理。記録と同期を組み合わせた個別の契約を持つ。
     FRAME,
@@ -49,8 +51,8 @@ enum class RendererInterface : uint8_t {
 /// @note TRANSPORT_ONLY の行は、受け渡し口 (RenderCommandTransport) が実装する。呼び出しの分類は表のとおり。
 /// @note SetCpuExecutor は ThreadedRenderer が実デバイスへ結線するだけで利用者の入口ではないため、表に載せない (IRenderFrameControl に宣言)。
 /// @note IRenderer の仮想関数と、IRenderer の外で ThreadedRenderer だけが公開する入口を含む。
-/// @note ThreadedRendererResources の資源生成・読み戻しは全行 SYNC。`ThreadedRendererResources::Call` が同期を行う。
-/// @note 並びは記録、同期、即時、フレームの順。新しい呼び出しは該当する分類へ 1 行足す。
+/// @note ThreadedRendererResources の資源生成・読み戻しは SYNC か WHILE_IDLE。`ThreadedRendererResources` の `Call` と `CreateWhileIdle` が行う。
+/// @note 並びは記録、同期、空き待ち、即時、フレームの順。新しい呼び出しは該当する分類へ 1 行足す。
 /// @note 本体は RecordCall / SyncCall など分類に合う補助で書く。補助は表と食い違うとコンパイルエラーにする。
 #define FBZZ_THREADED_RENDERER_CALLS(X) \
     X(SetRenderWhenOccluded, RECORD, FRAME_CONTROL) \
@@ -76,11 +78,11 @@ enum class RendererInterface : uint8_t {
     X(RecordResourceUpdate, RECORD, RESOURCE_OPERATIONS) \
     X(Clear, RECORD_BUFFER_PRESERVING, RENDER_CONTEXT) \
     X(SetRenderTarget, RECORD_BUFFER_PRESERVING, RENDER_CONTEXT) \
+    X(SetRenderTargetColors, RECORD_BUFFER_PRESERVING, RENDER_CONTEXT) \
     X(ComputeComposite, RECORD_AND_PUBLISH, THREADED_ONLY) \
     X(RenderDebugPreview, SYNC, RENDER_GRAPH_COMMANDS) \
     X(TryDispatch, SYNC, RENDER_CONTEXT) \
     X(TryDispatchSequence, SYNC, THREADED_ONLY) \
-    X(SetRenderTargetColors, SYNC, RENDER_CONTEXT) \
     X(GetLatePipelineBuildCount, SYNC, PIPELINE_PRECOMPILER) \
     X(BuildAccelerationStructure, SYNC, RAY_TRACING_DEVICE) \
     X(GpuProfBeginView, SYNC, GPU_PROFILER) \
@@ -92,7 +94,6 @@ enum class RendererInterface : uint8_t {
     X(CreateNativeVertexBuffer, SYNC, BUFFER_FACTORY) \
     X(CreateNativeGpuWritableVertexBuffer, SYNC, BUFFER_FACTORY) \
     X(CreateNativeIndexBuffer, SYNC, BUFFER_FACTORY) \
-    X(CreateNativeConstantBuffer, SYNC, BUFFER_FACTORY) \
     X(CreateNativeShader, SYNC, SHADER_FACTORY) \
     X(CreateNativeTexture, SYNC, TEXTURE_FACTORY) \
     X(CreateNativeTextureFromData, SYNC, TEXTURE_FACTORY) \
@@ -114,11 +115,12 @@ enum class RendererInterface : uint8_t {
     X(CreateNativePlacedComputeTexture, SYNC, TEXTURE_FACTORY) \
     X(QueryNativeComputeTextureAllocation, SYNC, TEXTURE_FACTORY) \
     X(CreateNativeDynamicTexture, SYNC, TEXTURE_FACTORY) \
-    X(CreateNativeStructuredBuffer, SYNC, BUFFER_FACTORY) \
     X(CreateNativeGpuLocalStructuredBuffer, SYNC, BUFFER_FACTORY) \
     X(CreateNativeRWStructuredBuffer, SYNC, BUFFER_FACTORY) \
     X(PrepareShaderReload, SYNC, SHADER_FACTORY) \
     X(CreateNativeAccelerationStructure, SYNC, RAY_TRACING_DEVICE) \
+    X(CreateNativeConstantBuffer, WHILE_IDLE, BUFFER_FACTORY) \
+    X(CreateNativeStructuredBuffer, WHILE_IDLE, BUFFER_FACTORY) \
     X(GetBackendName, LOCAL, RENDERER_INFO) \
     X(SupportsIndirectDraw, LOCAL, RENDERER_INFO) \
     X(SupportsMeshShaders, LOCAL, RENDERER_INFO) \
@@ -133,6 +135,7 @@ enum class RendererInterface : uint8_t {
     X(IsRenderThread, LOCAL, RENDERER_INFO) \
     X(SetRenderWaitPump, LOCAL, FRAME_CONTROL) \
     X(PrecompileDraw, LOCAL, PIPELINE_PRECOMPILER) \
+    X(CanSetRenderTargetColors, LOCAL, RENDER_CONTEXT) \
     X(SetPipelineCacheFile, LOCAL, FRAME_CONTROL) \
     X(TryObserveIdleReadBoundary, LOCAL, TRANSPORT_ONLY) \
     X(TryWithStableBufferStates, LOCAL, TRANSPORT_ONLY) \

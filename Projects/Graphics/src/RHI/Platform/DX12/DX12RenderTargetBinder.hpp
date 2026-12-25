@@ -42,6 +42,12 @@ public:
     /// @brief 同じ大きさ・形式の独立した色面を複数同時に束縛する (MRT)。
     /// @return 束縛できなければ false。
     [[nodiscard]] bool SetRenderTargetColors(std::span<const RenderTargetColorAttachment> colors, ResourceManager& resources);
+    /// @brief SetRenderTargetColors が受け付ける組かを、束縛せずに答える。
+    /// @param[in] colors 束縛する色面。MRT 上の位置の順。
+    /// @param[in] resources colors を解決する管理者。
+    /// @return 寸法・形式・資源の条件がそろえば true。フレームを記録中かどうかは含めない。
+    /// @note 描画先の作成後に変わらない属性だけを読む。この型の中で、描画スレッド以外からも呼べる唯一の関数。
+    [[nodiscard]] static bool CanSetRenderTargetColors(std::span<const RenderTargetColorAttachment> colors, ResourceManager& resources);
     /// @brief ビューポートとシザーを同じ矩形で設定する。
     void SetViewport(uint32_t x, uint32_t y, uint32_t width, uint32_t height);
     /// @brief キューブマップ描画先の 1 面・1 ミップを束縛する。

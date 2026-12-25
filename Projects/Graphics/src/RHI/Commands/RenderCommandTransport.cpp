@@ -138,6 +138,7 @@ void RenderCommandTransport::BeginCpuFrame(uint64_t serial)
     m_pendingBufferMutation = false;
     m_skinningReadAheadSerial = 0;
     m_applicationSerial = serial;
+    m_framePacketSent = false;
     m_cpuFrameOpen = true;
 }
 
@@ -178,7 +179,8 @@ void RenderCommandTransport::CancelCpuFrame()
     m_cpuFrameOpen = false;
 }
 
-// フレーム末尾用の命令 (結果を待たない処理) を列に移し、フレーム終了の命令を積んで、まとめて描画スレッドへ送る。
+/// @brief フレーム末尾用の命令 (結果を待たない処理) を列に移し、フレーム終了の命令を積んで、まとめて描画スレッドへ送る。
+/// @note 前のフレームは終わるまで待つ。同じフレームの途中で渡した分だけが処理中なら、待たずに後ろへ並べて、次のゲーム更新へ進む。
 void RenderCommandTransport::EndCpuFrame(std::function<void()> frameEnd)
 {
     {
@@ -195,30 +197,61 @@ void RenderCommandTransport::EndCpuFrame(std::function<void()> frameEnd)
     }
     Record(std::move(frameEnd));
     bool submit = false;
+    auto order = PacketOrder::AFTER_COMPLETION;
     {
         std::lock_guard lock(m_commandsMutex);
         submit = std::exchange(m_cpuFrameOpen, false);
+        if (m_framePacketSent) {
+            order = PacketOrder::BEHIND_SAME_FRAME;
+        }
     }
     if (submit) {
-        SubmitCommands();
+        SubmitCommands(order);
     }
 }
 
-// 記録中のフレームがあれば、いまある命令を区切りとして描画スレッドへ公開する。
+/// @brief 記録中のフレームがあり、描画スレッドが空いていれば、いまある命令を区切りとして渡す。
+/// @note native の処理を EndFrame より早く始めるため。
 void RenderCommandTransport::PublishPendingCommands()
 {
     if (IsRenderThread()) {
         return;
     }
-    bool frameOpen = false;
+    // ほかのスレッドが同期の途中なら待たない。残した命令は、その同期か次の送信が運ぶ。
+    const std::unique_lock executionLock(m_executionMutex, std::try_to_lock);
+    if (!executionLock.owns_lock()) {
+        return;
+    }
     {
         std::lock_guard lock(m_commandsMutex);
-        frameOpen = m_cpuFrameOpen;
+        if (!m_cpuFrameOpen) {
+            return;
+        }
     }
-    // 本来のディスパッチの区切りで公開する。結果の確認を省いても、native の処理が EndFrame まで遅れないようにするため。
-    if (frameOpen) {
-        SubmitCommands();
+    // 後ろへ並べられる 1 個はフレームの終わりに使うので、前のパケットの処理中は渡さない。ここで待つとゲームの更新が止まるため、列に残して戻る。
+    if (m_thread.IsIdle()) {
+        SubmitCommands(PacketOrder::AFTER_COMPLETION);
     }
+}
+
+/// @brief 描画スレッドが止まっている間に、記録側のスレッドで処理を実行する。
+/// @note 送信の順序を守る鍵を持ち続けるので、処理の間に新しいパケットは渡らない。
+void RenderCommandTransport::RunWhileWorkerIsIdle(util::FunctionRef<void()> operation)
+{
+    assert(!IsRenderThread());
+    const std::lock_guard executionLock(m_executionMutex);
+    const TransportSynchronousScope synchronousScope(m_synchronousActive);
+    // 空いていれば待ちの計測も残さない。処理中なら、渡し済みの分だけが終わるのを待つ。
+    if (!m_thread.IsIdle()) {
+        WaitForSubmissionSlot();
+    }
+    operation();
+}
+
+/// @brief 渡したパケットがすべて終わっているかを、待たずに答える。
+bool RenderCommandTransport::IsWorkerIdle()
+{
+    return m_thread.IsIdle();
 }
 
 // 描画スレッドを停止する。一度だけ実行する。
@@ -346,6 +379,7 @@ ResourceSubmitOutcome RenderCommandTransport::TrySubmitPendingCommands(EarlySubm
     cpu_trace::BindPacket(&m_thread, serial, commandCount);
     // 通知の直後に描画スレッドが終わることがあるので、番号などの状態は公開より前に確定させる。
     m_submissionSerial = serial;
+    m_framePacketSent = m_cpuFrameOpen;
     m_resourceUpdatesOnly = true;
     if (std::exchange(m_pendingBufferMutation, false)) {
         m_bufferMutationSerial = serial;
@@ -368,6 +402,7 @@ void RenderCommandTransport::ExecuteAndWait(util::FunctionRef<void()> operation)
         std::lock_guard lock(m_commandsMutex);
         commands = std::move(m_commands);
         m_commands = m_commandStorage.Acquire();
+        m_framePacketSent = m_cpuFrameOpen;
         m_resourceUpdatesOnly = true;
         m_pendingBufferMutation = false;
     }
@@ -401,16 +436,20 @@ void RenderCommandTransport::ExecuteAndWait(util::FunctionRef<void()> operation)
     }
 }
 
-// 積まれた命令を 1 パケットにして描画スレッドへ送る。空なら何もせず false。
-// 前のパケットが実行中なら、終わるまで待ってから送る (命令が無制限に溜まらないようにするため)。
-bool RenderCommandTransport::SubmitCommands()
+/// @brief 積まれた命令を 1 パケットにして描画スレッドへ送る。空なら何もせず false。
+/// @note 前のパケットが実行中なら、終わるまで待ってから送る (命令が無制限に溜まらないようにするため)。
+/// @note order が BEHIND_SAME_FRAME なら待たない。同じフレームの前のパケットは空いた描画スレッドへ渡したものなので、未完了はそれと今回の 2 個で済む。
+bool RenderCommandTransport::SubmitCommands(PacketOrder order)
 {
     cpu_trace::AcquireScope traceAcquire(cpu_trace::AcquireKind::EXECUTION_MUTEX);
     const auto timelineMutex = profiler::frame_timeline::Begin(profiler::frame_timeline::Event::EXECUTION_MUTEX);
     std::lock_guard executionLock(m_executionMutex);
     profiler::frame_timeline::End(timelineMutex);
     traceAcquire.Acquired();
-    WaitForSubmissionSlot();
+    const bool followUp = order == PacketOrder::BEHIND_SAME_FRAME;
+    if (!followUp) {
+        WaitForSubmissionSlot();
+    }
     CommandList commands;
     bool mayMutateBuffers = false;
     {
@@ -421,6 +460,7 @@ bool RenderCommandTransport::SubmitCommands()
         }
         commands = std::move(m_commands);
         m_commands = m_commandStorage.Acquire();
+        m_framePacketSent = m_cpuFrameOpen;
         m_resourceUpdatesOnly = true;
         mayMutateBuffers = std::exchange(m_pendingBufferMutation, false);
     }
@@ -438,7 +478,10 @@ bool RenderCommandTransport::SubmitCommands()
     FBZZ_PROFILE_SCOPE("ThreadedRenderer::PacketAcceptance");
     const cpu_trace::WaitKindScope traceWait(cpu_trace::WaitKind::ACCEPTANCE);
     const profiler::frame_timeline::Scope timelineWait(profiler::frame_timeline::Event::WAIT_ACCEPTANCE);
-    const bool accepted = m_thread.Submit(serial, std::make_unique<RenderCommands>(std::move(commands), m_commandStorage));
+    auto packet = std::make_unique<RenderCommands>(std::move(commands), m_commandStorage);
+    const bool accepted = followUp
+        ? m_thread.SubmitFollowUp(serial, std::move(packet))
+        : m_thread.Submit(serial, std::move(packet));
     cpu_trace::PacketAccepted(&m_thread, serial, accepted);
     assert(accepted);
     return accepted;
@@ -459,7 +502,7 @@ void RenderCommandTransport::WaitForSubmissionSlot()
 void RenderCommandTransport::Flush()
 {
     FBZZ_PROFILE_SCOPE("ThreadedRenderer::Flush");
-    while (SubmitCommands()) {
+    while (SubmitCommands(PacketOrder::AFTER_COMPLETION)) {
         const cpu_trace::WaitKindScope traceWait(cpu_trace::WaitKind::DRAIN);
         auto context = profiler::frame_timeline::CurrentContext();
         context.targetSerial = m_submissionSerial;
