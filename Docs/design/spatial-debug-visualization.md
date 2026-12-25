@@ -1,6 +1,6 @@
 # Spatial debug visualization
 
-Scene View の **Overlays → Spatial Visualization**、または **Debug** メニューの Physics Broadphase から操作する。起動時は無効。
+Scene View の **Overlays → Physics broadphase** から操作する。起動時は無効。
 
 | 表示内容 | 描くもの |
 |---|---|

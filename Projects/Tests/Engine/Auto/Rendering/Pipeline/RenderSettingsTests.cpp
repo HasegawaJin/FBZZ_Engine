@@ -11,6 +11,7 @@
 #include <Graphics/Frame/View/RenderSettings.hpp>
 #include <initializer_list>
 #include <limits>
+#include <utility>
 
 namespace fbzz::tests {
 
@@ -50,6 +51,7 @@ DebugViewSettings MakeEveryDebugViewOn()
     view.showFlowFields       = true;
     view.showFlowSamples      = true;
     view.showPhysicsVolumes   = true;
+    view.showContacts         = true;
     view.showWaterFlow        = true;
     view.showConstraints      = true;
     view.showRagdoll          = true;
@@ -99,6 +101,7 @@ TEST_F(RenderSettingsTest, DebugViewStripForGameViewTurnsOffEverySwitch)
     EXPECT_FALSE(view.showFlowFields);
     EXPECT_FALSE(view.showFlowSamples);
     EXPECT_FALSE(view.showPhysicsVolumes);
+    EXPECT_FALSE(view.showContacts);
     EXPECT_FALSE(view.showWaterFlow);
     EXPECT_FALSE(view.showConstraints);
     EXPECT_FALSE(view.showRagdoll);
@@ -135,6 +138,7 @@ TEST_F(RenderSettingsTest, DebugViewCopyCarriesEverySwitchAndMode)
     source.navMeshDrawMode     = scene::NavMeshDrawMode::Voxels;
     source.navMeshDrawDistance = 33.0f;
     source.skeletonSelectedOnly = false;
+    source.colliderFilter.meshes = false;
 
     DebugViewSettings destination;
     destination = source;
@@ -145,6 +149,43 @@ TEST_F(RenderSettingsTest, DebugViewCopyCarriesEverySwitchAndMode)
     EXPECT_TRUE(destination.navMeshDrawMode == scene::NavMeshDrawMode::Voxels);
     EXPECT_FLOAT_EQ(destination.navMeshDrawDistance, 33.0f);
     EXPECT_FALSE(destination.skeletonSelectedOnly);
+    EXPECT_FALSE(destination.colliderFilter.meshes);
+}
+
+/// @brief The collider filter is a drawing mode, so stripping for the Game View keeps it.
+TEST_F(RenderSettingsTest, DebugViewStripKeepsTheColliderFilter)
+{
+    DebugViewSettings view = MakeEveryDebugViewOn();
+    view.colliderFilter.sleepingBodies = false;
+    const scene::ColliderDebugFilter before = view.colliderFilter;
+
+    view.StripForGameView();
+
+    EXPECT_TRUE(view.colliderFilter == before);
+}
+
+/// @brief Each collider state is switched by its own filter and has its own color.
+TEST_F(RenderSettingsTest, ColliderFilterSwitchesEachStateSeparately)
+{
+    using scene::ColliderDebugFilter;
+    using scene::ColliderDebugState;
+    const std::initializer_list<std::pair<ColliderDebugState, bool ColliderDebugFilter::*>> states = {
+        {ColliderDebugState::TRIGGER, &ColliderDebugFilter::triggers},
+        {ColliderDebugState::CHARACTER, &ColliderDebugFilter::characters},
+        {ColliderDebugState::STATIC, &ColliderDebugFilter::staticBodies},
+        {ColliderDebugState::SLEEPING, &ColliderDebugFilter::sleepingBodies},
+        {ColliderDebugState::MOVING, &ColliderDebugFilter::movingBodies},
+    };
+    for (const auto& [hidden, member] : states) {
+        ColliderDebugFilter filter;
+        filter.*member = false;
+        for (const auto& [state, unused] : states) {
+            (void)unused;
+            EXPECT_EQ(filter.Shows(state), state != hidden);
+            const math::Vector4 difference = scene::ColliderDebugColor(state) - scene::ColliderDebugColor(hidden);
+            EXPECT_EQ(difference.x == 0.0f && difference.y == 0.0f && difference.z == 0.0f, state == hidden);
+        }
+    }
 }
 
 /// @brief Debug view strip keeps UI rects.
@@ -186,6 +227,7 @@ TEST_F(RenderSettingsTest, DebugViewDefaultsMatchPreviousRenderSettingsDefaults)
     EXPECT_FALSE(view.showFlowFields);
     EXPECT_FALSE(view.showFlowSamples);
     EXPECT_FALSE(view.showPhysicsVolumes);
+    EXPECT_FALSE(view.showContacts);
     EXPECT_FALSE(view.showWaterFlow);
     EXPECT_FALSE(view.showConstraints);
     EXPECT_FALSE(view.showRagdoll);

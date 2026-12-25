@@ -24,6 +24,7 @@ namespace fbzz::physics
 {
     struct BroadPhaseDebugRequest;
     struct BroadPhaseDebugSnapshot;
+    struct ContactPairTests;
 
     class PhysicsSolver
     {
@@ -57,6 +58,12 @@ namespace fbzz::physics
         FBZZ_PHYSICS_API void NarrowPhase(const std::vector<CollisionPair>& pairs,
                         std::vector<ContactPoint>& outContacts);
 
+        /// @brief この 2 種類の形の組に、詳細判定があるか。
+        /// @param[in] typeA 1 番目の形状の種別。
+        /// @param[in] typeB 2 番目の形状の種別。引数の順は結果に影響しない。
+        /// @return 判定がなければ false。その組は重なっても接触にならない (三角形メッシュ同士など)。
+        [[nodiscard]] FBZZ_PHYSICS_API static bool HasPairTest(ColliderType typeA, ColliderType typeB);
+
         /// @brief PGS ベースの衝突解決 (Warm Starting 済みの蓄積インパルスを引き継ぐ)。
         /// @param[in,out] contacts 既存の接触と蓄積インパルスを読み、剛体と接触の解法結果を更新する。
         /// @note 接触島ごとに法線・摩擦の速度解決を反復し、最後に貫通を位置で補正する。
@@ -68,6 +75,7 @@ namespace fbzz::physics
 
     private:
         friend class World;
+        friend struct ContactPairTests; ///< 形状の組ごとの判定関数を表に並べる。
         /// @brief 同じ接線基底を WarmStart の前と単独の Resolve 呼び出しで使う。
         static void PrepareContactTangents(std::vector<ContactPoint>& contacts);
 

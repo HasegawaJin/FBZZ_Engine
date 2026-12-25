@@ -27,6 +27,12 @@ struct DebugCamCB {
     math::Matrix4 viewProjection;  ///< ビュー射影行列。
 };
 
+/// 隠れた部分を薄くする描き方の定数。DebugDrawOccluded.hlsl の並びと一致させる。
+struct DebugOcclusionCB {
+    math::Matrix4 viewProjection;  ///< ビュー射影行列。
+    math::Vector4 occlusion;  ///< xy = 描き先の大きさの逆数、z = 隠れた部分の不透明度の倍率。
+};
+
 // 1 回に GPU へ送る頂点数の上限。超えそうになったら、いったん描画して (Flush) から続きを溜める。
 // 円は 24 本の線分で近似する (CIRCLE_SEGMENTS)。細かすぎると頂点が増え、粗すぎると円が角ばる。
 constexpr uint32_t MAX_DEBUG_VERTICES = 65536;
@@ -42,7 +48,9 @@ constexpr float    DASH_DUTY          = 0.55f;
 /// @note 頂点バッファのプールも持ち主が持ち、ReleaseResources で返す。
 struct DebugDrawGpu final : IGpuResourceOwner {
     ResourceHandle<ShaderTag>         shader;  ///< デバッグ描画のシェーダー。
+    ResourceHandle<ShaderTag>         occludedShader;  ///< 隠れた部分を薄くするシェーダー。読み込めないときは無効のまま使わない。
     ResourceHandle<ConstantBufferTag> cameraCB;  ///< カメラの定数バッファ。
+    ResourceHandle<ConstantBufferTag> occlusionCB;  ///< occludedShader の定数バッファ。
     ResourceHandle<PipelineStateTag>  pso;  ///< 深度テストなしで線を描くパイプライン状態。
     ResourceHandle<PipelineStateTag>  depthPso;  ///< 深度テストありで線を描くパイプライン状態。
     ResourceHandle<PipelineStateTag>  triPso;  ///< 三角形を描くパイプライン状態。
@@ -52,15 +60,18 @@ struct DebugDrawGpu final : IGpuResourceOwner {
     DynamicVertexBufferPool           depthLinePool; ///< 深度テストする線のプール。
     DynamicVertexBufferPool           triPool;       ///< 三角形のプール。
 
-    // シェーダーを読み込み、カメラ用の定数バッファーと、3 種類の PSO (線: 深度なし / 線: 深度あり / 三角形) を作る。
-    // PSO はシェーダーや描画設定をひとまとめにして GPU に渡す設定の束。ここでは、塗りつぶし・カリングなし・ブレンドの有無・深度の使い方だけが違う。
+    /// シェーダーを読み込み、カメラ用の定数バッファーと、3 種類の PSO (線: 深度なし / 線: 深度あり / 三角形) を作る。
+    /// PSO はシェーダーや描画設定をひとまとめにして GPU に渡す設定の束。ここでは、塗りつぶし・カリングなし・深度の使い方だけが違う。
+    /// 線も半透明で合成する。色のアルファで選択していない物を薄くする表示が多く、不透明で描くと指定が無視されるうえ、描き先のアルファまで書き換わる。
     void CreateResources(ResourceManager& resources) override
     {
         shader   = resources.Shaders().Load("Assets/Shaders/Debug/DebugDraw.hlsl");
+        occludedShader = resources.Shaders().Load("Assets/Shaders/Debug/DebugDrawOccluded.hlsl");
         cameraCB = resources.Buffers().CreateConstant(sizeof(DebugCamCB));
-        pso      = resources.Pipelines().Create({RasterizerMode::SOLID, BlendMode::OPAQUE_BLEND, DepthMode::DEPTH_OFF});
+        occlusionCB = resources.Buffers().CreateConstant(sizeof(DebugOcclusionCB));
+        pso      = resources.Pipelines().Create({RasterizerMode::SOLID, BlendMode::ALPHA_BLEND, DepthMode::DEPTH_OFF});
         // 深度は読むだけ。書くと後続の半透明パスを乱す。
-        depthPso = resources.Pipelines().Create({RasterizerMode::SOLID, BlendMode::OPAQUE_BLEND, DepthMode::DEPTH_READ});
+        depthPso = resources.Pipelines().Create({RasterizerMode::SOLID, BlendMode::ALPHA_BLEND, DepthMode::DEPTH_READ});
         triPso   = resources.Pipelines().Create({RasterizerMode::SOLID_NOCULL, BlendMode::ALPHA_BLEND, DepthMode::DEPTH_READ});
 
         assert(shader.IsValid() &&
@@ -72,6 +83,7 @@ struct DebugDrawGpu final : IGpuResourceOwner {
     void ReleaseResources(ResourceManager& resources) override
     {
         resources.Release(cameraCB);
+        resources.Release(occlusionCB);
         resources.Release(pso);
         resources.Release(depthPso);
         resources.Release(triPso);
@@ -79,7 +91,9 @@ struct DebugDrawGpu final : IGpuResourceOwner {
         depthLinePool.ReleaseAll(resources);
         triPool.ReleaseAll(resources);
         shader   = {};
+        occludedShader = {};
         cameraCB = {};
+        occlusionCB = {};
         pso      = {};
         depthPso = {};
         triPso   = {};
@@ -94,6 +108,7 @@ struct DebugDrawBatch {
     DynamicVertexBufferPool& pool; ///< 頂点バッファーを借りるプール。
     ResourceHandle<PipelineStateTag> pipelineState; ///< 描画に使う PSO。
     PrimitiveTopology topology; ///< 頂点のつなぎ方 (線の組か三角形の組か)。
+    ResourceHandle<TextureTag> sceneDepth{}; ///< 有効なら、この深度と比べて隠れた部分を薄くするシェーダーで描く。
 };
 
 // 溜めた頂点を 1 つの頂点バッファーに書き込み、1 回の描画命令で送る。頂点がなければ何もしない。
@@ -116,9 +131,11 @@ void SubmitBatch(IRenderContext& renderer, ResourceManager& resources, const Deb
         // 描画の指定: 頂点・シェーダー・PSO・カメラの定数・頂点数・つなぎ方 (線の組か三角形の組か) を詰めて送る。
         DrawCall call;
         call.vertexBuffer       = vb;
-        call.shader             = gpu.shader;
+        const bool occluded     = target.sceneDepth.IsValid();
+        call.shader             = occluded ? gpu.occludedShader : gpu.shader;
         call.pipelineState      = pipelineState;
-        call.constantBuffers[cb::CAMERA] = gpu.cameraCB;
+        call.constantBuffers[cb::CAMERA] = occluded ? gpu.occlusionCB : gpu.cameraCB;
+        call.textures[srv::DEPTH] = target.sceneDepth;
         call.vertexCount        = static_cast<uint32_t>(batch.size());
         call.topology           = topology;
 
@@ -245,6 +262,8 @@ void DebugDraw::BeginFrame(IRenderContext& renderer, ResourceManager& resources,
 
     DebugCamCB cb{ viewProjection };
     resources.Update(m_gpu->cameraCB, &cb, sizeof(cb));
+    m_viewProjection = viewProjection;
+    m_occlusion = {};
 
     m_batch.clear();
     m_depthBatch.clear();
@@ -264,8 +283,26 @@ void DebugDraw::Flush()
 
     // 深度ありを先に描く。後に描く深度なしの線 (ギズモ) が重なりで勝つ。
     SubmitBatch(*m_renderer, *m_resources, *m_gpu, {m_depthBatch, m_gpu->depthLinePool, m_gpu->depthPso, PrimitiveTopology::LINE_LIST});
-    SubmitBatch(*m_renderer, *m_resources, *m_gpu, {m_batch, m_gpu->linePool, m_gpu->pso, PrimitiveTopology::LINE_LIST});
+    SubmitBatch(*m_renderer, *m_resources, *m_gpu,
+        {m_batch, m_gpu->linePool, m_gpu->pso, PrimitiveTopology::LINE_LIST, m_occlusion.sceneDepth});
     SubmitBatch(*m_renderer, *m_resources, *m_gpu, {m_triBatch, m_gpu->triPool, m_gpu->triPso, PrimitiveTopology::TRIANGLE_LIST});
+}
+
+/// 深度なしの線を、シーンの深度と比べて描くように切り替える。使えない条件なら、ふつうの線のままにする。
+void DebugDraw::SetOcclusion(const DebugDrawOcclusion& occlusion)
+{
+    assert(m_renderer && "DebugDraw::SetOcclusion must be called after BeginFrame");
+    const bool usable = occlusion.sceneDepth.IsValid() && occlusion.targetWidth > 0.0f && occlusion.targetHeight > 0.0f
+        && m_gpu && m_gpu->occludedShader.IsValid() && m_gpu->occlusionCB.IsValid();
+    if (!usable) {
+        m_occlusion = {};
+        return;
+    }
+
+    m_occlusion = occlusion;
+    const DebugOcclusionCB constants{m_viewProjection,
+        {1.0f / occlusion.targetWidth, 1.0f / occlusion.targetHeight, occlusion.hiddenOpacity, 0.0f}};
+    m_resources->Update(m_gpu->occlusionCB, &constants, sizeof(constants));
 }
 
 // 描画せずに、以降の線・三角形を out へ記録する状態にする。入れ子にはできない。後で Replay で再生する。
@@ -344,7 +381,8 @@ void DebugDraw::LineDepthTested(const math::Vector3& from, const math::Vector3& 
     AddSegmentTo(true, from, to, color);
 }
 
-// 破線を描く。1 周期を「実線の部分 (DASH_DUTY = 55%) + すき間」とし、周期の数は線の長さと希望の長さから決める (最大 maxDashes)。
+/// 破線を描く。1 周期を「実線の部分 (DASH_DUTY = 55%) + すき間」とし、周期の数は線の長さと希望の長さから決める (最大 maxDashes)。
+/// 2 本以上に分けるときは両端を実線にする。片方の端がすき間だと、箱の角や折れ線の継ぎ目が欠けて形を読み違える。
 void DebugDraw::LineDashed(const math::Vector3& from, const math::Vector3& to,
                            const math::Vector4& color,
                            float dashLength, int maxDashes)
@@ -361,7 +399,7 @@ void DebugDraw::LineDashed(const math::Vector3& from, const math::Vector3& to,
     const int period = std::clamp(
         static_cast<int>(std::lround(length / (dashLength * (1.0f / DASH_DUTY)))),
         1, maxDashes);
-    const float step = 1.0f / static_cast<float>(period);
+    const float step = period > 1 ? 1.0f / (static_cast<float>(period - 1) + DASH_DUTY) : 1.0f;
     for (int i = 0; i < period; ++i) {
         const float t0 = step * static_cast<float>(i);
         AddSegment(from + delta * t0, from + delta * (t0 + step * DASH_DUTY), color);

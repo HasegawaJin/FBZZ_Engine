@@ -169,6 +169,7 @@ fbzz_add_test_suite(PhysicsAuto
         Physics/Auto/Cloth/ClothWindTests.cpp
         Physics/Auto/Collision/BroadPhase/BroadPhaseIncrementalTests.cpp
         Physics/Auto/Collision/BroadPhase/BroadPhaseTests.cpp
+        Physics/Auto/Collision/BroadPhase/PairFilterTests.cpp
         Physics/Auto/Collision/NarrowPhase/CCDTests.cpp
         Physics/Auto/Collision/NarrowPhase/CylinderGroundRegressionTests.cpp
         Physics/Auto/Collision/NarrowPhase/EPATests.cpp
@@ -182,6 +183,7 @@ fbzz_add_test_suite(PhysicsAuto
         Physics/Auto/Collision/Shapes/MeshColliderTests.cpp
         Physics/Auto/Constraints/ConstraintTests.cpp
         Physics/Auto/Debug/ColliderDebugGeometryTests.cpp
+        Physics/Auto/Debug/ColliderDebugGeometryCacheTests.cpp
         Physics/Auto/Debug/ConstraintDebugGeometryTests.cpp
         Physics/Auto/Dynamics/PhysicsMaterialTests.cpp
         Physics/Auto/Dynamics/RigidBodySerializerTests.cpp
@@ -241,6 +243,8 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Scene/Ragdoll/RagdollControlsTests.cpp
         Engine/Auto/Scene/Ragdoll/StandingPoseTests.cpp
         Engine/Auto/Scene/Systems/Physics/RagdollSystemTests.cpp
+        Engine/Auto/Scene/Systems/Physics/ColliderSyncTests.cpp
+        Engine/Auto/Scene/Systems/Physics/CollisionDiagnosisTests.cpp
     Engine/Auto/Scene/Systems/Physics/ClothSystemTests.cpp
     Engine/Auto/Scene/Systems/Physics/ClothContactSystemTests.cpp
     Engine/Auto/Scene/Systems/Physics/ClothFlowFieldTests.cpp
@@ -499,6 +503,7 @@ fbzz_add_test_suite(EditorAuto
     Editor/Auto/Asset/Browser/AssetBrowserExplorerTests.cpp
     Editor/Auto/Diagnostics/AnalysisProfilerGpuTests.cpp
     Editor/Auto/Diagnostics/ProfilerDisplayRowsTests.cpp
+    Editor/Auto/Diagnostics/CollisionCheckTests.cpp
     Editor/Auto/Asset/Browser/AssetReferenceScanTests.cpp
     Editor/Auto/Prefab/PrefabStructureMergeTests.cpp
     Editor/Auto/Prefab/PrefabEditSessionTests.cpp
@@ -550,6 +555,7 @@ fbzz_add_test_suite(EditorAuto
     Editor/Auto/Project/EditorSettingsRoundTripTests.cpp
     Editor/Auto/Op/EditorMenuCatalogTests.cpp
     Editor/Auto/Op/ObjectPresetMenuTests.cpp
+    Editor/Auto/Op/SceneOverlayCatalogTests.cpp
     Editor/Auto/Op/EditableResolveTests.cpp
     Editor/Auto/App/EditorIdleWorkTests.cpp
     Editor/Auto/UI/LineBreakingTests.cpp

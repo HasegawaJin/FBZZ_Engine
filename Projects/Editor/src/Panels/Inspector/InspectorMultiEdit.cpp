@@ -7,6 +7,7 @@
 /// @note まとめて下げる」「全員を +Y に 2m」のようなレベル調整の一括操作に対応する)。
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include "InspectorMultiEdit.hpp"
+#include "InspectorCollisionCheck.hpp"
 #include "InspectorCommon.hpp"
 #include "ManagedSettingsReflector.hpp"
 #include <Editor/Play/PlayModeController.hpp>
@@ -18,6 +19,7 @@
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Editor/Script/Managed/ManagedScriptSettings.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
 #include <Engine/Scene/Components/ComponentRegistry.hpp>
 
 #include <imgui.h>
@@ -99,7 +101,7 @@ void DrawManagedSelectionSettings(EditorContext& ctx, MultiSelectInspectorState&
         if (header.enabledChanged) {
             const auto result = ApplyManagedInspectorEnabled(ctx, targets, enabled);
             if (!result.ok) {
-                DrawManagedDiagnostic(LOCT("Cannot switch"), result.message);
+                DrawManagedDiagnostic(LOCT("Cannot switch"), OperatorFailureReason(result));
             }
         }
         if (header.open) {
@@ -140,7 +142,7 @@ void DrawManagedSelectionSettings(EditorContext& ctx, MultiSelectInspectorState&
                 reflector.Draw();
                 reflector.Finish();
             } else {
-                ImGui::TextWrapped(LOCT("Select the script to operate."));
+                widgets::TextWrapped(LOCT("Select the script to operate."));
             }
             widgets::EndComponentBody(body);
         }
@@ -498,7 +500,7 @@ void DrawTransformOffsetMode(EditorContext& ctx, MultiSelectInspectorState& stat
     float (&rotDelta)[3]  = state.rotDelta;
     float (&scaleMul)[3]  = state.scaleMul;
 
-    ImGui::TextDisabled("Applies a relative change to every selected object.");
+    widgets::NoteText(LOCT("Applies a relative change to every selected object."));
     ImGui::Spacing();
 
     auto applyBulk = [&](const char* description, auto mutate) {
@@ -527,7 +529,7 @@ void DrawTransformOffsetMode(EditorContext& ctx, MultiSelectInspectorState& stat
         if (inlineApply) {
             ImGui::SameLine();
         }
-        const bool apply = ImGui::Button(LOCT("Apply"));
+        const bool apply = ImGui::Button(LOC("Apply"));
         widgets::EndPropertyField(row);
         return apply;
     };
@@ -625,10 +627,10 @@ void DrawRemoveFromAllSelectedButton(EditorContext& ctx,
         }
 
         ImGui::BeginDisabled(!blocker.empty());
-        const bool clicked = ImGui::SmallButton("Remove from all selected");
+        const bool clicked = ImGui::SmallButton(LOC("Remove from all selected"));
         ImGui::EndDisabled();
         if (!blocker.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-            ImGui::SetTooltip("Required by %s", blocker.c_str());
+            ImGui::SetTooltip(LOCT("Required by %s"), blocker.c_str());
         }
         if (!clicked) {
             return;
@@ -734,7 +736,7 @@ void DrawSharedComponentSection(EditorContext& ctx,
         // Reflect() が無い型は辿れず、コピーできない型は編集の Undo を取れない。黙って隠さず理由を出す。
         ImGui::BulletText("%s", label);
         ImGui::SameLine();
-        ImGui::TextDisabled("(select a single object to edit)");
+        ImGui::TextDisabled("%s", LOCT("(select a single object to edit)"));
         ImGui::SameLine();
         DrawRemoveFromAllSelectedButton<T>(ctx, gos, label);
         ImGui::PopID();
@@ -865,13 +867,18 @@ void DrawMultiSelectInspector(EditorContext& ctx, MultiSelectInspectorState& sta
         return;
     }
 
-    ImGui::TextColored({ 0.7f, 0.85f, 1.0f, 1.0f }, "%zu objects selected", gos.size());
+    ImGui::TextColored({ 0.7f, 0.85f, 1.0f, 1.0f }, LOCT("%zu objects selected"), gos.size());
     ImGui::Separator();
     ImGui::Spacing();
 
+    // 当たらない理由は、物理が動いている Play 中にこそ要る。Play 中の早い return より前に出す。
+    if (gos.size() == 2) {
+        DrawCollisionCheck(ctx, *gos[0], *gos[1]);
+    }
+
     // Transform
     if (ctx.playMode && !ctx.playMode->IsInEditor()) {
-        ImGui::TextWrapped(LOCT("Play C# settings are temporary edits. They do not affect Edit settings or history."));
+        widgets::TextWrapped(LOCT("Play C# settings are temporary edits. They do not affect Edit settings or history."));
         DrawManagedSelectionSettings(ctx, state, gos);
         return;
     }
@@ -899,10 +906,10 @@ void DrawMultiSelectInspector(EditorContext& ctx, MultiSelectInspectorState& sta
             }
         };
         modeButton("Set", TransformEditMode::Set,
-                   "Assign the same value to every selected object");
+                   LOCT("Assign the same value to every selected object"));
         ImGui::SameLine();
         modeButton("Offset", TransformEditMode::Offset,
-                   "Apply a relative change, keeping each object's own value");
+                   LOCT("Apply a relative change, keeping each object's own value"));
         ImGui::Spacing();
 
         if (mode == TransformEditMode::Set) {
@@ -920,7 +927,7 @@ void DrawMultiSelectInspector(EditorContext& ctx, MultiSelectInspectorState& sta
     // 決め打ちの 8 種類 BulletText は列挙漏れの実害があったため、レジストリ由来の列挙で
     // 自動追従させる。
     ImGui::Spacing();
-    ImGui::TextDisabled("Shared Components");
+    ImGui::TextDisabled("%s", LOCT("Shared Components"));
     ImGui::Separator();
 
     bool anyShared = false;
@@ -938,7 +945,7 @@ void DrawMultiSelectInspector(EditorContext& ctx, MultiSelectInspectorState& sta
     });
 
     if (!anyShared) {
-        ImGui::TextDisabled("The selected objects have no component in common.");
+        widgets::NoteText(LOCT("The selected objects have no component in common."));
     }
     DrawManagedSelectionSettings(ctx, state, gos);
 
@@ -950,7 +957,7 @@ void DrawMultiSelectInspector(EditorContext& ctx, MultiSelectInspectorState& sta
     ImGui::Spacing();
     {
         char label[64];
-        std::snprintf(label, sizeof(label), "Add Component to %zu objects", gos.size());
+        std::snprintf(label, sizeof(label), LOCT("Add Component to %zu objects"), gos.size());
         DrawAddComponentMenuMulti(gos, state.addComponentFilter, ctx, label);
     }
 }

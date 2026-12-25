@@ -113,6 +113,11 @@ void CollectSceneIcons(const EditorContext& ctx, const ImVec2& vpMin, const ImVe
 /// @return スクリーン上の当たり半径 [px]。
 [[nodiscard]] float SceneIconHitRadius(const SceneIconInstance& icon);
 
+/// @brief 重ねて出す表示を選ぶボタンと、そのポップアップを出す。
+/// @param[in,out] ctx 値を読み書きする先。
+/// @param[in] surface 普段のボタンの地色。
+void DrawOverlayMenu(EditorContext& ctx, const ImVec4& surface);
+
 void DrawSceneIcons(EditorContext& ctx, const ImVec2& vpMin, const ImVec2& vpSize);
 bool DrawWaterHeadingEditor(EditorContext& ctx, WaterHeadingDrag& drag, const ImVec2& vpMin,
                             const ImVec2& vpSize, bool canStart);

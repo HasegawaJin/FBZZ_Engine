@@ -10,6 +10,8 @@
 #include <cstddef>
 #include <vector>
 
+namespace fbzz::math { struct Frustum; }
+
 namespace fbzz::physics
 {
     /// @note Renderer へ直接依存しないよう、Physics は線分リストだけを返す。
@@ -19,30 +21,38 @@ namespace fbzz::physics
         math::Vector3 to; ///< デバッグ線分の終点のワールド座標 [m]。
     };
 
-    /// @note 可視化の視点。BVH を持つコライダー (TriangleMesh / HeightField) の詳細度をカメラで決める。
-    /// @note BVH コライダーは 1 個で 10 万三角形を超える。視点なしでは全域から等間隔に間引く以外の
-    /// @note 選びようがなく、地形いっぱいに繋がらない三角形が散るだけで、面の形もカメラ手前の
-    /// @note 当たり判定も読めなかった。
+    /// @brief 可視化の視点。面の格子をどこへ、どの細かさで出すかを決める。
+    /// @note メッシュと地形は 1 個で 10 万三角形を超える。限られた本数を、見ている場所の近くへ使う。
     struct ColliderDebugView
     {
-        math::Vector3 cameraPosition{}; ///< デバッグ表示の詳細度を判定するカメラのワールド位置 [m]。
-        float detailRadius = 80.0f; ///< この距離までを三角形ワイヤーで描く [m]。外側は BVH ノードの箱で表す。
-        bool enabled = false; ///< false なら視点を無視し、全域を等間隔に間引いた従来の形を返す。
+        math::Vector3 cameraPosition{}; ///< カメラのワールド位置 [m]。
+        float surfaceRadius = 80.0f; ///< 三角形メッシュの面の格子を出す距離 [m]。輪郭は距離に関係なく出す。
+        bool enabled = false; ///< false なら視点を使わず、形の全体を同じ細かさで返す。
+        const math::Frustum* frustum = nullptr; ///< 非 null なら、この視錐台の外にある面の格子を省く。呼び出しの間だけ借りる。
     };
 
     struct ColliderDebugGeometry
     {
         std::vector<DebugLine> lines; ///< コライダーのデバッグ表示に使うワールド線分。
 
-        /// @note lines の先頭 detailLineCount 本が三角形ワイヤー、残りが BVH ノードの箱。
-        /// @note 並び順で表す理由: 線ごとに種別フラグを持たせると 10 万本規模で線分リスト自体が
-        /// @note 倍近く太る。2 色に塗り分けたいだけなので境界 1 個で足りる。
-        std::size_t detailLineCount = 0; ///< 詳細形状の描画用として生成した線分数。
+        /// @note lines の先頭 outlineLineCount 本が形の輪郭 (箱の辺・メッシュの角)、残りが面の内側の格子。
+        /// @note 並び順で表す理由: 線ごとに種別を持たせると、本数の多いメッシュで線分リストが倍近く太る。
+        std::size_t outlineLineCount = 0; ///< 先頭から、形の輪郭を表す線分の数。
     };
 
+    /// @brief 表示の前に、形から一度だけ求めればよいデータを作っておく。作成済みなら何もしない。
+    /// @param[in,out] collider 表示するコライダー。衝突の判定に使うデータは変えない。
+    /// @note 三角形メッシュの輪郭の稜線が対象。準備していないメッシュは、面の格子だけを返す。
+    /// @warning collider を読む処理と同時に呼ばないこと。描画の前の同期段で呼ぶ。
+    FBZZ_PHYSICS_API void PrepareColliderDebugGeometry(Collider& collider);
+
+    /// @brief 視点を使わずに、コライダーの形を表す線分を作る。
+    /// @param[in] collider ワールド姿勢を反映済みのコライダー。
     FBZZ_PHYSICS_API ColliderDebugGeometry BuildColliderDebugGeometry(const Collider& collider);
 
-    /// @brief カメラ視点つき。BVH を持たない形状では視点は無視され、上の版と同じ結果になる。
+    /// @brief カメラに合わせて、メッシュと地形の格子の範囲と細かさを決める。
+    /// @param[in] collider ワールド姿勢を反映済みのコライダー。
+    /// @param[in] view カメラの位置と、格子を出す範囲。
     FBZZ_PHYSICS_API ColliderDebugGeometry BuildColliderDebugGeometry(const Collider& collider,
                                                      const ColliderDebugView& view);
 

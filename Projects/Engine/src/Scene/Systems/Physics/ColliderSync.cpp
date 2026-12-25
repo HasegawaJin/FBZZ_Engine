@@ -5,6 +5,7 @@
 
 /// @note PhysicsSystem と DebugCollidersPass が同じ衝突形状を使うための共通基盤。
 #include <Engine/Scene/Components/Physics/ColliderComponent.hpp>
+#include <Engine/Scene/Components/Physics/RigidBodyComponent.hpp>
 #include "Engine/Scene/Systems/Physics/ColliderSync.hpp"
 #include "../Geometry/TerrainHeightHelpers.hpp"
 
@@ -97,6 +98,26 @@ const renderer::Mesh* ResolveColliderSourceMesh(GameObject& go,
     return mesh;
 }
 
+}
+
+GameObject* FindColliderBodyOwner(GameObject& go, const ColliderComponent& col)
+{
+    const auto hasBody = [](GameObject& object) {
+        const auto* component = object.GetComponent<RigidBodyComponent>();
+        return component && component->enabled && component->rigidBody;
+    };
+    if (hasBody(go)) {
+        return &go;
+    }
+    if (!col.attachToParentBody) {
+        return nullptr;
+    }
+    for (GameObject* parent = go.GetParent(); parent; parent = parent->GetParent()) {
+        if (hasBody(*parent)) {
+            return parent;
+        }
+    }
+    return nullptr;
 }
 
 math::Vector3 ColliderTransformScale(const GameObject& go)
@@ -341,32 +362,34 @@ void SyncTerrainCollider(Scene& scene, GameObject& go, TerrainColliderComponent&
     }
 }
 
-void UpdateColliderPose(const GameObject& go, ColliderComponent& col, bool useTransformScale)
+void UpdateColliderPose(GameObject& go, ColliderComponent& col, bool useTransformScale)
 {
     if (!col.collider) {
         return;
     }
 
     const math::Vector3 worldCenter = ColliderWorldCenter(go, col);
+    const GameObject* bodyOwner = FindColliderBodyOwner(go, col);
+    const math::Quaternion worldRotation = bodyOwner ? bodyOwner->transform.worldRotation : go.transform.worldRotation;
     const math::Vector3 scale = useTransformScale ? go.transform.worldScale : math::Vector3::ONE;
 
     switch (col.collider->GetType()) {
     case physics::ColliderType::TRIANGLE_MESH:
         static_cast<physics::TriangleMeshCollider*>(col.collider.get())
-            ->UpdateWithScale(worldCenter, go.transform.worldRotation, scale);
+            ->UpdateWithScale(worldCenter, worldRotation, scale);
         break;
     case physics::ColliderType::CONVEX_HULL:
         static_cast<physics::ConvexHullCollider*>(col.collider.get())
-            ->UpdateWithScale(worldCenter, go.transform.worldRotation, scale);
+            ->UpdateWithScale(worldCenter, worldRotation, scale);
         break;
     case physics::ColliderType::HEIGHT_FIELD:
         // 地形は useTransformScale を持たないため常に Transform スケールを適用する。
         static_cast<physics::HeightFieldCollider*>(col.collider.get())
-            ->UpdateWithScale(worldCenter, go.transform.worldRotation, go.transform.worldScale);
+            ->UpdateWithScale(worldCenter, worldRotation, go.transform.worldScale);
         break;
     default:
         // 基本形状の寸法には SyncColliderShape でスケールを反映済みなので、二重に掛けない。
-        col.collider->Update(worldCenter, go.transform.worldRotation);
+        col.collider->Update(worldCenter, worldRotation);
         break;
     }
 }

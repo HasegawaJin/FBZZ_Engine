@@ -3,7 +3,9 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include <Editor/Project/EditorSettingsSections.hpp>
+#include <Engine/Project/ProjectSettings.hpp>
 #include <Engine/Serialization/ReflectorFields.hpp>
+#include <algorithm>
 #include <vector>
 
 namespace fbzz::editor {
@@ -139,12 +141,62 @@ void DebugOverlaySettings::Reflect(scene::IReflector& r)
     r.Field("show_colliders", showColliders);
     r.Field("show_ui_rects", showUIRects);
     r.Field("show_terrain_collision", showTerrainCollision);
+    r.Field("show_wheel_colliders", showWheelColliders);
+    r.Field("show_contacts", showContacts);
     r.Field("show_decal_bounds", showDecalBounds);
     r.Field("show_navmesh", showNavMesh);
     r.Field("show_nav_sensors", showNavSensors);
     r.Field("navmesh_draw_mode", navMeshDrawMode);
     r.Field("navmesh_draw_distance", navMeshDrawDistance);
     r.Field("view_mode", viewMode);
+    {
+        util::ObjectScope filterScope(r, "collider_filter");
+        r.Field("static", colliderFilter.staticBodies);
+        r.Field("moving", colliderFilter.movingBodies);
+        r.Field("sleeping", colliderFilter.sleepingBodies);
+        r.Field("triggers", colliderFilter.triggers);
+        r.Field("characters", colliderFilter.characters);
+        r.Field("primitives", colliderFilter.primitives);
+        r.Field("convex_hulls", colliderFilter.convexHulls);
+        r.Field("meshes", colliderFilter.meshes);
+        r.Field("terrain", colliderFilter.terrain);
+        r.Field("wheels", colliderFilter.wheels);
+        r.Field("selected_only", colliderFilter.selectedOnly);
+    }
+}
+
+void DebugOverlaySettings::ApplyTo(ProjectSettings& settings) const
+{
+    auto& view = settings.debugView;
+    view.showColliders        = showColliders;
+    view.showUIRects          = showUIRects;
+    view.showTerrainCollision = showTerrainCollision;
+    view.showWheelColliders   = showWheelColliders;
+    view.colliderFilter       = colliderFilter;
+    view.showContacts         = showContacts;
+    view.showDecalBounds      = showDecalBounds;
+    view.showNavMesh          = showNavMesh;
+    view.showNavSensors       = showNavSensors;
+    view.navMeshDrawMode      = static_cast<scene::NavMeshDrawMode>(std::clamp(navMeshDrawMode, 0, 4));
+    view.navMeshDrawDistance  = navMeshDrawDistance;
+    settings.render.plan.viewMode = static_cast<renderer::ViewMode>(viewMode);
+}
+
+void DebugOverlaySettings::CaptureFrom(const ProjectSettings& settings)
+{
+    const auto& view = settings.debugView;
+    showColliders        = view.showColliders;
+    showUIRects          = view.showUIRects;
+    showTerrainCollision = view.showTerrainCollision;
+    showWheelColliders   = view.showWheelColliders;
+    colliderFilter       = view.colliderFilter;
+    showContacts         = view.showContacts;
+    showDecalBounds      = view.showDecalBounds;
+    showNavMesh          = view.showNavMesh;
+    showNavSensors       = view.showNavSensors;
+    navMeshDrawMode      = static_cast<int>(view.navMeshDrawMode);
+    navMeshDrawDistance  = view.navMeshDrawDistance;
+    viewMode             = static_cast<int>(settings.render.plan.viewMode);
 }
 
 void FluidEditorSettings::ReflectShared(scene::IReflector& r)

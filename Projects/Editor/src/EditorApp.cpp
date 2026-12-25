@@ -834,16 +834,7 @@ void EditorApp::ApplyEditorSettingsToContext(bool loadPanels)
         m_profilerHistory->SetMemoryRecording(m_settings.profiler.memoryRecording);
         LoadAnimationPreviewSettings(m_ctx, m_settings);
         RestorePanelVisibility();
-        m_ctx.projectSettings.debugView.showColliders        = m_settings.debugOverlay.showColliders;
-        m_ctx.projectSettings.debugView.showUIRects          = m_settings.debugOverlay.showUIRects;
-        m_ctx.projectSettings.debugView.showTerrainCollision = m_settings.debugOverlay.showTerrainCollision;
-        m_ctx.projectSettings.debugView.showDecalBounds      = m_settings.debugOverlay.showDecalBounds;
-        m_ctx.projectSettings.debugView.showNavMesh          = m_settings.debugOverlay.showNavMesh;
-        m_ctx.projectSettings.debugView.showNavSensors       = m_settings.debugOverlay.showNavSensors;
-        m_ctx.projectSettings.debugView.navMeshDrawMode =
-            static_cast<scene::NavMeshDrawMode>(std::clamp(m_settings.debugOverlay.navMeshDrawMode, 0, 4));
-        m_ctx.projectSettings.debugView.navMeshDrawDistance  = m_settings.debugOverlay.navMeshDrawDistance;
-        m_ctx.projectSettings.render.plan.viewMode = static_cast<renderer::ViewMode>(m_settings.debugOverlay.viewMode);
+        m_settings.debugOverlay.ApplyTo(m_ctx.projectSettings);
     }
 }
 
@@ -989,15 +980,7 @@ void EditorApp::CaptureEditorSettingsFromContext()
     }
 
     // Debug メニュー - レンダリングオーバーレイ
-    m_settings.debugOverlay.showColliders        = m_ctx.projectSettings.debugView.showColliders;
-    m_settings.debugOverlay.showUIRects          = m_ctx.projectSettings.debugView.showUIRects;
-    m_settings.debugOverlay.showTerrainCollision = m_ctx.projectSettings.debugView.showTerrainCollision;
-    m_settings.debugOverlay.showDecalBounds      = m_ctx.projectSettings.debugView.showDecalBounds;
-    m_settings.debugOverlay.showNavMesh          = m_ctx.projectSettings.debugView.showNavMesh;
-    m_settings.debugOverlay.showNavSensors       = m_ctx.projectSettings.debugView.showNavSensors;
-    m_settings.debugOverlay.navMeshDrawMode      = static_cast<int>(m_ctx.projectSettings.debugView.navMeshDrawMode);
-    m_settings.debugOverlay.navMeshDrawDistance  = m_ctx.projectSettings.debugView.navMeshDrawDistance;
-    m_settings.debugOverlay.viewMode = static_cast<int>(m_ctx.projectSettings.render.plan.viewMode);
+    m_settings.debugOverlay.CaptureFrom(m_ctx.projectSettings);
 }
 
 void EditorApp::PersistEditorSettings()

@@ -53,6 +53,12 @@ struct DebugLineInputs {
     {
         Draw().BeginFrame(core.Commands(), core.Resources(), core.GetCamera().GetGpuViewProjection());
     }
+
+    /// @brief 以降の線を、シーンの物に隠れた部分だけ薄くして描く。BeginLines の後に呼ぶ。
+    /// @param[in] target 線を重ねる描画先。深度と大きさが違うときに位置を合わせる。
+    /// @param[in] hiddenOpacity 隠れた部分の不透明度に掛ける倍率 (0〜1)。
+    /// @pre このパスの Setup が HDR を DEPTH_READ で読むと申告していること。
+    void DimHiddenLines(renderer::GraphTargetId target, float hiddenOpacity) const;
 };
 
 /// @brief 描き先 1 枚へ ReadWrite で線を重ねるデバッグパスの共通部。
@@ -139,9 +145,15 @@ private:
     const renderer::DebugDrawCapture&  m_capture;
 };
 
+/// @brief 当たり判定の形。車輪と地形も、どの区分を出すかの設定に従ってこのパスが描く。
+/// @note シーンの物に隠れた線を薄くするため、描き先に加えてシーンの深度を読む。
 class DebugCollidersPass final : public DebugOverlayPass<DebugCollidersPass> {
 public:
     FBZZ_DEBUG_OVERLAY_PASS_MEMBERS
+
+    /// @brief 描き先へ書き、シーンの深度を読むと申告する。
+    /// @param[in,out] builder 読み書きの申告先。
+    FBZZ_ENGINE_API void Setup(renderer::PassBuilder& builder) const;
 };
 
 class AnimatorDebugPass final : public DebugOverlayPass<AnimatorDebugPass> {
@@ -204,11 +216,6 @@ public:
     FBZZ_DEBUG_OVERLAY_PASS_MEMBERS
 };
 
-class TerrainCollisionDebugPass final : public DebugOverlayPass<TerrainCollisionDebugPass> {
-public:
-    FBZZ_DEBUG_OVERLAY_PASS_MEMBERS
-};
-
 /// @brief NavMesh の面は深度テストありの塗りなので、シーン深度を持つ HDR へ固定で描く。
 class NavMeshDebugPass final : public RenderPassWith<NavMeshDebugPass> {
 public:
@@ -241,6 +248,13 @@ private:
 
 /// @brief 選択中 RigidBody の速度矢印と重心。
 class RigidBodyDebugPass final : public DebugOverlayPass<RigidBodyDebugPass> {
+public:
+    FBZZ_DEBUG_OVERLAY_PASS_MEMBERS
+};
+
+/// @brief 物理が最後に解決した接触点。押し返す向きと、食い込みの深さも描く。
+/// @note 物理の World が要るので、Scene View だけに出る。
+class ContactDebugPass final : public DebugOverlayPass<ContactDebugPass> {
 public:
     FBZZ_DEBUG_OVERLAY_PASS_MEMBERS
 };

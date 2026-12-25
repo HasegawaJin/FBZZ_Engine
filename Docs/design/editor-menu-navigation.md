@@ -13,20 +13,28 @@
 | View > Panels の制作ツール | View > Effects & Audio に VFX Timeline、Fluid Editor、SFX Editor |
 | View > Panels のアセット関連 | View > Assets に Preview、Sprite Editor、Dependency View、Asset Browser 2〜4 |
 | View > Panels / Tools > Navigation | View > AI & Navigation に Behavior Tree、Navigation |
-| View > Panels / Debug の診断パネル | View > Diagnostics に Performance Profiler、Script Profiler、Memory Debug、Render Pass Viewer、Build Output、必須設定チェック |
+| View > Panels / Debug の診断パネル | View > Diagnostics に Profiler (Scripts と Memory はそのタブ)、Render Pass Viewer、Build Output、必須設定チェック |
 | View > Panels / AI > AI Settings | View > Settings に Project Settings、Hotkey Editor、AI Settings |
 | Ctrl+K のみで発見しにくいコマンドパレット | View > Command Palette に実際の割り当てを表示 |
-| Debug の多数の表示トグル | View > Scene Overlays。Grid、Stats、Scene Icons、Script Gizmosは直下。Physics、Animation、Effects、Navigation、Renderingは用途別に1段分類 |
+| Debug の多数の表示トグル | View > Scene Overlays。Grid、Stats、Scene Icons、Script Gizmos、UI Rectsは直下。Physics、Animation、Effects、Navigation、Renderingは用途別に1段分類し、用途別の組み合わせも選べる |
 | Debug > View Mode | View > View Mode。開発者用のRayモードは既存のDeveloper Mode条件を維持 |
 | View のUI Scaleスライダー | View > UI Scale に倍率とリセットをまとめる |
 | Tools > Terrain & Map > Terrain Tool | Tools > Terrain Tool |
 | Tools > Open PIX / AI > Editor Command Bus | Debug > Open PIX / Editor Command Bus |
 
 ToolsにはMap Editing Mode、Terrain Tool、Build Settings、IBL Baker、Volume Flipbook Baker、
-Asset Maintenanceを置く。設定・ベイク・編集モードに従属するパネルの既存ライフサイクルは維持する。
+Asset Audit、Asset Maintenanceを置く。設定・ベイク・編集モードに従属するパネルの既存ライフサイクルは維持する。
 DebugにはScene View Occlusion Culling、Hot Reload、Hot Reload Sound、Shadow、PIX、
 Editor Command Bus、Developer Mode、開発者用Crash操作を置く。
 File、Edit、GameObject、Help、およびPlayツールバーの役割は維持する。
+
+重ねる表示の項目は `Editor/Viewport/SceneOverlayCatalog.hpp` の目録を唯一の正本とする。
+Viewメニュー、Scene Viewの「Overlays」、`render.show_*` の操作、`viewport.overlays.*` の引数は、すべて目録から作る。
+項目を増やすときは目録へ1行足す。画面ごとの一覧を別に持つと、片方にしか無い項目ができるためである。
+`viewport.overlays.preset` は標準・当たり判定・AI・描画の負荷・全て消す、の組み合わせへ一度に切り替える。
+Scene Viewのボタンには、標準の表示に加えて出している数を示す。
+親の描き方を変えるだけの項目 (コライダーの絞り込みなど) は、親の下に小見出しでまとめ、この数には入れない。
+当たり判定の区分と色は [collider-visualization.md](collider-visualization.md) にある。
 
 Editor起動経路はImGuiメニューだけを使う。呼び出し元の無かった `InstallNativeMenuBar()` は削除した。
 `Window::SetNativeMenu` と `NativeMenuItem` も呼び出し元が無くなったため削除した。ネイティブメニューを復活させる場合は、checked/disabled状態やスライダーを扱えるWindow APIを新設する。

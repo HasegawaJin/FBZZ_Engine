@@ -81,6 +81,10 @@ void RegisterSfxOperators(OperatorRegistry& registry);
 void RegisterEffectOperators(OperatorRegistry& registry);
 void RegisterComponentActionOperators(OperatorRegistry& registry);
 
+/// @brief 2 つの物が当たらない理由を調べる操作。
+/// @see Docs/design/collider-visualization.md
+void RegisterCollisionCheckOperators(OperatorRegistry& registry);
+
 /// @brief 静的メッシュの ClothAsset 書き出し。
 void RegisterClothOperators(OperatorRegistry& registry);
 void RegisterFiberOperators(OperatorRegistry& registry);

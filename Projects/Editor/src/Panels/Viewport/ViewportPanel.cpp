@@ -11,9 +11,12 @@
 #include <Editor/UI/Appearance/EditorIcons.hpp>
 #include <Editor/UI/Appearance/EditorTheme.hpp>
 #include <Editor/Viewport/GameViewportOptions.hpp>
+#include <Editor/Viewport/SceneOverlayCatalog.hpp>
 #include <Editor/Scene/Editing/SceneEditUtils.hpp>
 #include <Editor/Viewport/ViewportCamera.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
+#include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Engine/Core/Platform/Cursor.hpp>
 #include <Engine/Core/Platform/DeveloperMode.hpp>
 #include <Core/Util/StringUtils.hpp>
@@ -24,82 +27,6 @@
 #include <Core/Util/PathUtil.hpp>
 
 namespace fbzz::editor {
-
-namespace {
-
-struct OverlayToggle {
-    const char* key;
-    const char* label;
-    bool& (*value)(EditorContext&);
-};
-
-/// @note 引数の目録と応答は Overlays のチェックボックスが参照するライブ設定を共有する。
-constexpr OverlayToggle OVERLAY_TOGGLES[] = {
-    {"grid", "Grid",
-        [](EditorContext& ctx) -> bool& { return ctx.showGrid; }},
-    {"scriptGizmos", "Script Gizmos",
-        [](EditorContext& ctx) -> bool& { return ctx.showScriptGizmos; }},
-    {"lightRange", "Light Range",
-        [](EditorContext& ctx) -> bool& { return ctx.showLightRange; }},
-    {"decalBounds", "Decal Bounds",
-        [](EditorContext& ctx) -> bool& { return ctx.projectSettings.debugView.showDecalBounds; }},
-    {"terrainBounds", "Terrain Bounds",
-        [](EditorContext& ctx) -> bool& { return ctx.showTerrainBounds; }},
-    {"lodBounds", "LOD Bounds",
-        [](EditorContext& ctx) -> bool& { return ctx.showLODBounds; }},
-    {"uiRects", "UI Rects",
-        [](EditorContext& ctx) -> bool& { return ctx.projectSettings.debugView.showUIRects; }},
-    {"colliders", "Colliders",
-        [](EditorContext& ctx) -> bool& { return ctx.projectSettings.debugView.showColliders; }},
-    {"wheelColliders", "Wheel Colliders",
-        [](EditorContext& ctx) -> bool& { return ctx.projectSettings.debugView.showWheelColliders; }},
-    {"terrainCollision", "Terrain Collision",
-        [](EditorContext& ctx) -> bool& { return ctx.projectSettings.debugView.showTerrainCollision; }},
-    {"constraints", "Constraints",
-        [](EditorContext& ctx) -> bool& { return ctx.showConstraints; }},
-    {"rigidBodies", "Rigid Bodies",
-        [](EditorContext& ctx) -> bool& { return ctx.showRigidBodies; }},
-    {"physicsVolumes", "Physics Volumes",
-        [](EditorContext& ctx) -> bool& { return ctx.showPhysicsVolumes; }},
-    {"waterFlow", "Water Flow",
-        [](EditorContext& ctx) -> bool& { return ctx.showWaterFlow; }},
-    {"ragdoll", "Ragdoll",
-        [](EditorContext& ctx) -> bool& { return ctx.showRagdoll; }},
-    {"skeleton", "Skeleton",
-        [](EditorContext& ctx) -> bool& { return ctx.showSkeleton; }},
-    {"skeletonSelectedOnly", "Skeleton: Selected Only",
-        [](EditorContext& ctx) -> bool& { return ctx.skeletonSelectedOnly; }},
-    {"ikChains", "IK Chains",
-        [](EditorContext& ctx) -> bool& { return ctx.showIK; }},
-    {"springBones", "Spring Bones",
-        [](EditorContext& ctx) -> bool& { return ctx.showSpringBones; }},
-    {"attachments", "Attachments",
-        [](EditorContext& ctx) -> bool& { return ctx.showAttachments; }},
-    {"vfxGizmos", "VFX Gizmos",
-        [](EditorContext& ctx) -> bool& { return ctx.showVFXGizmos; }},
-    {"flowFields", "Flow Fields",
-        [](EditorContext& ctx) -> bool& { return ctx.showFlowFields; }},
-    {"flowSamples", "Flow Samples",
-        [](EditorContext& ctx) -> bool& { return ctx.showFlowSamples; }},
-    {"vfxPaths", "VFX Paths",
-        [](EditorContext& ctx) -> bool& { return ctx.showVFXPaths; }},
-    {"particleOverdraw", "Particle Overdraw",
-        [](EditorContext& ctx) -> bool& { return ctx.projectSettings.render.particles.overdrawView; }},
-    {"navMesh", "NavMesh",
-        [](EditorContext& ctx) -> bool& { return ctx.projectSettings.debugView.showNavMesh; }},
-    {"aiSensors", "AI Sensors",
-        [](EditorContext& ctx) -> bool& { return ctx.projectSettings.debugView.showNavSensors; }},
-    {"shadowCascades", "Shadow Cascades",
-        [](EditorContext& ctx) -> bool& { return ctx.projectSettings.render.shadow.debugVisualizeCascades; }},
-    {"lightClusters", "Light Clusters",
-        [](EditorContext& ctx) -> bool& { return ctx.projectSettings.render.clustered.debugHeatmap; }},
-    {"stats", "Stats",
-        [](EditorContext& ctx) -> bool& { return ctx.showStats; }},
-    {"sceneIcons", "Scene Icons",
-        [](EditorContext& ctx) -> bool& { return ctx.showSceneIcons; }},
-};
-
-} // namespace
 
 void RegisterViewportViewOperators(OperatorRegistry& registry)
 {
@@ -113,7 +40,7 @@ void RegisterViewportViewOperators(OperatorRegistry& registry)
         op.desc = "Queries and changes the Scene View Overlays (Colliders, Wheel Colliders, Grid, Skeleton, NavMesh, etc.) and "
                   "the per-type display of scene icons. Only the specified items are changed.";
         if (configure) {
-            for (const auto& toggle : OVERLAY_TOGGLES) {
+            for (const SceneOverlay& toggle : SceneOverlays()) {
                 op.params.push_back({toggle.key, OpParamType::Bool, toggle.label, false, {}});
             }
             op.params.push_back({"iconType", OpParamType::String, "Icon key from inspect", false, {}});
@@ -139,7 +66,7 @@ void RegisterViewportViewOperators(OperatorRegistry& registry)
                 }
             }
             auto data = OpData::MakeObject();
-            for (const auto& toggle : OVERLAY_TOGGLES) {
+            for (const SceneOverlay& toggle : SceneOverlays()) {
                 bool& visible = toggle.value(ctx);
                 if (configure) {
                     visible = args.GetBool(toggle.key, visible);
@@ -155,6 +82,24 @@ void RegisterViewportViewOperators(OperatorRegistry& registry)
         };
         registry.Register(std::move(op));
     }
+
+    EditorOperator preset;
+    preset.id = "viewport.overlays.preset";
+    preset.label = preset.id;
+    preset.category = "Viewport";
+    preset.kind = OpKind::Action;
+    preset.desc = "Switches every Scene View overlay at once to a set for one purpose: standard, collision, ai, render_load, or none.";
+    OpParam presetParam;
+    presetParam.name = "preset";
+    presetParam.type = OpParamType::String;
+    for (const SceneOverlayPreset& entry : SceneOverlayPresets()) {
+        presetParam.enumValues.emplace_back(entry.id);
+    }
+    preset.params = {presetParam};
+    preset.exec = [](OpContext& context, const OpArgs& args) {
+        return ApplySceneOverlayPreset(context.ctx, args.GetString("preset")) ? OpResult::Ok() : OpResult::Err("BAD_ARG", "preset");
+    };
+    registry.Register(std::move(preset));
 
     EditorOperator input;
     input.id = "viewport.game.input";
@@ -270,8 +215,8 @@ bool DrawMapToolOverlay(EditorContext& ctx, const ImVec2& viewportMin)
         ImGui::TextColored({ 0.95f, 0.85f, 0.4f, 1.0f }, "%s", info);
         if (ImGui::IsItemHovered()) {
             ImGui::SetTooltip("%s", ctx.mapActiveTool == EditorContext::MapTool::TerrainHole
-                ? "Ctrl+drag: invert Cut / Fill   [ ]: brush size"
-                : "Shift+drag: Smooth   Ctrl+drag: Lower   [ ]: brush size");
+                ? LOCT("Ctrl+drag: invert Cut / Fill   [ ]: brush size")
+                : LOCT("Shift+drag: Smooth   Ctrl+drag: Lower   [ ]: brush size"));
         }
     }
 
@@ -339,7 +284,7 @@ void DrawGameViewportAspectControl(EditorContext& ctx)
             if (ImGui::Selectable(GetGameViewportAspectLabel(aspect), selected)) {
                 OpArgs args;
                 args.Set("aspect", std::string(GAME_VIEWPORT_ASPECT_OPTIONS[static_cast<size_t>(aspect)].key));
-                InvokeOperator(ctx, "viewport.game.configure", args);
+                RunOperator(ctx, "viewport.game.configure", args);
             }
             if (selected) {
                 ImGui::SetItemDefaultFocus();
@@ -353,20 +298,20 @@ const char* GetPlayFocusModeLabel(EditorContext::PlayFocusMode mode)
 {
     switch (mode) {
     case EditorContext::PlayFocusMode::Focused:
-        return "Play Focused";
+        return LOCT("Play Focused");
     case EditorContext::PlayFocusMode::Maximized:
-        return "Play Maximized";
+        return LOCT("Play Maximized");
     case EditorContext::PlayFocusMode::Unfocused:
-        return "Play Unfocused";
+        return LOCT("Play Unfocused");
     default:
-        return "Play Maximized";
+        return LOCT("Play Maximized");
     }
 }
 
 const char* GetPlayCursorOverrideLabel(EditorContext::PlayCursorOverride mode)
 {
-    return mode == EditorContext::PlayCursorOverride::Free ? "Cursor: Free"
-                                                           : "Cursor: Game";
+    return mode == EditorContext::PlayCursorOverride::Free ? LOCT("Cursor: Free")
+                                                           : LOCT("Cursor: Game");
 }
 
 /// @brief Play 中のカーソルを取り上げさせない口。スクリプトの要求そのものは書き換えず、
@@ -385,7 +330,7 @@ void DrawPlayCursorOverrideControl(EditorContext& ctx)
             if (ImGui::Selectable(GetPlayCursorOverrideLabel(mode), selected)) {
                 OpArgs args;
                 args.Set("cursorOverride", std::string(mode == EditorContext::PlayCursorOverride::Free ? "free" : "game"));
-                InvokeOperator(ctx, "viewport.game.configure", args);
+                RunOperator(ctx, "viewport.game.configure", args);
             }
             if (selected) {
                 ImGui::SetItemDefaultFocus();
@@ -394,9 +339,9 @@ void DrawPlayCursorOverrideControl(EditorContext& ctx)
         ImGui::EndCombo();
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-        ImGui::SetTooltip("Game: apply the requested cursor visibility and movement policy.\n"
+        ImGui::SetTooltip("%s", LOCT("Game: apply the requested cursor visibility and movement policy.\n"
                           "Free: cursor only; visible and unrestricted. Game input ownership is independent.\n"
-                          "This temporary override is not saved.");
+                          "This temporary override is not saved."));
 }
 
 /// @brief Game View の隅に出すカーソル状態のオーバーレイ。
@@ -411,12 +356,12 @@ void DrawCursorOverlay(EditorContext& ctx, const ImVec2& viewportMin, const ImVe
 
     char label[96];
     if (released) {
-        std::snprintf(label, sizeof(label), "Input: Host  |  Click to acquire");
+        std::snprintf(label, sizeof(label), LOCT("Input: Host  |  Click to acquire"));
     } else if (capturing) {
-        std::snprintf(label, sizeof(label), "Input: Game  |  %s%s  |  Shift+F1",
+        std::snprintf(label, sizeof(label), LOCT("Input: Game  |  %s%s  |  Shift+F1"),
                       core::ToString(policy.lockMode), policy.visible ? "" : " + Hidden");
     } else {
-        std::snprintf(label, sizeof(label), "Input: Game  |  %s, %s  |  Shift+F1",
+        std::snprintf(label, sizeof(label), LOCT("Input: Game  |  %s, %s  |  Shift+F1"),
                       core::ToString(policy.lockMode), policy.visible ? "Visible" : "Hidden");
     }
 
@@ -438,22 +383,22 @@ void DrawCursorOverlay(EditorContext& ctx, const ImVec2& viewportMin, const ImVe
     }
 
     if (ImGui::BeginPopup("##cursor_overlay_popup")) {
-        ImGui::Text("Input owner: %s", core::ToString(state.inputOwner));
-        ImGui::Text("Requested: %s, %s", core::ToString(state.requested.lockMode),
-                    state.requested.visible ? "Visible" : "Hidden");
-        ImGui::Text("Effective: %s, %s", core::ToString(state.effective.lockMode),
-                    state.effective.visible ? "Visible" : "Hidden");
-        ImGui::Text("OS focus: %s", state.windowActive ? "Active" : "Inactive");
-        ImGui::TextWrapped("Reason: %s", core::ToString(state.suspendedReason));
-        ImGui::TextDisabled("Shift+F1: release game input. Click Game View: acquire (click consumed).");
+        ImGui::Text(LOCT("Input owner: %s"), core::ToString(state.inputOwner));
+        ImGui::Text(LOCT("Requested: %s, %s"), core::ToString(state.requested.lockMode),
+                    state.requested.visible ? LOCT("Cursor shown") : LOCT("Cursor hidden"));
+        ImGui::Text(LOCT("Effective: %s, %s"), core::ToString(state.effective.lockMode),
+                    state.effective.visible ? LOCT("Cursor shown") : LOCT("Cursor hidden"));
+        ImGui::Text(LOCT("OS focus: %s"), state.windowActive ? LOCT("Has focus") : LOCT("No focus"));
+        widgets::TextWrapped(LOCT("Reason: %s"), core::ToString(state.suspendedReason));
+        ImGui::TextDisabled("%s", LOCT("Shift+F1: release game input. Click Game View: acquire (click consumed)."));
         ImGui::Separator();
-        ImGui::TextUnformatted("Cursor requests");
+        ImGui::TextUnformatted(LOCT("Cursor requests"));
 
         const std::size_t count = core::Cursor::GetRequestCount();
         if (count == 0) {
             ImGui::TextDisabled(LOCT("No request (base: %s%s)"),
                                 core::ToString(core::Cursor::GetBasePolicy().lockMode),
-                                core::Cursor::GetBasePolicy().visible ? "" : " + Hidden");
+                                core::Cursor::GetBasePolicy().visible ? "" : LOCT(" + Hidden"));
         }
         for (std::size_t i = 0; i < count; ++i) {
             core::CursorRequestInfo info{};
@@ -466,9 +411,9 @@ void DrawCursorOverlay(EditorContext& ctx, const ImVec2& viewportMin, const ImVe
                 ImGui::Indent(ImGui::GetStyle().IndentSpacing * 0.5f);
             }
             ImGui::Text("%-3d %-16s %s%s", info.priority,
-                        info.label[0] ? info.label : "(unnamed)",
+                        info.label[0] ? info.label : LOCT("(unnamed)"),
                         core::ToString(info.policy.lockMode),
-                        info.policy.visible ? "" : " + Hidden");
+                        info.policy.visible ? "" : LOCT(" + Hidden"));
             if (!info.active) {
                 ImGui::Unindent(ImGui::GetStyle().IndentSpacing * 0.5f);
             }
@@ -477,10 +422,10 @@ void DrawCursorOverlay(EditorContext& ctx, const ImVec2& viewportMin, const ImVe
         ImGui::Separator();
         ImGui::SetNextItemWidth(140.0f);
         DrawPlayCursorOverrideControl(ctx);
-        if (released && ImGui::MenuItem("Acquire game input")) {
+        if (released && ImGui::MenuItem(LOC("Acquire game input"))) {
             ctx.requests.Post(request::CaptureGameCursor{});
         }
-        if (!released && ImGui::MenuItem("Release game input")) {
+        if (!released && ImGui::MenuItem(LOC("Release game input"))) {
             core::Cursor::ReleaseGameInput(core::CursorSuspendReason::RELEASED);
         }
         ImGui::EndPopup();
@@ -505,20 +450,20 @@ void DrawGameViewportToolbar(EditorContext& ctx)
     DrawGameViewportAspectControl(ctx);
 
     ImGui::SameLine();
-    if (ImGui::SmallButton("Focus")) {
+    if (ImGui::SmallButton(LOC("Focus"))) {
         OpArgs args;
         args.Set("action", std::string("focus"));
-        InvokeOperator(ctx, "viewport.game.input_control", args);
+        RunOperator(ctx, "viewport.game.input_control", args);
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-        ImGui::SetTooltip("Focus Game View");
+        ImGui::SetTooltip("%s", LOCT("Focus Game View"));
     }
 
     ImGui::SameLine();
-    if (ImGui::SmallButton(ctx.gameViewportMaximized ? "Restore" : "Maximize")) {
+    if (ImGui::SmallButton(ctx.gameViewportMaximized ? LOC("Restore") : LOC("Maximize"))) {
         OpArgs args;
         args.Set("layout", std::string(ctx.gameViewportMaximized ? "normal" : "maximized"));
-        InvokeOperator(ctx, "viewport.game.configure", args);
+        RunOperator(ctx, "viewport.game.configure", args);
     }
 
     ImGui::SameLine();
@@ -527,7 +472,7 @@ void DrawGameViewportToolbar(EditorContext& ctx)
     const bool playActive = (ctx.playMode && !ctx.playMode->IsInEditor())
         || (ctx.standalonePlay && ctx.standalonePlay->IsActive());
     ImGui::BeginDisabled(playActive);
-    if (ImGui::BeginCombo("##play_focus_mode", standaloneSelected ? "Standalone Game" : GetPlayFocusModeLabel(ctx.playFocusMode))) {
+    if (ImGui::BeginCombo("##play_focus_mode", standaloneSelected ? LOCT("Standalone Game") : GetPlayFocusModeLabel(ctx.playFocusMode))) {
         constexpr EditorContext::PlayFocusMode kModes[] = {
             EditorContext::PlayFocusMode::Focused,
             EditorContext::PlayFocusMode::Maximized,
@@ -539,25 +484,25 @@ void DrawGameViewportToolbar(EditorContext& ctx)
                 OpArgs args;
                 args.Set("playFocusMode", std::string(PLAY_FOCUS_KEYS[static_cast<size_t>(mode)]));
                 args.Set("executionMode", std::string("inEditor"));
-                InvokeOperator(ctx, "viewport.game.configure", args);
+                RunOperator(ctx, "viewport.game.configure", args);
             }
             if (selected) {
                 ImGui::SetItemDefaultFocus();
             }
         }
         ImGui::Separator();
-        if (ImGui::Selectable("Standalone Game", standaloneSelected)) {
+        if (ImGui::Selectable(LOC("Standalone Game"), standaloneSelected)) {
             OpArgs args;
             args.Set("executionMode", std::string("standalone"));
-            InvokeOperator(ctx, "viewport.game.configure", args);
+            RunOperator(ctx, "viewport.game.configure", args);
         }
         ImGui::EndCombo();
     }
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip("Focused / Maximized / Unfocused: Play in the Editor Game View.\n"
+        ImGui::SetTooltip("%s", LOCT("Focused / Maximized / Unfocused: Play in the Editor Game View.\n"
                           "Standalone Game: run the current saved scene in a separate process.\n"
-                          "Unsaved changes require Save and Start confirmation. Stop controls only this session.");
+                          "Unsaved changes require Save and Start confirmation. Stop controls only this session."));
 
     ImGui::PopStyleVar(2);
 }
@@ -575,61 +520,6 @@ ImVec2 FitSizeToAspect(ImVec2 size, float aspect)
     }
     return size;
 }
-
-/// @brief 物理ブロードフェーズの診断表示の設定欄。変更は Operator を通して反映する。
-void DrawSpatialDebugControls(EditorContext& ctx)
-{
-    auto& state = ctx.spatialDebugVisualization;
-    ImGui::TextDisabled("Scene View only | Physics broadphase: %s", state.settings.AnyCapture() ? "ON" : "OFF");
-    auto settings = state.settings;
-    bool changed = ImGui::Checkbox("ON##spatial_debug", &settings.enabled);
-    ImGui::BeginDisabled(!settings.enabled);
-    changed |= ImGui::Checkbox("BVH hierarchy##spatial_debug", &settings.hierarchy);
-    changed |= ImGui::Checkbox("Broadphase proxy bounds##spatial_debug", &settings.proxyBounds);
-    changed |= ImGui::Checkbox("Observed candidate pairs##spatial_debug", &settings.candidatePairs);
-    ImGui::SetItemTooltip("Actual broadphase output before narrowphase filtering; candidate pairs are not contacts.");
-    ImGui::BeginDisabled(!settings.hierarchy);
-    ImGui::SetNextItemWidth(150.0f);
-    changed |= ImGui::DragInt("Min depth##spatial_debug", &settings.minDepth, 1.0f, 0, 64);
-    ImGui::SetNextItemWidth(150.0f);
-    changed |= ImGui::DragInt("Max depth##spatial_debug", &settings.maxDepth, 1.0f, 0, 64);
-    ImGui::EndDisabled();
-    changed |= ImGui::Checkbox("Selected object only##spatial_debug", &settings.selectedOnly);
-    ImGui::SetItemTooltip("Uses the current selected object's live identity. No selection draws no objects.");
-    ImGui::SetNextItemWidth(150.0f);
-    changed |= ImGui::DragInt("Max draw commands##spatial_debug", &settings.maxDrawCommands, 16.0f, 1, 4096);
-    ImGui::SetItemTooltip("Hard frame budget. A box or pair line consumes one command.");
-    changed |= ImGui::Checkbox("Depth test##spatial_debug", &settings.depthTest);
-    ImGui::EndDisabled();
-    if (changed) {
-        settings.Clamp();
-        OpArgs args;
-        args.Set("enabled", settings.enabled);
-        args.Set("hierarchy", settings.hierarchy);
-        args.Set("proxy_bounds", settings.proxyBounds);
-        args.Set("candidate_pairs", settings.candidatePairs);
-        args.Set("min_depth", settings.minDepth);
-        args.Set("max_depth", settings.maxDepth);
-        args.Set("max_draw_commands", settings.maxDrawCommands);
-        args.Set("selected_only", settings.selectedOnly);
-        args.Set("depth_test", settings.depthTest);
-        (void)InvokeOperator(ctx, "render.set_spatial_debug", args);
-    }
-    ImGui::TextWrapped("Physics broadphase BVH and proxies; independent of collider shapes and mesh triangle BVHs.");
-    const auto& current = state.settings;
-    ImGui::TextWrapped("Status: %s", !current.enabled ? "OFF" : !current.AnyCapture()
-        ? "No display contents selected" : state.status.c_str());
-    ImGui::TextColored({0.25f, 0.65f, 1.0f, 1.0f}, "Static proxy");
-    ImGui::SameLine();
-    ImGui::TextColored({1.0f, 0.65f, 0.2f, 1.0f}, "Dynamic proxy");
-    if (current.CapturesHierarchy()) {
-        ImGui::TextColored({0.55f, 0.55f, 0.65f, 1.0f}, "Gray: hierarchy bounds (no query traversal recorded)");
-    }
-    if (current.CapturesCandidatePairs()) {
-        ImGui::TextColored({1.0f, 0.9f, 0.2f, 1.0f}, "Yellow lines: observed candidate pairs");
-    }
-}
-
 
 void DrawViewModeControls(EditorContext& ctx, const ImVec4& overlaySurface)
 {
@@ -689,7 +579,7 @@ void DrawViewModeControls(EditorContext& ctx, const ImVec4& overlaySurface)
                 args.Set("mode", std::string(entry.mode));
                 if (ImGui::MenuItem(LOC(entry.label), nullptr, &entry == current,
                         CanInvokeOperator(ctx, "render.set_view_mode", args))) {
-                    (void)InvokeOperator(ctx, "render.set_view_mode", args);
+                    RunOperator(ctx, "render.set_view_mode", args);
                 }
             }
             ImGui::EndPopup();
@@ -706,7 +596,7 @@ void DrawViewModeControls(EditorContext& ctx, const ImVec4& overlaySurface)
                 ? ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive) : overlaySurface);
             ImGui::BeginDisabled(!CanInvokeOperator(ctx, "render.set_view_mode", args));
             if (ImGui::SmallButton(LOC(entry.label))) {
-                (void)InvokeOperator(ctx, "render.set_view_mode", args);
+                RunOperator(ctx, "render.set_view_mode", args);
             }
             ImGui::EndDisabled();
             ImGui::PopStyleColor();
@@ -717,153 +607,7 @@ void DrawViewModeControls(EditorContext& ctx, const ImVec4& overlaySurface)
         }
     }
 
-    // Overlays ▼ ドロップダウン
-    ImGui::PushStyleColor(ImGuiCol_Button, overlaySurface);
-    if (ImGui::SmallButton("Overlays \xe2\x96\xbc")) {
-        ImGui::OpenPopup("##overlays_popup");
-    }
-    ImGui::PopStyleColor();
-    if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Toggle scene overlay visibility");
-    }
-
-    if (ImGui::BeginPopup("##overlays_popup")) {
-        auto& render = ctx.projectSettings.render;
-        auto& debugView = ctx.projectSettings.debugView;
-        const auto overlayCheckbox = [](const char* label, bool& value, const char* tooltip) {
-            ImGui::Checkbox(label, &value);
-            if (tooltip && ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("%s", tooltip);
-            }
-        };
-
-        if (ImGui::BeginMenu("Spatial Visualization")) {
-            DrawSpatialDebugControls(ctx);
-            ImGui::EndMenu();
-        }
-        ImGui::Separator();
-        ImGui::TextDisabled("General");
-        overlayCheckbox("Grid",          ctx.showGrid, nullptr);
-        overlayCheckbox("Script Gizmos", ctx.showScriptGizmos,
-                        LOCT("Draws the script's OnDrawGizmos / OnDrawGizmosSelected and debug.Draw*.\n"
-                             "Not shown in the Game View or distribution builds."));
-        overlayCheckbox("Light Range",   ctx.showLightRange, nullptr);
-        overlayCheckbox("Decal Bounds",  debugView.showDecalBounds, LOCT("Draws the projection box and direction of decals."));
-        overlayCheckbox("Terrain Bounds", ctx.showTerrainBounds, LOCT("Draws the Terrain extent (±maxHeight) as a box."));
-        overlayCheckbox("LOD Bounds",    ctx.showLODBounds, LOCT("Draws the LODGroup decision sphere. The color is the current LOD level."));
-        overlayCheckbox("UI Rects",      debugView.showUIRects, LOCT("Overlays UI element hit rectangles and pivots on the Canvas."));
-
-        ImGui::Separator();
-        ImGui::TextDisabled("Physics");
-        overlayCheckbox("Colliders",     debugView.showColliders,
-                        LOCT("Green = static / yellow = moving rigid body / dark yellow = sleeping rigid body / purple = trigger / cyan = wheel"));
-        overlayCheckbox("Wheel Colliders", debugView.showWheelColliders,
-                        LOCT("Draws tire radius and width, and the contact rays of active suspension in cyan.\n"
-                             "To show only wheels, turn off Colliders."));
-        overlayCheckbox("Terrain Collision", debugView.showTerrainCollision, LOCT("Draws the terrain collision (HeightField)."));
-        overlayCheckbox("Constraints",   ctx.showConstraints,
-                        LOCT("Draws physics constraints. While editing, draws from the JointComponent settings (anchor, axis, range of motion)."));
-        overlayCheckbox("Rigid Bodies",  ctx.showRigidBodies, LOCT("Draws the velocity (reach point after 1 second), angular velocity, and center of mass of the selected rigid body."));
-        overlayCheckbox("Volumes",       ctx.showPhysicsVolumes,
-                        LOCT("Draws VolumeComponent trigger shapes, effect directions, and the remaining duration (ring on the top face).\n"
-                             "Blue = gravity / purple = vortex / orange = blast / yellow-green = time (dashed line is constant speed) / pink = magnetic field.\n"
-                             "A red × means no trigger; a red diagonal means a shape that cannot be judged (Box / Mesh / convex hull)."));
-        overlayCheckbox("Water Flow",    ctx.showWaterFlow,
-                        LOCT("Draws the extent of all water surfaces, currents (arrows on the wave surface), vortices (purple), and the depth buoyancy reaches (dashed).\n"
-                             "Uses the water-area outline shared by rendering and physics."));
-        overlayCheckbox("Ragdoll",       ctx.showRagdoll,
-                        LOCT("Overlays rigid bodies, joint ranges of motion, and contact points. Red joints are overpowered."));
-
-        ImGui::Separator();
-        ImGui::TextDisabled("Animation");
-        overlayCheckbox("Skeleton",      ctx.showSkeleton, nullptr);
-        if (ctx.showSkeleton) {
-            ImGui::Indent();
-            overlayCheckbox("Selected Only##skeleton", ctx.skeletonSelectedOnly, LOCT("Draws only the bones of the selected character."));
-            ImGui::Unindent();
-        }
-        overlayCheckbox("IK Chains",     ctx.showIK, LOCT("Draws IKSolver chains, targets (red), and poles (yellow)."));
-        overlayCheckbox("Spring Bones",  ctx.showSpringBones, LOCT("Draws SpringBone swaying bones and colliders."));
-        overlayCheckbox("Attachments",   ctx.showAttachments, LOCT("Draws lines to the follow targets of SocketAttachment / TransformConstraint."));
-
-        ImGui::Separator();
-        ImGui::TextDisabled("VFX");
-        overlayCheckbox("VFX Gizmos",    ctx.showVFXGizmos, LOCT("Draws emitter shapes and initial velocities."));
-        overlayCheckbox("Flow Fields",   ctx.showFlowFields,
-                        LOCT("Draws the range a FlowField affects and the flow direction. The dashed inner sphere is 50%% influence.\n"
-                             "Fields with narrowed channels are dashed; a Baked field whose velocity PNG cannot be read has a red diagonal."));
-        overlayCheckbox("Flow Samples",  ctx.showFlowSamples,
-                        LOCT("Draws the actual flow velocity (sum of the field overlapped with the ambient flow) at grid points as arrows. Color is speed (blue→red = 0 to 10 m/s).\n"
-                             "The range is the selected FlowField, or in front of the camera if none."));
-        overlayCheckbox("VFX Paths",     ctx.showVFXPaths,
-                        LOCT("Draws the paths and sample points of the selected Trail / MeshTrail / LineRenderer / VFXLine / VFXBeam."));
-        overlayCheckbox("Particle Overdraw", render.particles.overdrawView, LOCT("Overwrites the overlap count of particles with a heat map."));
-
-        ImGui::Separator();
-        ImGui::TextDisabled("Navigation");
-        overlayCheckbox("NavMesh",       debugView.showNavMesh, nullptr);
-        // 描き方を出す/出さないの隣に置く。点けた流れのまま Areas / Voxels へ移れる。
-        if (ctx.projectSettings.debugView.showNavMesh) {
-            static constexpr const char* kNavModes[] = {
-                "Solid", "Transparent", "Areas", "Portals", "Voxels" };
-            int navMode = static_cast<int>(ctx.projectSettings.debugView.navMeshDrawMode);
-            ImGui::Indent();
-            ImGui::SetNextItemWidth(130.0f);
-            if (ImGui::Combo("##navmesh_draw_mode", &navMode, kNavModes, 5))
-                ctx.projectSettings.debugView.navMeshDrawMode =
-                    static_cast<scene::NavMeshDrawMode>(navMode);
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip(LOCT("Solid: surface and outer edge / Areas: areaType painting /\n"
-                                       "Portals: polygon connections / Voxels: bake cell classification"));
-            ImGui::Unindent();
-        }
-        overlayCheckbox("AI Sensors",    debugView.showNavSensors, nullptr);
-
-        ImGui::Separator();
-        ImGui::TextDisabled("Lighting");
-        overlayCheckbox("Shadow Cascades", render.shadow.debugVisualizeCascades, LOCT("Colors the cascade numbers."));
-        overlayCheckbox("Light Clusters",  render.clustered.debugHeatmap,
-                        LOCT("Shows the number of lights per cluster as a heat map (Forward+ / Deferred+)."));
-
-        ImGui::Separator();
-        overlayCheckbox("Stats", ctx.showStats,
-                        LOCT("Shows drawing and culling statistics for each view in the Scene / Game View."));
-        ImGui::Separator();
-        ImGui::Checkbox("Scene Icons", &ctx.showSceneIcons);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip(LOCT("Icons of components without meshes, such as lights, cameras, and audio sources.\n"
-                                   "Turning it off also stops click selection of icons."));
-        if (ctx.showSceneIcons && ImGui::TreeNode("Icon Types##scene_icon_types")) {
-            for (int type = 0; type < SceneIconTypeCount(); ++type) {
-                bool visible = IsSceneIconTypeVisible(ctx, type);
-                ImGui::PushID(type);
-                if (ImGui::Checkbox(SceneIconTypeLabel(type), &visible)) {
-                    SetSceneIconTypeVisible(ctx, type, visible);
-                }
-                ImGui::PopID();
-            }
-            ImGui::TreePop();
-        }
-        ImGui::Separator();
-        ImGui::Checkbox("Occlusion Culling", &ctx.sceneViewOcclusionCulling);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip(LOCT("Excludes drawing candidates hidden by terrain or opaque meshes in the Scene View.\n"
-                                   "Candidates whose occlusion cannot be confirmed are drawn. Disabled by default."));
-        ImGui::Checkbox("Game Camera Culling", &ctx.sceneViewGameCameraCulling);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip(LOCT("Culls the Scene View with the game camera's frustum and occlusion.\n"
-                                   "Lets you check from above what is outside or hidden from the game camera's view."));
-        ImGui::Checkbox("GPU Frustum Culling", &ctx.gpuFrustumCulling);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip(LOCT("Tests the frustum of regular meshes on the GPU together with the Hi-Z occlusion test.\n"
-                                   "Compare the CPU and GPU time in the Mesh cull rows of Stats."));
-        ImGui::Separator();
-        ImGui::Checkbox("Surface snap aligns to normal", &ctx.surfaceSnapAlignToNormal);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Ctrl+Shift drag: also rotate the object so its up axis "
-                              "matches the surface normal");
-        ImGui::EndPopup();
-    }
+    DrawOverlayMenu(ctx, overlaySurface);
 }
 
 bool DrawViewModeToolbar(EditorContext& ctx, const ImVec2& viewportMin, bool temporary)
@@ -877,7 +621,7 @@ bool DrawViewModeToolbar(EditorContext& ctx, const ImVec2& viewportMin, bool tem
 
     if (temporary) {
         ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted("Play only");
+        ImGui::TextUnformatted(LOCT("Play only"));
     } else {
         DrawViewModeControls(ctx, overlaySurface);
     }
@@ -905,9 +649,9 @@ bool DrawViewModeToolbar(EditorContext& ctx, const ImVec2& viewportMin, bool tem
     };
     // 記号が使えるときは絵にする。3 つ並ぶ切替は形の違いの方が速く読め、
         // 幅も詰まって «絵を見る» 面積が残る。読めない環境では従来の短い語へ落ちる。
-    gizmoBtn(icons::Or(icons::kMove,   "Move"),  EditorContext::GizmoMode::Translate, "Translate gizmo");
-    gizmoBtn(icons::Or(icons::kRotate, "Rot"),   EditorContext::GizmoMode::Rotate,    "Rotate gizmo");
-    gizmoBtn(icons::Or(icons::kScale,  "Scale"), EditorContext::GizmoMode::Scale,     "Scale gizmo");
+    gizmoBtn(icons::Or(icons::kMove,   "Move"),  EditorContext::GizmoMode::Translate, LOCT("Translate gizmo"));
+    gizmoBtn(icons::Or(icons::kRotate, "Rot"),   EditorContext::GizmoMode::Rotate,    LOCT("Rotate gizmo"));
+    gizmoBtn(icons::Or(icons::kScale,  "Scale"), EditorContext::GizmoMode::Scale,     LOCT("Scale gizmo"));
 
     {
         const bool world = ctx.gizmoSpace == EditorContext::GizmoSpace::World;
@@ -917,7 +661,7 @@ bool DrawViewModeToolbar(EditorContext& ctx, const ImVec2& viewportMin, bool tem
                                    : EditorContext::GizmoSpace::World;
         ImGui::PopStyleColor();
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Gizmo space: %s (Q to toggle)", world ? "World" : "Local");
+            ImGui::SetTooltip(LOCT("Gizmo space: %s (Q to toggle)"), world ? "World" : "Local");
         }
         ImGui::SameLine();
     }
@@ -925,14 +669,14 @@ bool DrawViewModeToolbar(EditorContext& ctx, const ImVec2& viewportMin, bool tem
         // Pivot / Center トグル。
         const bool pivot = ctx.gizmoPivot == EditorContext::GizmoPivot::Pivot;
         ImGui::PushStyleColor(ImGuiCol_Button, overlaySurface);
-        if (ImGui::SmallButton(pivot ? "Pivot" : "Center"))
+        if (ImGui::SmallButton(pivot ? LOC("Pivot") : LOC("Center")))
             ctx.gizmoPivot = pivot ? EditorContext::GizmoPivot::Center
                                    : EditorContext::GizmoPivot::Pivot;
         ImGui::PopStyleColor();
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip(pivot
-                ? "Pivot: gizmo sits on the active object's origin (Z to toggle)"
-                : "Center: gizmo sits at the center of the whole selection (Z to toggle)");
+                ? LOCT("Pivot: gizmo sits on the active object's origin (Z to toggle)")
+                : LOCT("Center: gizmo sits at the center of the whole selection (Z to toggle)"));
         ImGui::SameLine();
     }
     {
@@ -944,7 +688,7 @@ bool DrawViewModeToolbar(EditorContext& ctx, const ImVec2& viewportMin, bool tem
         }
         ImGui::PopStyleColor();
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Toggle gizmo snapping (also in the status bar)");
+            ImGui::SetTooltip("%s", LOCT("Toggle gizmo snapping (also in the status bar)"));
         }
     }
 
@@ -1082,7 +826,7 @@ void ViewportPanel::OnRenderContent(EditorContext& ctx)
         ImGui::GetWindowDrawList()->AddRectFilled(
             cursor, { cursor.x + size.x, cursor.y + size.y }, IM_COL32(30, 30, 30, 255));
         ImGui::SetCursorScreenPos({ cursor.x + size.x * 0.5f - 60.0f, cursor.y + size.y * 0.5f - 7.0f });
-        ImGui::TextDisabled(hdrRT.IsValid() ? "Render Target Unavailable" : "No Render Target");
+        ImGui::TextDisabled(hdrRT.IsValid() ? LOCT("Render Target Unavailable") : LOCT("No Render Target"));
     }
 
     const bool inPlayOrPause = ctx.playMode && !ctx.playMode->IsInEditor();
@@ -1313,8 +1057,8 @@ void ViewportPanel::OnRenderContent(EditorContext& ctx)
             // 押した瞬間に何が起きるかを一行で出す。
         if (ctx.vertexSnapActive || ctx.surfaceSnapActive) {
             const char* hint = ctx.vertexSnapActive
-                ? "Vertex Snap — drag to snap a vertex onto another mesh's vertex"
-                : "Surface Snap — drag to place the selection on the surface under the cursor";
+                ? LOCT("Vertex Snap — drag to snap a vertex onto another mesh's vertex")
+                : LOCT("Surface Snap — drag to place the selection on the surface under the cursor");
             const ImVec2 textSize = ImGui::CalcTextSize(hint);
             const ImVec2 pos = { viewportMin.x + (size.x - textSize.x) * 0.5f,
                                  viewportMin.y + size.y - textSize.y - 28.0f };
@@ -1399,9 +1143,9 @@ void ViewportPanel::OnRenderContent(EditorContext& ctx)
                 }
                 if (hovered)
                     ImGui::SetTooltip(shiftHeld
-                        ? "Save camera bookmark %d (Shift+%d)"
-                        : (valid ? "Go to camera bookmark %d (key %d)"
-                                 : "Empty slot %d \xe2\x80\x94 Shift+click or Shift+%d to save"),
+                        ? LOCT("Save camera bookmark %d (Shift+%d)")
+                        : (valid ? LOCT("Go to camera bookmark %d (key %d)")
+                                 : LOCT("Empty slot %d \xe2\x80\x94 Shift+click or Shift+%d to save")),
                         i + 1, i + 1);
 
                 const ImU32 bg  = valid

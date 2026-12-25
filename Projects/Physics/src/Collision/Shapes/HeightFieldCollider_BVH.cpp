@@ -14,6 +14,7 @@ void HeightFieldCollider::RebuildBVH()
         return;
     }
 
+    ++m_shapeRevision;
     m_bvh.Build(BuildWorldTriangles());
     // 全面が穴または縮退面なら、外接箱を地形原点のワールド座標へ縮める。
     m_worldAABB = m_bvh.nodes.empty() ? AABB{m_worldPosition, m_worldPosition} : m_bvh.nodes.front().aabb;
@@ -25,6 +26,7 @@ void HeightFieldCollider::RefitTransform()
         return;
     }
 
+    ++m_shapeRevision;
     UpdateWorldTriangles(m_bvh.triangles);
     m_bvh.Refit();
     m_worldAABB = m_bvh.nodes.empty() ? AABB{} : m_bvh.nodes.front().aabb;

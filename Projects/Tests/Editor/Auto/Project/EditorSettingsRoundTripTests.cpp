@@ -42,6 +42,11 @@ EditorSettings MakeDistinctSettings()
     s.defaultImportOptions.generateTangents = !s.defaultImportOptions.generateTangents;
     s.autosave.intervalSec = 90;
     s.debugOverlay.showColliders = true;
+    s.debugOverlay.showWheelColliders = true;
+    s.debugOverlay.showContacts = true;
+    s.debugOverlay.colliderFilter.sleepingBodies = false;
+    s.debugOverlay.colliderFilter.terrain = false;
+    s.debugOverlay.colliderFilter.selectedOnly = true;
     s.debugOverlay.navMeshDrawDistance = 33.0f;
     s.build.productName = "RoundTripGame";
     s.build.packageLayout = "structured";

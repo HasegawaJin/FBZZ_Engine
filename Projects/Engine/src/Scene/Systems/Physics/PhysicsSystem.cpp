@@ -472,22 +472,11 @@ struct ColliderRegistration {
 /// 立てた所だけが «同じ体の一部» になる。質量も遡らせない。FromDensity は «この剛体の体積» を積むので、
 /// 子の当たり (骨のヒットボックス等) まで数えると形を 1 つ足すたびに質量が勝手に増える。
 /// 質量は自分の GameObject の分だけ。
-physics::RigidBody* ResolveColliderBody(GameObject& go, bool attachToParentBody, bool& attachedToAncestor)
+physics::RigidBody* ResolveColliderBody(GameObject& go, const ColliderComponent& col, bool& attachedToAncestor)
 {
-    auto* rb = go.GetComponent<RigidBodyComponent>();
-    physics::RigidBody* body = rb && rb->enabled && rb->rigidBody ? rb->rigidBody.get() : nullptr;
-    attachedToAncestor = false;
-    if (!body && attachToParentBody) {
-        for (GameObject* parent = go.GetParent(); parent; parent = parent->GetParent()) {
-            auto* parentRb = parent->GetComponent<RigidBodyComponent>();
-            if (parentRb && parentRb->enabled && parentRb->rigidBody) {
-                body = parentRb->rigidBody.get();
-                attachedToAncestor = true;
-                break;
-            }
-        }
-    }
-    return body;
+    GameObject* owner = FindColliderBodyOwner(go, col);
+    attachedToAncestor = owner && owner != &go;
+    return owner ? owner->GetComponent<RigidBodyComponent>()->rigidBody.get() : nullptr;
 }
 
 /// @brief トリガーに VolumeComponent があれば、寿命を進めて場の領域として World へ登録する。
@@ -528,7 +517,7 @@ void AddColliderInstance(GameObject& go, T& col, const ColliderRegistration& reg
 {
     auto* rb = go.GetComponent<RigidBodyComponent>();
     bool attachedToAncestor = false;
-    physics::RigidBody* body = ResolveColliderBody(go, col.attachToParentBody, attachedToAncestor);
+    physics::RigidBody* body = ResolveColliderBody(go, col, attachedToAncestor);
 
     // 共有 .physmat を参照しているなら、この時点で実効値へ解決する。毎フレーム解決する
     // のは、エディタで .physmat を編集した結果を参照コライダーへ待ち時間なく反映させる
@@ -638,23 +627,7 @@ void RegisterCharacterGroundContact(const ColliderOwner& self,
 
 GameObject* CollisionRigidBodyOwner(const ColliderOwner& owner)
 {
-    if (!owner.gameObject) {
-        return nullptr;
-    }
-    auto* body = owner.gameObject->GetComponent<RigidBodyComponent>();
-    if (body && body->enabled && body->rigidBody) {
-        return owner.gameObject;
-    }
-    if (!owner.collider || !owner.collider->attachToParentBody) {
-        return nullptr;
-    }
-    for (GameObject* parent = owner.gameObject->GetParent(); parent; parent = parent->GetParent()) {
-        body = parent->GetComponent<RigidBodyComponent>();
-        if (body && body->enabled && body->rigidBody) {
-            return parent;
-        }
-    }
-    return nullptr;
+    return owner.gameObject && owner.collider ? FindColliderBodyOwner(*owner.gameObject, *owner.collider) : nullptr;
 }
 
 /// @note 上向きの検証した固定接触だけを供給し、動体同士の衝突を砂床として扱わない。

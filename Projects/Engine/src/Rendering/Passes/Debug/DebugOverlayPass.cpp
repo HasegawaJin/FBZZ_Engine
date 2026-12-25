@@ -6,6 +6,8 @@
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Rendering/Passes/RenderPipeline.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
+#include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/Resources/Textures/IRenderTarget.hpp>
 #include <algorithm>
 #include <cmath>
 
@@ -43,11 +45,23 @@ void RegisterOverlayDebugPasses(RenderPipeline& pipeline, renderer::GraphTargetI
     pipeline.AddPass<WaterFlowDebugPass>(output);
     pipeline.AddPass<VFXPathDebugPass>(output);
     pipeline.AddPass<BoundsDebugPass>(output);
-    pipeline.AddPass<TerrainCollisionDebugPass>(output);
     pipeline.AddPass<DecalDebugPass>(output);
     pipeline.AddPass<ScriptGizmoPass>(output, "ScriptGizmos", renderer::DebugDrawLayer::Overlay, capture);
-    // 実線ギズモと同じ形の場合も、後から破線を描いてコライダーの位置を示す。
+    // スクリプトのギズモと同じ形のときも、当たり判定の色が残るように後で描く。接触点は、その当たり判定の線より前に出す。
     pipeline.AddPass<DebugCollidersPass>(output);
+    pipeline.AddPass<ContactDebugPass>(output);
+}
+
+void DebugLineInputs::DimHiddenLines(renderer::GraphTargetId target, float hiddenOpacity) const
+{
+    auto& resources = core.Resources();
+    renderer::DebugDrawOcclusion occlusion;
+    occlusion.sceneDepth = resources.RenderTargets().GetDepthTexture(core.Res().Target(renderer::resname::HDR));
+    const auto* output = resources.Get(core.Res().Target(target));
+    occlusion.targetWidth = static_cast<float>(output ? output->GetWidth() : core.Layout().outputWidth);
+    occlusion.targetHeight = static_cast<float>(output ? output->GetHeight() : core.Layout().outputHeight);
+    occlusion.hiddenOpacity = hiddenOpacity;
+    Draw().SetOcclusion(occlusion);
 }
 
 bool IsSelectedForDebug(const GameObject& go, const renderer::SelectionSettings& selection)

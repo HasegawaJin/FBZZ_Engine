@@ -23,6 +23,7 @@
 #include <Editor/Scene/Objects/ObjectPresets.hpp>
 #include <Editor/Scene/Editing/SceneEditUtils.hpp>
 #include <Editor/UI/Widgets/Toast.hpp>
+#include <Editor/Viewport/SceneOverlayCatalog.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/RenderSettings/RenderPipelineAsset.hpp>
 #include <Engine/Scene/Scripting/ScriptValidation.hpp>
@@ -354,20 +355,47 @@ void EditorApp::BuildMenuBar(EditorContext& ctx)
             }
         };
         if (ImGui::BeginMenu(LOC("Scene Overlays"))) {
-            for (const auto& group : SCENE_OVERLAY_GROUPS) {
-                const bool nested = group.category[0] != '\0';
-                if (nested && !ImGui::BeginMenu(LOC(group.category))) {
+            for (int index = 0; index < static_cast<int>(SceneOverlayGroup::COUNT); ++index) {
+                const auto group = static_cast<SceneOverlayGroup>(index);
+                if (!ImGui::BeginMenu(LOC(SceneOverlayGroupLabel(group)))) {
                     continue;
                 }
-                drawActions(group.actions);
-                if (std::string_view(group.category) == "Navigation"
-                    && ImGui::BeginMenu(LOC("NavMesh Draw Mode"))) {
+                // 小見出しの付いた項目は、見出しごとのサブメニューへ入れる。同じ見出しの項目は続けて並んでいる。
+                std::string_view openHeading;
+                bool headingOpen = false;
+                for (const SceneOverlay& overlay : SceneOverlays()) {
+                    if (overlay.group != group) {
+                        continue;
+                    }
+                    const std::string_view heading = overlay.heading ? overlay.heading : "";
+                    if (heading != openHeading) {
+                        if (headingOpen) {
+                            ImGui::EndMenu();
+                        }
+                        openHeading = heading;
+                        headingOpen = !heading.empty() && ImGui::BeginMenu(LOC(overlay.heading));
+                    }
+                    if (heading.empty() || headingOpen) {
+                        MenuItemOpArgs(overlay.operatorId, {}, overlay.label);
+                    }
+                }
+                if (headingOpen) {
+                    ImGui::EndMenu();
+                }
+                if (group == SceneOverlayGroup::PHYSICS) {
+                    MenuItemOpArgs("render.show_physics_broadphase", {}, "Physics broadphase");
+                }
+                if (group == SceneOverlayGroup::NAVIGATION && ImGui::BeginMenu(LOC("NavMesh Draw Mode"))) {
                     drawActions(NAVMESH_DRAW_MODES);
                     ImGui::EndMenu();
                 }
-                if (nested) {
-                    ImGui::EndMenu();
-                }
+                ImGui::EndMenu();
+            }
+            ImGui::Separator();
+            for (const SceneOverlayPreset& preset : SceneOverlayPresets()) {
+                OpArgs args;
+                args.Set("preset", std::string(preset.id));
+                MenuItemOpArgs("viewport.overlays.preset", args, preset.label);
             }
             ImGui::EndMenu();
         }

@@ -12,6 +12,7 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Systems/Physics/ColliderSync.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
+#include <Physics/Debug/ColliderDebugGeometry.hpp>
 #include "../Scene/Systems/VFX/ParticleSimulationHelpers.hpp"
 #include <cstddef>
 #include <vector>
@@ -78,16 +79,17 @@ void SyncCollidersOfType(Scene& scene, bool triggersOnly, bool requireVolume)
         if (requireVolume && !go->GetComponent<VolumeComponent>()) {
             continue;
         }
-        // 戻り値は見ない。構築できなかったコライダーは、診断パスが collider の null で読み飛ばす。
-        (void)PrepareCollider(scene, *go, *col);
+        // 構築できなかったコライダーは、診断パスが collider の null で読み飛ばす。
+        if (PrepareCollider(scene, *go, *col)) {
+            physics::PrepareColliderDebugGeometry(*col->collider);
+        }
     }
 }
 
 /// @brief 診断表示に必要なコライダーだけを PrepareCollider で同期する。
 /// @param[in,out] scene 同期する Scene。
 /// @param[in] debugView 診断表示のスイッチ。
-/// @note DebugCollidersPass は showColliders、TerrainCollisionDebugPass は showTerrainCollision、PhysicsVolumeDebugPass は showPhysicsVolumes の
-/// @note ときだけ描くので、同じ条件のときだけ同期する。
+/// @note DebugCollidersPass と PhysicsVolumeDebugPass が描く条件と同じときだけ同期する。
 void SyncDebugColliders(Scene& scene, const DebugViewSettings& debugView)
 {
     const bool standard = debugView.showColliders;
@@ -104,8 +106,7 @@ void SyncDebugColliders(Scene& scene, const DebugViewSettings& debugView)
         SyncCollidersOfType<MeshColliderComponent>(scene, triggersOnly, requireVolume);
         SyncCollidersOfType<ConvexHullColliderComponent>(scene, triggersOnly, requireVolume);
     }
-    // 地形は showColliders か showTerrainCollision のどちらかが描く。
-    if (standard || debugView.showTerrainCollision) {
+    if (debugView.showTerrainCollision || (standard && debugView.colliderFilter.terrain)) {
         SyncCollidersOfType<TerrainColliderComponent>(scene, false, false);
     }
 }

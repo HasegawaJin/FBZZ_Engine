@@ -9,6 +9,7 @@
 /// @note       引き続き RenderSettings に置く。線の描画自体は Graphics の DebugDraw 契約が受け持つ。
 /// @warning 値は POD のまま保つこと。ビューごとに値で渡すので、動的確保を持つ型は足さない。
 #pragma once
+#include <Engine/Rendering/ColliderDebugFilter.hpp>
 #include <cstdint>
 #include <type_traits>
 
@@ -33,9 +34,10 @@ enum class NavMeshDrawMode : uint8_t {
 
 /// @note 診断表示のスイッチ一式。既定値は旧 RenderSettings の同名フィールドと同じ。
 struct DebugViewSettings {
-    bool showColliders        = false;
-    bool showWheelColliders   = false; ///< Scene View で車輪だけを表示する。Colliders がオンの場合も車輪を描く。
-    bool showTerrainCollision = false;
+    bool showColliders        = false; ///< 当たり判定を描くか。どの区分を描くかは colliderFilter で絞る。
+    bool showWheelColliders   = false; ///< showColliders がオフのときも、車輪だけを描くか。
+    bool showTerrainCollision = false; ///< showColliders がオフのときも、地形だけを描くか。
+    ColliderDebugFilter colliderFilter; ///< showColliders で描く区分。モードなので Strip しない。
     bool showDecalBounds      = false;
     bool showNavMesh          = true;
     bool showNavSensors       = false;
@@ -67,6 +69,7 @@ struct DebugViewSettings {
     bool showScriptGizmos     = false;
     /// @note 選択中 RigidBody の速度 (1 秒後の到達点) と重心。
     bool showRigidBodies      = false;
+    bool showContacts         = false; ///< 物理が最後に解決した接触点を描くか。物理の World を渡すビューだけに出る。
     /// @note IKSolver のチェーン・ターゲット・ポール。
     bool showIK               = false;
     /// @note SpringBone のチェーンとコライダー。
@@ -84,7 +87,7 @@ struct DebugViewSettings {
     /// @brief 診断表示をすべて切る。Game View へ渡す設定を作るときに使う。
     /// @note Scene View で点けた表示をゲーム画面へ漏らさない。
     /// @note showUIRects だけは残す。当たり判定を試すクリックは Game View で行うため。
-    /// @note navMeshDrawMode / navMeshDrawDistance / skeletonSelectedOnly は描き方のモードなので変えない。
+    /// @note navMeshDrawMode / navMeshDrawDistance / skeletonSelectedOnly / colliderFilter は描き方のモードなので変えない。
     /// @warning スイッチを足したら、ここと RenderSettingsTests (DebugViewSettings の項) にも足すこと。
     void StripForGameView()
     {
@@ -106,6 +109,7 @@ struct DebugViewSettings {
         showRagdoll          = false;
         showScriptGizmos     = false;
         showRigidBodies      = false;
+        showContacts         = false;
         showIK               = false;
         showSpringBones      = false;
         showAttachments      = false;

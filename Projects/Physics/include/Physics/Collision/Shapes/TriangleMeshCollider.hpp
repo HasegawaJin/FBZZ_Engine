@@ -15,6 +15,13 @@
 namespace fbzz::physics
 {
 
+    /// @brief 輪郭を表す稜線 1 本。BVH の三角形の角から次の角へ伸びる辺を指す。
+    struct MeshOutlineEdge
+    {
+        uint32_t triangle = 0; ///< BVHTree::triangles の添字。
+        uint32_t corner = 0; ///< 辺の始点になる角の番号 (0〜2)。終点は次の角。
+    };
+
     /// @brief 静的な任意メッシュ用コライダー。動的メッシュは BVH 再構築コストが高いため想定外。
     class TriangleMeshCollider : public Collider
     {
@@ -44,11 +51,23 @@ namespace fbzz::physics
 
         const BVHTree& GetBVH() const { return m_bvh; }
 
+        /// @brief 形の輪郭になる稜線を求めておく。可視化のためのデータで、衝突の判定には使わない。
+        /// @note 三角形の数に比例する計算と確保を伴う。BVH を組み直すまで結果を使い回す。
+        FBZZ_PHYSICS_API void PrepareOutlineEdges();
+        /// @return 輪郭の稜線。目立つ順に並ぶ。PrepareOutlineEdges を呼ぶまでは空。
+        const std::vector<MeshOutlineEdge>& GetOutlineEdges() const { return m_outlineEdges; }
+
+        /// @brief 形の版。形か姿勢が変わるたびに進む。可視化が、前に作った線をまだ使えるか調べるために読む。
+        [[nodiscard]] uint64_t GetShapeRevision() const { return m_shapeRevision; }
+
     private:
         std::vector<math::Vector3> m_localPositions; ///< @note ローカル空間頂点 (スケール前)
         std::vector<uint32_t>      m_indices; ///< 局所頂点を 3 個ずつ参照する三角形の添字。
 
         BVHTree       m_bvh; ///< 三角形を問い合わせるワールド空間の BVH。
+        std::vector<MeshOutlineEdge> m_outlineEdges; ///< 可視化に使う輪郭の稜線。m_bvh の三角形を指す。
+        bool          m_outlinePrepared = false; ///< 今の m_bvh から m_outlineEdges を求め済みか。輪郭が 0 本の形もあるため別に持つ。
+        uint64_t      m_shapeRevision = 0; ///< 三角形か輪郭を作り直すたびに進める番号。
         AABB          m_worldAABB; ///< 更新済み三角形メッシュ全体のワールド境界 [m]。
 
         math::Vector3    m_lastPos; ///< BVH に最後に反映したワールド位置 [m]。

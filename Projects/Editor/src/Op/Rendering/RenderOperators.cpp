@@ -26,6 +26,7 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Navigation/NavMeshSurfaceComponent.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
+#include <Editor/Viewport/SceneOverlayCatalog.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <memory>
 #include <vector>
@@ -120,37 +121,6 @@ OpResult ApplyToggle(bool& value, const OpArgs& args)
     OpResult result;
     result.message = value ? "Enabled." : "Disabled.";
     return result;
-}
-
-/// @brief ProjectSettings 側が権威の診断フラグ (Graphics が読む RenderSettings 側)。
-/// @tparam Section 診断フラグを持つ RenderSettings の節の型 (ParticleSettings など)。
-template<typename Section>
-EditorOperator MakeRenderToggle(const char* id, const char* label, const char* desc,
-                                bool Section::*field)
-{
-    EditorOperator op = MakeToggleBase(id, label, desc);
-    op.exec = [field](OpContext& c, const OpArgs& args) -> OpResult {
-        return ApplyToggle(renderer::FindSettingsSection<Section>(c.ctx.projectSettings.render).*field, args);
-    };
-    // メニューのチェックと op.list の checked が同じ式から出る。
-    op.checked = [field](const OpContext& c, const OpArgs&) {
-        return renderer::FindSettingsSection<Section>(c.ctx.projectSettings.render).*field;
-    };
-    return op;
-}
-
-/// @brief ProjectSettings 側が権威の診断フラグ (Engine の Debug パスが読む DebugViewSettings 側)。
-EditorOperator MakeDebugViewToggle(const char* id, const char* label, const char* desc,
-                                   bool scene::DebugViewSettings::*field)
-{
-    EditorOperator op = MakeToggleBase(id, label, desc);
-    op.exec = [field](OpContext& c, const OpArgs& args) -> OpResult {
-        return ApplyToggle(c.ctx.projectSettings.debugView.*field, args);
-    };
-    op.checked = [field](const OpContext& c, const OpArgs&) {
-        return c.ctx.projectSettings.debugView.*field;
-    };
-    return op;
 }
 
 EditorOperator MakeShadowToggle()
@@ -320,8 +290,7 @@ EditorOperator MakeDirectionalShadowMode()
     return op;
 }
 
-/// @brief EditorContext 側が権威のフラグ。
-/// @note Grid/Skeleton/LightRange/VFXGizmos は EditorContext が正本で、毎フレーム sceneRenderSettings へ複写される (EditorApp::RenderSceneView)。RenderSettings 側へ書くと次フレームで上書きされる。
+/// @brief EditorContext が持つ真偽値を切り替える操作を作る。
 EditorOperator MakeContextToggle(const char* id, const char* label, const char* desc,
                                  bool EditorContext::*field)
 {
@@ -627,108 +596,16 @@ void RegisterRenderOperators(OperatorRegistry& registry)
         };
         registry.Register(std::move(op));
     }
-    // EditorContext が正本のもの
-    registry.Register(MakeContextToggle(
-        "render.show_grid", "Show Grid",
-        "Grid display in the Scene View.", &EditorContext::showGrid));
+    // 重ねて出す表示。画面の一覧と View メニューも同じ目録から作るので、片方だけに載る項目ができない。
+    for (const SceneOverlay& overlay : SceneOverlays()) {
+        EditorOperator op = MakeToggleBase(overlay.operatorId, overlay.operatorLabel, overlay.description);
+        const auto value = overlay.value;
+        op.exec = [value](OpContext& c, const OpArgs& args) -> OpResult { return ApplyToggle(value(c.ctx), args); };
+        op.checked = [value](const OpContext& c, const OpArgs&) { return value(c.ctx); };
+        registry.Register(std::move(op));
+    }
 
-    registry.Register(MakeContextToggle(
-        "render.show_skeleton", "Show Skeleton",
-        "Draws skeleton bones. Compare the picture against the numbers from animation_get_pose.",
-        &EditorContext::showSkeleton));
-
-    registry.Register(MakeContextToggle(
-        "render.show_light_range", "Show Light Range",
-        "Draws the influence range of lights. Tells apart whether 'too dark' is caused by range or intensity.",
-        &EditorContext::showLightRange));
-
-    registry.Register(MakeContextToggle(
-        "render.show_vfx_gizmos", "Show VFX Gizmos",
-        "Draws emitter spawn shapes and initial velocities. For flow fields, see render.show_flow_fields.",
-        &EditorContext::showVFXGizmos));
-
-    registry.Register(MakeContextToggle(
-        "render.show_flow_fields", "Show Flow Fields",
-        "Draws the effective range of FlowFields (sphere / Baked box), a dashed sphere at 50% influence, and the flow direction."
-        "Fields with channels restricted are dashed; Baked fields whose velocity PNG cannot be read get a red diagonal line.",
-        &EditorContext::showFlowFields));
-
-    registry.Register(MakeContextToggle(
-        "render.show_flow_samples", "Show Flow Samples",
-        "Draws the effective flow velocity (ambient flow plus all overlapping fields) as arrows at grid points. Color shows speed (blue to red for 0-10 m/s)."
-        "The range is the selected FlowField, or in front of the camera if none is selected.",
-        &EditorContext::showFlowSamples));
-
-    registry.Register(MakeContextToggle(
-        "render.show_physics_volumes", "Show Physics Volumes",
-        "Draws VolumeComponent trigger shapes, the direction of effects (gravity, vortex, blast, time, magnetic field) and the remaining duration."
-        "Volumes with no trigger or an undeterminable shape are shown in red.",
-        &EditorContext::showPhysicsVolumes));
-
-    registry.Register(MakeContextToggle(
-        "render.show_water_flow", "Show Water Flow",
-        "Draws the extent of all WaterComponents, water flow (arrows on the wave surface), vortices and the buoyancy depth (dashed)."
-        "Unlike the selected-only water gizmo, this is shown regardless of selection.",
-        &EditorContext::showWaterFlow));
-
-    registry.Register(MakeContextToggle(
-        "render.show_ragdoll", "Show Ragdoll",
-        "Draws ragdoll rigid bodies, joint limits and contact points."
-        "Joints pinned at the torque limit turn red, so you can see by position where force was insufficient.",
-        &EditorContext::showRagdoll));
-
-    registry.Register(MakeContextToggle(
-        "render.show_script_gizmos", "Show Script Gizmos",
-        "Draws the script's OnDrawGizmos / OnDrawGizmosSelected and debug.Draw* in the Scene View."
-        "Not shown in the Game View or in distributed builds.", &EditorContext::showScriptGizmos));
-
-    registry.Register(MakeContextToggle(
-        "render.skeleton_selected_only", "Skeleton: Selected Only",
-        "Restricts the skeleton display to the selected character only.", &EditorContext::skeletonSelectedOnly));
-
-    registry.Register(MakeContextToggle(
-        "render.show_constraints", "Show Constraints",
-        "Draws physics constraints. While editing, they are drawn from the JointComponent settings (anchor, axis, limits).",
-        &EditorContext::showConstraints));
-
-    registry.Register(MakeContextToggle(
-        "render.show_rigid_bodies", "Show Rigid Bodies",
-        "Draws the velocity of the selected rigid body (position after 1 second), its angular velocity and its center of mass.", &EditorContext::showRigidBodies));
-
-    registry.Register(MakeContextToggle(
-        "render.show_ik", "Show IK Chains",
-        "Draws the chain, target and pole of an IKSolver.", &EditorContext::showIK));
-
-    registry.Register(MakeContextToggle(
-        "render.show_spring_bones", "Show Spring Bones",
-        "Draws the swaying bones and colliders of a SpringBone.", &EditorContext::showSpringBones));
-
-    registry.Register(MakeContextToggle(
-        "render.show_attachments", "Show Attachments",
-        "Draws lines to the follow targets of SocketAttachment / TransformConstraint.", &EditorContext::showAttachments));
-
-    registry.Register(MakeContextToggle(
-        "render.show_vfx_paths", "Show VFX Paths",
-        "Draws the paths of the selected Trail / MeshTrail / LineRenderer / VFXLine / VFXBeam.", &EditorContext::showVFXPaths));
-
-    registry.Register(MakeContextToggle(
-        "render.show_terrain_bounds", "Show Terrain Bounds",
-        "Draws the Terrain extent as a box.", &EditorContext::showTerrainBounds));
-
-    registry.Register(MakeContextToggle(
-        "render.show_lod_bounds", "Show LOD Bounds",
-        "Draws the LODGroup bounding sphere in the color of the current LOD level.", &EditorContext::showLODBounds));
-
-    registry.Register(MakeContextToggle(
-        "render.show_stats", "Show Stats",
-        "Shows rendering and culling statistics in the Scene / Game Viewport.",
-        &EditorContext::showStats));
-
-    registry.Register(MakeContextToggle(
-        "render.show_scene_icons", "Show Scene Icons",
-        "Component icons in the Scene View (lights, cameras, audio sources, etc.). Turning them off also disables click selection of the icons.",
-        &EditorContext::showSceneIcons));
-
+    // Scene View の描き方を変えるもの
     registry.Register(MakeContextToggle(
         "render.scene_view_occlusion_culling", "Scene View Occlusion Culling",
         "Enables occlusion culling by terrain and opaque meshes in the Scene View. Default is OFF."
@@ -779,43 +656,8 @@ void RegisterRenderOperators(OperatorRegistry& registry)
         registry.Register(std::move(op));
     }
 
-    // ProjectSettings が正本のもの
-    registry.Register(MakeDebugViewToggle(
-        "render.show_colliders", "Show Colliders",
-        "Draws Collider shapes as wireframes."
-        "The first step to tell whether 'it does not hit' is caused by the shape or the layer."
-        "Green = static / yellow = moving rigid body / dark yellow = sleeping / purple = trigger.",
-        &scene::DebugViewSettings::showColliders));
-
-    registry.Register(MakeDebugViewToggle(
-        "render.show_terrain_collision", "Show Terrain Collision",
-        "Draws the terrain collision shapes.", &scene::DebugViewSettings::showTerrainCollision));
-
-    registry.Register(MakeDebugViewToggle(
-        "render.show_navmesh", "Show NavMesh",
-        "Draws the walkable surface of the NavMesh. When navmesh_find_path returns found=false,"
-        "where the hole is can only be seen in the picture. Also available in the Play Scene View.",
-        &scene::DebugViewSettings::showNavMesh));
-
-    registry.Register(MakeDebugViewToggle(
-        "render.show_nav_sensors", "Show AI Sensors",
-        "Draws the sight and hearing range of a NavMeshSensor."
-        "Tells apart whether 'the enemy does not notice' is caused by the sensor range or by a BT condition.",
-        &scene::DebugViewSettings::showNavSensors));
-
-    registry.Register(MakeDebugViewToggle(
-        "render.show_decal_bounds", "Show Decal Bounds",
-        "Draws the projection box of decals.", &scene::DebugViewSettings::showDecalBounds));
-
     registry.Register(MakeShadowToggle());
     registry.Register(MakeDirectionalShadowMode());
-
-    registry.Register(MakeRenderToggle(
-        "render.particle_overdraw_view", "Particle Overdraw View",
-        "Overrides the view with a heatmap of particle overlap counts."
-        "The real cost of particles depends on the number of painted pixels, not the particle count,"
-        "but the overlap cannot be read from the normal picture.",
-        &renderer::ParticleSettings::overdrawView));
 
     // ビューモード
     // 排他選択と現在値の判定を同じ操作へ集約する。

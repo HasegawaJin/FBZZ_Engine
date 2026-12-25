@@ -9,12 +9,17 @@
 /// @note 保存先 (共有 editor_settings.toml / 個人 Library/EditorLocalState.toml) は構造体ごとに決まる。
 /// @note 両方へまたがる FluidEditorSettings だけが ReflectShared / ReflectLocal の 2 つを持つ。
 #pragma once
+#include <Engine/Rendering/ColliderDebugFilter.hpp>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
 #include <utility>
 #include <vector>
+
+namespace fbzz {
+struct ProjectSettings;
+} // namespace fbzz
 
 namespace fbzz::scene {
 struct IReflector;
@@ -208,7 +213,10 @@ struct AutosaveSettings {
 struct DebugOverlaySettings {
     /// @note int で保存し renderer::ViewMode へキャストする (enum を TOML に直接書くと変換が複雑)。
     bool showColliders        = false; ///< レンダリングの診断表示にコライダーを重ねるか。
-    bool showTerrainCollision = false; ///< レンダリングの診断表示に地形の当たり判定を重ねるか。
+    bool showTerrainCollision = false; ///< コライダーを重ねないときも、地形の当たり判定だけを重ねるか。
+    bool showWheelColliders   = false; ///< コライダーを重ねないときも、車輪だけを重ねるか。
+    scene::ColliderDebugFilter colliderFilter; ///< コライダーの表示で出す区分。([debug.collider_filter])
+    bool showContacts         = false; ///< 物理が解決した接触点を重ねるか。
     bool showDecalBounds      = false; ///< レンダリングの診断表示にデカールの境界を重ねるか。
     bool showNavMesh          = true; ///< レンダリングの診断表示にナビゲーションメッシュを重ねるか。
     bool showNavSensors       = false; ///< レンダリングの診断表示にナビゲーションセンサーを重ねるか。
@@ -224,6 +232,13 @@ struct DebugOverlaySettings {
     /// @brief [debug] を読み書きする。
     /// @param[in,out] reflector 読み込みでは値を上書きし、書き出しでは値を書く。
     void Reflect(scene::IReflector& reflector);
+
+    /// @brief 個人設定の表示を、描画が読む設定へ写す。
+    /// @param[in,out] settings 開いているプロジェクトの設定。表示以外の値は変えない。
+    void ApplyTo(ProjectSettings& settings) const;
+    /// @brief 画面で変えた表示を、保存する値として取り込む。
+    /// @param[in] settings 開いているプロジェクトの設定。
+    void CaptureFrom(const ProjectSettings& settings);
 };
 
 /// @}
@@ -418,17 +433,17 @@ struct AnimationPreviewSettings {
 /// @brief Performance / Script / Memory Profiler の収集設定と絞り込み条件。[profiler]
 /// @note 収集設定だけを個人状態へ保存する。snapshot と Freeze は保存しない。
 struct ProfilerSettings {
-    bool performanceRecording = true; ///< Performance Profiler がフレームの性能記録を収集するか。
-    bool scriptRecording = false; ///< Script Profiler が C# 呼び出しの計測値を収集するか。
+    bool performanceRecording = true; ///< Profiler がフレームの性能記録を収集するか。
+    bool scriptRecording = false; ///< Profiler の Scripts が C# 呼び出しの計測値を収集するか。
     bool memoryRecording = true; ///< Memory Profiler が割当の計測値を収集するか。
-    int scriptGroup = 0; ///< Script Profiler の行をまとめる分類の保存値。
-    int scriptMode = 0; ///< Script Profiler の表示モードの保存値。
-    int scriptRange = 1; ///< Script Profiler で集計する範囲の保存値。
-    std::string scriptNameFilter; ///< Script Profiler の名前検索欄に復元する文字列。
-    std::string scriptTypeFilter; ///< Script Profiler で C# 型を絞り込む検索文字列。
-    std::string scriptInstanceFilter; ///< Script Profiler でスクリプト個体を絞り込む検索文字列。
-    std::string scriptCallbackFilter; ///< Script Profiler でコールバックを絞り込む検索文字列。
-    std::string scriptSceneFilter; ///< Script Profiler でシーンを絞り込む検索文字列。
+    int scriptGroup = 0; ///< スクリプトの行のまとめ方の保存値。0 = 型、1 = コールバック、2 = 実体。
+    int scriptMode = 0; ///< 実行モードの絞り込みの保存値。0 = 全て、1 = 編集、2 = Play。
+    int scriptRange = 60; ///< スクリプトの時間を平均する、直近のフレーム数の保存値。
+    std::string scriptNameFilter; ///< Scripts タブの名前検索欄に復元する文字列。
+    std::string scriptTypeFilter; ///< Scripts タブで C# 型を絞り込む検索文字列。
+    std::string scriptInstanceFilter; ///< Scripts タブでスクリプト個体を絞り込む検索文字列。
+    std::string scriptCallbackFilter; ///< Scripts タブでコールバックを絞り込む検索文字列。
+    std::string scriptSceneFilter; ///< Scripts タブでシーンを絞り込む検索文字列。
 
     /// @brief [profiler] を読み書きする。
     /// @param[in,out] reflector 読み込みでは値を上書きし、書き出しでは値を書く。

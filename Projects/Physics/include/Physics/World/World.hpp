@@ -150,6 +150,12 @@ namespace fbzz::physics
         FBZZ_PHYSICS_API const std::vector<CollisionEvent>& GetExitEvents()  const;
         /// @}
 
+        /// @brief 直前の Step で、最後に解決した接触点。診断の表示に使う。
+        /// @return World が持つ配列の参照。次の Step か、登録の解除で中身が変わる。
+        /// @note 衝突イベントは組ごとに 1 点だけだが、ここには組が持つ接触点が全て入る。
+        /// @note 休止中の物と動かない物の組は判定しないので、ここにも入らない。
+        [[nodiscard]] const std::vector<ContactPoint>& GetContacts() const { return m_contacts; }
+
     private:
         /// @brief 寿命が尽きた登録を外し、外れた場合は接触・イベント・問い合わせ索引を破棄する。
         /// @note アドレスを再利用した別個体へ前回の状態を持ち越さないための処理。

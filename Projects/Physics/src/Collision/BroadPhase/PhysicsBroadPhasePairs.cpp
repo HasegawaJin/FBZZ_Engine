@@ -4,36 +4,36 @@
 /// @date    2026-11-21
 
 #include "PhysicsBroadPhaseState.hpp"
+#include <Physics/Collision/BroadPhase/PairFilter.hpp>
 
 namespace fbzz::physics {
-    namespace {
-        bool ShouldSkipBroadPhasePair(const ColliderInstance& a,
-                                       const ColliderInstance& b,
-                                       const std::function<bool(int, int)>& layerFilter)
-        {
-            if (layerFilter && !layerFilter(a.layer, b.layer)) {
-                return true;
-            }
-
-            // 同じ剛体に属するコライダー同士は当たらない。«胴+脚4本» のように 1 体を
-            // 複数形状で表すと重なりは当然で、解こうとすると自分自身を押してしまう。
-            // トリガー判定より先に見るのも、自分の一部への侵入通知に意味が無いため。
-            if (a.body && a.body == b.body) {
-                return true;
-            }
-
-            if (a.isTrigger || b.isTrigger) {
-                return false;
-            }
-
-            // 非 Trigger の Static / Sleeping 同士は解決しても状態が変わらない。特に
-            // Sleeping dynamic vs static TriangleMesh は、接触維持のためだけに Terrain BVH
-            // クエリを毎 substep 実行し 1 フレーム数十 ms を消費しうる。
-            const bool inactiveA = !a.body || a.body->IsStatic() || a.body->IsSleeping();
-            const bool inactiveB = !b.body || b.body->IsStatic() || b.body->IsSleeping();
-            return inactiveA && inactiveB;
+    PairFilterResult FilterCollisionPair(const ColliderInstance& a, const ColliderInstance& b,
+                                         const std::function<bool(int, int)>& layerFilter)
+    {
+        if (layerFilter && !layerFilter(a.layer, b.layer)) {
+            return PairFilterResult::LAYERS_IGNORED;
         }
 
+        // 同じ剛体に属するコライダー同士は当たらない。«胴+脚4本» のように 1 体を
+        // 複数形状で表すと重なりは当然で、解こうとすると自分自身を押してしまう。
+        // トリガー判定より先に見るのも、自分の一部への侵入通知に意味が無いため。
+        if (a.body && a.body == b.body) {
+            return PairFilterResult::SAME_BODY;
+        }
+
+        if (a.isTrigger || b.isTrigger) {
+            return PairFilterResult::TEST;
+        }
+
+        // 非 Trigger の Static / Sleeping 同士は解決しても状態が変わらない。特に
+        // Sleeping dynamic vs static TriangleMesh は、接触維持のためだけに Terrain BVH
+        // クエリを毎 substep 実行し 1 フレーム数十 ms を消費しうる。
+        const bool atRestA = !a.body || a.body->IsStatic() || a.body->IsSleeping();
+        const bool atRestB = !b.body || b.body->IsStatic() || b.body->IsSleeping();
+        return atRestA && atRestB ? PairFilterResult::BOTH_AT_REST : PairFilterResult::TEST;
+    }
+
+    namespace {
         void AddBroadPhasePair(const std::vector<ColliderInstance>& colliders,
                                const BroadPhaseProxy& a,
                                const BroadPhaseProxy& b,
@@ -42,7 +42,7 @@ namespace fbzz::physics {
         {
             const ColliderInstance& colliderA = colliders[a.colliderIndex];
             const ColliderInstance& colliderB = colliders[b.colliderIndex];
-            if (ShouldSkipBroadPhasePair(colliderA, colliderB, layerFilter)) {
+            if (FilterCollisionPair(colliderA, colliderB, layerFilter) != PairFilterResult::TEST) {
                 return;
             }
             if (!a.bounds.Overlaps(b.bounds)) {

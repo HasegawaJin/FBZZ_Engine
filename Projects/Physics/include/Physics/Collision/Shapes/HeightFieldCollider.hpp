@@ -65,10 +65,18 @@ public:
     /// @return 穴マスク。穴なしなら空。
     const std::vector<std::uint8_t>& GetHoles() const { return m_holeMask; }
 
+    /// @return 格子点のワールド座標。
+    /// @param[in] vertexColumn 頂点の列番号。0 以上 GetCols() 未満。
+    /// @param[in] vertexRow 頂点の行番号。0 以上 GetRows() 未満。
+    [[nodiscard]] math::Vector3 WorldVertex(int vertexColumn, int vertexRow) const { return ToWorld(LocalVertex(vertexColumn, vertexRow)); }
+
     int   GetRows()      const { return m_rowCount; }
     int   GetCols()      const { return m_columnCount; }
     float GetCellSize()  const { return m_cellSize; }
     float GetMaxHeight() const { return m_maxHeight; }
+
+    /// @brief 形の版。形か姿勢が変わるたびに進む。可視化が、前に作った線をまだ使えるか調べるために読む。
+    [[nodiscard]] uint64_t GetShapeRevision() const { return m_shapeRevision; }
 
 private:
     int   m_rowCount = 0; ///< 高さサンプルの行数。ローカル Z 方向。
@@ -80,6 +88,7 @@ private:
     std::vector<std::uint8_t> m_holeMask; ///< @note 空、またはセル数と同じ長さ。
 
     BVHTree m_bvh; ///< 高さ場のワールド三角形を問い合わせるための BVH。
+    uint64_t m_shapeRevision = 0; ///< 三角形を作り直すか置き直すたびに進める番号。
     AABB    m_worldAABB; ///< 更新済み高さ場のワールド境界 [m]。
 
     math::Vector3    m_worldPosition; ///< 高さ場を配置するワールド位置 [m]。

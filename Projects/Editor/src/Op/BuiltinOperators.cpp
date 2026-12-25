@@ -449,6 +449,7 @@ void EditorApp::RegisterBuiltinOperators()
     RegisterWorldPartitionOperators(m_operators);
     RegisterEffectOperators(m_operators);
     RegisterComponentActionOperators(m_operators);
+    RegisterCollisionCheckOperators(m_operators);
     RegisterClothOperators(m_operators);
     RegisterFiberOperators(m_operators);
     RegisterSfxOperators(m_operators);

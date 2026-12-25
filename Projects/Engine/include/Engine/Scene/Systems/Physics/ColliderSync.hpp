@@ -23,6 +23,13 @@ class GameObject;
 /// @note メンバーに触る部分だけ .cpp 側の関数へ逃がしている。
 [[nodiscard]] FBZZ_ENGINE_API math::Vector3 ColliderTransformScale(const GameObject& go);
 
+/// @brief コライダーが、どの GameObject の剛体に属して動くかを返す。
+/// @param[in] go コライダーを持つ GameObject。
+/// @param[in] col 調べるコライダー。
+/// @return 有効な剛体を持つ GameObject。自分に無く、col.attachToParentBody が true なら最も近い祖先。どこにも無ければ nullptr。
+/// @note 物理への登録・接触の通知・可視化が、同じ規則で剛体を決めるための正本。
+[[nodiscard]] FBZZ_ENGINE_API GameObject* FindColliderBodyOwner(GameObject& go, const ColliderComponent& col);
+
 /// @note Collider のローカル center を GameObject の worldScale でスケールしたオフセット。
 [[nodiscard]] FBZZ_ENGINE_API math::Vector3 ColliderCenterOffset(const GameObject& go, const ColliderComponent& col);
 
@@ -78,7 +85,9 @@ FBZZ_ENGINE_API void SyncTerrainCollider(Scene& scene, GameObject& go, TerrainCo
 
 /// @note Transform のワールド姿勢を physics::Collider へ書き込む。
 /// @note useTransformScale=false のときはスケールを適用せず、元のメッシュ寸法を保つ。
-FBZZ_ENGINE_API void UpdateColliderPose(const GameObject& go, ColliderComponent& col, bool useTransformScale);
+/// @note 祖先の剛体に属するコライダーは、その剛体の向きになる。物理は剛体の回転だけで当たりを動かすため、
+/// @note 自分の Transform の向きを書くと、可視化と停止中の表示だけが実際の判定とずれる。
+FBZZ_ENGINE_API void UpdateColliderPose(GameObject& go, ColliderComponent& col, bool useTransformScale);
 
 /// @note PrepareCollider — 「構築 → 形状同期 → 姿勢反映」を型ごとに正しい順で 1 回にまとめる。
 /// @return physics::Collider が利用可能になったか。false なら描画も物理登録もしない。

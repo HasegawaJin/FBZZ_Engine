@@ -53,6 +53,15 @@ struct DebugDrawCapture {
     }
 };
 
+/// @brief 深度なしの線のうち、シーンの物に隠れた部分だけを薄く描く指定。
+/// @note 線は隠れても消えない。壁の向こうにある物も位置を読めて、手前にある物とは濃さで見分けられる。
+struct DebugDrawOcclusion {
+    ResourceHandle<TextureTag> sceneDepth{}; ///< 比べるカメラの深度 (Reversed-Z)。無効なら、すべて同じ濃さで描く。
+    float targetWidth = 0.0f; ///< 描き先の幅 [px]。深度と大きさが違うときに位置を合わせる。
+    float targetHeight = 0.0f; ///< 描き先の高さ [px]。
+    float hiddenOpacity = 0.25f; ///< 隠れた部分の不透明度に掛ける倍率 (0〜1)。
+};
+
 /// @brief 円軌道のガイドと、軌道を調べる対象の現在位置。
 struct DebugOrbit {
     math::Vector3 center{}; ///< ガイド円の中心のワールド座標 [m]。
@@ -84,6 +93,12 @@ public:
     FBZZ_GRAPHICS_API void EndCapture();
     /// @brief 記録した頂点のうち layers をバッチへ積み直す。BeginFrame の区間内で呼ぶ。
     FBZZ_GRAPHICS_API void Replay(const DebugDrawCapture& capture, DebugDrawLayer layers);
+
+    /// @brief 深度なしの線に、隠れた部分を薄くする描き方を使う。次の BeginFrame で解除される。
+    /// @param[in] occlusion 比べる深度と、隠れた部分の濃さ。
+    /// @pre BeginFrame の後、Flush の前に呼ぶ。sceneDepth は、このパスが読むと申告した資源であること。
+    /// @note 深度が無効か、専用のシェーダーを読み込めないときは、ふつうの線で描く。
+    FBZZ_GRAPHICS_API void SetOcclusion(const DebugDrawOcclusion& occlusion);
 
     /// @brief true の間、線を深度テストありのバッチへ積む。
     FBZZ_GRAPHICS_API void SetDepthTest(bool enabled);
@@ -180,6 +195,8 @@ private:
     std::vector<DebugDrawVertex>   m_depthBatch;          ///< 深度テストありの線。
     std::vector<DebugDrawVertex>   m_triBatch;            ///< 塗りつぶし三角形。
     bool                           m_depthTest = false;   ///< true の間、線は m_depthBatch へ積む。
+    math::Matrix4                  m_viewProjection;      ///< BeginFrame で受け取ったビュー射影行列。描き方を切り替えるときに定数へ書く。
+    DebugDrawOcclusion             m_occlusion;           ///< 深度なしの線を、シーンの深度と比べて描く指定。sceneDepth が無効なら比べない。
     DebugDrawCapture*              m_capture   = nullptr; ///< 記録中の出力先。非所有。null なら GPU へ出す経路。
 };
 

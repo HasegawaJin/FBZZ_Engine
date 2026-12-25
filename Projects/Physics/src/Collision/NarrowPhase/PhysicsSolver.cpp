@@ -234,52 +234,71 @@ namespace fbzz::physics
         }
     }
 
+    /// @brief 形状の組ごとの判定関数を引く表。PhysicsSolver の判定関数を並べるため、friend として宣言する。
+    struct ContactPairTests
+    {
+        /// @note 判定関数は形状の順を固定して呼び、逆順の組に同じ実装を使う。
+        /// @note 表の添字は (ContactShapeOrder(A), ContactShapeOrder(B))。A の順が B 以下の組だけを登録する。
+        static const ContactTestTable& Table()
+        {
+            static const ContactTestTable testTable = [] {
+                ContactTestTable table{};
+                const auto set = [&table](ColliderType typeA, ColliderType typeB, PairTestFn fn) {
+                    table[ContactShapeOrder(typeA)][ContactShapeOrder(typeB)] = fn;
+                };
+                using T = ColliderType;
+                set(T::SPHERE, T::SPHERE, &InvokePairTest<SphereCollider, SphereCollider, &PhysicsSolver::TestSphereSphere>);
+                set(T::SPHERE, T::AABB, &InvokePairTest<SphereCollider, AABBCollider, &PhysicsSolver::TestSphereAABB>);
+                set(T::AABB, T::AABB, &InvokePairTest<AABBCollider, AABBCollider, &PhysicsSolver::TestAABBAABB>);
+                set(T::SPHERE, T::OBB, &InvokePairTest<SphereCollider, OBBCollider, &PhysicsSolver::TestSphereOBB>);
+                set(T::AABB, T::OBB, &InvokePairTest<AABBCollider, OBBCollider, &PhysicsSolver::TestAABBOBB>);
+                set(T::OBB, T::OBB, &InvokePairTest<OBBCollider, OBBCollider, &PhysicsSolver::TestOBBOBB>);
+                set(T::SPHERE, T::CAPSULE, &InvokePairTest<SphereCollider, CapsuleCollider, &PhysicsSolver::TestSphereCapsule>);
+                set(T::AABB, T::CAPSULE, &InvokePairTest<AABBCollider, CapsuleCollider, &PhysicsSolver::TestAABBCapsule>);
+                set(T::OBB, T::CAPSULE, &InvokePairTest<OBBCollider, CapsuleCollider, &PhysicsSolver::TestOBBCapsule>);
+                set(T::CAPSULE, T::CAPSULE, &InvokePairTest<CapsuleCollider, CapsuleCollider, &PhysicsSolver::TestCapsuleCapsule>);
+                set(T::SPHERE, T::CYLINDER, &InvokePairTest<SphereCollider, CylinderCollider, &PhysicsSolver::TestSphereCylinder>);
+                set(T::AABB, T::CYLINDER, &InvokePairTest<AABBCollider, CylinderCollider, &PhysicsSolver::TestAABBCylinder>);
+                set(T::OBB, T::CYLINDER, &InvokePairTest<OBBCollider, CylinderCollider, &PhysicsSolver::TestOBBCylinder>);
+                set(T::CAPSULE, T::CYLINDER, &InvokePairTest<CapsuleCollider, CylinderCollider, &PhysicsSolver::TestCapsuleCylinder>);
+                set(T::CYLINDER, T::CYLINDER, &InvokePairTest<CylinderCollider, CylinderCollider, &PhysicsSolver::TestCylinderCylinder>);
+                set(T::SPHERE, T::CONVEX_HULL, &InvokePairTest<SphereCollider, ConvexHullCollider, &PhysicsSolver::TestSphereConvex>);
+                set(T::AABB, T::CONVEX_HULL, &InvokePairTest<AABBCollider, ConvexHullCollider, &PhysicsSolver::TestAABBConvex>);
+                set(T::OBB, T::CONVEX_HULL, &InvokePairTest<OBBCollider, ConvexHullCollider, &PhysicsSolver::TestOBBConvex>);
+                set(T::CAPSULE, T::CONVEX_HULL, &InvokePairTest<CapsuleCollider, ConvexHullCollider, &PhysicsSolver::TestCapsuleConvex>);
+                set(T::CYLINDER, T::CONVEX_HULL, &InvokePairTest<CylinderCollider, ConvexHullCollider, &PhysicsSolver::TestCylinderConvex>);
+                set(T::CONVEX_HULL, T::CONVEX_HULL, &InvokePairTest<ConvexHullCollider, ConvexHullCollider, &PhysicsSolver::TestConvexConvex>);
+                set(T::SPHERE, T::TRIANGLE_MESH, &InvokePairTest<SphereCollider, TriangleMeshCollider, &PhysicsSolver::TestSphereTriangleMesh>);
+                set(T::AABB, T::TRIANGLE_MESH, &InvokePairTest<AABBCollider, TriangleMeshCollider, &PhysicsSolver::TestAABBTriangleMesh>);
+                set(T::OBB, T::TRIANGLE_MESH, &InvokePairTest<OBBCollider, TriangleMeshCollider, &PhysicsSolver::TestOBBTriangleMesh>);
+                set(T::CAPSULE, T::TRIANGLE_MESH, &InvokePairTest<CapsuleCollider, TriangleMeshCollider, &PhysicsSolver::TestCapsuleTriangleMesh>);
+                set(T::CYLINDER, T::TRIANGLE_MESH, &InvokePairTest<CylinderCollider, TriangleMeshCollider, &PhysicsSolver::TestCylinderTriangleMesh>);
+                set(T::CONVEX_HULL, T::TRIANGLE_MESH, &InvokePairTest<ConvexHullCollider, TriangleMeshCollider, &PhysicsSolver::TestConvexHullTriangleMesh>);
+                set(T::SPHERE, T::HEIGHT_FIELD, &InvokePairTest<SphereCollider, HeightFieldCollider, &PhysicsSolver::TestSphereHeightField>);
+                set(T::AABB, T::HEIGHT_FIELD, &InvokePairTest<AABBCollider, HeightFieldCollider, &PhysicsSolver::TestAABBHeightField>);
+                set(T::OBB, T::HEIGHT_FIELD, &InvokePairTest<OBBCollider, HeightFieldCollider, &PhysicsSolver::TestOBBHeightField>);
+                set(T::CAPSULE, T::HEIGHT_FIELD, &InvokePairTest<CapsuleCollider, HeightFieldCollider, &PhysicsSolver::TestCapsuleHeightField>);
+                set(T::CYLINDER, T::HEIGHT_FIELD, &InvokePairTest<CylinderCollider, HeightFieldCollider, &PhysicsSolver::TestCylinderHeightField>);
+                set(T::CONVEX_HULL, T::HEIGHT_FIELD, &InvokePairTest<ConvexHullCollider, HeightFieldCollider, &PhysicsSolver::TestConvexHullHeightField>);
+                return table;
+            }();
+            return testTable;
+        }
+    };
+
+    bool PhysicsSolver::HasPairTest(ColliderType typeA, ColliderType typeB)
+    {
+        const int orderA = ContactShapeOrder(typeA);
+        const int orderB = ContactShapeOrder(typeB);
+        if (orderA >= CONTACT_SHAPE_COUNT || orderB >= CONTACT_SHAPE_COUNT) {
+            return false;
+        }
+        return ContactPairTests::Table()[(std::min)(orderA, orderB)][(std::max)(orderA, orderB)] != nullptr;
+    }
+
     void PhysicsSolver::NarrowPhase(const std::vector<CollisionPair>& pairs,
                                     std::vector<ContactPoint>& outContacts)
     {
-        // 判定関数は形状の順を固定して呼び、逆順の組に同じ実装を使う。
-        // 表の添字は (ContactShapeOrder(A), ContactShapeOrder(B))。A の順が B 以下の組だけを登録する。
-        static const ContactTestTable testTable = [] {
-            ContactTestTable table{};
-            const auto set = [&table](ColliderType typeA, ColliderType typeB, PairTestFn fn) {
-                table[ContactShapeOrder(typeA)][ContactShapeOrder(typeB)] = fn;
-            };
-            using T = ColliderType;
-            set(T::SPHERE, T::SPHERE, &InvokePairTest<SphereCollider, SphereCollider, &PhysicsSolver::TestSphereSphere>);
-            set(T::SPHERE, T::AABB, &InvokePairTest<SphereCollider, AABBCollider, &PhysicsSolver::TestSphereAABB>);
-            set(T::AABB, T::AABB, &InvokePairTest<AABBCollider, AABBCollider, &PhysicsSolver::TestAABBAABB>);
-            set(T::SPHERE, T::OBB, &InvokePairTest<SphereCollider, OBBCollider, &PhysicsSolver::TestSphereOBB>);
-            set(T::AABB, T::OBB, &InvokePairTest<AABBCollider, OBBCollider, &PhysicsSolver::TestAABBOBB>);
-            set(T::OBB, T::OBB, &InvokePairTest<OBBCollider, OBBCollider, &PhysicsSolver::TestOBBOBB>);
-            set(T::SPHERE, T::CAPSULE, &InvokePairTest<SphereCollider, CapsuleCollider, &PhysicsSolver::TestSphereCapsule>);
-            set(T::AABB, T::CAPSULE, &InvokePairTest<AABBCollider, CapsuleCollider, &PhysicsSolver::TestAABBCapsule>);
-            set(T::OBB, T::CAPSULE, &InvokePairTest<OBBCollider, CapsuleCollider, &PhysicsSolver::TestOBBCapsule>);
-            set(T::CAPSULE, T::CAPSULE, &InvokePairTest<CapsuleCollider, CapsuleCollider, &PhysicsSolver::TestCapsuleCapsule>);
-            set(T::SPHERE, T::CYLINDER, &InvokePairTest<SphereCollider, CylinderCollider, &PhysicsSolver::TestSphereCylinder>);
-            set(T::AABB, T::CYLINDER, &InvokePairTest<AABBCollider, CylinderCollider, &PhysicsSolver::TestAABBCylinder>);
-            set(T::OBB, T::CYLINDER, &InvokePairTest<OBBCollider, CylinderCollider, &PhysicsSolver::TestOBBCylinder>);
-            set(T::CAPSULE, T::CYLINDER, &InvokePairTest<CapsuleCollider, CylinderCollider, &PhysicsSolver::TestCapsuleCylinder>);
-            set(T::CYLINDER, T::CYLINDER, &InvokePairTest<CylinderCollider, CylinderCollider, &PhysicsSolver::TestCylinderCylinder>);
-            set(T::SPHERE, T::CONVEX_HULL, &InvokePairTest<SphereCollider, ConvexHullCollider, &PhysicsSolver::TestSphereConvex>);
-            set(T::AABB, T::CONVEX_HULL, &InvokePairTest<AABBCollider, ConvexHullCollider, &PhysicsSolver::TestAABBConvex>);
-            set(T::OBB, T::CONVEX_HULL, &InvokePairTest<OBBCollider, ConvexHullCollider, &PhysicsSolver::TestOBBConvex>);
-            set(T::CAPSULE, T::CONVEX_HULL, &InvokePairTest<CapsuleCollider, ConvexHullCollider, &PhysicsSolver::TestCapsuleConvex>);
-            set(T::CYLINDER, T::CONVEX_HULL, &InvokePairTest<CylinderCollider, ConvexHullCollider, &PhysicsSolver::TestCylinderConvex>);
-            set(T::CONVEX_HULL, T::CONVEX_HULL, &InvokePairTest<ConvexHullCollider, ConvexHullCollider, &PhysicsSolver::TestConvexConvex>);
-            set(T::SPHERE, T::TRIANGLE_MESH, &InvokePairTest<SphereCollider, TriangleMeshCollider, &PhysicsSolver::TestSphereTriangleMesh>);
-            set(T::AABB, T::TRIANGLE_MESH, &InvokePairTest<AABBCollider, TriangleMeshCollider, &PhysicsSolver::TestAABBTriangleMesh>);
-            set(T::OBB, T::TRIANGLE_MESH, &InvokePairTest<OBBCollider, TriangleMeshCollider, &PhysicsSolver::TestOBBTriangleMesh>);
-            set(T::CAPSULE, T::TRIANGLE_MESH, &InvokePairTest<CapsuleCollider, TriangleMeshCollider, &PhysicsSolver::TestCapsuleTriangleMesh>);
-            set(T::CYLINDER, T::TRIANGLE_MESH, &InvokePairTest<CylinderCollider, TriangleMeshCollider, &PhysicsSolver::TestCylinderTriangleMesh>);
-            set(T::CONVEX_HULL, T::TRIANGLE_MESH, &InvokePairTest<ConvexHullCollider, TriangleMeshCollider, &PhysicsSolver::TestConvexHullTriangleMesh>);
-            set(T::SPHERE, T::HEIGHT_FIELD, &InvokePairTest<SphereCollider, HeightFieldCollider, &PhysicsSolver::TestSphereHeightField>);
-            set(T::AABB, T::HEIGHT_FIELD, &InvokePairTest<AABBCollider, HeightFieldCollider, &PhysicsSolver::TestAABBHeightField>);
-            set(T::OBB, T::HEIGHT_FIELD, &InvokePairTest<OBBCollider, HeightFieldCollider, &PhysicsSolver::TestOBBHeightField>);
-            set(T::CAPSULE, T::HEIGHT_FIELD, &InvokePairTest<CapsuleCollider, HeightFieldCollider, &PhysicsSolver::TestCapsuleHeightField>);
-            set(T::CYLINDER, T::HEIGHT_FIELD, &InvokePairTest<CylinderCollider, HeightFieldCollider, &PhysicsSolver::TestCylinderHeightField>);
-            set(T::CONVEX_HULL, T::HEIGHT_FIELD, &InvokePairTest<ConvexHullCollider, HeightFieldCollider, &PhysicsSolver::TestConvexHullHeightField>);
-            return table;
-        }();
         const auto testOrderedPair = [this](const Collider& shapeA, ColliderType typeA,
                                            const Collider& shapeB, ColliderType typeB,
                                            ContactPoint& outContact) -> bool
@@ -289,7 +308,7 @@ namespace fbzz::physics
             if (orderA >= CONTACT_SHAPE_COUNT || orderB >= CONTACT_SHAPE_COUNT) {
                 return false;
             }
-            const PairTestFn test = testTable[orderA][orderB];
+            const PairTestFn test = ContactPairTests::Table()[orderA][orderB];
             return test && test(*this, shapeA, shapeB, outContact);
         };
 

@@ -49,6 +49,7 @@ namespace fbzz::physics
         m_lastPos = worldPosition;
         m_lastRot = worldRotation;
         m_lastScale = worldScale;
+        ++m_shapeRevision;
 
         const std::size_t inputTriangleCount = m_indices.size() / VERTICES_PER_TRIANGLE;
         std::vector<Triangle> worldTriangles;
@@ -78,6 +79,8 @@ namespace fbzz::physics
             worldTriangles.push_back(triangle);
         }
         m_bvh.Build(std::move(worldTriangles));
+        m_outlineEdges.clear();
+        m_outlinePrepared = false;
     }
 
     void TriangleMeshCollider::RefitTransform(const math::Vector3& worldPosition,
@@ -85,6 +88,7 @@ namespace fbzz::physics
     {
         m_lastPos = worldPosition;
         m_lastRot = worldRotation;
+        ++m_shapeRevision;
 
         for (Triangle& triangle : m_bvh.triangles)
         {

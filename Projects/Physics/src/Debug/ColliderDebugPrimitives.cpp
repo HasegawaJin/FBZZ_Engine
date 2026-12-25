@@ -99,6 +99,35 @@ namespace fbzz::physics::collider_debug_detail
         }
     }
 
+    namespace
+    {
+        /// @brief 球を、直交する 3 枚の円で表す。
+        void AppendSphereCircles(ColliderDebugGeometry& geometry, const math::Vector3& center, float radius)
+        {
+            AppendCircle(geometry, center, math::Vector3::RIGHT, math::Vector3::UP, radius);
+            AppendCircle(geometry, center, math::Vector3::RIGHT, math::Vector3::FORWARD, radius);
+            AppendCircle(geometry, center, math::Vector3::UP, math::Vector3::FORWARD, radius);
+        }
+
+        /// @brief カメラから見た球の縁の円を足す。3 枚の円だけだと、斜めから見たときに球の外形が分からない。
+        /// @note 視線が球に接する点を結んだ円なので、半径は球より小さく、中心はカメラ側へ寄る。
+        void AppendSilhouette(ColliderDebugGeometry& geometry, const math::Vector3& center, float radius,
+                              const math::Vector3& cameraPosition)
+        {
+            const math::Vector3 toCamera = cameraPosition - center;
+            const float distanceSquared = toCamera.LengthSq();
+            const float radiusSquared = radius * radius;
+            if (distanceSquared <= radiusSquared * 1.0001f) {
+                return;
+            }
+            const float distance = std::sqrt(distanceSquared);
+            const AxialBasis basis = BuildAxialBasis(toCamera);
+            const math::Vector3 circleCenter = center + basis.longitudinalAxis * (radiusSquared / distance);
+            const float circleRadius = radius * std::sqrt(1.0f - radiusSquared / distanceSquared);
+            AppendCircle(geometry, circleCenter, basis.radialAxisA, basis.radialAxisB, circleRadius);
+        }
+    }
+
     void AppendBoundsBox(ColliderDebugGeometry& geometry, const math::Vector3& center,
                          const math::Vector3& halfExtents)
     {
@@ -123,13 +152,14 @@ namespace fbzz::physics::collider_debug_detail
         return geometry;
     }
 
-    ColliderDebugGeometry BuildSphereGeometry(const SphereCollider& sphere)
+    ColliderDebugGeometry BuildSphereGeometry(const SphereCollider& sphere, const math::Vector3* cameraPosition)
     {
         ColliderDebugGeometry geometry;
         const math::Vector3 center = sphere.GetAABB().Center();
-        AppendCircle(geometry, center, math::Vector3::RIGHT, math::Vector3::UP, sphere.m_radius);
-        AppendCircle(geometry, center, math::Vector3::RIGHT, math::Vector3::FORWARD, sphere.m_radius);
-        AppendCircle(geometry, center, math::Vector3::UP, math::Vector3::FORWARD, sphere.m_radius);
+        AppendSphereCircles(geometry, center, sphere.m_radius);
+        if (cameraPosition) {
+            AppendSilhouette(geometry, center, sphere.m_radius, *cameraPosition);
+        }
         return geometry;
     }
 
@@ -145,13 +175,15 @@ namespace fbzz::physics::collider_debug_detail
         const math::Vector3 topCenter = capsule.GetSegmentEnd();
         const math::Vector3 bottomCenter = capsule.GetSegmentStart();
         const math::Vector3 shapeAxis = topCenter - bottomCenter;
+        const float radius = capsule.m_radius;
+        ColliderDebugGeometry geometry;
         if (shapeAxis.LengthSq() < 1e-6f) {
-            return BuildBoundsGeometry(capsule);
+            // 円柱部の無いカプセルは、判定も球と同じになる。
+            AppendSphereCircles(geometry, (topCenter + bottomCenter) * 0.5f, radius);
+            return geometry;
         }
 
         const AxialBasis basis = BuildAxialBasis(shapeAxis);
-        const float radius = capsule.m_radius;
-        ColliderDebugGeometry geometry;
         AppendCircle(geometry, topCenter, basis.radialAxisA, basis.radialAxisB, radius);
         AppendCircle(geometry, bottomCenter, basis.radialAxisA, basis.radialAxisB, radius);
         AppendArc(geometry, topCenter, basis.radialAxisA, basis.longitudinalAxis, radius, 0.0f, PI);
@@ -166,14 +198,13 @@ namespace fbzz::physics::collider_debug_detail
     {
         const math::Vector3 topCenter = cylinder.GetSegmentEnd();
         const math::Vector3 bottomCenter = cylinder.GetSegmentStart();
-        const math::Vector3 shapeAxis = topCenter - bottomCenter;
-        if (shapeAxis.LengthSq() < 1e-6f) {
-            return BuildBoundsGeometry(cylinder);
-        }
-
-        const AxialBasis basis = BuildAxialBasis(shapeAxis);
+        const AxialBasis basis = BuildAxialBasis(cylinder.GetAxis());
         ColliderDebugGeometry geometry;
         AppendCircle(geometry, topCenter, basis.radialAxisA, basis.radialAxisB, cylinder.m_radius);
+        if ((topCenter - bottomCenter).LengthSq() < 1e-6f) {
+            // 高さの無い円柱は 1 枚の円板。
+            return geometry;
+        }
         AppendCircle(geometry, bottomCenter, basis.radialAxisA, basis.radialAxisB, cylinder.m_radius);
         AppendSideLines(geometry, topCenter, bottomCenter, basis, cylinder.m_radius);
         return geometry;

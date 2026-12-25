@@ -569,24 +569,6 @@ bool AcceptsCollider(const ContactQuery& q, const GameObject& go)
         && q.clothGo && q.world.LayersCollide(q.clothGo->layer,go.layer);
 }
 
-/// @brief 相手の剛体 (自身か、指定時は親) を探す。無ければ nullptr。
-physics::RigidBody* FindContactBody(GameObject& go, bool attachToParentBody)
-{
-    physics::RigidBody* body = nullptr;
-    if (const auto* rb = go.GetComponent<RigidBodyComponent>(); rb && rb->enabled) {
-        body = rb->rigidBody.get();
-    }
-    if (!body && attachToParentBody)
-        for (auto* parent = go.GetParent(); parent; parent = parent->GetParent()) {
-            const auto* rb = parent->GetComponent<RigidBodyComponent>();
-            if (rb && rb->enabled && rb->rigidBody) {
-                body = rb->rigidBody.get();
-                break;
-            }
-        }
-    return body;
-}
-
 /// @brief 動的な剛体の速度・角速度と、双方向結合のときの逆質量・逆慣性テンソルを接触へ写す。
 void FillContactFromBody(physics::ClothContact& contact, physics::RigidBody& body, bool twoWayCoupling)
 {
@@ -632,9 +614,10 @@ void EstimateStaticContactMotion(const ContactQuery& q, physics::ClothContact& c
 
 /// @brief 接触 1 件を結果へ追加する。相手の剛体があればその速度と逆質量を使い、無い相手は姿勢の差から推定する。
 void AppendContact(const ContactQuery& q, ClothContacts& result, physics::ClothContact contact,
-                   GameObject& go, bool attachToParentBody)
+                   GameObject& go, const ColliderComponent& collider)
 {
-    physics::RigidBody* body = FindContactBody(go, attachToParentBody);
+    GameObject* bodyOwner = FindColliderBodyOwner(go, collider);
+    physics::RigidBody* body = bodyOwner ? bodyOwner->GetComponent<RigidBodyComponent>()->rigidBody.get() : nullptr;
     contact.rotationCenter = go.transform.worldPosition;
     if (body && !body->IsStatic()) {
         FillContactFromBody(contact, *body, q.cloth.twoWayCoupling);
@@ -659,7 +642,7 @@ void CollectSphereContacts(const ContactQuery& q, ClothContacts& result)
         contact.a = ColliderWorldCenter(*go, *col);
         const Vector3 scale = go->transform.worldScale;
         contact.radius = col->radius * std::max({std::abs(scale.x), std::abs(scale.y), std::abs(scale.z)});
-        AppendContact(q, result, contact, *go, col->attachToParentBody);
+        AppendContact(q, result, contact, *go, *col);
     }
 }
 
@@ -680,7 +663,7 @@ void CollectCapsuleContacts(const ContactQuery& q, ClothContacts& result)
         contact.a = center - axis;
         contact.b = center + axis;
         contact.radius = col->radius * std::max(std::abs(scale.x), std::abs(scale.z));
-        AppendContact(q, result, contact, *go, col->attachToParentBody);
+        AppendContact(q, result, contact, *go, *col);
     }
 }
 
