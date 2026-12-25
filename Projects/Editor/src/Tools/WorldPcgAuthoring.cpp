@@ -154,6 +154,10 @@ std::string OwnerSignature(scene::GameObject& owner, const scene::WorldPcgGenera
         AddHash(hash,part.meshPath);
         AddHash(hash,part.materialPath);
         AddHash(hash,part.lod);
+        // 倍率の無い部品は混ぜず、記録済みの署名をそのまま有効にする。
+        if (part.tint != math::Vector3::ONE) {
+            AddVector(hash, part.tint);
+        }
     }
     for(float height:asset.instances.LodHeights()) {
         AddFloat(hash,height);

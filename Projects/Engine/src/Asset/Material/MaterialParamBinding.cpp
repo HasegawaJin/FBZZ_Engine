@@ -297,6 +297,8 @@ void InitDefaultMaterialParams(const renderer::ShaderDescriptor& desc,
     setFloat2("uvOffset",      uvOffset);
     setFloat("alphaCutoff",    0.5f);
     setFloat("parallaxDepth",  0.0f);
+    // 汎用floatの既定1は「裏面の法線をそのまま使う」になる。既存の材質と同じ反転を既定にする。
+    setFloat("backfaceNormal", 0.0f);
     // 葉の変形は明示的なopt-in。汎用floatの既定1を残すと幹・石までモデル空間で1m揺れる。
     setFloat("leafWindStrength", 0.0f);
     setFloat("leafWindFrequency", 1.0f);

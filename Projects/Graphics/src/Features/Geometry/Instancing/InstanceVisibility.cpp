@@ -78,6 +78,14 @@ InstanceView MakeInstanceView(const ViewVisibility& visibility,const RenderInsta
         result.vegetation=shadow ? std::array{0u,0u,budget.shadowDetailPerCell,0u}
             : std::array{budget.drawDetailPerCell,budget.nearDetailPerCell,0u,0u};
     }
+    // 画面では、境目の手前から次の LOD を混ぜ、描画距離の端でも徐々に消す。影は混ぜず、使ってよい最も詳細な LOD だけを決める。
+    // 影に 2 つの LOD を描くと、混ぜる割合がカメラの移動で毎フレーム変わり、固定した影の使い回し (StaticInstanceShadow) が効かなくなる。
+    constexpr float DISTANCE_FADE_START=0.85f;
+    if (shadow) {
+        result.transition.w=static_cast<float>(input.shadowLod);
+    } else if (input.lodBlend>1.0f) {
+        result.transition={input.lodBlend,distance*DISTANCE_FADE_START,distance,0.0f};
+    }
     // LOD ごとに、最初の部品の番号を記録する。
     for (uint32_t i=0;i<input.parts.size();++i) {
         if (result.firstParts[input.parts[i].lod]==UINT32_MAX) {

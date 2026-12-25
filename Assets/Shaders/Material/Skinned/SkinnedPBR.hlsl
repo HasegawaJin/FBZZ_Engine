@@ -35,7 +35,8 @@ cbuffer MaterialConstants : register(CB_MATERIAL)
     float  alphaCutoff;
     float3 _pad0;
     uint   textureMask;
-    float2 _pad1;
+    float  _pad1;
+    float  backfaceNormal;     ///< @note 両面の材質を裏から見たときの法線。0 反転 / 1 そのまま / 2 面で折り返す。offset 88
     float  parallaxDepth;      ///< @note ワールドメートルで測った最大の凹み。offset 92
     float  clearcoat;
     float  clearcoatRoughness;
@@ -133,7 +134,7 @@ float4 PSMain(PSInput p, bool frontFace : SV_IsFrontFace) : SV_Target0
     const WetSurface wet = ApplyWetness(col, rough, N);
     col   = wet.albedo;
     rough = max(wet.roughness, 0.045f);
-    N = OrientSurfaceNormal(N, frontFace);
+    N = OrientSurfaceNormal(N, frontFace, backfaceNormal, worldPositionDx, worldPositionDy);
     rough = FilterSpecularRoughness(N, rough);
     const float3 tangent = SafeNormalize(p.tangent, float3(1.0f, 0.0f, 0.0f));
     float3 T = SafeNormalize(tangent - N * dot(N, tangent),

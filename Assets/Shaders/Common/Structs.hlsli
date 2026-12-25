@@ -50,6 +50,10 @@ struct PSInput
     float3 normal     : TEXCOORD1;
     float3 tangent    : TEXCOORD2;
     float2 uv         : TEXCOORD3;
+#ifdef FBZZ_INSTANCE_LOD_FADE
+    /// @note 1 回の描画の中で個体ごとに違う、LOD を混ぜる割合。物体の定数では渡せない常駐描画の変種だけが持つ。
+    nointerpolation float lodFade : LODFADE;
+#endif
 };
 
 struct GBufferOut

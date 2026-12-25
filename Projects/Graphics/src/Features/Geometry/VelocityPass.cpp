@@ -41,6 +41,7 @@ struct VelocityObjectCB {
     math::Matrix4 world;  ///< 今フレームのワールド行列。
     math::Matrix4 prevWorld;  ///< 前フレームのワールド行列。
     math::Vector4 objectParams;  ///< オブジェクトごとの追加パラメーター。
+    math::Vector4 objectTint;  ///< PerObjectCB と大きさを揃える枠。速度のシェーダーは色を使わない。
 };
 static_assert(sizeof(VelocityObjectCB) == sizeof(PerObjectCB),
               "VelocityObjectCB must fit the ObjectConstants (b1) slot");

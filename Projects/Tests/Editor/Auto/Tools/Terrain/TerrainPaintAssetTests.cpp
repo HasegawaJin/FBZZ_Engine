@@ -235,6 +235,29 @@ TEST_F(TerrainPaintAssetTest, SettingsSaveUndoesAndRejectsAnOutdatedEditingSessi
     EXPECT_EQ(disk.name, "External");
 }
 
+/// @brief 部品の色の倍率は、保存の操作を通っても失われない。倍率だけの違いも、編集中の内容が古いかどうかの判定に入る。
+TEST_F(TerrainPaintAssetTest, PartTintSurvivesTheSaveOperatorAndCountsAsAnEdit)
+{
+    const auto reference = CreateAsset();
+    const auto path = asset::AssetDatabase::PathFromGuid(asset::AssetDatabase::GuidFromRef(reference));
+    const auto before = MakeAsset();
+    auto changed = before;
+    std::vector<asset::InstanceMeshPart> parts(before.definition.Parts().begin(), before.definition.Parts().end());
+    parts.back().tint = {0.8f, 1.1f, 0.9f};
+    ASSERT_TRUE(changed.definition.Replace(parts, before.definition.LodHeights(), {}));
+    EXPECT_NE(editor::TerrainPaintAssetFingerprint(changed), editor::TerrainPaintAssetFingerprint(before));
+
+    auto args = editor::TerrainPaintAssetArguments(reference, changed);
+    args.Set("expected", editor::TerrainPaintAssetFingerprint(before));
+    ASSERT_TRUE(editor::InvokeOperator(Context(), "terrain.paint_asset.save", args).ok);
+
+    asset::TerrainPaintAsset disk;
+    ASSERT_TRUE(asset::LoadTerrainPaintAsset(path, disk));
+    ASSERT_EQ(disk.definition.Parts().size(), parts.size());
+    EXPECT_VEC3_NEAR(disk.definition.Parts().front().tint, math::Vector3::ONE, 0.0f);
+    EXPECT_VEC3_NEAR(disk.definition.Parts().back().tint, parts.back().tint, 0.00001f);
+}
+
 /// @brief Painting adds to one dedicated file and undo redo survive its own reload.
 TEST_F(TerrainPaintAssetTest, PaintingAddsToOneDedicatedFileAndUndoRedoSurviveItsOwnReload)
 {

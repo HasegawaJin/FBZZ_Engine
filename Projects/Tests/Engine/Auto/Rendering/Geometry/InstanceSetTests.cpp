@@ -6,8 +6,10 @@
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <TestKit/Support/TempDir.hpp>
 #include <Engine/Asset/Instances/InstanceSetAsset.hpp>
+#include <Engine/Asset/Instances/MeshInstancesAsset.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <Core/Util/PathUtil.hpp>
 #include <Engine/Scene/Components/Geometry/InstancedMeshComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -92,6 +94,59 @@ TEST_F(InstanceSetTest, InvalidReplacementLeavesPublishedAssetUnchanged)
     const std::array<float, 2> unsorted{0.1f, 0.2f};
     EXPECT_FALSE(Asset()->Replace(m_parts, unsorted, m_placements));
     EXPECT_EQ(Asset()->Snapshot(),snapshot);
+}
+
+/// @brief 部品の色の倍率を保存して読み戻す。負の値や有限でない値を渡した差し替えは、公開中の内容を変えない。
+TEST_F(InstanceSetTest, PartTintsRoundTripAndInvalidTintsLeaveTheAssetUnchanged)
+{
+    const math::Vector3 tint{0.8f, 1.1f, 0.9f};
+    auto parts = m_parts;
+    parts[2].tint = tint;
+    ASSERT_TRUE(Asset()->Replace(parts, m_heights, m_placements));
+    ASSERT_TRUE(asset::DataAssetRegistry::Save(File()));
+    ASSERT_TRUE(Asset()->Replace(m_parts, m_heights, m_placements));
+
+    ASSERT_EQ(asset::DataAssetRegistry::ReloadFile(File()), 1);
+
+    ASSERT_EQ(Asset()->Parts().size(), 3u);
+    EXPECT_VEC3_NEAR(Asset()->Parts()[0].tint, math::Vector3::ONE, 0.0f);
+    EXPECT_VEC3_NEAR(Asset()->Parts()[2].tint, tint, 0.00001f);
+    for (const float invalid : {-0.1f, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()}) {
+        SCOPED_TRACE(invalid);
+        parts[2].tint.y = invalid;
+        EXPECT_FALSE(Asset()->Replace(parts, m_heights, m_placements));
+    }
+    EXPECT_VEC3_NEAR(Asset()->Parts()[2].tint, tint, 0.00001f);
+}
+
+/// @brief 配置の専用形式は、1 でない色の倍率だけを書く。読み戻すと同じ部品になり、形の崩れた倍率を持つ文書は受け付けない。
+TEST_F(InstanceSetTest, MeshInstancesFileKeepsPartTintsAndRejectsMalformedOnes)
+{
+    auto parts = m_parts;
+    parts[2].tint = {0.8f, 1.1f, 0.9f};
+    asset::MeshInstancesAsset tinted;
+    ASSERT_TRUE(tinted.instances.Replace(parts, m_heights, m_placements));
+    asset::MeshInstancesAsset plain;
+    ASSERT_TRUE(plain.instances.Replace(m_parts, m_heights, m_placements));
+    const auto path = m_temp.File("Trees.meshinstances").generic_string();
+    ASSERT_TRUE(asset::SaveMeshInstancesAsset(path, tinted));
+
+    asset::MeshInstancesAsset loaded;
+    ASSERT_TRUE(asset::LoadMeshInstancesAsset(path, loaded));
+
+    EXPECT_TRUE(asset::MeshInstancesAssetsEqual(tinted, loaded));
+    EXPECT_FALSE(asset::MeshInstancesAssetsEqual(plain, loaded));
+    std::string text;
+    ASSERT_TRUE(util::file_io::ReadText(path, text));
+    const size_t tint = text.find("tint");
+    ASSERT_NE(tint, std::string::npos);
+    EXPECT_EQ(text.find("tint", tint + 1), std::string::npos);
+    const size_t first = text.find('[', tint);
+    const size_t last = text.find(']', first);
+    ASSERT_NE(last, std::string::npos);
+    text.replace(first, last - first + 1, "[0.5, 0.5]");
+    EXPECT_FALSE(asset::DeserializeMeshInstancesAsset(text, path, loaded));
+    EXPECT_TRUE(asset::MeshInstancesAssetsEqual(tinted, loaded));
 }
 
 /// @brief Play copies and retained render snapshots remain immutable.
@@ -246,6 +301,8 @@ TEST_F(InstanceSetTest, SceneSerializationPreservesAuthoringAndDoesNotPersistRun
     component.m_instanceSetRef.path = File();
     component.m_castShadows = false;
     component.m_maxDistance = 85;
+    component.m_lodBlend = 1.7f;
+    component.m_shadowLod = 1;
     ASSERT_TRUE(component.SetTransform(7,{50,40,30},{},{1,1,1}));
     const auto path = m_temp.File("Instances.scene").generic_string();
     ASSERT_TRUE(scene::SceneSerializer::Save(source, path));
@@ -257,6 +314,8 @@ TEST_F(InstanceSetTest, SceneSerializationPreservesAuthoringAndDoesNotPersistRun
     ASSERT_NE(restored, nullptr);
     EXPECT_FALSE(restored->m_castShadows);
     EXPECT_FLOAT_EQ(restored->m_maxDistance, 85);
+    EXPECT_FLOAT_EQ(restored->m_lodBlend, 1.7f);
+    EXPECT_EQ(restored->m_shadowLod, 1);
     ASSERT_NE(restored->Snapshot(), nullptr);
     EXPECT_VEC3_NEAR(restored->Snapshot()->placements[0].position, m_placements[0].position, 0.00001f);
 }

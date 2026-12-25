@@ -58,7 +58,7 @@ void MSMain(uint3 groupThreadId : SV_GroupThreadID, uint3 groupId : SV_GroupID,
         if (g_clusterVertexSkinning != 0u)
             position = mul(float4(position, 1.0f), ClusterSkinMatrix(offset)).xyz;
         float4x4 objectWorld = world;
-        [branch] if (g_clusterInstanceMode != 0u) objectWorld = g_clusterInstances[g_instanceId].world;
+        [branch] if (g_clusterInstanceMode != 0u) objectWorld = g_clusterInstances[FbzzVisibleInstanceSlot(g_instanceId)].world;
 #ifdef FBZZ_MASKED_SHADOW_MESH
         const float2 uv = asfloat(g_meshletRawVertices.Load2(offset + 36u));
         vertices[laneIndex] = EvaluateAlphaShadow(position, uv, objectWorld);

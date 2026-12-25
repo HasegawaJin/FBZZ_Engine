@@ -3369,6 +3369,38 @@ TEST_F(MaterialExtractionSharingTest, InstancePartsShareMaterialBindingsAndPrese
     EXPECT_FLOAT_EQ(Roughness(output->View().instances[0].parts[0].mesh.material), 0.65f);
 }
 
+/// @brief LOD を混ぜる幅と影の LOD の下限はコンポーネントから、色の倍率は配置アセットの部品から、描画の入力へ届く。
+TEST_F(MaterialExtractionSharingTest, InstanceBlendSettingsAndPartTintsReachTheRenderInput)
+{
+    const auto file = m_temp.File("Blend.fzdata").generic_string();
+    ASSERT_TRUE(asset::DataAssetRegistry::Create(file, asset::InstanceSetAsset::TYPE_NAME));
+    auto* definition = static_cast<asset::InstanceSetAsset*>(asset::DataAssetRegistry::Resolve(file));
+    ASSERT_NE(definition, nullptr);
+    const math::Vector3 tint{0.8f, 1.1f, 0.9f};
+    const std::array<asset::InstanceMeshPart, 2> parts{{{"primitive:cube", m_materialPath, 0}, {"primitive:cube", m_materialPath, 1, tint}}};
+    const std::array<float, 2> heights{0.2f, 0.0f};
+    const std::array<r::InstancePlacement, 1> placements{{{7, {1, 2, 3}, {}, {1, 1, 1}, true}}};
+    ASSERT_TRUE(definition->Replace(parts, heights, placements));
+    m_scene.CreateGameObject("Default").AddComponent<scene::InstancedMeshComponent>().m_instanceSetRef.path = file;
+    auto& blending = m_scene.CreateGameObject("Blending").AddComponent<scene::InstancedMeshComponent>();
+    blending.m_instanceSetRef.path = file;
+    blending.m_lodBlend = 1.7f;
+    blending.m_shadowLod = 1;
+
+    const auto output = Extract();
+
+    ASSERT_EQ(output->View().instances.size(), 2u);
+    const auto& untouched = output->View().instances[0];
+    EXPECT_FLOAT_EQ(untouched.lodBlend, 1.0f);
+    EXPECT_EQ(untouched.shadowLod, 0u);
+    const auto& input = output->View().instances[1];
+    EXPECT_FLOAT_EQ(input.lodBlend, 1.7f);
+    EXPECT_EQ(input.shadowLod, 1u);
+    ASSERT_EQ(input.parts.size(), 2u);
+    EXPECT_VEC3_NEAR(input.parts[0].tint, math::Vector3::ONE, 0.0f);
+    EXPECT_VEC3_NEAR(input.parts[1].tint, tint, 0.0f);
+}
+
 /// @brief 同じ描画デバイスで Play を再開すると、配置パーツは停止時に解放した材質を同じパスから読み直す。
 TEST_F(MaterialExtractionSharingTest, InstancePartsReloadReleasedMaterialOnNextPlay)
 {
@@ -3449,6 +3481,25 @@ TEST_F(MaterialExtractionSharingTest, LeafWindParametersPackIntoTheStandardPrefi
     EXPECT_FLOAT_EQ(scalar(output->items[0].material, 76), 1.6f);
     EditMaterialAuthoring(*material, [](auto& values) { values.params["leafWindStrength"] = {0.0f}; });
     EXPECT_FLOAT_EQ(scalar(Extract()->items[0].material, 68), 0.0f);
+}
+
+/// @brief 裏面の法線の扱いは、材質の設定から G-buffer の定数 (offset 88) へ届く。書いていない材質は 0 (反転) のまま。
+TEST_F(MaterialExtractionSharingTest, BackfaceNormalReachesTheGBufferConstantsAndDefaultsToFlip)
+{
+    constexpr uint32_t BACKFACE_NORMAL_OFFSET = 88;
+    m_backend.shaderVars.push_back({"backfaceNormal", BACKFACE_NORMAL_OFFSET, 4, 1, 1, r::ShaderVarClass::Scalar, r::ShaderVarType::Float});
+    auto* material = asset::AssetManager::Get<asset::MaterialAsset>(m_asset);
+    ASSERT_NE(material, nullptr);
+    AddObject();
+    const auto setting = [&] {
+        float value = -1.0f;
+        std::memcpy(&value, Extract()->items[0].material.gbufferParams.data() + BACKFACE_NORMAL_OFFSET, sizeof(value));
+        return value;
+    };
+
+    EXPECT_FLOAT_EQ(setting(), 0.0f);
+    EditMaterialAuthoring(*material, [](auto& values) { values.params["backfaceNormal"] = {2.0f}; });
+    EXPECT_FLOAT_EQ(setting(), 2.0f);
 }
 
 /// @brief Retained CPU templates restore runtime bytes and reject same handle asset replacement.

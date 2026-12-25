@@ -24,7 +24,7 @@ struct GBufferCopyField {
 
 /// @note 参照位置だけを保持し、使用時は現在の layout とコピー元のバイト範囲を照合する。
 struct GBufferCopyPlan {
-    std::array<GBufferCopyField, 14> fields{};
+    std::array<GBufferCopyField, 15> fields{};
 
     explicit GBufferCopyPlan(const renderer::ShaderDescriptor& descriptor);
 

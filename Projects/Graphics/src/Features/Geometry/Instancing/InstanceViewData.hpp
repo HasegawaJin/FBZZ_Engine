@@ -23,7 +23,8 @@ struct InstanceView {
     std::array<uint32_t, 4> terrainDepth{}; ///< xy は地形または影の Hi-Z 寸法 [px]。影の一括処理では z に詳細保持マスク、w にカスケード数を格納する。
     std::array<uint32_t, 4> vegetation{}; ///< xyz はセル当たりの描画・近距離・影の詳細度上限、w はパーティション済みセル数。
     std::array<uint32_t, 4> shadowViewport{}; ///< 影の深度テクスチャ内の左上 X・Y、領域の一辺 [px]、Reversed-Z フラグ。
+    math::Vector4 transition{}; ///< 次の LOD を混ぜ始める画面高の倍率 (1 以下は混ぜない)、描画距離の端で消え始める距離と消え切る距離 [m] (0 は消さない)、使ってよい最も詳細な LOD 番号。
 };
-static_assert(sizeof(InstanceView) == 320);
+static_assert(sizeof(InstanceView) == 336);
 
 } // namespace fbzz::renderer::instancing

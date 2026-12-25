@@ -30,7 +30,8 @@ constexpr std::array GBUFFER_FIELDS{
     GBufferFieldSpec{"emissiveScale", 44, 4}, GBufferFieldSpec{"uvTiling", 48, 8},
     GBufferFieldSpec{"uvOffset", 56, 8}, GBufferFieldSpec{"alphaCutoff", 64, 4},
     GBufferFieldSpec{"leafWindStrength", 68, 4}, GBufferFieldSpec{"leafWindFrequency", 72, 4},
-    GBufferFieldSpec{"leafWindRootHeight", 76, 4}, GBufferFieldSpec{"parallaxDepth", 92, 4}};
+    GBufferFieldSpec{"leafWindRootHeight", 76, 4}, GBufferFieldSpec{"backfaceNormal", 88, 4},
+    GBufferFieldSpec{"parallaxDepth", 92, 4}};
 
 bool IsGBufferCopyVariable(const renderer::ShaderVarDesc& variable, uint32_t bytes)
 {

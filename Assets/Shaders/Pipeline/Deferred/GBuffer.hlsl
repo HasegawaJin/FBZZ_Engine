@@ -42,6 +42,9 @@ PSInput GBufferVS(VSInput v, float4x4 objectWorld, float4x4 objectWorldInvTransp
     o.normal     = SafeNormalize(mul(localNormal, (float3x3)objectWorldInvTranspose), float3(0.0f, 1.0f, 0.0f));
     o.tangent    = SafeNormalize(mul(localTangent, (float3x3)objectWorld), float3(1.0f, 0.0f, 0.0f));
     o.uv         = v.uv;
+#ifdef FBZZ_INSTANCE_LOD_FADE
+    o.lodFade    = objectParams.x;
+#endif
     return o;
 }
 
@@ -81,8 +84,12 @@ PSInput VSMain(SkinnedVSInput v)
 /// @note 束ねた描画。world は b1 でなく VS の t0 から引く。@see Docs/design/gpu-instancing.md
 PSInput VSMain(VSInput v, uint instanceId : SV_InstanceID)
 {
-    return GBufferVS(v, FbzzObjectInstance(instanceId).world,
-                        FbzzObjectInstance(instanceId).worldInvTranspose);
+    PSInput o = GBufferVS(v, FbzzObjectInstance(instanceId).world,
+                             FbzzObjectInstance(instanceId).worldInvTranspose);
+#ifdef FBZZ_INSTANCE_LOD_FADE
+    o.lodFade = FbzzObjectInstanceLodFade(instanceId);
+#endif
+    return o;
 }
 #else
 PSInput VSMain(VSInput v)
@@ -98,7 +105,7 @@ GBufferOut PSMain(PSInput p, bool frontFace : SV_IsFrontFace)
     const float2 baseUv = p.uv * uvTiling + uvOffset;
     const float2 uvDx = ddx(baseUv);
     const float2 uvDy = ddy(baseUv);
-    ApplyLodDither(p.svPosition.xy, objectParams.x);
+    ApplyLodDither(p.svPosition.xy, FBZZ_LOD_DITHER(p));
 
     /// @note sRGB テクスチャを線形空間にデコードしてから tint (線形) を乗算する。
     /// @note テクスチャなし時は (1,1,1) として albedo.rgb をそのまま使用 (SRGBToLinear(1)=1)。
@@ -116,7 +123,7 @@ GBufferOut PSMain(PSInput p, bool frontFace : SV_IsFrontFace)
     [branch]
     if ((textureMask & 1u) && any(uv != baseUv))
         baseColor = texAlbedo.SampleGrad(sampDefault, uv, uvDx, uvDy).rgb;
-    float3 col = SRGBToLinear(baseColor) * albedo.rgb;
+    float3 col = SRGBToLinear(baseColor) * albedo.rgb * FBZZ_ObjectTint();
 
     float3 N = SafeNormalize(p.normal, float3(0.0f, 1.0f, 0.0f));
     if (textureMask & (1u << 1))
@@ -147,7 +154,7 @@ GBufferOut PSMain(PSInput p, bool frontFace : SV_IsFrontFace)
         wet = ApplyWetness(col, saturate(rough), N);
     col   = wet.albedo;
     rough = wet.roughness;
-    N = OrientSurfaceNormal(N, frontFace);
+    N = OrientSurfaceNormal(N, frontFace, _matPad1.y, worldPositionDx, worldPositionDy);
 
     /// @note 1 面の法線分散は、別オブジェクトの法線が混ざる GBuffer 読み取りより前に測る。
     rough = FilterSpecularRoughness(N, rough);

@@ -6,6 +6,7 @@
 #include <Engine/Asset/Data/DataAssetFactory.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/Fnv1a.hpp>
+#include <algorithm>
 #include <cmath>
 #include <bit>
 #include <limits>
@@ -18,6 +19,7 @@ void InstanceSetAsset::Reflect(scene::IReflector& reflector)
     reflector.ListField("meshPaths", m_meshPaths);
     reflector.ListField("materialPaths", m_materialPaths);
     reflector.ListField("partLods", m_partLods);
+    reflector.ListField("partTints", m_partTints);
     reflector.ListField("lodHeights", m_lodHeights);
     reflector.ListField("ids", m_ids);
     reflector.ListField("positions", m_positions);
@@ -39,6 +41,10 @@ bool InstanceSetAsset::Replace(std::span<const InstanceMeshPart> parts, std::spa
             return false;
         }
         staged.m_partLods.push_back(static_cast<int>(part.lod));
+        staged.m_partTints.push_back(part.tint);
+    }
+    if (std::all_of(parts.begin(), parts.end(), [](const InstanceMeshPart& part) { return part.tint == math::Vector3::ONE; })) {
+        staged.m_partTints.clear();
     }
     for (const auto& value : placements) {
         if (!value.active || value.id > static_cast<uint32_t>(std::numeric_limits<int>::max())) {
@@ -89,6 +95,9 @@ bool InstanceSetAsset::HasValidLayout() const
         || m_partLods.size() != m_meshPaths.size()) {
         return false;
     }
+    if (!m_partTints.empty() && m_partTints.size() != m_meshPaths.size()) {
+        return false;
+    }
     if (m_lodHeights.empty() || m_lodHeights.size() > 4) {
         return false;
     }
@@ -133,6 +142,14 @@ bool InstanceSetAsset::HashParts(uint64_t& hash) const
         for (unsigned char c : m_materialPaths[i]) HashAdd(hash, c);
         HashAdd(hash, 0);
         HashAdd(hash, static_cast<uint32_t>(m_partLods[i]));
+        if (m_partTints.empty()) {
+            continue;
+        }
+        const math::Vector3& tint = m_partTints[i];
+        if (!math::IsFinite(tint) || tint.x < 0.0f || tint.y < 0.0f || tint.z < 0.0f) {
+            return false;
+        }
+        HashAddVector(hash, tint);
     }
     for (size_t i = 0; i < m_lodHeights.size(); ++i) {
         if (!hasLod[i]) {
@@ -165,7 +182,8 @@ bool InstanceSetAsset::Rebuild()
     }
     m_parts.clear();
     for (size_t i=0; i<m_meshPaths.size(); ++i) {
-        m_parts.push_back({m_meshPaths[i],m_materialPaths[i],static_cast<uint32_t>(m_partLods[i])});
+        m_parts.push_back({m_meshPaths[i],m_materialPaths[i],static_cast<uint32_t>(m_partLods[i]),
+            m_partTints.empty() ? math::Vector3::ONE : m_partTints[i]});
     }
     m_signature = hash;
     m_snapshot = std::move(snapshot);

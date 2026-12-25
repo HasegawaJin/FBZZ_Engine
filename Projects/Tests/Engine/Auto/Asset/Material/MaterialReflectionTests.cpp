@@ -218,6 +218,25 @@ TEST_F(MaterialReflectionTest, LegacyMaterialsStayRigidUntilLeafWindIsExplicitly
     EXPECT_FLOAT_EQ(Read<float>(bytes, 76), 1.8f);
 }
 
+/// @brief 裏面の法線の扱いを書いていない材質は、反転 (0) になる。数値の材質項目に共通の既定値 1 は使わない。
+TEST_F(MaterialReflectionTest, BackfaceNormalStaysFlippedUntilExplicitlyAuthored)
+{
+    constexpr uint32_t OFFSET = 88;
+    renderer::ShaderDescriptor descriptor;
+    descriptor.cbufferSize = 96;
+    descriptor.vars = {Scalar("backfaceNormal", renderer::ShaderVarType::Float, OFFSET)};
+    std::vector<uint8_t> bytes(descriptor.cbufferSize);
+    asset::MaterialAssetAuthoring material;
+
+    asset::InitDefaultMaterialParams(descriptor, bytes);
+    asset::ApplyMaterialAssetParams(material, descriptor, bytes);
+    EXPECT_FLOAT_EQ(Read<float>(bytes, OFFSET), 0.0f);
+
+    material.params["backfaceNormal"] = {2.0f};
+    asset::ApplyMaterialAssetParams(material, descriptor, bytes);
+    EXPECT_FLOAT_EQ(Read<float>(bytes, OFFSET), 2.0f);
+}
+
 /// @brief 整数と bool の上書きを浮動小数点の丸めなしで GPU のバイト列へ渡す。
 TEST_F(MaterialReflectionTest, IntegerAndBoolOverridesReachGpuBytesWithoutFloatRounding)
 {

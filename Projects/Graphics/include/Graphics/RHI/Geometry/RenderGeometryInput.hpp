@@ -121,6 +121,7 @@ struct RenderObject {
 struct RenderInstancePart {
     RenderMeshItem mesh; ///< 配置セットの各個体で再利用するメッシュと材質。
     uint32_t lod = 0; ///< 部品が属する RenderInstanceInput の LOD 番号。
+    math::Vector3 tint{1.0f, 1.0f, 1.0f}; ///< 材質の基準色に掛ける線形 RGB の倍率。同じ材質を使う LOD の明るさを揃えるために使う。
 };
 /// @note 各配置元の 128m ワールド XZ セル内で、高精細描画に使う安定順の個体数。0 は上限なし。
 struct InstanceVegetationBudget {
@@ -138,6 +139,8 @@ struct RenderInstanceInput {
     bool castShadows = true; ///< この配置セットで影を描くかどうか。
     bool selectionOnly = false; ///< 選択表示にだけ使う配置かどうか。
     float maxDistance = 0; ///< ビューからの追加カリング距離上限 [m]。0 は追加制限なし。
+    float lodBlend = 1.0f; ///< 次の LOD を混ぜ始める画面高。境目の画面高に対する倍率で、1 以下は混ぜずに切り替える。混ぜる設定では、描画距離の端でも徐々に消す。
+    uint32_t shadowLod = 0; ///< 影に使ってよい最も詳細な LOD 番号。0 は画面と同じ規則で選ぶ。
     math::Matrix4 world = math::Matrix4::Identity(); ///< 配置セットのローカル座標をワールドへ移す変換。
     math::Vector3 localBoundsCenter{}; ///< 各インスタンスの全 LOD を覆うローカル境界球の中心。
     float localBoundsRadius = 0; ///< ローカル単位で全 LOD の形状と葉の最大風変位を包む半径。

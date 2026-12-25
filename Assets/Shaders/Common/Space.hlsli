@@ -61,6 +61,23 @@ float3 OrientSurfaceNormal(float3 normal, bool frontFace)
     return frontFace ? normal : -normal;
 }
 
+/// @note 材質の backfaceNormal が選ぶ、裏面の法線の扱い。0 は OrientSurfaceNormal と同じ反転。
+static const float FBZZ_BACKFACE_NORMAL_KEEP = 1.0f;   ///< @note 表と同じ法線のまま使う。樹冠の丸みへ法線を寄せた葉は、裏から見ても外側を向く。
+static const float FBZZ_BACKFACE_NORMAL_MIRROR = 2.0f; ///< @note 面に対して折り返す。立体を焼いた板は、裏から見ると、板の手前と奥だけが入れ替わる。
+
+/// @brief 材質が選んだ扱いで、裏面の法線を決める。
+/// @param mode MaterialConstants の backfaceNormal。
+/// @param positionDx,positionDy ワールド座標の画面微分。折り返す面の向きを、法線マップではなく形状から求めるために使う。
+float3 OrientSurfaceNormal(float3 normal, bool frontFace, float mode, float3 positionDx, float3 positionDy)
+{
+    if (frontFace || mode == FBZZ_BACKFACE_NORMAL_KEEP) return normal;
+    if (mode != FBZZ_BACKFACE_NORMAL_MIRROR) return -normal;
+    const float3 plane = cross(positionDx, positionDy);
+    const float lengthSquared = dot(plane, plane);
+    /// @note 面を画素から求められないほど小さいときは、既定の反転へ戻す。
+    return lengthSquared > 1.0e-20f ? normal - plane * (2.0f * dot(normal, plane) / lengthSquared) : -normal;
+}
+
 /// @brief ワールド座標をライトのクリップ空間へ写し、シャドウマップの UV と比較用深度を返す。
 /// @note 影マップは通常の Z (near → 0、far → 1)。
 void WorldToShadowUV(float3 worldPos, float4x4 lightVP,

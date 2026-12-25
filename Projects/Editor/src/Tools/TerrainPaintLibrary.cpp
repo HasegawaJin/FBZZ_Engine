@@ -106,7 +106,9 @@ bool DrawForm(EditorContext& ctx, PaintForm& form, bool modal)
         if (property::SliderInt("LOD", &lod, 0, static_cast<int>(form.heights.size()) - 1)) {
             form.parts[i].lod = static_cast<uint32_t>(lod);
         }
-        if (form.parts.size() > 1 && ImGui::SmallButton("Remove Part")) {
+        property::DragFloat3("Color Multiplier", &form.parts[i].tint.x, 0.01f, 0.0f, 4.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SetItemTooltip("%s", LOCT("Multiplies the base color of the material for this part only. Use it to match the brightness of a simplified LOD to the detailed one."));
+        if (form.parts.size() > 1 && ImGui::SmallButton(LOC("Remove Part"))) {
             form.parts.erase(form.parts.begin() + i);
             ImGui::PopID();
             break;

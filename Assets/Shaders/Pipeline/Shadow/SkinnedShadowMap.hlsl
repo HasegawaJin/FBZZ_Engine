@@ -27,5 +27,5 @@ SMPSInput VSMain(SkinnedVSInput v)
 
 void PSMain(SMPSInput p)
 {
-    ApplyLodDither(p.svPosition.xy, objectParams.x);
+    ApplyShadowLodDither(p.svPosition.xy, objectParams.x);
 }

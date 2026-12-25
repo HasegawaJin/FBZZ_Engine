@@ -326,6 +326,10 @@ bool InstancePassExecutor::ProcessInput(const RenderInstanceInput& input)
     if (m_pass==InstancePass::SELECTION) {
         view.culling.w=0;
     }
+    // 選択の印と撮影 (鏡・反射) の絵には、網目をならす TAA が無い。LOD を混ぜずに境目で切り替える。
+    if (m_pass==InstancePass::SELECTION || m_pass==InstancePass::CAPTURE) {
+        view.transition={};
+    }
     if (IsSourceCulled(input, source, view)) {
         return true;
     }

@@ -119,6 +119,8 @@ bool ReadSceneInstanceSource(const RenderViewInputs& context, const RenderSelect
     input.selected = selection.Contains(owner->GetID());
     input.castShadows = component->m_castShadows;
     input.maxDistance = component->m_maxDistance;
+    input.lodBlend = component->m_lodBlend;
+    input.shadowLod = static_cast<uint32_t>(std::max(0, component->m_shadowLod));
     const auto& budget = component->m_vegetationBudget;
     input.vegetationBudget = {budget.enabled,
         static_cast<uint32_t>(std::max(0, budget.drawDetailPerCell)),
@@ -212,6 +214,7 @@ bool AppendInstancePart(const InstanceBuildContext& build, const InstanceSourceV
     part.mesh = sourceView.owner ? ExtractMesh(*sourceView.owner, *mesh)
         : ExtractMesh(input.world, ComputeWorldBoundsScale(input.world), *mesh);
     part.lod=sourcePart.lod;
+    part.tint=sourcePart.tint;
     meshTimer.Finish();
     detail::RenderPhaseTimer<> materialTimer(phases.materialNs, phases.collect);
     // 配置データには元の参照を残し、索引が変わるまで同じ GUID の解決とパスヒントの検査は一度に留める。

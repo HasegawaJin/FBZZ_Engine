@@ -84,6 +84,7 @@ template<typename Ignored> std::string SnapshotMetadata(scene::Scene& scene,scen
     if(const auto* instances=node.GetComponent<scene::InstancedMeshComponent>()){
         text(instances->m_instanceSetRef.path);
         out<<instances->m_enabled<<';'<<instances->m_castShadows<<';'<<instances->m_maxDistance<<';';
+        out << instances->m_lodBlend << ';' << instances->m_shadowLod << ';';
         const auto& budget = instances->m_vegetationBudget;
         out << budget.enabled << ';' << budget.drawDetailPerCell << ';' << budget.nearDetailPerCell << ';'
             << budget.shadowDetailPerCell << ';';

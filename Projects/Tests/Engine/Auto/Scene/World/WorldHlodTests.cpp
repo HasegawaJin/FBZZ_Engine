@@ -129,6 +129,31 @@ TEST_F(WorldHlodTest, LayerShadowAndMaterialDifferencesCreateIndependentGroups)
     }
 }
 
+/// @brief 部品の色の倍率は、代理の部品へ引き継ぐ。倍率だけが違う元は、同じメッシュと材質でも別のグループになる。
+TEST_F(WorldHlodTest, PartTintIsCarriedIntoProxiesAndSeparatesGroups)
+{
+    auto tintedParts = m_parts;
+    tintedParts[3].tint = {0.5f, 1.0f, 2.0f};
+    std::array sources{Source("A"), Source("B")};
+    sources[1].parts = tintedParts;
+
+    ASSERT_TRUE(scene::BuildWorldHlod(sources, m_settings, m_groups, m_diagnostic)) << m_diagnostic;
+
+    ASSERT_EQ(m_groups.size(), 2u);
+    size_t tinted = 0;
+    for (const auto& group : m_groups) {
+        for (const auto& part : group.proxy.instances.Parts()) {
+            if (part.tint == math::Vector3::ONE) {
+                continue;
+            }
+            EXPECT_EQ(part.meshPath, tintedParts[3].meshPath);
+            EXPECT_VEC3_NEAR(part.tint, tintedParts[3].tint, 0.0f);
+            ++tinted;
+        }
+    }
+    EXPECT_EQ(tinted, 1u);
+}
+
 /// @brief Negative cells preserve composed world transforms with uniform owner scale.
 TEST_F(WorldHlodTest, NegativeCellsPreserveComposedWorldTransformsWithUniformOwnerScale)
 {

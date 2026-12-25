@@ -445,7 +445,9 @@ public:
                     return false;
                 }
                 const bool placementChanged = !SameGenerated(*metadata, expectedMetadata)
-                    || component->m_vegetationBudget != expectedComponent.m_vegetationBudget;
+                    || component->m_vegetationBudget != expectedComponent.m_vegetationBudget
+                    || component->m_lodBlend != expectedComponent.m_lodBlend
+                    || component->m_shadowLod != expectedComponent.m_shadowLod;
                 const auto& expectedSignature = m_applied ? change.afterSignature : change.beforeSignature;
                 if (placementChanged || OwnerSignature(*owner, *metadata, *component, *ownerAsset) != expectedSignature) {
                     diagnostic = OWNER_EDITED;

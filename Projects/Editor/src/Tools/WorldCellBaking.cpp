@@ -288,6 +288,9 @@ std::string InstanceKey(const asset::InstanceSetAsset& instances)
     s << std::setprecision(9);
     for (const auto& part : instances.Parts()) {
         s << part.meshPath << '\n' << part.materialPath << '\n' << part.lod << '\n';
+        if (part.tint != math::Vector3::ONE) {
+            s << part.tint.x << ',' << part.tint.y << ',' << part.tint.z << '\n';
+        }
     }
     for (float h : instances.LodHeights()) {
         s << h << ',';
@@ -861,7 +864,7 @@ OpResult BakeWorldCells(OpContext& context, const OpArgs& args)
             auto& component = *object["InstancedMeshComponent"].as_table();
             component.insert_or_assign("maxDistance", s.maxDistance);
             const auto* original = s.actor["InstancedMeshComponent"].as_table();
-            if (original) for (const auto* key : {"vegetationCellBudget", "vegetationDrawDetailPerCell",
+            if (original) for (const auto* key : {"lodBlend", "shadowLod", "vegetationCellBudget", "vegetationDrawDetailPerCell",
                 "vegetationNearDetailPerCell", "vegetationShadowDetailPerCell"}) {
                 if (const auto* value = original->get(key)) {
                     component.insert_or_assign(key, *value);

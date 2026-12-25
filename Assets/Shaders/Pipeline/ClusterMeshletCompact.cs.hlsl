@@ -25,7 +25,7 @@ void CSMain(uint3 dispatchId : SV_DispatchThreadID, uint lane : SV_GroupIndex)
     /// @note グループは、デバイスのウェーブ幅に依らず連続した 1 つの範囲を確保する。
     const bool instanced = g_clusterInstanceMode != 0u;
     const uint candidate = instanced ? dispatchId.x % g_meshletCount : dispatchId.x;
-    uint instanceId = 0xffffffffu;
+    uint instanceId = 0xffffffffu; ///< @note 可視 ID のまま渡す。画素の残し方はメッシュシェーダーが読む。
     bool visible = false;
     if (instanced) {
         const uint index = dispatchId.x / g_meshletCount;
@@ -38,7 +38,8 @@ void CSMain(uint3 dispatchId : SV_DispatchThreadID, uint lane : SV_GroupIndex)
         }
         if (index < count) {
             instanceId = g_clusterInstanceIds[first + index];
-            visible = IsClusterMeshletVisible(ReadClusterMeshlet(candidate), g_clusterInstances[instanceId].world);
+            visible = IsClusterMeshletVisible(ReadClusterMeshlet(candidate),
+                g_clusterInstances[FbzzVisibleInstanceSlot(instanceId)].world);
         }
     } else if (candidate < g_meshletCount) {
         visible = IsClusterMeshletVisible(ReadClusterMeshlet(candidate), world);

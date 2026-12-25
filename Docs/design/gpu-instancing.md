@@ -24,13 +24,14 @@
 
 ## 2. 何を per-instance にするか
 
-今は物体ごとに `PerObjectCB` (b1) を書き換えて Submit している (`DeferredPasses.cpp:255-259`)。中身は 3 つ。
+今は物体ごとに `PerObjectCB` (b1) を書き換えて Submit している (`DeferredPasses.cpp:255-259`)。中身は 4 つ。
 
 | 枠 | 用途 | per-instance にするか |
 |----|------|---------------------|
 | `world` | ワールド行列 | **する** |
 | `worldInvTranspose` | 法線用の逆転置 | **する** |
 | `objectParams.x` | LOD ディザのしきい値 | **しない** — §2.1 |
+| `objectTint` | 基準色に掛ける倍率 | **しない** — 配置物の部品だけが使い、1 回の描画の中では同じ値 |
 
 ### 2.1 LOD ディザは束ねない
 
@@ -39,6 +40,8 @@
 **LOD 遷移中 (`lodDither != 0`) の物体は束ねる対象から外す**。遷移しているのは一度に数個で、束ねられなくても失うものが無い。束ねた描画は b1 に objectParams = 0 のまま束縛するので、PS は従来どおり「遷移していない」として読む。
 
 これにより per-instance データは行列 2 本だけになる。
+
+配置物 (`InstancedMeshComponent`) の常駐描画は、この規則の外にある。LOD を混ぜる途中の個体が 1 つの描画に多数入るため、割合を visible ID の上位に詰め、`FBZZ_INSTANCE_LOD_FADE` を定義した変種だけが `PSInput::lodFade` で PS へ渡す ([instanced-mesh.md](instanced-mesh.md) の「LOD の切り替わりを見せない」)。
 
 ```cpp
 /// LAYOUT: Assets/Shaders/Common/ObjectInstance.hlsli の ObjectInstance と一致させること。

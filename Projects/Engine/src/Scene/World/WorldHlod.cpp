@@ -6,9 +6,11 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <compare>
 #include <limits>
 #include <map>
 #include <set>
+#include <string>
 #include <tuple>
 #include <utility>
 
@@ -16,7 +18,14 @@ namespace fbzz::scene {
 namespace {
 constexpr uint32_t MAX_ASSET_INSTANCES = 1048576;
 constexpr double AXIS_TOLERANCE = 0.00001;
-using PartKey = std::pair<std::string, std::string>;
+
+/// @brief プロキシへ持ち越す、最も粗い LOD の部品。色の倍率が違う部品は、同じメッシュと材質でも別の部品として扱う。
+struct PartKey {
+    std::string meshPath; ///< メッシュの参照。
+    std::string materialPath; ///< 材質の参照。
+    std::array<float, 3> tint{}; ///< 材質の基準色に掛ける線形 RGB の倍率。
+    auto operator<=>(const PartKey&) const = default;
+};
 
 struct GroupKey {
     WorldCellId cell;
@@ -146,7 +155,7 @@ bool LowestParts(const WorldHlodSource& source, std::vector<PartKey>& out)
     for (size_t i = 0; i < source.lodHeights.size(); ++i) if (!present[i]) return false;
     /// @see https://dev.epicgames.com/documentation/en-us/unreal-engine/world-partition---hierarchical-level-of-detail-in-unreal-engine HLOD Layers, Instancing retains the lowest mesh LOD in cell proxy instance components.
     for (const auto& part : source.parts) if (part.lod == lowest)
-        out.emplace_back(part.meshPath, part.materialPath);
+        out.push_back({part.meshPath, part.materialPath, {part.tint.x, part.tint.y, part.tint.z}});
     std::sort(out.begin(), out.end());
     return !out.empty();
 }
@@ -356,7 +365,7 @@ bool BuildProxyGroup(const GroupKey& key, StagedGroup& staged, WorldHlodGroup& g
     std::vector<asset::InstanceMeshPart> definition;
     definition.reserve(key.parts.size());
     for (const auto& part : key.parts) {
-        definition.push_back({part.first, part.second, 0});
+        definition.push_back({part.meshPath, part.materialPath, 0, {part.tint[0], part.tint[1], part.tint[2]}});
     }
     std::vector<renderer::InstancePlacement> placements;
     placements.reserve(staged.placements.size());

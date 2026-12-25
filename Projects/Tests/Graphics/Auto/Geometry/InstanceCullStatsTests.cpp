@@ -255,6 +255,32 @@ TEST_F(InstanceCullStatsTest, CpuSelectedSetStatisticsDoNotDependOnStatsRequest)
     }
 }
 
+/// @brief LOD を混ぜる途中の配置は、物体としては 1 つ、描画としては 2 つの LOD で 1 回ずつ数える。CPU と GPU のどちらで選んでも同じ。
+TEST_F(InstanceCullStatsTest, BlendedPlacementCountsAsOneObjectDrawnInTwoLods)
+{
+    constexpr int COUNT = 64;
+    const auto scene = Scene(COUNT, 0);
+    auto& input = scene->EditView().instances.front();
+    // 配置の画面高は 0.04。境目 0.03 の 2 倍から混ぜるので、全配置が LOD 0 から LOD 1 へ混ざる途中になる。
+    input.lodCount = 2;
+    input.lodHeights = {0.03f, 0.0f, 0.0f, 0.0f};
+    input.lodBlend = 2.0f;
+    input.parts.push_back({QuadMesh(), 1});
+
+    for (const bool gpu : {false, true}) {
+        SCOPED_TRACE(gpu);
+        const auto result = Draw(scene, {.gpu = gpu, .statsRequested = true});
+
+        EXPECT_EQ(result.dispatches > 0u, gpu);
+        const auto& stats = result.outputs.stats;
+        EXPECT_EQ(stats.totalObjects, COUNT);
+        EXPECT_EQ(stats.KnownVisibleObjects(), COUNT);
+        EXPECT_EQ(stats.drawCalls, 2);
+        EXPECT_EQ(stats.triangleCount, 2 * COUNT * QUAD_TRIANGLES);
+        EXPECT_EQ(stats.vertexCount, 2 * COUNT * QUAD_VERTICES);
+    }
+}
+
 /// @brief 判定ビューの錐台が無い (nullopt) ビューでは、視錐台カリングが有効でも配置を視錐台で落とさない (RenderCullingView の契約)。
 TEST_F(InstanceCullStatsTest, MissingCullingFrustumDoesNotFrustumCullPlacements)
 {

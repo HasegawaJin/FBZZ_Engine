@@ -29,6 +29,22 @@ inline bool WriteFile(std::string_view path, const toml::table& table)
         && util::file_io::WriteTextAtomic(filename, text.str());
 }
 
+inline bool ReadVector(const toml::node& node, math::Vector3& vector)
+{
+    const auto* array = node.as_array();
+    if (!array || array->size() != 3) {
+        return false;
+    }
+    const auto x = (*array)[0].value<float>(), y = (*array)[1].value<float>(), z = (*array)[2].value<float>();
+    if (!x || !y || !z) {
+        return false;
+    }
+    vector = {*x, *y, *z};
+    return true;
+}
+
+inline toml::array WriteVector(const math::Vector3& vector) { return toml::array{vector.x, vector.y, vector.z}; }
+
 inline bool ReadDefinition(const toml::table& table, std::vector<InstanceMeshPart>& parts, std::vector<float>& heights)
 {
     const auto* mesh = table["mesh"].as_table();
@@ -48,7 +64,12 @@ inline bool ReadDefinition(const toml::table& table, std::vector<InstanceMeshPar
         if (!meshRef || !material || !lod || *lod < 0 || *lod > 3) {
             return false;
         }
-        parts.push_back({*meshRef, *material, static_cast<uint32_t>(*lod)});
+        InstanceMeshPart part{*meshRef, *material, static_cast<uint32_t>(*lod)};
+        // 色の倍率は、LOD の明るさを揃える部品だけが持つ。
+        if (const auto* tint = row->get("tint"); tint && !ReadVector(*tint, part.tint)) {
+            return false;
+        }
+        parts.push_back(std::move(part));
     }
     for (const auto& entry : *lods) {
         const auto value = entry.value<float>();
@@ -64,27 +85,15 @@ inline void WriteDefinition(toml::table& table, const InstanceSetAsset& definiti
 {
     toml::array parts, lods;
     for (const auto& part : definition.Parts()) {
-        parts.push_back(toml::table{{"mesh", part.meshPath}, {"material", part.materialPath}, {"lod", part.lod}});
+        toml::table row{{"mesh", part.meshPath}, {"material", part.materialPath}, {"lod", part.lod}};
+        if (part.tint != math::Vector3::ONE) {
+            row.insert("tint", WriteVector(part.tint));
+        }
+        parts.push_back(std::move(row));
     }
     for (float height : definition.LodHeights()) {
         lods.push_back(height);
     }
     table.insert("mesh", toml::table{{"parts", std::move(parts)}, {"lodHeights", std::move(lods)}});
 }
-
-inline bool ReadVector(const toml::node& node, math::Vector3& vector)
-{
-    const auto* array = node.as_array();
-    if (!array || array->size() != 3) {
-        return false;
-    }
-    const auto x = (*array)[0].value<float>(), y = (*array)[1].value<float>(), z = (*array)[2].value<float>();
-    if (!x || !y || !z) {
-        return false;
-    }
-    vector = {*x, *y, *z};
-    return true;
-}
-
-inline toml::array WriteVector(const math::Vector3& vector) { return toml::array{vector.x, vector.y, vector.z}; }
 } // namespace fbzz::asset::mesh_instances_serialization

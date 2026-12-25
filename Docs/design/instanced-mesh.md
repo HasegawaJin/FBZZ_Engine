@@ -18,9 +18,11 @@ Engineは解決済みmesh/materialと不変の個体snapshotをGraphicsへ渡す
 
 標準の不透明/alpha-test材質は同じGBuffer評価を使い、Forwardの標準PBRも対応する。未知のcustom shaderと非対応deviceは診断付きCPU経路とする。透明物の合成順を間接圧縮で変更しない。全成功条件は資源世代・容量・shader・input範囲の検査を通し、失敗時は同じsnapshotとLODを使うfallbackを行う。
 
+常駐シェーダー (`GBufferResident` など) を読み込めなかった配置物は、1個ずつの描画になる。描画数は配置の数だけ増え、Formula の GunungKabut では 570 回が 14,000 回を超える。1度の失敗でエディターを閉じるまでそのままにしないように、`InstanceResources::RetryMissingShaders` が、ホットリロードが成功した直後か、60フレームから倍々に延ばす間隔で読み直す。起きたことと直ったことは、ログへ1度ずつ出す。
+
 GPUは個体の可視判定とscreen-heightによるLODを行い、LOD別visible IDを生成する。描画は常駐行列をvisible IDで参照する。描画件数はGPU引数から読み、CPUへ可視数を読み戻さない。小さな束では通常instancingを選び、実測に基づいて経路を決める。初回upload、編集時、steady状態を別に測る。
 
-DX12のGPU行は208byte（現在world・normal・前world・bounds）、viewは208byte、間接引数は24byte、visible IDは4byte。常駐GPU行の参照予算は256MiBで、直前frame以前の未使用行を退役し、収まらない描画は同じデータのCPU経路へ戻す。通常設定では32,768個体未満をCPU選別instancingにし、Indirect/Mesh診断設定では64個体以上のGPU経路を明示的に比較する。Cameraの球/奥行き距離、layer距離、bounds余白、極小object条件をCPU/GPUで揃える。
+DX12のGPU行は208byte（現在world・normal・前world・bounds）、viewは336byte、間接引数は24byte、visible IDは4byte（下位20bitが配置スロット。上位は「LOD の切り替わりを見せない」を参照）。常駐GPU行の参照予算は256MiBで、直前frame以前の未使用行を退役し、収まらない描画は同じデータのCPU経路へ戻す。通常設定では32,768個体未満をCPU選別instancingにし、Indirect/Mesh診断設定では64個体以上のGPU経路を明示的に比較する。Cameraの球/奥行き距離、layer距離、bounds余白、極小object条件をCPU/GPUで揃える。
 
 現段階ではRaster専用。RaySceneBuilderは配置をTLASへ入れられない場合のcoverage不足を診断し、草木を黙って省いたレイ結果を採用しない。
 
@@ -80,6 +82,33 @@ GPU選別用バッファの確保後にUAV等の検証で拒否した場合は�
 カメラの通常色パスだけが有効個体を一度数える。Source 全体の視錐台・距離除外は有効個体数を一括加算し、CPU の個体選別は最初の除外理由を一件加算する。Shadow・Selection・Velocity・Capture と Forward の前段 GBuffer はカメラ統計を増やさない。
 
 GPU 個体選別の候補は `gpuVisibilityUnknownObjects` へ分ける。GPU 読戻しは行わず、未確定候補を可視として数えない。Stats を要求しているフレームだけは、CPU の個体選別と同じ関数で数え直し、除外理由と LOD ごとの個数を見積もる ([view-culling.md §11](view-culling.md))。間接描画の三角形数・頂点数は配置の総数で掛けない。Analysis は `Known visible` と未確定候補数を表示し、API は `knownVisibleObjects` を可視数の下限として返す。`visibleObjectsComplete` が false のフレームは `visibleObjects` を null とし、真のフレームだけ距離・極小を含む全除外理由を引いた値を返す。
+
+## LOD の切り替わりを見せない (2026-12-23)
+
+木のように輪郭の大きい物は、LOD が 1 フレームで入れ替わると、近づくたびに形と明るさが変わって見える。Unity の Fade Transition Width と同じ考え方で、境目の手前から次の LOD を少しずつ混ぜる。既定は混ぜない設定で、既存の Scene の絵と負荷は変わらない。
+
+| 設定 | 置き場所 | 意味 |
+|------|----------|------|
+| `lodBlend` | `InstancedMeshComponent` | 次の LOD を混ぜ始める画面高。境目の画面高に対する倍率で、1 (既定) は境目で一度に切り替える |
+| `shadowLod` | `InstancedMeshComponent` | 影に使う最も細かい LOD 番号。0 (既定) は画面と同じ規則 |
+| `tint` | `.meshinstances` / `.terrainpaint` の部品 | 材質の基準色に掛ける線形 RGB の倍率。形を省いた LOD の明るさを、詳細な LOD に合わせる |
+| `backfaceNormal` | 材質 | 裏から見た面の法線 ([shader-capabilities.md](shader-capabilities.md)) |
+
+混ぜる割合は画面高だけで決まる (`InstanceLodRules.hpp` の `SelectLodTransition`)。画面高が「境目 × `lodBlend`」から境目まで下がる間に、選んだ LOD が残す画素を 1 から 0 へ減らし、残りの画素を 1 段粗い LOD で埋める。境目では粗い LOD だけになっているので、LOD 番号が変わる瞬間に絵は変わらない。範囲が 1 つ手前の境目を越えるときは、手前の境目から混ぜ始める。`lodBlend` が 1 より大きいセットは、描画距離の 0.85 倍から端までの間でも画素を減らして消す。1 つの配置が持てる割合は 1 つなので、端の規則を優先する。
+
+割合は visible ID の上位に詰めて渡す。20〜30bit が詳細な側の残す割合 (1/2047 単位、0 は混ぜない)、31bit が「相手の残りの画素だけを描く」印で、CPU 選別と GPU 選別が同じ規則で作る。混ぜる途中の配置は 2 つの LOD の列に 1 回ずつ入る。統計は、物体としては 1 つ、三角形とドローは両方の LOD で数える。
+
+画素の選び方は `Rendering/LodDither.hlsli` の `ApplyLodDither` が決め、LODGroup と Fiber の遷移も同じ関数を使う。画素ごとのしきい値は Interleaved Gradient Noise で、TAA のジッターの番号ごとに 1/8 刻みの量を足してずらす。TAA は止まった画素を直近 8 相の平均で作る ([graphics-quality.md](graphics-quality.md) の「TAA の履歴」) ので、どの画素も 8 段のしきい値を 1 回ずつ通り、混ざったまま止まってもちらつかない。画面に固定した模様では、止まった画素の値が変わらず、平均しても網目が残る。
+
+ずらす順番は、番号の順ではなく `FBZZ_LodDitherPhase` の表で決める。TAA は描いた絵をジッターの位置で双線形に読み直すので、番号の順にずらすと、画素の残るフレームのジッターが左右のどちらかへ寄り、平均しても網目が残る。8 個の並べ方をすべて比べて選んだ順では、残る網目 (割合の標準偏差、5 段の割合の平均) が 0.068 から 0.031 へ、動いている間の混合の揺れが 0.071 から 0.039 へ減る。ジッターの列を変えるときは、この表も選び直す。
+
+影・選択の印・撮影 (鏡と反射プローブ) では混ぜない。影に 2 つの LOD を描くと、割合がカメラの移動で毎フレーム変わり、固定した影の使い回しが効かなくなる。撮影と選択には、網目をならす TAA が無い。近づくと影の形が変わって見える素材は、`shadowLod` を上げて影の LOD を固定する。
+
+負荷が増えるのは、混ぜる範囲にある配置だけ。そこでは 2 つの LOD の頂点と、重なる画素の両方を処理する。境目の三角形数の差が大きい素材では、`lodBlend` を広げるほど細かい LOD を描く距離も延びる。
+
+独自の常駐シェーダー (`X.Resident.hlsl`) は、`FBZZ_INSTANCE_LOD_FADE` を 1 に定義し、頂点シェーダーで `o.lodFade = FbzzObjectInstanceLodFade(instanceId)` を書き、画素シェーダーの先頭で `ApplyLodDither(p.svPosition.xy, FBZZ_LOD_DITHER(p))` を呼ぶと、同じ混ぜ方になる。対応しないシェーダーでは、混ぜる間だけ 2 つの LOD が重なって描かれ、穴は開かない。
+
+参照: [Unity LOD Group の Fade Transition Width](https://docs.unity3d.com/Manual/lod/lod-transitions-lod-group.html)、[Jimenez 2014, Interleaved Gradient Noise](https://www.iryoku.com/next-generation-post-processing-in-call-of-duty-advanced-warfare/)。
 
 ## 地形・森林の参照解決 (2026-11-06)
 

@@ -17,6 +17,8 @@ struct PerObjectCB {
     /// @note y = カードのワイヤー診断表示。0=無効、1=Lit、2=Unlit。
     /// @note LAYOUT: Constants.hlsli の ObjectConstants と一致させること。
     math::Vector4 objectParams;
+    /// @note xyz = 材質の基準色に掛ける線形 RGB の倍率から 1 を引いた値。既定 0 は「色を変えない」。w は予約。
+    math::Vector4 objectTint;
 };
 
 }

@@ -470,6 +470,8 @@ OpResult PreparePcg(OpContext& context,const OpArgs& args,PcgPlan& plan,bool pre
                 AddHash(guard, static_cast<uint64_t>(budget.drawDetailPerCell));
                 AddHash(guard, static_cast<uint64_t>(budget.nearDetailPerCell));
                 AddHash(guard, static_cast<uint64_t>(budget.shadowDetailPerCell));
+                AddFloat(guard, component->m_lodBlend);
+                AddHash(guard, static_cast<uint64_t>(component->m_shadowLod));
             }
             const bool protectOwner = !owned.outside && (metadata->manualOverride || (plan.terrainRefresh && owned.IsProtected()));
             if(!plan.owned.emplace(key,std::move(owned)).second) {

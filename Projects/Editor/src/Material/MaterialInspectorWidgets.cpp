@@ -66,6 +66,9 @@ const char* PrimaryMaterialLabel(std::string_view name)
     if (name == "parallaxDepth") {
         return "Parallax Depth (cm)";
     }
+    if (name == "backfaceNormal") {
+        return "Back Face Normal";
+    }
     return nullptr;
 }
 
@@ -84,6 +87,17 @@ bool DrawFloatMaterialValues(const char* label, std::string_view name, float* va
         ImGui::SetItemTooltip("Maximum recess. Zero disables parallax.");
         if (changed) {
             values[0] = centimetres * 0.01f;
+        }
+        return changed;
+    }
+    if (count == 1 && name == "backfaceNormal") {
+        // Space.hlsli の OrientSurfaceNormal が読む番号 (0 反転、1 表と同じ、2 面で折り返す) と並びを揃える。
+        static constexpr const char* MODES[] = { "Flip", "Same as Front", "Mirror About Surface" };
+        int mode = std::clamp(static_cast<int>(values[0] + 0.5f), 0, IM_ARRAYSIZE(MODES) - 1);
+        const bool changed = property::Combo(label, &mode, MODES, IM_ARRAYSIZE(MODES));
+        ImGui::SetItemTooltip("%s", LOCT("Lighting of the back side when Double Sided is on. Same as Front suits leaves whose normals follow the crown. Mirror About Surface suits cards baked from a solid object."));
+        if (changed) {
+            values[0] = static_cast<float>(mode);
         }
         return changed;
     }

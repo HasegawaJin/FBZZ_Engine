@@ -7,7 +7,7 @@
 /// @note 2 枠目を worldInvTranspose ではなく prevWorld として読む。別の意味で読むのでこの名前で宣言する。
 /// @note Velocity.hlsl / VelocitySkinned.hlsl は #include より前に FBZZ_OBJECT_CONSTANTS を定義して
 /// @note Constants.hlsli 側の ObjectConstants を抑え、このファイルを include する。
-/// @note レイアウトは VelocityPass.cpp の VelocityObjectCB と完全に一致させる (PerObjectCB と同じ 144 bytes)。
+/// @note レイアウトは VelocityPass.cpp の VelocityObjectCB と完全に一致させる (PerObjectCB と同じ 160 bytes)。
 #ifndef VELOCITY_OBJECT_CONSTANTS_HLSLI
 #define VELOCITY_OBJECT_CONSTANTS_HLSLI
 
@@ -19,6 +19,8 @@ cbuffer VelocityObjectConstants : register(CB_OBJECT)
     float4x4 prevWorld;
     /// @note ObjectConstants::objectParams と同じ意味。スキンド版の GPU パレット選択が読む。
     float4   objectParams;
+    /// @note ObjectConstants::objectTint と同じ位置の枠。速度は色を使わない。
+    float4   objectTint;
 };
 
 #endif /// @note VELOCITY_OBJECT_CONSTANTS_HLSLI

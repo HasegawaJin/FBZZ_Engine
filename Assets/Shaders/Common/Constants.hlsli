@@ -25,7 +25,12 @@ cbuffer ObjectConstants : register(CB_OBJECT)
     /// @note 1 を無効値にすると、書き忘れたパスの絵が黙って消える。
     /// @note y = カードのワイヤー診断表示。0=無効、1=Lit、2=Unlit。
     float4   objectParams;
+    /// @note rgb = 基準色に掛ける線形の倍率から 1 を引いた値。0 が「色を変えない」なので、この枠を書かないパスはそのまま素通りする。
+    float4   objectTint;
 };
+
+/// @brief 描画ごとに基準色へ掛ける線形 RGB の倍率。
+float3 FBZZ_ObjectTint() { return 1.0f + objectTint.rgb; }
 #endif /// @note FBZZ_OBJECT_CONSTANTS
 
 /// @note シェーダーごとに独自の MaterialConstants を宣言したい場合は
@@ -48,7 +53,7 @@ cbuffer MaterialConstants : register(CB_MATERIAL)
     float  leafWindFrequency;     /// @note 角周波数 [rad/s]。offset 72
     float  leafWindRootHeight;    /// @note モデル空間のメートルで測った固定の根元の高さ。offset 76
     uint   textureMask;           /// @note テクスチャ存在フラグ (bit 0-4)    offset 80
-    float3 _matPad1;              /// @note offset 84
+    float3 _matPad1;              /// @note x = 表面種別の印、y = 裏面の法線の扱い (OrientSurfaceNormal)、z = 視差の深さ。offset 84
 };
 #endif /// @note FBZZ_MATERIAL_CONSTANTS
 

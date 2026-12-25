@@ -619,6 +619,7 @@ TEST_F(ConstantBufferLayoutTest, ObjectConstantsMatchesHlsl)
         { "world", offsetof(Cb, world) },
         { "worldInvTranspose", offsetof(Cb, worldInvTranspose) },
         { "objectParams", offsetof(Cb, objectParams) },
+        { "objectTint", offsetof(Cb, objectTint) },
     } });
 }
 

@@ -49,7 +49,7 @@ float TemporalHash(uint2 pixel, uint frame)
 
 /// @brief 画素ごとに散らす [0,1) の値 (Interleaved Gradient Noise)。隣の画素と相関が低く、標本の並びを画素ごとにずらして縞を TAA で消せるノイズへ変える。
 /// @param pixel 画素座標。
-/// @note MotionBlur.cs.hlsl (標本のずらし) / VolumetricLight.cs.hlsl (TAA が無いときの固定ディザ) / VolumeRaymarch.hlsl (レイ開始位置のずらし) が共有する。
+/// @note MotionBlur.cs.hlsl (標本のずらし) / VolumetricLight.cs.hlsl (TAA が無いときの固定ディザ) / VolumeRaymarch.hlsl (レイ開始位置のずらし) / LodDither.hlsli (LOD を混ぜる網目) が共有する。
 /// @see https://www.iryoku.com/next-generation-post-processing-in-call-of-duty-advanced-warfare/ Jimenez, "Next Generation Post Processing in Call of Duty: Advanced Warfare", SIGGRAPH 2014 (Interleaved Gradient Noise)
 float InterleavedGradientNoise(float2 pixel)
 {

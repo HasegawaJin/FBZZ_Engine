@@ -37,7 +37,8 @@ cbuffer MaterialConstants : register(CB_MATERIAL)
     float  leafWindFrequency;  ///< @note offset 72
     float  leafWindRootHeight; ///< @note offset 76
     uint   textureMask;        ///< @note bit0 アルベド / 1 法線 / 2 メタリック・ラフネス / 3 エミッシブ / 4 AO。offset 80
-    float2 _pad1;              ///< @note offset 84
+    float  _pad1;              ///< @note offset 84
+    float  backfaceNormal;     ///< @note 両面の材質を裏から見たときの法線。0 反転 / 1 そのまま / 2 面で折り返す。offset 88
     float  parallaxDepth;      ///< @note ワールドメートルで測った最大の凹み。offset 92
     float  clearcoat;
     float  clearcoatRoughness;
@@ -97,6 +98,9 @@ PSInput VSMain(VSInput v)
     o.normal     = SafeNormalize(mul(localNormal, (float3x3)objectNormal), float3(0.0f, 1.0f, 0.0f));
     o.tangent    = SafeNormalize(mul(localTangent, (float3x3)objectWorld), float3(1.0f, 0.0f, 0.0f));
     o.uv         = v.uv;
+#ifdef FBZZ_INSTANCE_LOD_FADE
+    o.lodFade    = FbzzObjectInstanceLodFade(instanceId);
+#endif
     return o;
 }
 
@@ -107,7 +111,7 @@ float4 PSMain(PSInput p, bool frontFace : SV_IsFrontFace) : SV_Target0
     const float2 baseUv = p.uv * uvTiling + uvOffset;
     const float2 uvDx = ddx(baseUv);
     const float2 uvDy = ddy(baseUv);
-    ApplyLodDither(p.svPosition.xy, objectParams.x);
+    ApplyLodDither(p.svPosition.xy, FBZZ_LOD_DITHER(p));
     if (objectParams.y > 0.5f && alphaCutoff > 0.0f)
         return Lighting_CardWireframe(p.normal, objectParams.y);
 
@@ -128,7 +132,7 @@ float4 PSMain(PSInput p, bool frontFace : SV_IsFrontFace) : SV_Target0
     [branch]
     if ((textureMask & 1u) && any(uv != baseUv))
         baseColor = texAlbedo.SampleGrad(sampDefault, uv, uvDx, uvDy).rgb;
-    float3 col = SRGBToLinear(baseColor) * albedo.rgb;
+    float3 col = SRGBToLinear(baseColor) * albedo.rgb * FBZZ_ObjectTint();
 
     float3 N = SafeNormalize(p.normal, float3(0.0f, 1.0f, 0.0f));
     if (textureMask & (1u << 1))
@@ -160,7 +164,7 @@ float4 PSMain(PSInput p, bool frontFace : SV_IsFrontFace) : SV_Target0
         wet = ApplyWetness(col, rough, N);
     col   = wet.albedo;
     rough = max(wet.roughness, 0.045f);
-    N = OrientSurfaceNormal(N, frontFace);
+    N = OrientSurfaceNormal(N, frontFace, backfaceNormal, worldPositionDx, worldPositionDy);
     rough = FilterSpecularRoughness(N, rough);
 
     const float3 tangent = SafeNormalize(p.tangent, float3(1.0f, 0.0f, 0.0f));

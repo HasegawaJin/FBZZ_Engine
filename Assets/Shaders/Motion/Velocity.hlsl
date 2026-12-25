@@ -11,6 +11,7 @@
 #include "Common/BindlessIndices.hlsli"
 #include "Common/ObjectInstance.hlsli"
 #include "Rendering/LeafWind.hlsli"
+#include "Rendering/LodDither.hlsli"
 #include "Motion/VelocityScene.hlsli"
 
 #ifdef FBZZ_VELOCITY_ALPHA
@@ -37,6 +38,9 @@ struct VelocityPSInput
 #ifdef FBZZ_VELOCITY_ALPHA
     float2 uv : TEXCOORD2;
 #endif
+#ifdef FBZZ_INSTANCE_LOD_FADE
+    nointerpolation float lodFade : LODFADE; ///< @note PSInput::lodFade と同じ。
+#endif
 };
 
 /// @brief 本体。入口だけが変種ごとに違い、変換そのものは 1 か所に置く。
@@ -61,8 +65,12 @@ VelocityPSInput VelocityVS(VelocityVSInput v, float4x4 objectWorld, float4x4 obj
 /// @note 2 枠目を prevWorld として読む。@see Docs/design/gpu-instancing.md
 VelocityPSInput VSMain(VelocityVSInput v, uint instanceId : SV_InstanceID)
 {
-    return VelocityVS(v, FbzzObjectInstanceMotion(instanceId).world,
-                         FbzzObjectInstanceMotion(instanceId).prevWorld);
+    VelocityPSInput o = VelocityVS(v, FbzzObjectInstanceMotion(instanceId).world,
+                                      FbzzObjectInstanceMotion(instanceId).prevWorld);
+#ifdef FBZZ_INSTANCE_LOD_FADE
+    o.lodFade = FbzzObjectInstanceLodFade(instanceId);
+#endif
+    return o;
 }
 #else
 VelocityPSInput VSMain(VelocityVSInput v)
@@ -73,6 +81,8 @@ VelocityPSInput VSMain(VelocityVSInput v)
 
 float4 PSMain(VelocityPSInput p) : SV_Target0
 {
+    /// @note 本描画が LOD の入れ替えで捨てた画素には、速度も書かない。書くと、見えている面の履歴を別の LOD の動きで引く。
+    ApplyLodDither(p.svPosition.xy, FBZZ_LOD_DITHER(p));
     DiscardIfOccludedByScene(p.svPosition);
 #ifdef FBZZ_VELOCITY_ALPHA
     clip(albedo.a*((textureMask&1u)!=0 ? velocityAlbedo.Sample(velocitySampler,p.uv).a : 1.0f)-alphaCutoff);

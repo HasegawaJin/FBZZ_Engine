@@ -214,7 +214,7 @@ OpResult BakePcg(OpContext& context, const OpArgs& args, std::span<const scene::
             if(!placements.empty()){
                 const auto oldParts=owned->asset->instances.Parts();
                 const auto oldLods=owned->asset->instances.LodHeights();
-                const bool same = owned->metadata->includeHlod == group.includeHlod && oldParts.size() == group.parts.size() && oldLods.size() == group.lodHeights.size() && std::equal(oldLods.begin(), oldLods.end(), group.lodHeights.begin()) && std::equal(oldParts.begin(), oldParts.end(), group.parts.begin(), [](const auto& a, const auto& b) { return a.meshPath == b.meshPath && a.materialPath == b.materialPath && a.lod == b.lod; });
+                const bool same = owned->metadata->includeHlod == group.includeHlod && oldParts.size() == group.parts.size() && oldLods.size() == group.lodHeights.size() && std::equal(oldLods.begin(), oldLods.end(), group.lodHeights.begin()) && std::equal(oldParts.begin(), oldParts.end(), group.parts.begin());
                 if(!same)return OpResult::Err("PCG_PARTIAL_DEFINITION_CHANGE","Changing a rule definition requires regenerating all its owned rows or using a new rule key");}
             parts=group.parts;
             lods=group.lodHeights;

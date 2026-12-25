@@ -57,5 +57,5 @@ SMPSInput VSMain(SMVSInput v)
 /// @note 束ねた描画は objectParams = 0 で束縛されるため、この関数は変種でも同じまま使える。
 void PSMain(SMPSInput p)
 {
-    ApplyLodDither(p.svPosition.xy, objectParams.x);
+    ApplyShadowLodDither(p.svPosition.xy, objectParams.x);
 }

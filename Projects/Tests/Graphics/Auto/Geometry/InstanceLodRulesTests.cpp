@@ -1,5 +1,5 @@
 /// @file    InstanceLodRulesTests.cpp
-/// @brief   配置物の LOD 選択規則 (影の投影サイズ・画面高・植生のセル内順位) を GPU なしで検証する。
+/// @brief   配置物の LOD 選択規則 (影の投影サイズ・画面高・植生のセル内順位) と、境目で次の LOD を混ぜる割合を GPU なしで検証する。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include <TestKit/TestKit.hpp>
@@ -23,6 +23,20 @@ InstanceView PerspectiveView()
     view.heights = {0.5f, 0.2f, 0.05f, 0.0f};
     view.counts = {0u, 3u, 0u, 0u};
     return view;
+}
+
+/// @brief 境目の画面高の 1.5 倍から次の LOD を混ぜるビュー。描画距離の端では消さない。
+InstanceView BlendingView()
+{
+    auto view = PerspectiveView();
+    view.transition = {1.5f, 0.0f, 0.0f, 0.0f};
+    return view;
+}
+
+/// @brief ビューから見た球の LOD 番号。
+uint32_t LodOf(const InstanceView& view, const math::Vector4& sphere)
+{
+    return CpuLod(view, LodScreenHeight(view, sphere));
 }
 
 /// @brief 影の投影サイズが小さいほど粗い LOD になり、小さすぎれば影を描かない。
@@ -50,10 +64,10 @@ TEST_F(InstanceLodRulesTest, ShadowCasterMinimumLodDoesNotLimitInvalidInputs)
 TEST_F(InstanceLodRulesTest, CpuLodFollowsScreenHeightThresholds)
 {
     const auto view = PerspectiveView();
-    EXPECT_EQ(CpuLod(view, {0.0f, 0.0f, 3.0f, 1.0f}), 0u);
-    EXPECT_EQ(CpuLod(view, {0.0f, 0.0f, 10.0f, 1.0f}), 1u);
-    EXPECT_EQ(CpuLod(view, {0.0f, 0.0f, 30.0f, 1.0f}), 2u);
-    EXPECT_EQ(CpuLod(view, {0.0f, 0.0f, 100.0f, 1.0f}), 2u);
+    EXPECT_EQ(LodOf(view, {0.0f, 0.0f, 3.0f, 1.0f}), 0u);
+    EXPECT_EQ(LodOf(view, {0.0f, 0.0f, 10.0f, 1.0f}), 1u);
+    EXPECT_EQ(LodOf(view, {0.0f, 0.0f, 30.0f, 1.0f}), 2u);
+    EXPECT_EQ(LodOf(view, {0.0f, 0.0f, 100.0f, 1.0f}), 2u);
 }
 
 /// @brief 平行投影では距離に依らず、球の半径だけで LOD が決まる。
@@ -61,9 +75,9 @@ TEST_F(InstanceLodRulesTest, CpuLodIgnoresDistanceForOrthographicViews)
 {
     auto view = PerspectiveView();
     view.metrics.w = 1.0f;
-    EXPECT_EQ(CpuLod(view, {0.0f, 0.0f, 5.0f, 0.3f}), 0u);
-    EXPECT_EQ(CpuLod(view, {0.0f, 0.0f, 500.0f, 0.3f}), 0u);
-    EXPECT_EQ(CpuLod(view, {0.0f, 0.0f, 5.0f, 0.12f}), 1u);
+    EXPECT_EQ(LodOf(view, {0.0f, 0.0f, 5.0f, 0.3f}), 0u);
+    EXPECT_EQ(LodOf(view, {0.0f, 0.0f, 500.0f, 0.3f}), 0u);
+    EXPECT_EQ(LodOf(view, {0.0f, 0.0f, 5.0f, 0.12f}), 1u);
 }
 
 /// @brief セル内の順位が上限以上の個体は、順位に応じた LOD まで粗くされる。
@@ -87,6 +101,119 @@ TEST_F(InstanceLodRulesTest, VegetationLodClampsToTheLastLodAndHonorsTheShadowLi
     EXPECT_EQ(VegetationLod(view, 0u, 0u, 0u), 0u);
     EXPECT_EQ(VegetationLod(view, 0u, 1u, 0u), 1u);
     EXPECT_EQ(VegetationLod(view, 0u, 0u, 4u), 1u);
+}
+
+/// @brief 影の LOD の下限は、選ばれた LOD を細かくせず、最後の LOD も超えない。
+TEST_F(InstanceLodRulesTest, FinestAllowedLodOnlyCoarsensTheSelection)
+{
+    auto view = PerspectiveView();
+    view.transition.w = 1.0f;
+    EXPECT_EQ(VegetationLod(view, 0u, 0u, 0u), 1u);
+    EXPECT_EQ(VegetationLod(view, 2u, 0u, 0u), 2u);
+    view.transition.w = 9.0f;
+    EXPECT_EQ(VegetationLod(view, 0u, 0u, 0u), 2u);
+}
+
+/// @brief 混ぜるのは境目の手前だけで、境目に近づくほど選んだ LOD の画素が減り、境目でちょうど無くなる。
+TEST_F(InstanceLodRulesTest, NextLodIsMixedInJustBeforeTheSwitch)
+{
+    const auto view = BlendingView();
+
+    // 境目の画面高は 0.5。0.75 より大きく映る間は、選んだ LOD だけを描く。
+    for (const float height : {2.0f, 0.75f}) {
+        SCOPED_TRACE(height);
+        const auto transition = SelectLodTransition(view, 0u, height, 0.0f);
+        EXPECT_EQ(transition.coverage, INSTANCE_FULL_COVERAGE);
+        EXPECT_FALSE(transition.blendsNext);
+    }
+
+    uint32_t previous = INSTANCE_FULL_COVERAGE;
+    for (const float height : {0.7f, 0.625f, 0.55f, 0.51f}) {
+        SCOPED_TRACE(height);
+        const auto transition = SelectLodTransition(view, 0u, height, 0.0f);
+        EXPECT_TRUE(transition.blendsNext);
+        EXPECT_GT(transition.coverage, 0u);
+        EXPECT_LT(transition.coverage, previous);
+        previous = transition.coverage;
+    }
+
+    // 混ぜる範囲の中央では、半分ずつ描く。
+    EXPECT_EQ(SelectLodTransition(view, 0u, 0.625f, 0.0f).coverage, (INSTANCE_FULL_COVERAGE + 1u) / 2u);
+
+    // 境目では次の LOD だけになる。LOD 番号が変わった直後も同じ絵なので、切り替わる瞬間は無い。
+    const auto boundary = SelectLodTransition(view, 0u, 0.5f, 0.0f);
+    EXPECT_EQ(boundary.coverage, 0u);
+    EXPECT_TRUE(boundary.blendsNext);
+    const auto after = SelectLodTransition(view, 1u, 0.499f, 0.0f);
+    EXPECT_EQ(after.coverage, INSTANCE_FULL_COVERAGE);
+    EXPECT_FALSE(after.blendsNext);
+}
+
+/// @brief 境目の間隔が混ぜる範囲より狭いときは、もう 1 つ手前の境目から混ぜ始める。前の切り替えと重ならず、割合も跳ばない。
+TEST_F(InstanceLodRulesTest, MixingStartsAtThePreviousBoundaryWhenLodsAreClose)
+{
+    auto view = BlendingView();
+    view.heights = {0.25f, 0.2f, 0.05f, 0.0f};
+
+    // 倍率だけで決めると 0.3 から混ぜ始め、LOD 1 に変わる 0.25 で既に半分ほど混ざっている。
+    const auto atPreviousBoundary = SelectLodTransition(view, 1u, 0.25f, 0.0f);
+    EXPECT_EQ(atPreviousBoundary.coverage, INSTANCE_FULL_COVERAGE);
+    EXPECT_FALSE(atPreviousBoundary.blendsNext);
+    EXPECT_NEAR(static_cast<float>(SelectLodTransition(view, 1u, 0.225f, 0.0f).coverage), 0.5f * static_cast<float>(INSTANCE_FULL_COVERAGE), 1.0f);
+}
+
+/// @brief 混ぜない設定と、次の LOD が無い最後の LOD では、境目の近くでも全画素を描く。
+TEST_F(InstanceLodRulesTest, DisabledMixingAndTheLastLodDrawEveryPixel)
+{
+    auto disabled = PerspectiveView();
+    disabled.transition.x = 1.0f;
+    const auto blending = BlendingView();
+
+    for (const auto& transition : {SelectLodTransition(disabled, 0u, 0.51f, 0.0f), SelectLodTransition(InstanceView{}, 0u, 0.51f, 0.0f),
+             SelectLodTransition(blending, 2u, 0.06f, 0.0f)}) {
+        EXPECT_EQ(transition.coverage, INSTANCE_FULL_COVERAGE);
+        EXPECT_FALSE(transition.blendsNext);
+    }
+}
+
+/// @brief 描画距離の端では、次の LOD で埋めずに画素を減らし、端でちょうど無くなる。境目の近くでも、端の規則が優先する。
+TEST_F(InstanceLodRulesTest, DrawDistanceEdgeFadesOutWithoutAnotherLod)
+{
+    auto view = BlendingView();
+    view.transition.y = 80.0f;
+    view.transition.z = 100.0f;
+    constexpr float NEAR_BOUNDARY = 0.625f;
+
+    const auto beforeFade = SelectLodTransition(view, 0u, NEAR_BOUNDARY, 80.0f);
+    EXPECT_TRUE(beforeFade.blendsNext);
+
+    const auto halfway = SelectLodTransition(view, 0u, NEAR_BOUNDARY, 90.0f);
+    EXPECT_EQ(halfway.coverage, INSTANCE_FULL_COVERAGE - (INSTANCE_FULL_COVERAGE + 1u) / 2u);
+    EXPECT_FALSE(halfway.blendsNext);
+
+    const auto edge = SelectLodTransition(view, 0u, NEAR_BOUNDARY, 100.0f);
+    EXPECT_EQ(edge.coverage, 0u);
+    EXPECT_FALSE(edge.blendsNext);
+}
+
+/// @brief 可視 ID は、最大の配置スロットでも画素の残し方と混ざらない。割合を持たない ID は、全画素を描く値になる。
+TEST_F(InstanceLodRulesTest, PackedVisibleInstanceKeepsSlotAndFadeApart)
+{
+    for (const uint32_t slot : {0u, 1u, INSTANCE_SLOT_MASK}) {
+        SCOPED_TRACE(slot);
+        EXPECT_EQ(VisibleInstanceSlot(slot), slot);
+        EXPECT_FLOAT_EQ(VisibleInstanceFade(slot), 0.0f);
+        for (const uint32_t coverage : {1u, 1024u, INSTANCE_FULL_COVERAGE}) {
+            SCOPED_TRACE(coverage);
+            const float expected = static_cast<float>(coverage) / static_cast<float>(INSTANCE_FULL_COVERAGE);
+            const uint32_t detailed = PackVisibleInstance(slot, coverage, false);
+            const uint32_t coarse = PackVisibleInstance(slot, coverage, true);
+            EXPECT_EQ(VisibleInstanceSlot(detailed), slot);
+            EXPECT_EQ(VisibleInstanceSlot(coarse), slot);
+            EXPECT_FLOAT_EQ(VisibleInstanceFade(detailed), expected);
+            EXPECT_FLOAT_EQ(VisibleInstanceFade(coarse), -expected);
+        }
+    }
 }
 
 } // namespace

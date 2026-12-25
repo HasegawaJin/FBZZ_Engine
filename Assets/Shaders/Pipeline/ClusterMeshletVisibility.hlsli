@@ -5,6 +5,7 @@
 #include "Common/Binding.hlsli"
 #ifndef FBZZ_CLUSTER_MESHLET_VISIBILITY_HLSLI
 #define FBZZ_CLUSTER_MESHLET_VISIBILITY_HLSLI
+#include "Common/VisibleInstanceId.hlsli"
 #include "Pipeline/MeshletGeometry.hlsli"
 #include "Pipeline/HiZOcclusion.hlsli"
 
@@ -23,6 +24,7 @@ FBZZ_SBUFFER_T(ClusterIndexedArguments, g_clusterIndexedArguments, SRV_MESHLET_I
 FBZZ_SBUFFER_T(float, g_clusterHiZ, SRV_MESHLET_HIZ_DRAW_SLOT);
 FBZZ_VS_SBUFFER(ClusterInstanceRow, g_clusterInstances, VS_SB_INSTANCE_SLOT);
 
+/// @return x = メッシュレットの番号、y = 配置物の可視 ID (VisibleInstanceId.hlsli)。配置物でなければ y は 0xffffffff。
 uint2 ReadClusterMeshGroup(uint3 groupId)
 {
     if (g_clusterInstanceMode != 0u) {

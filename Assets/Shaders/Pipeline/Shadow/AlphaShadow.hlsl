@@ -49,5 +49,5 @@ void PSMain(ShadowOutput v)
 {
     const float alpha = v.alpha*((textureMask&1u)!=0 ? g_shadowAlbedo.Sample(g_shadowAlbedoSampler,v.uv).a : 1.0f);
     clip(alpha-alphaCutoff);
-    ApplyLodDither(v.position.xy,objectParams.x);
+    ApplyShadowLodDither(v.position.xy,objectParams.x);
 }

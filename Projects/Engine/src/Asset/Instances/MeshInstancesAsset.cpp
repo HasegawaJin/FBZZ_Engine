@@ -41,16 +41,9 @@ auto& LoadedPlacementReferences()
 
 bool MeshInstanceDefinitionsEqual(const InstanceSetAsset& first, const InstanceSetAsset& second)
 {
-    if (first.Parts().size() != second.Parts().size() || first.LodHeights().size() != second.LodHeights().size()
-        || !std::equal(first.LodHeights().begin(), first.LodHeights().end(), second.LodHeights().begin())) {
+    if (!std::equal(first.LodHeights().begin(), first.LodHeights().end(), second.LodHeights().begin(), second.LodHeights().end())
+        || !std::equal(first.Parts().begin(), first.Parts().end(), second.Parts().begin(), second.Parts().end())) {
         return false;
-    }
-    for (size_t i = 0; i < first.Parts().size(); ++i) {
-        const auto& a = first.Parts()[i];
-        const auto& b = second.Parts()[i];
-        if (a.meshPath != b.meshPath || a.materialPath != b.materialPath || a.lod != b.lod) {
-            return false;
-        }
     }
     const auto a = first.Snapshot(), b = second.Snapshot();
     if (!a || !b) {

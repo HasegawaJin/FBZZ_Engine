@@ -15,6 +15,8 @@ namespace fbzz::asset {
 struct InstanceMeshPart {
     std::string meshPath, materialPath;
     uint32_t lod = 0; ///< このメッシュ部品を使用する LOD の段番号。0 が最高品質。
+    math::Vector3 tint{1.0f, 1.0f, 1.0f}; ///< 材質の基準色に掛ける線形 RGB の倍率。形を省いた LOD の明るさを、詳細な LOD に揃えるために使う。
+    bool operator==(const InstanceMeshPart&) const = default;
 };
 class InstanceSetAsset final : public DataAsset {
 public:
@@ -43,6 +45,7 @@ private:
     bool HashParts(uint64_t& hash) const;
     std::vector<std::string> m_meshPaths, m_materialPaths;
     std::vector<int> m_partLods, m_ids;
+    std::vector<math::Vector3> m_partTints; ///< 部品ごとの色の倍率。どの部品も 1 なら空。
     std::vector<float> m_lodHeights{0.2f, 0.08f, 0.02f}; ///< 各 LOD に切り替える画面上の投影高さのしきい値。
     std::vector<math::Vector3> m_positions, m_rotations, m_scales;
     std::vector<InstanceMeshPart> m_parts; ///< 各 LOD と材質枠に対応する制作時のメッシュ部品列。

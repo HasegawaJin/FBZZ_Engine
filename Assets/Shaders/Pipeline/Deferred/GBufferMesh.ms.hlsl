@@ -4,6 +4,7 @@
 /// @date    2026-10-10
 /// @see https://microsoft.github.io/DirectX-Specs/d3d/MeshShader.html - mesh output limits and SetMeshOutputCounts.
 
+#define FBZZ_INSTANCE_LOD_FADE 1
 #include "Common/Binding.hlsli"
 #include "Pipeline/Deferred/GBuffer.hlsl"
 #define FBZZ_STATIC_CLUSTER_LOD
@@ -57,11 +58,13 @@ void MSMain(uint3 groupThreadId : SV_GroupThreadID, uint3 groupId : SV_GroupID,
         float4x4 objectWorld = world;
         float4x4 objectNormal = worldInvTranspose;
         if (g_clusterInstanceMode != 0u) {
-            const ClusterInstanceRow instance = g_clusterInstances[g_instanceId];
+            const ClusterInstanceRow instance = g_clusterInstances[FbzzVisibleInstanceSlot(g_instanceId)];
             objectWorld = instance.world;
             objectNormal = instance.normal;
         }
-        vertices[laneIndex] = GBufferVS(input, objectWorld, objectNormal);
+        PSInput vertex = GBufferVS(input, objectWorld, objectNormal);
+        if (g_clusterInstanceMode != 0u) vertex.lodFade = FbzzVisibleInstanceFade(g_instanceId);
+        vertices[laneIndex] = vertex;
     }
 
     for (uint primitiveIndex = laneIndex;

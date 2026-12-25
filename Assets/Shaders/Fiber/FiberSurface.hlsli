@@ -328,7 +328,7 @@ FiberStrand FiberCoverage(FiberPixel p)
         card = grassCardTexture.Sample(fiberFlowSampler, p.cardUv);
 #endif
 #if FIBER_PASS == 1 && !FIBER_FIN
-    ApplyLodDither(p.position.xy, objectParams.x);
+    ApplyShadowLodDither(p.position.xy, objectParams.x);
     clip(fiberLod.y-FiberHash(floor(p.root.xz*31.0f))-1.0e-6f);
     FiberClipShellShadow(FiberRootCoordinates(p.uv, p.root), p.height, mask);
     return FiberDefaultStrand(p.height, 0.5f);
@@ -339,7 +339,11 @@ FiberStrand FiberCoverage(FiberPixel p)
     float3 shellAxisU, shellAxisV;
     FiberShellFrame(p, shellCoordinate, shellAxisU, shellAxisV);
 #endif
+#if FIBER_PASS == 1
+    ApplyShadowLodDither(p.position.xy, objectParams.x);
+#else
     ApplyLodDither(p.position.xy, objectParams.x);
+#endif
     clip(fiberLod.y-FiberHash(floor(p.root.xz*31.0f))-1.0e-6f);
 #if FIBER_FIN == 2
     clip(fiberDensity*mask.r-p.coordinate-1.0e-6f);

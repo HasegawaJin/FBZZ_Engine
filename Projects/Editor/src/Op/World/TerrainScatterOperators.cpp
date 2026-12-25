@@ -94,6 +94,7 @@ bool SameComponent(const scene::InstancedMeshComponent& current, const scene::In
 {
     return current.m_enabled == expected.m_enabled && current.m_castShadows == expected.m_castShadows
         && current.m_vegetationBudget == expected.m_vegetationBudget
+        && current.m_lodBlend == expected.m_lodBlend && current.m_shadowLod == expected.m_shadowLod
         && current.m_maxDistance == expected.m_maxDistance && current.m_instanceSetRef.path == expected.m_instanceSetRef.path
         && current.m_instanceSetRef.type == expected.m_instanceSetRef.type && current.Snapshot() == expectedSnapshot;
 }

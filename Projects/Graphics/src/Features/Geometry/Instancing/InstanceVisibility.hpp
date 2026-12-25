@@ -17,7 +17,7 @@ namespace fbzz::renderer::instancing {
 /// @param[in] visibility カメラ・画面サイズ・カリング設定・遮蔽の状態を読む部品の束。
 /// @param[in] input 描画する配置セット。LOD の閾値と部品列を読む。
 /// @param[in] frustum カメラまたはライトの視錐台。平面だけをビュー入力へ写す。
-/// @param[in] shadow 影の描画か。影では小物カリングと CPU 遮蔽を無効にし、植生の影の詳細度上限を使う。
+/// @param[in] shadow 影の描画か。影では小物カリングと CPU 遮蔽を無効にし、植生の影の詳細度上限を使う。LOD は混ぜず、input.shadowLod より詳細な LOD を使わない。
 /// @note 影でないビューは、視錐台カリングが有効で判定ビューに錐台があるときだけ視錐台で判定する (counts[3])。錐台が無ければ frustum の平面は読まれない。
 /// @return 視錐台・距離・LOD・植生の上限を詰めたビュー入力。
 [[nodiscard]] InstanceView MakeInstanceView(const ViewVisibility& visibility,const RenderInstanceInput& input,

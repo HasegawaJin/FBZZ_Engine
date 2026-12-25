@@ -38,7 +38,7 @@ struct PerInstanceData {
 static_assert(sizeof(PerInstanceData) == 128, "Must be the same 128 bytes as ObjectInstance.hlsli");
 /// @note InstanceBatcher は b1 の載せ直しを memcmp で飛ばす。詰め物が入ると未初期化バイトの
 /// @note 比較になり «同じ内容なのに毎回載せ直す» か、逆に取りこぼす。
-static_assert(sizeof(PerObjectCB) == 144, "PerObjectCB must have no padding inserted");
+static_assert(sizeof(PerObjectCB) == 160, "PerObjectCB must have no padding inserted");
 
 /// @brief 2 つの DrawCall を「同じインスタンス束へ入れてよいか」で比べる。
 /// @return Object/instance bindings may differ; deformed draws may also differ in output vertices when their source identity matches.

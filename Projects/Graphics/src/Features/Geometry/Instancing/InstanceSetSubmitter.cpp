@@ -35,6 +35,14 @@
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 
 namespace fbzz::renderer::instancing {
+namespace {
+/// @brief 部品の色の倍率を、物体の定数 (PerObjectCB::objectTint) が持つ「1 からの差」へ直す。
+math::Vector4 TintOffset(const RenderInstancePart& part)
+{
+    return {part.tint.x - 1.0f, part.tint.y - 1.0f, part.tint.z - 1.0f, 0.0f};
+}
+} // namespace
+
 void InstanceSetSubmitter::Submit(const RenderInstanceInput& input,InstanceSource& source,const InstanceView& view,
     const InstanceSetSelection* selection,OcclusionCuller* occlusion) const
 {
@@ -55,13 +63,14 @@ void InstanceSetSubmitter::Submit(const RenderInstanceInput& input,InstanceSourc
     if (sourceMinimumLod==SHADOW_CASTER_CULLED) {
         return;
     }
-    const auto firstPossibleLod=std::min(sourceMinimumLod,input.lodCount-1u);
+    // 影の LOD の下限 (transition.w) も VegetationLod と同じ順に効かせ、選ばれることのない LOD の描画を GPU へ積まない。
+    const auto firstPossibleLod=std::min(std::max(sourceMinimumLod,static_cast<uint32_t>(view.transition.w)),input.lodCount-1u);
     // GPU カリングの結果は GPU の中にあり、CPU は見える数を知らない。主描画ビューの統計は、CountGpuSelection で数える (Stats を要求しているときだけ CPU で見積もる)。
     std::optional<InstanceCpuSelector::LodCounts> estimated;
     if (gpu && countStatistics) {
         estimated=CountGpuSelection(input,source,view,*selection,occlusion);
     }
-    InstanceCpuSelector::VisibleSlots visible;
+    InstanceCpuSelector::VisibleInstances visible;
     std::array<ResourceHandle<StructuredBufferTag>,4> cpuIds{};
     // GPU カリングを使わない場合は、CPU で見える配置を選ぶ。
     if (!gpu) {
@@ -105,11 +114,9 @@ std::optional<InstanceCpuSelector::LodCounts> InstanceSetSubmitter::CountGpuSele
     out.stats.gpuVisibilityEstimatedObjects+=static_cast<int>(source.activeCount);
     // Hi-Z の遮蔽は GPU の深度で決まり、CPU では見積もれない。視錐台などを通った数は、隠れているかが未確定のまま残す。
     if (selection.occlusionOnGpuHiZ) {
-        for (const uint32_t count : counts) {
-            out.stats.gpuVisibilityUnknownObjects+=static_cast<int>(count);
-        }
+        out.stats.gpuVisibilityUnknownObjects+=static_cast<int>(counts.placements);
     }
-    return counts;
+    return counts.drawn;
 }
 
 void InstanceSetSubmitter::DrawPart(const SetDraw& set,uint32_t partIndex) const
@@ -205,7 +212,7 @@ DrawCall InstanceSetSubmitter::MakeBaseDraw(const SetDraw& set,const RenderInsta
     draw.indexBuffer=part.mesh.Geometry().indexBuffer;
     draw.indexCount=part.mesh.Geometry().indexCount;
     draw.vertexCount=part.mesh.Geometry().vertexCount;
-    // 配置物は LOD を個体ごとに選び、objectParams.x は 0。切り抜きと風がない影では
+    // 配置物は LOD を個体ごとに選び、混ぜる途中の画素の残し方は可視 ID が持つので、objectParams.x は 0。切り抜きと風がない影では
     // ピクセルシェーダーと材質の転送を省き、両面設定と深度バイアスを維持する。
     const bool depthOnly = pass == InstancePass::SHADOW && !UsesAlphaShadow(material);
     if (depthOnly) {
@@ -221,9 +228,10 @@ DrawCall InstanceSetSubmitter::MakeBaseDraw(const SetDraw& set,const RenderInsta
     draw.constantBuffers[cb::OBJECT]=core.Owner<CommonRenderResources>().objectCB;
     draw.constantBuffers[cb::ADVANCED_GRAPHICS]=m_parts.view.advancedGraphicsCB;
     draw.constantBuffers[cb::POSTPROC]=cache.windFrame;
-    // インスタンス描画では、位置は配置のバッファーから読むので、物体の定数は単位 (何もしない) にする。ワイヤーフレームの指定だけを入れる。
+    // インスタンス描画では、位置は配置のバッファーから読むので、物体の定数は単位 (何もしない) にする。ワイヤーフレームの指定と、部品の色の倍率だけを入れる。
     PerObjectCB identity{};
     identity.objectParams.y = set.cardWireframe;
+    identity.objectTint = TintOffset(part);
     m_resources.Update(core.Owner<CommonRenderResources>().objectCB,&identity,sizeof(identity));
     if (!depthOnly) {
         for (size_t index = 0; index < material.textures.size(); ++index) {
@@ -341,10 +349,13 @@ bool InstanceSetSubmitter::TrySubmitClusterPart(const SetDraw& set,const RenderI
     } else {
         prototype.shader = UsesAlphaShadow(material) ? cache.shaders[DRAW_ALPHA_SHADOW_SHADER] : core.Owner<ShadowResources>().shadowShader;
     }
-    for (uint32_t slot : set.visible[part.lod]) {
+    for (uint32_t visible : set.visible[part.lod]) {
+        const uint32_t slot = VisibleInstanceSlot(visible);
         PerObjectCB object{};
         object.world = source.rows[slot].world;
         object.worldInvTranspose = source.rows[slot].normal;
+        object.objectParams.x = VisibleInstanceFade(visible);
+        object.objectTint = TintOffset(part);
         m_resources.Update(core.Owner<CommonRenderResources>().objectCB, &object, sizeof(object));
         auto meshDraw = prototype;
         const MeshletDrawRequest meshRequest{cullViewProjection, object.world, meshPass, part.mesh, false,
@@ -388,12 +399,15 @@ void InstanceSetSubmitter::SubmitIndividually(const SetDraw& set,const RenderIns
         draw.shader = m_cache.shaders[DRAW_ALPHA_SELECTION_SHADER];
         break;
     }
-    // 見える配置を 1 つずつ、物体の定数 (ワールド行列と、法線用の行列。速度のパスでは前フレームの行列) を書いて、描く。
-    for (uint32_t slot : set.visible[part.lod]) {
+    // 見える配置を 1 つずつ、物体の定数 (ワールド行列と、法線用の行列。速度のパスでは前フレームの行列。LOD を混ぜる途中の画素の残し方) を書いて、描く。
+    for (uint32_t visible : set.visible[part.lod]) {
+        const uint32_t slot = VisibleInstanceSlot(visible);
         PerObjectCB object{};
         object.world = source.rows[slot].world;
         object.worldInvTranspose=pass==InstancePass::VELOCITY ? source.rows[slot].previousWorld : source.rows[slot].normal;
+        object.objectParams.x = VisibleInstanceFade(visible);
         object.objectParams.y = set.cardWireframe;
+        object.objectTint = TintOffset(part);
         m_resources.Update(core.Owner<CommonRenderResources>().objectCB,&object,sizeof(object));
         if (pass==InstancePass::SHADOW) {
             SubmitCountedShadow(core, out,draw);

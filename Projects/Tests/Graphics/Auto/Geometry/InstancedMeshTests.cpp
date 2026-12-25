@@ -272,6 +272,13 @@ protected:
         } else {
             r::ExecuteInstanceGBuffer(r::GeometryDrawParts{r::PartReader{ctx}}, ctxOutputs);
         }
+        if (m_velocity.IsValid()) {
+            // 本番と同じく、色のパスが書いた深度を読みながら、同じビューの入力で速度を描く。
+            ctx.resourceRegistry.BindTarget(r::resname::HDR, m_target);
+            m_bundle.renderer->SetRenderTarget(m_velocity, *m_resources);
+            m_bundle.renderer->Clear({0, 0, 0, 0});
+            r::ExecuteInstanceVelocity(r::GeometryDrawParts{r::PartReader{ctx}}, ctxOutputs);
+        }
         m_uploadBytes = ctxOutputs.stats.instanceUploadBytes;
         m_draws = shadow ? ctxOutputs.stats.shadowDrawCalls : ctxOutputs.stats.drawCalls;
         m_stats = {};
@@ -284,6 +291,11 @@ protected:
     }
     std::vector<float> Read(bool shadow=false,bool depth=false)
     {
+        auto& targets = m_resources->RenderTargets();
+        return ReadTexture(depth ? targets.GetDepthTexture(shadow ? m_shadow : m_target) : targets.GetColorTexture(m_target, 0), depth);
+    }
+    std::vector<float> ReadTexture(r::ResourceHandle<r::TextureTag> texture,bool depth=false)
+    {
         Begin();
         auto& renderer = *m_bundle.renderer;
         renderer.SetRenderTarget(m_readback, *m_resources);
@@ -292,7 +304,7 @@ protected:
         call.shader = depth ? m_readDepth : m_copy;
         call.pipelineState = m_copyState;
         call.vertexCount = 3;
-        call.textures[depth ? 7u : 5u]=depth ? m_resources->RenderTargets().GetDepthTexture(shadow ? m_shadow : m_target) : m_resources->RenderTargets().GetColorTexture(m_target,0);
+        call.textures[depth ? 7u : 5u]=texture;
         renderer.Submit(call, *m_resources);
         End();
         std::vector<float> pixels;
@@ -308,6 +320,85 @@ protected:
         Draw(scene, mode, shadow);
         End();
         return Read(shadow, depth);
+    }
+    /// @brief LOD 0 を赤、LOD 1 を青の、切り抜きの無い材質にする。画素の色から、どの LOD が描いたかが分かる。
+    void PaintLodsInSolidColors(r::RenderInstanceInput& input)
+    {
+        for (auto& part : input.parts) {
+            InstanceMaterial material;
+            material.albedo = part.lod == 0 ? math::Vector4{LOD_COLOR, 0, 0, 1} : math::Vector4{0, 0, LOD_COLOR, 1};
+            material.cutoff = 0.0f;
+            material.textureMask = 0;
+            part.mesh.material.alphaCutoff = 0.0f;
+            part.mesh.material.textures[0] = {};
+            std::memcpy(part.mesh.material.gbufferParams.data(), &material, sizeof(material));
+        }
+    }
+    /// @brief 全部品のメッシュを、クラスターを持つ細かい格子にする。葉がわずかに揺れる材質にして、メッシュシェーダーの経路 (mode 4 と 5) で描かせる。
+    /// @note 揺れを包むように境界球を広げ、LOD の境目も同じ倍率で上げる。どの配置がどの LOD になるかは変わらない。
+    void UseClusteredGrid(r::RenderInstanceInput& input)
+    {
+        constexpr uint32_t CELLS = 24;
+        constexpr float BOUNDS_SCALE = 3.0f;
+        std::vector<r::Vertex> vertices;
+        std::vector<uint32_t> indices;
+        for (uint32_t y = 0; y <= CELLS; ++y) {
+            for (uint32_t x = 0; x <= CELLS; ++x) {
+                const float u = static_cast<float>(x) / CELLS;
+                const float v = static_cast<float>(y) / CELLS;
+                vertices.push_back({{(u - 0.5f) * 0.7f, (v - 0.5f) * 0.7f, 0.0f}, {0, 0, -1}, {1, 0, 0}, {u, v}});
+                if (x == CELLS || y == CELLS) {
+                    continue;
+                }
+                const uint32_t corner = y * (CELLS + 1u) + x;
+                indices.insert(indices.end(), {corner, corner + CELLS + 1u, corner + 1u, corner + 1u, corner + CELLS + 1u, corner + CELLS + 2u});
+            }
+        }
+        r::MeshletClusterData packed;
+        ASSERT_TRUE(r::MeshletGeometryBuilder::BuildClusters(vertices, indices, packed));
+        const auto cluster = std::make_shared<const r::MeshletClusterData>(std::move(packed));
+        const auto vertexBuffer = m_resources->Buffers().CreateVertex(vertices.data(), vertices.size() * sizeof(r::Vertex), sizeof(r::Vertex));
+        const auto indexBuffer = m_resources->Buffers().CreateIndex(indices.data(), static_cast<uint32_t>(indices.size()));
+        ASSERT_TRUE(vertexBuffer && indexBuffer);
+        input.localBoundsRadius *= BOUNDS_SCALE;
+        for (float& height : input.lodHeights) {
+            height *= BOUNDS_SCALE;
+        }
+        for (auto& part : input.parts) {
+            auto& geometry = part.mesh.EditGeometry();
+            geometry.vertexBuffer = vertexBuffer;
+            geometry.indexBuffer = indexBuffer;
+            geometry.vertexCount = static_cast<uint32_t>(vertices.size());
+            geometry.indexCount = static_cast<uint32_t>(indices.size());
+            geometry.vertexStride = sizeof(r::Vertex);
+            geometry.clusterLod = cluster;
+            part.mesh.material.capabilities.gbufferEquivalentShader = true;
+            const std::array<float, 3> wind{0.01f, 1.7f, -1.0f};
+            std::memcpy(part.mesh.material.gbufferParams.data() + 68u, wind.data(), sizeof(wind));
+        }
+    }
+    /// @brief 描画経路の番号 (Draw の mode) のうち、この GPU で使えるもの。
+    std::vector<int> SupportedModes() const
+    {
+        std::vector<int> modes{0, 1};
+        if (m_bundle.renderer->SupportsIndirectDraw()) {
+            modes.insert(modes.end(), {2, 3});
+            if (m_bundle.renderer->SupportsMeshShaders()) {
+                modes.insert(modes.end(), {4, 5});
+            }
+        }
+        return modes;
+    }
+    /// @brief 指定した色成分だけを持つ画素の数。
+    static size_t CountPixels(const std::vector<float>& pixels, size_t channel)
+    {
+        size_t count = 0;
+        for (size_t i = channel; i < pixels.size(); i += 4) {
+            if (pixels[i] > 0.5f * LOD_COLOR) {
+                ++count;
+            }
+        }
+        return count;
     }
     void Same(const std::vector<float>& reference,const std::vector<float>& actual)
     {
@@ -327,6 +418,9 @@ protected:
             ADD_FAILURE() << entry.message;
         }
     }
+    static constexpr float LOD_COLOR = 0.8f; ///< PaintLodsInSolidColors が使う色成分の値。
+    static constexpr size_t RED = 0; ///< LOD 0 の色成分。
+    static constexpr size_t BLUE = 2; ///< LOD 1 の色成分。
     HRESULT m_com = E_FAIL;
     HWND m_window = nullptr;
     r::RendererBundle m_bundle;
@@ -336,6 +430,7 @@ protected:
     r::RenderSettings m_settings{};
     r::Camera m_camera{};
     r::ResourceHandle<r::RenderTargetTag> m_target,m_shadow,m_readback;
+    r::ResourceHandle<r::RenderTargetTag> m_velocity; ///< 有効なら、Draw が色のパスに続けて速度を描く先。
     r::ResourceHandle<r::ShaderTag> m_copy,m_readDepth;
     r::ResourceHandle<r::PipelineStateTag> m_copyState;
     r::ResourceHandle<r::TextureTag> m_checker;
@@ -1281,6 +1376,300 @@ TEST_F(InstancedMeshTest, CameraDistancePaddingSmallObjectAndLayerPoliciesMatchC
     const auto pixels = Render(scene, 2);
     Same(pixels, Render(scene, 0));
     for (size_t i=0;i<pixels.size();++i) EXPECT_EQ(pixels[i],0);
+}
+
+/// @brief 境目の手前では、2 つの LOD が画素を分け合う。穴も重なりも無く、割合は画面高で決まり、どの描画経路でも同じ画素になる。
+TEST_F(InstancedMeshTest, BlendedLodsShareEveryPixelAndMatchAcrossDrawPaths)
+{
+    const auto scene = Scene(130);
+    auto& input = scene->EditView().instances.front();
+    PaintLodsInSolidColors(input);
+    UseClusteredGrid(input);
+    const auto switched = Render(scene, 0);
+    const size_t detailedPixels = CountPixels(switched, RED);
+    const size_t coarsePixels = CountPixels(switched, BLUE);
+    ASSERT_GT(detailedPixels, 1000u);
+    ASSERT_GT(coarsePixels, 100u);
+
+    input.lodBlend = 1.7f;
+    const auto blended = Render(scene, 0);
+
+    // 等倍の配置の画面高は、境目の 1/0.7 倍。境目の 1.7 倍から混ぜるので、混ぜる範囲の 0.612 の位置にあり、詳細な側は smoothstep の値だけ残る。
+    constexpr float DETAILED_SHARE = 0.6655f;
+    EXPECT_NEAR(static_cast<float>(CountPixels(blended, RED)) / static_cast<float>(detailedPixels), DETAILED_SHARE, 0.03f);
+    EXPECT_EQ(CountPixels(blended, RED) + CountPixels(blended, BLUE), detailedPixels + coarsePixels);
+    for (size_t i = 0; i < blended.size(); i += 4) {
+        const bool wasDrawn = switched[i + RED] > 0.0f || switched[i + BLUE] > 0.0f;
+        const bool isDrawn = blended[i + RED] > 0.0f || blended[i + BLUE] > 0.0f;
+        ASSERT_EQ(isDrawn, wasDrawn) << "pixel " << i / 4;
+    }
+
+    for (const int mode : SupportedModes()) {
+        SCOPED_TRACE(mode);
+        Same(blended, Render(scene, mode));
+    }
+}
+
+/// @brief 遠近のあるビューでは配置ごとに割合が違う。CPU と GPU の選別は、どの配置にも同じ割合を付ける。
+TEST_F(InstancedMeshTest, PerspectiveBlendSharesMatchBetweenCpuAndGpuSelection)
+{
+    if (!m_bundle.renderer->SupportsIndirectDraw()) {
+        GTEST_SKIP() << "GPU indirect draws unavailable";
+    }
+    const auto scene = Scene(130);
+    auto& input = scene->EditView().instances.front();
+    // 等倍の配置の画面高は、画面の中央の 0.075 から隅の 0.061 まで変わり、どれも混ぜる範囲に入る。
+    input.lodHeights = {0.055f, 0, 0, 0};
+    m_camera.m_projection = r::ProjectionMode::Perspective;
+    m_camera.m_far = 100.0f;
+    const auto switched = Render(scene, 1);
+
+    input.lodBlend = 1.7f;
+    const auto blended = Render(scene, 1);
+
+    EXPECT_NE(blended, switched);
+    Same(blended, Render(scene, 0));
+    Same(blended, Render(scene, 2));
+    Same(blended, Render(scene, 3));
+}
+
+/// @brief 混ざったまま止まった絵では、TAA が平均する 8 フレームの間に、どの画素も同じ割合だけ詳細な LOD を映す。網目もちらつきも残らない。
+/// @note TAA は、描いた絵をジッターの位置で双線形に読み直してから平均する。画素の残るフレームのジッターが片側へ寄る模様では、割合が揃っていても網目が残る。
+TEST_F(InstancedMeshTest, BlendedPixelsReachTheSameShareOverOneTaaCycle)
+{
+    const auto scene = Scene(130);
+    auto& input = scene->EditView().instances.front();
+    PaintLodsInSolidColors(input);
+    const auto switched = Render(scene, 1);
+    input.lodBlend = 1.7f;
+
+    // ViewPreparation.cpp の PrepareViewJitter が 1 周で通る、画素単位のジッター (基数 2 と 3 の Halton 列)。絵は動かさず、模様だけを進める。
+    constexpr std::array<math::Vector2, 8> JITTER_PIXELS{{
+        {0.0f, -1.0f / 6.0f}, {-0.25f, 1.0f / 6.0f}, {0.25f, -7.0f / 18.0f}, {-0.375f, -1.0f / 18.0f},
+        {0.125f, 5.0f / 18.0f}, {-0.125f, -5.0f / 18.0f}, {0.375f, 1.0f / 18.0f}, {-0.4375f, 7.0f / 18.0f}
+    }};
+    std::vector<std::vector<float>> frames;
+    for (const auto& jitter : JITTER_PIXELS) {
+        r::AdvancedGraphicsCB advanced{};
+        advanced.screenWidth = static_cast<float>(m_width);
+        advanced.taaJitterX = 2.0f * jitter.x / static_cast<float>(m_width);
+        m_resources->Update(m_viewRes.advancedGraphicsCB, &advanced, sizeof(advanced));
+        frames.push_back(Render(scene, 1));
+    }
+
+    const int width = static_cast<int>(m_width);
+    const int height = static_cast<int>(m_height);
+    const auto detailed = [&](const std::vector<float>& image, int x, int y) {
+        return image[static_cast<size_t>(y * width + x) * 4 + RED] / LOD_COLOR;
+    };
+    const auto resampled = [&](const std::vector<float>& image, float x, float y) {
+        const int left = static_cast<int>(std::floor(x));
+        const int top = static_cast<int>(std::floor(y));
+        const float right = x - static_cast<float>(left);
+        const float bottom = y - static_cast<float>(top);
+        return (detailed(image, left, top) * (1.0f - right) + detailed(image, left + 1, top) * right) * (1.0f - bottom)
+            + (detailed(image, left, top + 1) * (1.0f - right) + detailed(image, left + 1, top + 1) * right) * bottom;
+    };
+
+    EXPECT_NE(frames[0], frames[1]);
+    constexpr float DETAILED_SHARE = 0.6655f;
+    constexpr float ONE_FRAME = 1.0f / static_cast<float>(JITTER_PIXELS.size());
+    constexpr float REMAINING_MESH = 0.1f;
+    size_t compared = 0;
+    for (int y = 1; y + 1 < height; ++y) {
+        for (int x = 1; x + 1 < width; ++x) {
+            // 読み直しは隣の画素も使うので、周りも詳細な LOD で埋まる画素だけを比べる。
+            bool surrounded = true;
+            for (int neighbor = 0; neighbor < 9; ++neighbor) {
+                surrounded = surrounded && detailed(switched, x + neighbor % 3 - 1, y + neighbor / 3 - 1) > 0.0f;
+            }
+            if (!surrounded) {
+                continue;
+            }
+            float share = 0.0f;
+            float resolved = 0.0f;
+            for (size_t phase = 0; phase < frames.size(); ++phase) {
+                const auto& jitter = JITTER_PIXELS[phase];
+                share += detailed(frames[phase], x, y) * ONE_FRAME;
+                resolved += resampled(frames[phase], static_cast<float>(x) + jitter.x, static_cast<float>(y) + jitter.y) * ONE_FRAME;
+            }
+            ASSERT_NEAR(share, DETAILED_SHARE, ONE_FRAME) << "pixel " << x << ',' << y;
+            ASSERT_NEAR(resolved, DETAILED_SHARE, REMAINING_MESH) << "pixel " << x << ',' << y;
+            ++compared;
+        }
+    }
+    EXPECT_GT(compared, 500u);
+}
+
+/// @brief 混ぜる設定のセットは、描画距離の端の手前から画素を減らす。空いた画素は次の LOD で埋めない。混ぜない設定では、端まで全画素を描く。
+TEST_F(InstancedMeshTest, BlendingSetsFadeOutBeforeTheDrawDistance)
+{
+    const auto scene = Scene(130);
+    auto& input = scene->EditView().instances.front();
+    PaintLodsInSolidColors(input);
+    m_sphericalDistance = false;
+    const auto unlimited = Render(scene, 0);
+
+    // 配置までの距離は 12 m で、境界球の手前の面までは、等倍が 11.5 m、半分の大きさが 11.75 m。
+    input.maxDistance = 12.5f;
+    Same(unlimited, Render(scene, 0));
+
+    // 消え始める距離は 12.5 m の 0.85 倍。等倍は範囲の 0.467、半分の大きさは 0.6 まで進んでいる。
+    input.lodBlend = 1.0001f;
+    const auto faded = Render(scene, 0);
+    constexpr float FULL_SCALE_SHARE = 0.550f;
+    constexpr float HALF_SCALE_SHARE = 0.352f;
+    EXPECT_NEAR(static_cast<float>(CountPixels(faded, RED)) / static_cast<float>(CountPixels(unlimited, RED)), FULL_SCALE_SHARE, 0.03f);
+    EXPECT_NEAR(static_cast<float>(CountPixels(faded, BLUE)) / static_cast<float>(CountPixels(unlimited, BLUE)), HALF_SCALE_SHARE, 0.05f);
+    for (const int mode : SupportedModes()) {
+        SCOPED_TRACE(mode);
+        Same(faded, Render(scene, mode));
+    }
+}
+
+/// @brief 影は、画面で混ぜる途中でも 1 つの LOD だけで描く。影の LOD の下限を上げると、画面の LOD を変えずに粗い影になる。
+TEST_F(InstancedMeshTest, ShadowsStayOnOneLodAndRespectTheFinestShadowLod)
+{
+    const auto scene = Scene(130);
+    auto& input = scene->EditView().instances.front();
+    const auto original = Render(scene, 0, true, true);
+
+    input.lodBlend = 1.7f;
+    for (const int mode : {0, 1, 2}) {
+        SCOPED_TRACE(mode);
+        Same(original, Render(scene, mode, true, true));
+    }
+
+    input.lodBlend = 1.0f;
+    const auto view = Render(scene, 0);
+    input.shadowLod = 1;
+    Same(view, Render(scene, 0));
+    const auto limited = Render(scene, 0, true, true);
+    EXPECT_NE(limited, original);
+    Same(limited, Render(scene, 1, true, true));
+    Same(limited, Render(scene, 2, true, true));
+
+    // 全配置の LOD を画面高で 1 にした影と同じになる。
+    input.shadowLod = 0;
+    input.lodHeights = {10.0f, 0, 0, 0};
+    Same(limited, Render(scene, 0, true, true));
+}
+
+/// @brief 部品の色の倍率は、その部品の基準色だけに掛かる。どの描画経路でも、材質の基準色を同じだけ変えた絵と一致する。
+TEST_F(InstancedMeshTest, PartTintScalesOnlyThatPartInEveryDrawPath)
+{
+    const auto scene = Scene(130);
+    auto& input = scene->EditView().instances.front();
+    UseClusteredGrid(input);
+    const auto original = Render(scene, 0);
+    auto& coarse = input.parts[1];
+    const auto originalParams = coarse.mesh.material.gbufferParams;
+    const math::Vector3 tint{0.5f, 1.25f, 2.0f};
+
+    InstanceMaterial recolored;
+    std::memcpy(&recolored, originalParams.data(), sizeof(recolored));
+    recolored.albedo = {recolored.albedo.x * tint.x, recolored.albedo.y * tint.y, recolored.albedo.z * tint.z, recolored.albedo.w};
+    std::memcpy(coarse.mesh.material.gbufferParams.data(), &recolored, sizeof(recolored));
+    const auto reference = Render(scene, 0);
+    ASSERT_NE(reference, original);
+
+    coarse.mesh.material.gbufferParams = originalParams;
+    coarse.tint = tint;
+    for (const int mode : SupportedModes()) {
+        SCOPED_TRACE(mode);
+        Same(reference, Render(scene, mode));
+    }
+}
+
+/// @brief 裏から見た面の法線は、材質の設定に従って、反転・表と同じ・面での折り返しのどれかになる。表から見た面は、設定で変わらない。
+TEST_F(InstancedMeshTest, BackfaceNormalFollowsTheMaterialSetting)
+{
+    const auto scene = Scene(1);
+    auto& input = scene->EditView().instances.front();
+    PaintLodsInSolidColors(input);
+    auto data = std::make_shared<r::InstanceSetData>(*input.data);
+    data->placements[0].scale = {8, 8, 8};
+    data->placements[0].position = {0, 0, 4};
+    input.data = data;
+    // 面は -Z を向き、法線だけを面から傾けた四角形。反転と折り返しの結果が違う値になる。
+    const math::Vector3 normal{0.48f, 0.36f, -0.8f};
+    const std::array<r::Vertex, 4> vertices{{
+        {{-0.35f, -0.35f, 0}, normal, {1, 0, 0}, {0, 0}},
+        {{-0.35f, 0.35f, 0}, normal, {1, 0, 0}, {0, 1}},
+        {{0.35f, 0.35f, 0}, normal, {1, 0, 0}, {1, 1}},
+        {{0.35f, -0.35f, 0}, normal, {1, 0, 0}, {1, 0}},
+    }};
+    auto& part = input.parts[0];
+    part.mesh.EditGeometry().vertexBuffer = m_resources->Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(r::Vertex));
+    ASSERT_TRUE(part.mesh.Geometry().vertexBuffer);
+
+    const auto centerNormal = [&](float cameraZ, float setting) {
+        constexpr size_t BACKFACE_NORMAL_OFFSET = 88;
+        std::memcpy(part.mesh.material.gbufferParams.data() + BACKFACE_NORMAL_OFFSET, &setting, sizeof(setting));
+        m_camera.m_position = {0, 0, cameraZ};
+        m_camera.LookAt({0, 0, 4});
+        Begin();
+        Draw(scene, 1);
+        End();
+        const auto pixels = ReadTexture(m_resources->RenderTargets().GetColorTexture(m_target, 1));
+        const size_t center = (static_cast<size_t>(m_height / 2) * m_width + m_width / 2) * 4;
+        return math::Vector3{pixels[center] * 2.0f - 1.0f, pixels[center + 1] * 2.0f - 1.0f, pixels[center + 2] * 2.0f - 1.0f};
+    };
+
+    constexpr float FLIP = 0.0f;
+    constexpr float KEEP = 1.0f;
+    constexpr float MIRROR = 2.0f;
+    constexpr float FRONT = -8.0f;
+    constexpr float BACK = 16.0f;
+    for (const float setting : {FLIP, KEEP, MIRROR}) {
+        SCOPED_TRACE(setting);
+        EXPECT_VEC3_NEAR(centerNormal(FRONT, setting), normal, 0.01f);
+    }
+    EXPECT_VEC3_NEAR(centerNormal(BACK, FLIP), math::Vector3(-0.48f, -0.36f, 0.8f), 0.01f);
+    EXPECT_VEC3_NEAR(centerNormal(BACK, KEEP), normal, 0.01f);
+    EXPECT_VEC3_NEAR(centerNormal(BACK, MIRROR), math::Vector3(0.48f, 0.36f, 0.8f), 0.01f);
+}
+
+/// @brief 速度は、色のパスが残した画素だけに書く。混ぜる途中で捨てた画素にも書くと、そこに見えている後ろの面の履歴を、別の物の動きで引いてしまう。
+TEST_F(InstancedMeshTest, VelocityCoversOnlyThePixelsTheColorPassKept)
+{
+    const auto scene = Scene(130);
+    auto& input = scene->EditView().instances.front();
+    PaintLodsInSolidColors(input);
+    input.lodBlend = 1.7f;
+    // LOD 1 だけを大きくする。はみ出した部分は LOD 1 が残す画素だけになり、後ろが見える画素が混ざる。
+    const std::array<r::Vertex, 4> vertices{{
+        {{-0.4f, -0.4f, 0}, {0, 0, -1}, {1, 0, 0}, {0, 0}},
+        {{-0.4f, 0.4f, 0}, {0, 0, -1}, {1, 0, 0}, {0, 1}},
+        {{0.4f, 0.4f, 0}, {0, 0, -1}, {1, 0, 0}, {1, 1}},
+        {{0.4f, -0.4f, 0}, {0, 0, -1}, {1, 0, 0}, {1, 0}},
+    }};
+    input.parts[1].mesh.EditGeometry().vertexBuffer = m_resources->Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(r::Vertex));
+    ASSERT_TRUE(input.parts[1].mesh.Geometry().vertexBuffer);
+    m_velocity = m_resources->RenderTargets().Create(m_width, m_height, r::CameraDepthTargetDesc(1));
+    ASSERT_TRUE(m_velocity);
+
+    for (const int mode : {0, 1, 2}) {
+        SCOPED_TRACE(mode);
+        // 静止した配置は速度を描かないので、描く直前に全体を動かす。
+        Render(scene, mode);
+        input.world.m[0][3] += 0.1f;
+        const auto color = Render(scene, mode);
+        const auto velocity = ReadTexture(m_resources->RenderTargets().GetColorTexture(m_velocity, 0));
+
+        // 速度のパスは、書いた画素の B 成分を 1 にする。
+        ASSERT_EQ(color.size(), velocity.size());
+        size_t written = 0;
+        for (size_t i = 0; i < color.size(); i += 4) {
+            const bool drawn = color[i + RED] > 0.0f || color[i + BLUE] > 0.0f;
+            const bool moving = velocity[i + BLUE] > 0.5f;
+            ASSERT_EQ(moving, drawn) << "pixel " << i / 4;
+            if (moving) {
+                ++written;
+            }
+        }
+        EXPECT_GT(written, 1000u);
+    }
 }
 
 /// @brief Deferred forward skips preparing g buffer only instances.

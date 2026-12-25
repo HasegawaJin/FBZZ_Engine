@@ -15,16 +15,24 @@
 #include <utility>
 
 namespace fbzz::renderer::instancing {
-InstanceCpuSelector::VisibleSlots InstanceCpuSelector::Select()
+namespace {
+/// @brief 可視 ID の列を、スロットの昇順に並べ替える。上位のビットは画素の残し方なので比べない。
+void SortBySlot(std::vector<uint32_t>& ids)
+{
+    std::sort(ids.begin(),ids.end(),[](uint32_t a,uint32_t b) { return VisibleInstanceSlot(a)<VisibleInstanceSlot(b); });
+}
+} // namespace
+
+InstanceCpuSelector::VisibleInstances InstanceCpuSelector::Select()
 {
     // 配置物 (木や草など、同じメッシュを大量に並べたもの) 1 セットのうち、このビューから見える配置を CPU で選び出す関数。
-    // 結果は LOD (距離に応じた細かさの段階) ごとの、配置スロット番号の一覧。
+    // 結果は LOD (距離に応じた細かさの段階) ごとの、可視 ID (配置スロット番号と、LOD を混ぜる途中の画素の残し方) の一覧。
     FBZZ_PROFILE_SCOPE("InstanceVisibility::CpuSelection");
     Visit();
     return std::move(m_visible);
 }
 
-InstanceCpuSelector::LodCounts InstanceCpuSelector::Count()
+InstanceCpuSelector::VisibleCounts InstanceCpuSelector::Count()
 {
     // GPU が可視判定したセットを、Stats のためだけに CPU で同じ規則で数え直す関数。描画には使わない。
     // GPU の結果 (見えた数) は CPU へ読み戻さない方針なので、棄却の理由と LOD ごとの数は、ここで見積もった値になる。
@@ -32,7 +40,7 @@ InstanceCpuSelector::LodCounts InstanceCpuSelector::Count()
     FBZZ_PROFILE_SCOPE("InstanceVisibility::CpuStatsEstimate");
     m_countOnly = true;
     Visit();
-    return m_lodCounts;
+    return m_counts;
 }
 
 void InstanceCpuSelector::Visit()
@@ -77,13 +85,15 @@ void InstanceCpuSelector::AcceptPlacement(uint32_t slot, uint32_t rank)
         }
         return;
     }
-    // 距離による除外と、小さすぎるものの除外。
+    // 距離による除外と、小さすぎるものの除外。描画距離の端で徐々に消すために、球の手前の面までの距離を残しておく。
+    float edgeDistance=0;
     if (m_view.metrics.z>0 || m_view.culling.y>0) {
         const auto delta=math::Vector3{sphere.x-m_view.cameraProjection.x,sphere.y-m_view.cameraProjection.y,sphere.z-m_view.cameraProjection.z};
         // カメラからの距離。前方向への距離で測る設定ならカメラの前方向への射影、そうでなければ球状 (直線距離) で測る。
         const float distance=m_view.culling.z>0.5f ? math::Vector3::Dot(delta,{m_view.forward.x,m_view.forward.y,m_view.forward.z}) : delta.Length();
+        edgeDistance=distance-radius;
         // 描画距離の上限を超えた配置を除く。境界球の半径ぶん手前から判定する。
-        if (m_view.metrics.z>0 && distance-radius>m_view.metrics.z) {
+        if (m_view.metrics.z>0 && edgeDistance>m_view.metrics.z) {
             if (m_countStatistics) {
                 CountRejected(m_out,VisibilityResult::DISTANCE_CULLED,1);
             }
@@ -108,13 +118,38 @@ void InstanceCpuSelector::AcceptPlacement(uint32_t slot, uint32_t rank)
         return;
     }
     // LOD を決める。LOD は、画面での高さと、植生の区画内の順位と、影の最小 LOD から決める。
-    const uint32_t lod=VegetationLod(m_view,CpuLod(m_view,sphere),rank,minimumLod);
-    // 数えるだけのときは、その LOD の数を増やす。描くときは、その LOD の一覧に追加する。
-    if (m_countOnly) {
-        ++m_lodCounts[lod];
+    const float height=LodScreenHeight(m_view,sphere);
+    const uint32_t lod=VegetationLod(m_view,CpuLod(m_view,height),rank,minimumLod);
+    // 境目の近くと描画距離の端では、選んだ LOD を一部の画素だけに描く。それ以外は全画素に描く。
+    const InstanceLodTransition transition=SelectLodTransition(m_view,lod,height,edgeDistance);
+    if (transition.coverage==0 && !transition.blendsNext) {
+        if (m_countStatistics) {
+            CountRejected(m_out,VisibilityResult::DISTANCE_CULLED,1);
+        }
         return;
     }
-    m_visible[lod].push_back(slot);
+    ++m_counts.placements;
+    if (transition.coverage==INSTANCE_FULL_COVERAGE) {
+        DrawAt(lod,slot);
+        return;
+    }
+    if (transition.coverage>0) {
+        DrawAt(lod,PackVisibleInstance(slot,transition.coverage,false));
+    }
+    // 残りの画素を、1 段粗い LOD で埋める。詳細な側が 1 画素も残さないなら、粗い側を全画素に描く。
+    if (transition.blendsNext) {
+        DrawAt(lod+1u,PackVisibleInstance(slot,transition.coverage,transition.coverage>0));
+    }
+}
+
+void InstanceCpuSelector::DrawAt(uint32_t lod, uint32_t visible)
+{
+    // 数えるだけのときは、その LOD の数を増やす。描くときは、その LOD の一覧に追加する。
+    if (m_countOnly) {
+        ++m_counts.drawn[lod];
+        return;
+    }
+    m_visible[lod].push_back(visible);
 }
 
 void InstanceCpuSelector::SelectFromVegetationCells()
@@ -142,7 +177,7 @@ void InstanceCpuSelector::SelectFromVegetationCells()
     }
     // 一覧を昇順にそろえる。描画順や処理が毎回同じになるようにするため。
     for (auto& ids : m_visible) {
-        std::sort(ids.begin(),ids.end());
+        SortBySlot(ids);
     }
 }
 
@@ -184,19 +219,24 @@ void InstanceCpuSelector::SelectFromSpatialBounds()
     for (auto& ids : m_visible) {
         // 少数の可視個体に対して全スロットのビット列を走査するコストを避ける。
         if (ids.size() < BITS_PER_WORD || ids.size() < wordCount) {
-            std::sort(ids.begin(),ids.end());
+            SortBySlot(ids);
             continue;
         }
-        // BVH の葉は各スロットを一度だけ列挙する。昇順を保ち、callback のない範囲で LOD 間の作業領域を再利用する。
+        // BVH の葉は各スロットを、1 つの LOD につき一度だけ列挙する。昇順を保ち、callback のない範囲で LOD 間の作業領域を再利用する。
+        // 可視 ID の上位のビット (画素の残し方) は、スロットの番号で引ける表に置き、立っているビットの順に取り出す。
         thread_local std::vector<uint64_t> words;
+        thread_local std::vector<uint32_t> visibleBySlot;
         words.assign(wordCount,0);
-        for (uint32_t slot : ids) {
+        visibleBySlot.resize(std::max(visibleBySlot.size(),m_source.rows.size()));
+        for (uint32_t visible : ids) {
+            const uint32_t slot = VisibleInstanceSlot(visible);
             words[slot / BITS_PER_WORD] |= uint64_t{1} << (slot % BITS_PER_WORD);
+            visibleBySlot[slot] = visible;
         }
         size_t output = 0;
         for (size_t word = 0; word < wordCount; ++word) {
             for (uint64_t bits = words[word]; bits != 0; bits &= bits - 1) {
-                ids[output++] = static_cast<uint32_t>(word * BITS_PER_WORD + std::countr_zero(bits));
+                ids[output++] = visibleBySlot[word * BITS_PER_WORD + static_cast<size_t>(std::countr_zero(bits))];
             }
         }
     }

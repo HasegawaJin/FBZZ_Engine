@@ -46,6 +46,26 @@ OpParam Parameter(const char* name, OpParamType type, OpValue value = {})
     return result;
 }
 
+/// @brief 整数でも小数でも渡せる数値を float で読む。
+bool ReadNumber(const OpData& value, float& output)
+{
+    if (value.IsInt()) {
+        output = static_cast<float>(value.AsInt64());
+        return true;
+    }
+    return value.TryGetFloat(output);
+}
+
+/// @brief 部品の色の倍率を、線形 RGB の数値 3 つの配列から読む。
+bool ReadTint(const OpData& value, math::Vector3& tint)
+{
+    if (!value.IsArray() || value.AsArray().size() != 3) {
+        return false;
+    }
+    const auto& channels = value.AsArray();
+    return ReadNumber(channels[0], tint.x) && ReadNumber(channels[1], tint.y) && ReadNumber(channels[2], tint.z);
+}
+
 bool ReadDefinition(const OpArgs& args, asset::TerrainPaintAsset& out)
 {
     out.name = args.GetString("name");
@@ -78,13 +98,15 @@ bool ReadDefinition(const OpArgs& args, asset::TerrainPaintAsset& out)
         if (!lod || !lod->IsInt() || lod->AsInt64() < 0 || lod->AsInt64() > 3) {
             return false;
         }
-        meshParts.push_back({mesh->AsString(), material->AsString(), static_cast<uint32_t>(lod->AsInt64())});
+        asset::InstanceMeshPart meshPart{mesh->AsString(), material->AsString(), static_cast<uint32_t>(lod->AsInt64())};
+        if (const auto* tint = part.Find("tint"); tint && !ReadTint(*tint, meshPart.tint)) {
+            return false;
+        }
+        meshParts.push_back(std::move(meshPart));
     }
     for (const auto& lod : lods->AsArray()) {
         float height = 0;
-        if (lod.IsInt()) {
-            height = static_cast<float>(lod.AsInt64());
-        } else if (!lod.TryGetFloat(height)) {
+        if (!ReadNumber(lod, height)) {
             return false;
         }
         heights.push_back(height);
@@ -188,6 +210,13 @@ OpArgs TerrainPaintAssetArguments(const std::string& path, const asset::TerrainP
         row.Set("mesh", OpData(part.meshPath));
         row.Set("material", OpData(part.materialPath));
         row.Set("lod", OpData(part.lod));
+        if (part.tint != math::Vector3::ONE) {
+            auto tint = OpData::MakeArray();
+            tint.Push(OpData(part.tint.x));
+            tint.Push(OpData(part.tint.y));
+            tint.Push(OpData(part.tint.z));
+            row.Set("tint", std::move(tint));
+        }
         parts.Push(std::move(row));
     }
     for (float height : asset.definition.LodHeights()) {
@@ -215,6 +244,9 @@ std::string TerrainPaintAssetFingerprint(const asset::TerrainPaintAsset& asset)
         text(part.meshPath);
         text(part.materialPath);
         add(part.lod);
+        for (float channel : {part.tint.x, part.tint.y, part.tint.z}) {
+            add(std::bit_cast<uint32_t>(channel));
+        }
     }
     for (float height : asset.definition.LodHeights()) {
         add(std::bit_cast<uint32_t>(height));

@@ -4,6 +4,7 @@
 /// @date    2026-10-10
 #include "Common/Binding.hlsli"
 #include "Common/BindlessIndices.hlsli"
+#include "Common/VisibleInstanceId.hlsli"
 #include "Pipeline/HiZOcclusion.hlsli"
 struct Record { float4x4 world; float4x4 normal; float4x4 previousWorld; float4 bounds; };
 struct View {
@@ -15,6 +16,7 @@ struct View {
     uint4 terrainDepth;
     uint4 vegetation;
     uint4 shadowViewport;
+    float4 transition; ///< @note x = 次の LOD を混ぜ始める画面高の倍率、yz = 描画距離の端で消え始める・消え切る距離、w = 使ってよい最も詳細な LOD。
 };
 struct Args { uint offset; uint indexCount; uint instanceCount; uint startIndex; int baseVertex; uint startInstance; };
 FBZZ_SBUFFER_T(Record,g_records,SRV_CULL_CANDIDATES_SLOT);
@@ -94,6 +96,30 @@ uint ShadowCasterMinimumLod(const View view, float4 sphere)
     return diameter <= 80.0f ? 1u : 0u;
 }
 
+#if !defined(FBZZ_INSTANCE_CASCADE_CULL)
+uint SmoothCoverage(float low, float high, float value)
+{
+    const float t = saturate((value - low) / (high - low));
+    return (uint)(t * t * (3.0f - 2.0f * t) * float(FBZZ_INSTANCE_FULL_COVERAGE) + 0.5f);
+}
+
+/// @brief 境目の近くと描画距離の端で、選んだ LOD が残す画素の割合を求める。
+/// @note CPU の選別 (InstanceLodRules.hpp の SelectLodTransition) と同じ規則。片方だけ変えると、経路によって絵が変わる。
+/// @return x = 選んだ LOD が残す割合 [1 / 2047]、y = 残りの画素を 1 段粗い LOD が埋めるなら 1。
+uint2 SelectLodTransition(const View view, uint lod, float height, float edgeDistance)
+{
+    if (view.transition.z > view.transition.y && edgeDistance > view.transition.y)
+        return uint2(FBZZ_INSTANCE_FULL_COVERAGE - SmoothCoverage(view.transition.y, view.transition.z, edgeDistance), 0u);
+    if (view.transition.x <= 1.0f || lod + 1u >= view.counts.y) return uint2(FBZZ_INSTANCE_FULL_COVERAGE, 0u);
+    /// @note 混ぜる範囲がもう 1 つ手前の境目を越えると、LOD 番号が変わった直後に割合が跳ぶ。
+    float start = view.heights[lod] * view.transition.x;
+    if (lod > 0u) start = min(start, view.heights[lod - 1u]);
+    if (start <= view.heights[lod] || height >= start) return uint2(FBZZ_INSTANCE_FULL_COVERAGE, 0u);
+    const uint coverage = SmoothCoverage(view.heights[lod], start, height);
+    return uint2(coverage, coverage < FBZZ_INSTANCE_FULL_COVERAGE ? 1u : 0u);
+}
+#endif
+
 /// @note 各カスケードが独立した可視 ID・間接引数領域を持つ。通常ビューは常にスライス 0。
 /// @see https://learn.microsoft.com/en-us/windows/win32/direct3dhlsl/interlockedadd - unique visible slots.
 void AppendInstance(const View view, uint viewIndex, uint id, uint lod)
@@ -161,6 +187,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID, uint3 groupId : SV_GroupID, ui
     uint lod=view.counts.y-1;
     [loop] for (uint i=0;i<view.counts.y;++i) if (relativeHeight>=view.heights[i]) { lod=i; break; }
     const uint last=view.counts.y-1u;
+    lod=max(lod,min((uint)view.transition.w,last));
 #if defined(FBZZ_INSTANCE_CASCADE_CULL)
     const uint budgetedLod=view.vegetation.z!=0u && rank>=view.vegetation.z ? max(lod,min(2u,last)) : lod;
     /// @note グループ化したシャドウは、細部を保つ近いカスケードのマスクに、地形の Hi-Z スロットを再利用する。
@@ -178,6 +205,14 @@ void CSMain(uint3 threadId : SV_DispatchThreadID, uint3 groupId : SV_GroupID, ui
     if (view.vegetation.z!=0u && rank>=view.vegetation.z) lod=max(lod,min(2u,last));
     else if (view.vegetation.x!=0u && rank>=view.vegetation.x) lod=max(lod,min(2u,last));
     else if (view.vegetation.y!=0u && rank>=view.vegetation.y) lod=max(lod,min(1u,last));
-    AppendInstance(view, 0u, id, max(lod, min(minimumLod, last)));
+    lod=max(lod,min(minimumLod,last));
+    const uint2 transition=SelectLodTransition(view,lod,relativeHeight,cullDistance-radius);
+    if (transition.x==FBZZ_INSTANCE_FULL_COVERAGE) {
+        AppendInstance(view,0u,id,lod);
+        return;
+    }
+    if (transition.x!=0u) AppendInstance(view,0u,FbzzPackVisibleInstance(id,transition.x,false),lod);
+    /// @note 残りの画素を 1 段粗い LOD で埋める。詳細な側が 1 画素も残さないなら、粗い側を全画素に描く。
+    if (transition.y!=0u) AppendInstance(view,0u,FbzzPackVisibleInstance(id,transition.x,transition.x!=0u),lod+1u);
 #endif
 }

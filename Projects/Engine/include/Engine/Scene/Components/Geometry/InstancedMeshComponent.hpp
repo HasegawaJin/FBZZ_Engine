@@ -4,6 +4,7 @@
 /// @date    2026-10-10
 #pragma once
 #include <Engine/Api.hpp>
+#include <Engine/Reflection/FieldSpec.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <Graphics/RHI/Geometry/RenderInstanceInput.hpp>
 #include <memory>
@@ -28,6 +29,8 @@ public:
     bool m_enabled = true; ///< このコンポーネントを描画に使うか。
     bool m_castShadows = true; ///< 影を落とすか。
     float m_maxDistance=0; ///< 描画する最大距離 [m]。0 で制限なし。
+    float m_lodBlend = 1.0f; ///< 次の LOD を混ぜ始める画面高。境目の画面高に対する倍率で、1 は混ぜずに切り替える。1 より大きいと、描画距離の端でも徐々に消す。
+    int m_shadowLod = 0; ///< 影に使う最も細かい LOD 番号。0 は画面と同じ規則で選ぶ。
     DataAssetRef m_instanceSetRef{"", "InstanceSetAsset"}; ///< 配置するインスタンスセットのアセット参照。
     VegetationBudget m_vegetationBudget; ///< 植生のセルごとの描画予算。
     /// @brief コンポーネントの表示名を返す。
@@ -40,6 +43,10 @@ public:
         r.Field("castShadows", m_castShadows);
         r.Field("maxDistance", m_maxDistance);
         r.Field("instanceSetRef", m_instanceSetRef);
+        SpecField(r, "lodBlend", m_lodBlend, FieldSpec{}.Label("LOD Blend Range").Range(1.0f, 4.0f).Step(0.01f)
+            .Tip("1 switches LODs at once. A larger value starts mixing in the next LOD earlier, before the switch, and also fades the set out at Max Distance."));
+        SpecField(r, "shadowLod", m_shadowLod, FieldSpec{}.Label("Finest Shadow LOD").Range(0.0f, 3.0f)
+            .Tip("Shadows use this LOD or a coarser one. Raise it when shadows change shape as you approach, or when detailed shadows cost too much."));
         r.BeginField("vegetationCellBudget", "Vegetation Cell Budget (128 m)");
         r.Field("vegetationCellBudget", m_vegetationBudget.enabled);
         r.BeginField("vegetationDrawDetailPerCell", "Detailed Draws Per Cell");

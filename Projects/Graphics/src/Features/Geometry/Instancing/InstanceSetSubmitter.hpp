@@ -73,7 +73,7 @@ private:
         InstanceSource& source; ///< 常駐データ。
         const InstanceView& view; ///< このセットのビュー入力。
         const InstanceSetSelection* selection; ///< GPU のカリング結果。CPU 判定なら nullptr。
-        const InstanceCpuSelector::VisibleSlots& visible; ///< CPU 判定で見えた LOD 別のスロット。
+        const InstanceCpuSelector::VisibleInstances& visible; ///< CPU 判定で見えた LOD 別の可視 ID。
         const std::optional<InstanceCpuSelector::LodCounts>& estimated; ///< GPU で判定したセットを CPU で数えた LOD 別の個数。見積もっていなければ nullopt。
         const std::array<ResourceHandle<StructuredBufferTag>, 4>& cpuIds; ///< LOD 別の可視 ID バッファ。
         uint32_t firstPossibleLod; ///< 影の投影サイズから決まる、描いてよい最も詳細な LOD 番号。

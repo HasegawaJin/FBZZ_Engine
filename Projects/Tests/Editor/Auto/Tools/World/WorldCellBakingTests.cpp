@@ -622,6 +622,39 @@ TEST_F(WorldCellBakingTest, HlodRebuildUsesPersistedNearWhileKeepingNearPathsAnd
     EXPECT_EQ(Read("Assets/World/Forest.worldcells"), published);
 }
 
+/// @brief 焼き込んだ近景のセルは、元の配置が持つ「LOD を混ぜる幅」と「影の LOD の下限」を引き継ぐ。
+TEST_F(WorldCellBakingTest, NearCellsKeepTheLodBlendSettingsOfTheirSource)
+{
+    GenerateForest();
+    ASSERT_EQ(m_generated.size(), 4u);
+    for (const auto& id : m_generated) {
+        auto* node = AttachedScene()->FindByGuid(id);
+        ASSERT_NE(node, nullptr);
+        auto* component = node->GetComponent<scene::InstancedMeshComponent>();
+        ASSERT_NE(component, nullptr);
+        component->m_lodBlend = 1.7f;
+        component->m_shadowLod = 1;
+    }
+
+    const auto baked = Bake(false);
+    ASSERT_TRUE(baked.ok) << baked.message;
+
+    const auto manifest = LoadManifest();
+    size_t checked = 0;
+    for (const auto& cell : manifest.cells) {
+        const auto prepared = scene::SceneSerializer::LoadPassiveDataFromText(Read(cell.nearPath),
+            util::path_util::ToUtf8(ProjectRoot() / util::path_util::FromUtf8(cell.nearPath)));
+        ASSERT_NE(prepared, nullptr);
+        for (const auto entity : prepared->GetEntities<scene::InstancedMeshComponent>()) {
+            const auto* component = prepared->GetComponent<scene::InstancedMeshComponent>(entity);
+            EXPECT_FLOAT_EQ(component->m_lodBlend, 1.7f);
+            EXPECT_EQ(component->m_shadowLod, 1);
+            ++checked;
+        }
+    }
+    EXPECT_EQ(checked, 4u);
+}
+
 /// @brief Cell and instance budget failures do not publish files or replace the manifest.
 TEST_F(WorldCellBakingTest, CellAndInstanceBudgetFailuresDoNotPublishFilesOrReplaceTheManifest)
 {
