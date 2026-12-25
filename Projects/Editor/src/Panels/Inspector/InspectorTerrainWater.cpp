@@ -13,6 +13,7 @@
 #include <Tools/WorldAuthoring.hpp>
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainGridComponent.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Water/Surface/WaterSurfaceQuery.hpp>
@@ -34,10 +35,20 @@ void DrawNatureRules(scene::GameObject& owner, EditorContext& context, TerrainWa
 {
     const bool river = kind == NatureInspection::RIVER;
     const bool seam = kind == NatureInspection::SEAM;
-    const char* opId = seam ? "terrain.seam.validate" : river ? "terrain.river.validate" : "terrain.relief.validate";
+    const char* opId = "terrain.relief.validate";
+    const char* title = "Terrain Relief Rules";
+    const char* validateLabel = "Validate Terrain";
+    if (seam) {
+        opId = "terrain.seam.validate";
+        title = "Terrain Seam Rules";
+        validateLabel = "Validate Seam";
+    } else if (river) {
+        opId = "terrain.river.validate";
+        title = "River Nature Rules";
+        validateLabel = "Validate River";
+    }
     const auto* op = context.operators ? context.operators->Find(opId) : nullptr;
-    const char* title = seam ? "Terrain Seam Rules" : river ? "River Nature Rules" : "Terrain Relief Rules";
-    if (!op || !context.activeScene || !ImGui::TreeNode(title)) {
+    if (!op || !context.activeScene || !ImGui::TreeNode(LOC(title))) {
         return;
     }
 
@@ -65,9 +76,9 @@ void DrawNatureRules(scene::GameObject& owner, EditorContext& context, TerrainWa
 
     const auto* target = state.target.empty() ? nullptr : context.activeScene->FindByGuid(state.target);
     if (river || seam) {
-        const char* defaultLabel = seam ? "Select adjacent terrain" : "Open end";
+        const char* defaultLabel = seam ? LOCT("Select adjacent terrain") : LOCT("Open end");
         const char* label = target ? target->name.c_str() : state.target.empty() ? defaultLabel : "Missing target";
-        if (ImGui::BeginCombo(seam ? "Neighbor" : "Outlet", label)) {
+        if (ImGui::BeginCombo(seam ? LOC("Neighbor") : LOC("Outlet"), label)) {
             const auto select = [&](std::string id) {
                 state.target = std::move(id);
                 state.args.Set(seam ? "neighbor" : "outlet", state.target);
@@ -106,13 +117,13 @@ void DrawNatureRules(scene::GameObject& owner, EditorContext& context, TerrainWa
     }
 
     ImGui::BeginDisabled(seam && !target);
-    if (ImGui::Button(seam ? "Validate Seam" : river ? "Validate River" : "Validate Terrain")) {
+    if (ImGui::Button(LOC(validateLabel))) {
         state.lastResult = InvokeOperator(context, op->id, state.args);
         state.inspected = true;
     }
     if (seam) {
         ImGui::SameLine();
-        if (ImGui::Button("Blend Selected Terrain")) {
+        if (ImGui::Button(LOC("Blend Selected Terrain"))) {
             OpArgs blend;
             blend.Set("node", state.node);
             blend.Set("neighbor", state.target);
@@ -121,22 +132,22 @@ void DrawNatureRules(scene::GameObject& owner, EditorContext& context, TerrainWa
             state.inspected = true;
         }
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Blend the selected side by up to 8 m over 6 rows. One Undo.");
+            ImGui::SetTooltip("%s", LOCT("Blend the selected side by up to 8 m over 6 rows. One Undo."));
         }
     }
     ImGui::EndDisabled();
     if (state.inspected) {
         const auto& result = state.lastResult;
         if (!result.ok) {
-            ImGui::TextWrapped("%s", LOCT(result.message.c_str()));
+            widgets::TextWrapped("%s", OperatorFailureReason(result).c_str());
         } else {
             const int count = result.data.Find("issueCount")->AsInt();
-            ImGui::Text("Last check: %d issue(s), %d sample(s)", count, result.data.Find("sampleCount")->AsInt());
+            ImGui::Text(LOCT("Last check: %d issue(s), %d sample(s)"), count, result.data.Find("sampleCount")->AsInt());
             if (const auto* maximum = result.data.Find("maxDifferenceMeters")) {
-                ImGui::Text("Max height step: %.3f m", maximum->AsDouble());
+                ImGui::Text(LOCT("Max height step: %.3f m"), maximum->AsDouble());
             }
             if (const auto* maximum = result.data.Find("maxCrossSlopeDifferenceDegrees")) {
-                ImGui::Text("Max slope break: %.2f deg (%d samples)", maximum->AsDouble(), result.data.Find("slopeSampleCount")->AsInt());
+                ImGui::Text(LOCT("Max slope break: %.2f deg (%d samples)"), maximum->AsDouble(), result.data.Find("slopeSampleCount")->AsInt());
             }
             const auto& issues = result.data.Find("issues")->AsArray();
             for (const auto& issue : issues) {
@@ -148,14 +159,14 @@ void DrawNatureRules(scene::GameObject& owner, EditorContext& context, TerrainWa
                     ImGui::Text("%.2f m/m", rate->AsDouble());
                 } else if (const auto* slope = issue.Find("slopeDegrees")) {
                     ImGui::SameLine();
-                    ImGui::Text("%.1f deg", slope->AsDouble());
+                    ImGui::Text(LOCT("%.1f deg"), slope->AsDouble());
                 } else if (difference) {
                     ImGui::SameLine();
                     ImGui::Text("%.2f m", difference->AsDouble());
                 }
             }
             if (result.data.Find("truncated")->AsBool()) {
-                ImGui::TextDisabled("Showing the first %zu issues.", issues.size());
+                ImGui::TextDisabled(LOCT("Showing the first %zu issues."), issues.size());
             }
         }
     }
@@ -279,7 +290,7 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
     DrawComponentSection<scene::TerrainComponent>(go, ctx, m_componentClipboard, m_componentClipboardType, "Terrain",
         [go, &inspectorState](scene::TerrainComponent& tc, EditorContext& ctx) {
             TerrainInspectorEdit edit(*go, ctx, tc, inspectorState.terrainEdit);
-            ImGui::SeparatorText("Asset");
+            ImGui::SeparatorText(LOC("Asset"));
             {
                 std::string assetPath = tc.terrainAssetPath;
                 if (property::AssetPathField("Asset Path", assetPath, ".terrain", ctx.projectRoot)) {
@@ -290,25 +301,25 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                 OpArgs assetArgs;
                 assetArgs.Set("node", go->instanceId);
                 if (tc.terrainAssetPath.empty()) {
-                    if (ImGui::Button("Create Terrain Asset")) {
-                        InvokeOperator(ctx, "terrain.asset.create", assetArgs);
+                    if (ImGui::Button(LOC("Create Terrain Asset"))) {
+                        RunOperator(ctx, "terrain.asset.create", assetArgs);
                     }
                 } else {
-                    if (ImGui::Button("Save Asset")) {
-                        InvokeOperator(ctx, "terrain.asset.save", assetArgs);
+                    if (ImGui::Button(LOC("Save Asset"))) {
+                        RunOperator(ctx, "terrain.asset.save", assetArgs);
                     }
                     ImGui::SameLine();
-                    if (ImGui::Button("Load Asset")) {
-                        InvokeOperator(ctx, "terrain.asset.load", assetArgs);
+                    if (ImGui::Button(LOC("Load Asset"))) {
+                        RunOperator(ctx, "terrain.asset.load", assetArgs);
                     }
                     ImGui::SameLine();
-                    if (ImGui::Button("Unlink")) {
+                    if (ImGui::Button(LOC("Unlink"))) {
                         edit.Change([&] { tc.terrainAssetPath.clear(); });
                     }
                 }
             }
 
-            ImGui::SeparatorText("Grid");
+            ImGui::SeparatorText(LOC("Grid"));
             // ドラッグ終了時だけ Resize() し、毎フレームのチャンク再構築と heightData のサイズ不整合を防ぐ。
             {
                 int cols = (inspectorState.terrainPendingCols >= 2) ? inspectorState.terrainPendingCols : tc.columns;
@@ -362,12 +373,12 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                 edit.Change([&] { tc.farLodDistance = std::isfinite(farLodDistance) ? std::max(0.0f, farLodDistance) : 0.0f; });
             }
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-                ImGui::SetTooltip("0 disables the additional far LOD. This affects rendering only.");
+                ImGui::SetTooltip("%s", LOCT("0 disables the additional far LOD. This affects rendering only."));
             }
 
             // スプラットの番号付け替えと dirty 要求は TerrainComponent、Undo は前後スナップショットが持つ。
             /// @see Docs/design/terrain-layers.md
-            ImGui::SeparatorText("Layer Materials");
+            ImGui::SeparatorText(LOC("Layer Materials"));
             float heightBlendDepth = tc.heightBlendDepth;
             if (property::SliderFloat("Height Blend Depth", &heightBlendDepth, 0.01f, 1.0f, "%.2f")) {
                 edit.Change([&] { tc.heightBlendDepth = heightBlendDepth; tc.RequestMaterialRebuild(); });
@@ -388,21 +399,21 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                 }
 
                 ImGui::BeginDisabled(li == 0);
-                if (ImGui::SmallButton("Up")) {
+                if (ImGui::SmallButton(LOC("Up"))) {
                     pendingMoveFrom = li;
                     pendingMoveTo = li - 1;
                 }
                 ImGui::EndDisabled();
                 ImGui::SameLine();
                 ImGui::BeginDisabled(li + 1 >= layerCount);
-                if (ImGui::SmallButton("Down")) {
+                if (ImGui::SmallButton(LOC("Down"))) {
                     pendingMoveFrom = li;
                     pendingMoveTo = li + 1;
                 }
                 ImGui::EndDisabled();
                 ImGui::SameLine();
                 ImGui::BeginDisabled(layerCount <= 1);
-                if (ImGui::SmallButton("Remove")) {
+                if (ImGui::SmallButton(LOC("Remove"))) {
                     pendingRemove = li;
                 }
                 ImGui::EndDisabled();
@@ -412,7 +423,7 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
 
                 if (!tc.layerMaterials[li].empty()) {
                     ImGui::SameLine();
-                    if (ImGui::SmallButton("Clear")) {
+                    if (ImGui::SmallButton(LOC("Clear"))) {
                         edit.Change([&] { tc.layerMaterials[li].clear(); tc.splatDirty = true; });
                     }
                     const std::string capturedMaterialPath = tc.layerMaterials[li];
@@ -445,19 +456,19 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                             }
                         }
                         ImGui::BeginDisabled(result == material_edit_detail::CommitResult::CONFLICT);
-                        if (ImGui::Button("Save .mat")) {
+                        if (ImGui::Button(LOC("Save .mat"))) {
                             // 保存はファイルを書く Operator に任せる。Inspector は書き込まない。
                             OpArgs saveArgs;
                             saveArgs.Set("path", capturedMaterialPath);
-                            InvokeOperator(ctx, "material.asset.save", saveArgs);
+                            RunOperator(ctx, "material.asset.save", saveArgs);
                         }
                         ImGui::EndDisabled();
                     } else {
                         ImGui::TextColored(ImVec4(1.0f, 0.25f, 0.25f, 1.0f),
-                                           "Missing: %s", capturedMaterialPath.c_str());
+                                           LOCT("Missing: %s"), capturedMaterialPath.c_str());
                     }
                 } else if (const char* defaultPath = DefaultTerrainLayerMaterialPath(li); defaultPath[0] != '\0') {
-                    if (ImGui::Button("Use Default")) {
+                    if (ImGui::Button(LOC("Use Default"))) {
                         edit.Change([&] { tc.SetLayerMaterial(li, defaultPath); });
                     }
                 }
@@ -472,47 +483,47 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
             }
 
             ImGui::BeginDisabled(tc.LayerCount() >= scene::TERRAIN_MAX_LAYERS);
-            if (ImGui::Button("Add Layer")) {
+            if (ImGui::Button(LOC("Add Layer"))) {
                 edit.Change([&] { tc.AddLayer(DefaultTerrainLayerMaterialPath(tc.LayerCount())); });
             }
             ImGui::EndDisabled();
             ImGui::SameLine();
-            ImGui::TextDisabled("%d layers", tc.LayerCount());
+            ImGui::TextDisabled(LOCT("%d layers"), tc.LayerCount());
 
-            ImGui::SeparatorText("Holes");
+            ImGui::SeparatorText(LOC("Holes"));
             const size_t holeCount = tc.CountHoles();
-            ImGui::Text("Hole Cells: %zu", holeCount);
+            ImGui::Text(LOCT("Hole Cells: %zu"), holeCount);
             ImGui::SameLine();
             ImGui::BeginDisabled(holeCount == 0);
-            if (ImGui::Button("Clear Holes")) {
+            if (ImGui::Button(LOC("Clear Holes"))) {
                 edit.Change([&] { tc.holeData.clear(); tc.RequestHoleRebuild(); });
             }
             ImGui::EndDisabled();
 
-            ImGui::SeparatorText("Heightmap");
+            ImGui::SeparatorText(LOC("Heightmap"));
             if (tc.heightData.empty()) {
-                ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.1f, 1.0f), "Not initialized");
+                ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.1f, 1.0f), "%s", LOCT("Not initialized"));
                 ImGui::SameLine();
             }
-            if (ImGui::Button("Initialize Flat")) {
+            if (ImGui::Button(LOC("Initialize Flat"))) {
                 edit.Change([&] {
                     tc.InitFlat(0.0f);
                     tc.heightDirty = tc.splatDirty = tc.colliderDirty = true;
                 });
             }
 
-            ImGui::SeparatorText("Collider");
-            if (ImGui::Button("Rebuild Collider Now")) {
+            ImGui::SeparatorText(LOC("Collider"));
+            if (ImGui::Button(LOC("Rebuild Collider Now"))) {
                 tc.colliderDirty = true;
             }
 
-            ImGui::SeparatorText("Info");
-            ImGui::Text("Vertices : %d", tc.columns * tc.rows);
-            ImGui::Text("Triangles: %d", (tc.columns - 1) * (tc.rows - 1) * 2);
+            ImGui::SeparatorText(LOC("Info"));
+            ImGui::Text(LOCT("Vertices : %d"), tc.columns * tc.rows);
+            ImGui::Text(LOCT("Triangles: %d"), (tc.columns - 1) * (tc.rows - 1) * 2);
             ImGui::TextColored(tc.heightDirty   ? ImVec4{1,0.5f,0.2f,1} : ImVec4{0.5f,1,0.5f,1},
-                               "Height Dirty : %s", tc.heightDirty   ? "Yes" : "No");
+                               LOCT("Height Dirty : %s"), tc.heightDirty   ? LOCT("Yes") : LOCT("No"));
             ImGui::TextColored(tc.colliderDirty ? ImVec4{1,0.5f,0.2f,1} : ImVec4{0.5f,1,0.5f,1},
-                               "Collider Dirty: %s", tc.colliderDirty ? "Yes" : "No");
+                               LOCT("Collider Dirty: %s"), tc.colliderDirty ? LOCT("Yes") : LOCT("No"));
             DrawNatureRules(*go, ctx, inspectorState, NatureInspection::RELIEF);
             DrawNatureRules(*go, ctx, inspectorState, NatureInspection::SEAM);
         });
@@ -521,16 +532,16 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
         [go, &inspectorState](scene::WaterComponent& water, EditorContext& ctx) {
             if (water.zoneOwner.IsValid()) {
                 const auto* owner = go && go->GetScene() ? go->GetScene()->GetGameObject(water.zoneOwner) : nullptr;
-                ImGui::TextDisabled("Water Zone: %s", owner ? owner->name.c_str() : "(missing)");
-                ImGui::TextWrapped(LOCT("The connected waves, material, and buoyancy coefficient are used from the Zone's parent. This Water's settings return when the Zone is detached."));
+                ImGui::TextDisabled(LOCT("Water Zone: %s"), owner ? owner->name.c_str() : LOCT("(missing)"));
+                widgets::TextWrapped(LOCT("The connected waves, material, and buoyancy coefficient are used from the Zone's parent. This Water's settings return when the Zone is detached."));
             } else if (water.zoneSnapshot) {
-                ImGui::TextDisabled("Connected water surface");
+                ImGui::TextDisabled("%s", LOCT("Connected water surface"));
                 if (scene::WaterSurfaceGeometry(water)->meshQualityLimited) {
-                    ImGui::TextDisabled(LOCT("The shared water surface detail has reached its upper limit."));
+                    widgets::NoteText(LOCT("The shared water surface detail has reached its upper limit."));
                 }
             }
             // 色・波・環境風への反応・水流の正本は .mat にあり、その Inspector で編集する。
-            ImGui::SeparatorText("Water Type (.mat)");
+            ImGui::SeparatorText(LOC("Water Type (.mat)"));
             {
                 const std::string current = NormalizeAssetPath(water.materialPath);
                 const auto presets = WaterMaterialPresets();
@@ -546,7 +557,7 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                     if (active) {
                         ImGui::PushStyleColor(ImGuiCol_Button, EditorTheme::Color(ThemeColor::Secondary));
                     }
-                    if (ImGui::Button(preset.label, { buttonW, 0.0f }) && !active) {
+                    if (ImGui::Button(LOC(preset.label), { buttonW, 0.0f }) && !active) {
                         water.materialPath = preset.path;
                         water.texDirty = true;
                         water.foamDirty = true;
@@ -565,11 +576,11 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                 water.foamDirty = true;
             }
             if (water.materialPath.empty()) {
-                ImGui::TextDisabled("(no material — built-in ocean waves, default look)");
+                widgets::NoteText(LOCT("(no material — built-in ocean waves, default look)"));
             }
 
             ImGui::Spacing();
-            ImGui::SeparatorText("Surface Shape");
+            ImGui::SeparatorText(LOC("Surface Shape"));
             int surfaceShape = static_cast<int>(water.surfaceShape);
             const auto initializeSpline = [&water]() {
                 water.splinePoints.clear();
@@ -609,7 +620,7 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                                            "The wave height evaluated by physics does not change."));
                 }
                 if (scene::ControlPointTraitsOf(water).inlineNumeric) {
-                if (ImGui::Button("Reset Shape")) {
+                if (ImGui::Button(LOC("Reset Shape"))) {
                     initializeSpline();
                 }
                 if (IsLakeSurface(water.surfaceShape) && !water.splinePoints.empty()) {
@@ -644,7 +655,7 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
                             ImGui::SetTooltip(LOCT("Positive values flow along the point order, negative values flow the other way."));
                         }
-                        if (ImGui::SmallButton("Remove Point")) {
+                        if (ImGui::SmallButton(LOC("Remove Point"))) {
                             removePoint = static_cast<int>(i);
                         }
                         if (changed) {
@@ -659,7 +670,7 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                     water.meshDirty = water.foamDirty = true;
                 }
                 ImGui::BeginDisabled(water.splinePoints.size() >= 256);
-                if (ImGui::Button("Add Point")) {
+                if (ImGui::Button(LOC("Add Point"))) {
                     scene::WaterSplinePoint point;
                     if (!water.splinePoints.empty()) {
                         point = water.splinePoints.back();
@@ -680,13 +691,13 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                 ImGui::EndDisabled();
                 }
                 if (!water.splineSnapshot) {
-                    ImGui::TextColored({1.0f, 0.65f, 0.25f, 1.0f}, LOCT("Check the shape. The water surface cannot be built with too few points or self-intersections."));
+                    widgets::NoteText(LOCT("Check the shape. The water surface cannot be built with too few points or self-intersections."), {1.0f, 0.65f, 0.25f, 1.0f});
                 } else if (water.splineSnapshot->meshQualityLimited) {
-                    ImGui::TextDisabled(LOCT("The water surface detail has reached its upper limit."));
+                    widgets::NoteText(LOCT("The water surface detail has reached its upper limit."));
                 }
             }
             if (IsRiverSurface(water.surfaceShape)) {
-                ImGui::SeparatorText("Horizontal Sea Connection");
+                ImGui::SeparatorText(LOC("Horizontal Sea Connection"));
                 ComponentImGuiReflector connection;
                 BindWaterObjectReferenceFields(connection, ctx.activeScene);
                 connection.m_refTypeValidator = [world = ctx.activeScene, go](scene::EntityID id, const char*) {
@@ -698,13 +709,13 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                 property::Checkbox("Connect at Start", &water.horizonMaterialAtStart);
                 property::DragFloat("Material Transition", &water.horizonMaterialBlendLength,
                     0.5f, 0.1f, 10000.0f, "%.1f m", ImGuiSliderFlags_AlwaysClamp);
-                ImGui::SetItemTooltip("Distance along the river centerline from the connected endpoint.");
+                ImGui::SetItemTooltip("%s", LOCT("Distance along the river centerline from the connected endpoint."));
                 if (water.horizonMaterialReceiver.IsAssigned())
                     ImGui::TextDisabled("%s", water.horizonWaveSeams.front().w > 0.0f
-                        ? "Connected" : "Place the endpoint within 1 m of an active Horizontal Sea.");
+                        ? LOCT("Connected") : LOCT("Place the endpoint within 1 m of an active Horizontal Sea."));
                 DrawNatureRules(*go, ctx, inspectorState, NatureInspection::RIVER);
             }
-            ImGui::SeparatorText("Geometry");
+            ImGui::SeparatorText(LOC("Geometry"));
             const bool splineGeometry = scene::UsesWaterSurfaceGeometry(water) || water.zoneOwner.IsValid();
             if (splineGeometry) {
                 property::Checkbox("Spline Surface LOD", &water.adaptivePatchLod);
@@ -742,7 +753,7 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                 if (property::BeginCombo("Surface Detail", detailName)) {
                     for (const auto& preset : PRESETS) {
                         const bool selected = selectedPreset == &preset;
-                        if (ImGui::Selectable(preset.name, selected) && !selected) {
+                        if (ImGui::Selectable(LOC(preset.name), selected) && !selected) {
                             water.meshDirty |= water.lodPatchResolution != preset.resolution;
                             water.lodPatchResolution = preset.resolution;
                             water.lodMaxDepth = preset.levels;
@@ -756,7 +767,7 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                 }
                 ImGui::SetItemTooltip(LOCT("Sets grid density, subdivision levels, and patch limit together.\n"
                                            "Does not affect wave height or buoyancy. Tune individually in Advanced LOD."));
-                if (ImGui::TreeNode("Advanced LOD")) {
+                if (ImGui::TreeNode(LOC("Advanced LOD"))) {
                     int patchResolution = static_cast<int>(water.lodPatchResolution);
                     int maxDepth = static_cast<int>(water.lodMaxDepth);
                     int maxPatches = static_cast<int>(water.lodMaxPatches);
@@ -833,10 +844,10 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                     water.chunkCount = static_cast<uint32_t>(chunks);
                     water.meshDirty = true;
                 }
-                ImGui::TextDisabled("(%d x %d chunks = %d draw calls)", chunks, chunks, chunks * chunks);
+                ImGui::TextDisabled(LOCT("(%d x %d chunks = %d draw calls)"), chunks, chunks, chunks * chunks);
             }
             ImGui::EndDisabled();
-            ImGui::SeparatorText("Far Ocean");
+            ImGui::SeparatorText(LOC("Far Ocean"));
             if (property::Checkbox("Extend Ocean To Horizon", &water.farOceanEnabled)) {
                 water.meshDirty = true;
             }
@@ -850,15 +861,15 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
             ImGui::EndDisabled();
 
             ImGui::EndDisabled();
-            ImGui::SeparatorText("Waves");
+            ImGui::SeparatorText(LOC("Waves"));
             auto& waveAuthoring = water.waveAuthoring;
             static constexpr const char* SEA_STATES[] = {"Wave Asset", "Calm", "Gentle", "Offshore", "Storm"};
             const int seaState = (std::clamp)(static_cast<int>(waveAuthoring.preset), 0, IM_ARRAYSIZE(SEA_STATES) - 1);
             const bool hasWaveAsset = !water.wavesAssetRef.path.empty();
-            const char* preview = seaState == 0 && !hasWaveAsset ? "Choose a sea state" : SEA_STATES[seaState];
+            const char* preview = seaState == 0 && !hasWaveAsset ? LOCT("Choose a sea state") : LOCT(SEA_STATES[seaState]);
             if (property::BeginCombo("Sea State", preview)) {
                 for (int i = hasWaveAsset ? 0 : 1; i < IM_ARRAYSIZE(SEA_STATES); ++i) {
-                    if (ImGui::Selectable(SEA_STATES[i], seaState == i)) {
+                    if (ImGui::Selectable(LOC(SEA_STATES[i]), seaState == i)) {
                         waveAuthoring.preset = static_cast<scene::WaterSeaPreset>(i);
                     }
                     if (seaState == i) {
@@ -867,7 +878,7 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                 }
                 ImGui::EndCombo();
             }
-            if (ImGui::TreeNode("Shared Wave Asset")) {
+            if (ImGui::TreeNode(LOC("Shared Wave Asset"))) {
                 ComponentImGuiReflector waveRefUi;
                 waveRefUi.m_projectRoot = ctx.projectRoot;
                 waveRefUi.Field("Wave Asset", water.wavesAssetRef);
@@ -888,7 +899,7 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
             ImGui::SetItemTooltip(LOCT("Multiplier for swell travel speed. 0 stops it, 1 is standard."));
             if (waveAuthoring.speedMultiplier != 1.0f) {
                 ImGui::SameLine();
-                if (ImGui::SmallButton("Reset##wave_speed")) {
+                if (ImGui::SmallButton(LOC("Reset##wave_speed"))) {
                     waveAuthoring.speedMultiplier = 1.0f;
                 }
             }
@@ -901,7 +912,7 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                 ImGui::SetItemTooltip(LOCT("Direction the waves travel. 0° is +X, 90° is +Z. Can also be adjusted from the arrow in the Scene View."));
                 if (waveAuthoring.overrideHeading) {
                     ImGui::SameLine();
-                    if (ImGui::SmallButton("Reset##swell_heading")) {
+                    if (ImGui::SmallButton(LOC("Reset##swell_heading"))) {
                         waveAuthoring.overrideHeading = false;
                     }
                 }
@@ -913,7 +924,7 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                 ImGui::SetItemTooltip(LOCT("Angle of the whole fan. At 0° the waves align to the main direction."));
                 if (waveAuthoring.spreadDegrees >= 0.0f) {
                     ImGui::SameLine();
-                    if (ImGui::SmallButton("Reset##swell_spread")) {
+                    if (ImGui::SmallButton(LOC("Reset##swell_spread"))) {
                         waveAuthoring.spreadDegrees = -1.0f;
                     }
                 }
@@ -948,10 +959,10 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                                        "0 disables it. The same attenuation is used for rendering and buoyancy."));
             }
             if (const float currentSpeed = water.current.Length(); currentSpeed > 1.0e-3f) {
-                ImGui::TextDisabled("Current  %.2f m/s", currentSpeed);
+                ImGui::TextDisabled(LOCT("Current  %.2f m/s"), currentSpeed);
             }
 
-            ImGui::SeparatorText("Physics");
+            ImGui::SeparatorText(LOC("Physics"));
             property::Checkbox("Buoyancy", &water.buoyancyEnabled);
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
                 ImGui::SetTooltip(LOCT("Floats RigidBodies that enter the water surface range.\n"
@@ -978,7 +989,7 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                 ImGui::SetTooltip(LOCT("Emits ripples and splashes when a RigidBody passes through the water surface,\n"
                                        "and draws a wake for objects moving across the surface."));
 
-            ImGui::SeparatorText("Water Interaction");
+            ImGui::SeparatorText(LOC("Water Interaction"));
             auto& interaction = water.interactionSettings;
             property::Checkbox("Enable Interaction Effects", &interaction.enabled);
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
@@ -988,7 +999,7 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
             property::Checkbox("Surface Foam", &interaction.foamEnabled);
             property::Checkbox("Swimming Bubbles", &interaction.bubblesEnabled);
             property::Checkbox("Contact Sediment", &interaction.sedimentEnabled);
-            if (ImGui::TreeNode("Motion Effects")) {
+            if (ImGui::TreeNode(LOC("Motion Effects"))) {
                 property::DragFloat("Minimum Swimming Speed", &interaction.minimumMotionSpeed,
                     0.05f, 0.01f, 100.0f, "%.2f m/s");
                 property::DragFloat("Motion Spawn Interval", &interaction.motionInterval,
@@ -1000,7 +1011,7 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                 property::AssetPathField("Bubble Material", interaction.bubbleMaterialPath, ".mat", ctx.projectRoot);
                 ImGui::TreePop();
             }
-            if (ImGui::TreeNode("Sediment Effects")) {
+            if (ImGui::TreeNode(LOC("Sediment Effects"))) {
                 property::DragFloat("Minimum Contact Speed", &interaction.sedimentMinimumSpeed,
                     0.05f, 0.01f, 100.0f, "%.2f m/s");
                 property::DragFloat("Sediment Spawn Interval", &interaction.sedimentInterval,
@@ -1020,14 +1031,14 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
 
     DrawComponentSection<scene::TerrainGridComponent>(go, ctx, m_componentClipboard, m_componentClipboardType, "Terrain Grid",
         [&inspectorState](scene::TerrainGridComponent& tgc, EditorContext& ctx) {
-            ImGui::SeparatorText("Grid");
-            ImGui::Text("Grid Size: %d cols x %d rows  (%d cells total)",
+            ImGui::SeparatorText(LOC("Grid"));
+            ImGui::Text(LOCT("Grid Size: %d cols x %d rows  (%d cells total)"),
                 tgc.cellCountX, tgc.cellCountZ, tgc.cellCountX * tgc.cellCountZ);
-            ImGui::TextDisabled("Edit grid dimensions in the Map Editor panel.");
+            widgets::NoteText(LOCT("Edit grid dimensions in the Map Editor panel."));
 
             // 新規セル追加と一括適用は同じ既定値を参照し、グリッド全体の地形サイズを揃える。
-            ImGui::SeparatorText("Default Cell Settings");
-            ImGui::TextDisabled("Applied when adding new cells and for batch operations.");
+            ImGui::SeparatorText(LOC("Default Cell Settings"));
+            widgets::NoteText(LOCT("Applied when adding new cells and for batch operations."));
 
             // ドラッグ終了時のみ更新し、一括適用に意図しない中間値が残るのを防ぐ。
             {
@@ -1053,13 +1064,13 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                 }
             }
             property::DragFloat("Default Cell Size",  &tgc.defaultCellSize,  0.01f, 0.01f, 100.0f);
-            ImGui::DragInt  ("Default Chunk Size", &tgc.defaultChunkSize, 1.0f,  8,     256);
-            ImGui::TextDisabled("World size per cell: %.1f m",
+            ImGui::DragInt  (LOC("Default Chunk Size"), &tgc.defaultChunkSize, 1.0f,  8,     256);
+            ImGui::TextDisabled(LOCT("World size per cell: %.1f m"),
                 static_cast<float>(tgc.defaultColumns - 1) * tgc.defaultCellSize);
 
             ImGui::Spacing();
-            ImGui::SeparatorText("Batch Operations");
-            if (ImGui::Button("Apply Defaults to All Cells")) {
+            ImGui::SeparatorText(LOC("Batch Operations"));
+            if (ImGui::Button(LOC("Apply Defaults to All Cells"))) {
                 if (ctx.activeScene) {
                     for (const scene::EntityID id : tgc.cells) {
                         if (!ctx.activeScene->IsValid(id)) {
@@ -1082,9 +1093,9 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
             }
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
                 ImGui::SetTooltip(
-                    "Resize all existing cells to %d x %d\n"
+                    LOCT("Resize all existing cells to %d x %d\n"
                     "CellSize = %.2f, ChunkSize = %d\n"
-                    "WARNING: height data on resized cells will be discarded.",
+                    "WARNING: height data on resized cells will be discarded."),
                     tgc.defaultColumns, tgc.defaultRows,
                     tgc.defaultCellSize, tgc.defaultChunkSize);
         });

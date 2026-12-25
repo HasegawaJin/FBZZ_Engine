@@ -11,6 +11,7 @@
 #include <Editor/Asset/Browser/AssetTypeFilter.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/Instances/InstanceSetAsset.hpp>
 #include <Engine/Asset/Registry/AssetKind.hpp>
@@ -49,7 +50,7 @@ void AssetBrowserPanel::DrawFilterMenu()
     }
 
     ImGui::Separator();
-    if (ImGui::MenuItem("Clear All Filters", nullptr, false, m_typeFilterMask != 0)) {
+    if (ImGui::MenuItem(LOC("Clear All Filters"), nullptr, false, m_typeFilterMask != 0)) {
         m_typeFilterMask = 0;
     }
 }
@@ -748,7 +749,7 @@ void AssetBrowserPanel::DrawFolderNavigator(EditorContext& ctx)
                 RefreshDirectory();
             }
             if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("%s\n\nExternal source folder mounted under Assets", mount.path.c_str());
+                ImGui::SetTooltip(LOCT("%s\n\nExternal source folder mounted under Assets"), mount.path.c_str());
             }
             DrawEntryContextMenu(Entry{.path = mount.path, .name = mount.name, .isDir = true, .isMount = true}, ctx, false);
             // 外部フォルダへのドロップ → そのフォルダへ Prefab 保存
@@ -935,7 +936,7 @@ void AssetBrowserPanel::DrawTerrainPaintAction(EditorContext& ctx)
     }
     if (paths.empty()) {
         if (IsTypeFilterActive(AssetTypeFilter::InstanceSet)) {
-            ImGui::TextDisabled("Ctrl+click to mix. Switch to All Assets to browse the whole project.");
+            ImGui::TextDisabled("%s", LOCT("Ctrl+click to mix. Switch to All Assets to browse the whole project."));
         }
         return;
     }
@@ -953,17 +954,17 @@ void AssetBrowserPanel::DrawTerrainPaintAction(EditorContext& ctx)
         OpArgs args;
         args.Set("sources", std::move(sources));
         const auto result = InvokeOperator(ctx, "terrain.select_paint_palette", args);
-        m_terrainPaintStatus = result.ok ? std::string{} : result.message;
+        m_terrainPaintStatus = result.ok ? std::string{} : OperatorFailureReason(result);
     }
     ImGui::EndDisabled();
-    ImGui::SetItemTooltip("Send these assets to the terrain brush. Ctrl+click to select multiple assets.");
+    ImGui::SetItemTooltip("%s", LOCT("Send these assets to the terrain brush. Ctrl+click to select multiple assets."));
     if (ImGui::GetContentRegionAvail().x > 420.0f) {
         ImGui::SameLine();
-        ImGui::TextDisabled(paths.size() > TERRAIN_SCATTER_PALETTE_LIMIT ? "Select up to 16 assets."
-            : paths.size() > 1 ? "Equal mix   |   One brush" : "Ctrl+click to mix assets");
+        ImGui::TextDisabled(paths.size() > TERRAIN_SCATTER_PALETTE_LIMIT ? LOCT("Select up to 16 assets.")
+            : paths.size() > 1 ? LOCT("Equal mix   |   One brush") : LOCT("Ctrl+click to mix assets"));
     }
     if (!m_terrainPaintStatus.empty()) {
-        ImGui::TextWrapped("%s", LOCT(m_terrainPaintStatus.c_str()));
+        widgets::TextWrapped("%s", loc::RuntimeText(m_terrainPaintStatus.c_str()));
     }
 }
 
@@ -1042,10 +1043,10 @@ void AssetBrowserPanel::DrawListView(EditorContext& ctx, const std::string& filt
     }
 
     ImGui::TableSetupScrollFreeze(0, 1);
-    ImGui::TableSetupColumn("Name",     ImGuiTableColumnFlags_WidthStretch | ImGuiTableColumnFlags_DefaultSort);
-    ImGui::TableSetupColumn("Type",     ImGuiTableColumnFlags_WidthFixed, 70.0f);
-    ImGui::TableSetupColumn("Size",     ImGuiTableColumnFlags_WidthFixed, 62.0f);
-    ImGui::TableSetupColumn("Modified", ImGuiTableColumnFlags_WidthFixed, 116.0f);
+    ImGui::TableSetupColumn(LOC("Name"),     ImGuiTableColumnFlags_WidthStretch | ImGuiTableColumnFlags_DefaultSort);
+    ImGui::TableSetupColumn(LOC("Type"),     ImGuiTableColumnFlags_WidthFixed, 70.0f);
+    ImGui::TableSetupColumn(LOC("Size"),     ImGuiTableColumnFlags_WidthFixed, 62.0f);
+    ImGui::TableSetupColumn(LOC("Modified"), ImGuiTableColumnFlags_WidthFixed, 116.0f);
     ImGui::TableHeadersRow();
 
     auto* specs = ImGui::TableGetSortSpecs();
@@ -1126,7 +1127,7 @@ void AssetBrowserPanel::DrawListView(EditorContext& ctx, const std::string& filt
     if (visIndices.empty() && (!filter.empty() || m_typeFilterMask)) {
         ImGui::TableNextRow();
         ImGui::TableSetColumnIndex(0);
-        ImGui::TextWrapped("%s", LOCT("No matching assets"));
+        widgets::TextWrapped("%s", LOCT("No matching assets"));
     }
 
     // Reveal 要求の対象行。間引かれていても必ず描かせてからスクロールを合わせる: ImGuiListClipper は
@@ -1261,7 +1262,7 @@ void AssetBrowserPanel::DrawListView(EditorContext& ctx, const std::string& filt
             }
 
             ImGui::TableSetColumnIndex(1);
-            ImGui::TextDisabled("%s", e.isDir ? "Folder" : e.ext.c_str());
+            ImGui::TextDisabled("%s", e.isDir ? LOCT("Folder") : e.ext.c_str());
 
             ImGui::TableSetColumnIndex(2);
             if (!e.isDir) {
@@ -1310,7 +1311,7 @@ void AssetBrowserPanel::DrawSaveModifiedDialog()
                                ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize))
     {
         const int count = static_cast<int>(dirty.size());
-        ImGui::TextUnformatted("Unsaved Assets");
+        ImGui::TextUnformatted(LOCT("Unsaved Assets"));
         ImGui::SameLine();
         ImGui::TextDisabled("(%d)", count);
         ImGui::Separator();
@@ -1333,16 +1334,16 @@ void AssetBrowserPanel::DrawSaveModifiedDialog()
             ImGui::SameLine();
             ImGui::TextColored({ 1.0f, 0.75f, 0.2f, 1.0f }, "[%s]", item.typeLabel.c_str());
             ImGui::SameLine();
-            ImGui::TextWrapped("%s", item.displayPath.c_str());
+            widgets::TextWrapped("%s", item.displayPath.c_str());
             ImGui::PopID();
         }
 
         if (m_saveModifiedFailures > 0) {
-            ImGui::TextWrapped("Could not save %d asset(s). The edits are still pending.", m_saveModifiedFailures);
+            widgets::TextWrapped(LOCT("Could not save %d asset(s). The edits are still pending."), m_saveModifiedFailures);
         }
         ImGui::Separator();
         ImGui::BeginDisabled(selectedPaths.empty());
-        if (ImGui::Button("Save Selected")) {
+        if (ImGui::Button(LOC("Save Selected"))) {
             m_saveModifiedFailures = 0;
             for (const auto& path : selectedPaths) {
                 if (AssetDirtyRegistry::IsDirty(path) && !AssetDirtyRegistry::Save(path)) {
@@ -1355,19 +1356,19 @@ void AssetBrowserPanel::DrawSaveModifiedDialog()
         }
         ImGui::EndDisabled();
         ImGui::SameLine();
-        if (ImGui::Button("Save All")) {
+        if (ImGui::Button(LOC("Save All"))) {
             m_saveModifiedFailures = AssetDirtyRegistry::SaveAll();
             if (m_saveModifiedFailures == 0 && !AssetDirtyRegistry::HasAny()) {
                 ImGui::CloseCurrentPopup();
             }
         }
         ImGui::SameLine();
-        if (ImGui::Button("Discard All")) {
+        if (ImGui::Button(LOC("Discard All"))) {
             AssetDirtyRegistry::DiscardAll();
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
-        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        if (ImGui::Button(LOC("Cancel")) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
             ImGui::CloseCurrentPopup();
         }
 

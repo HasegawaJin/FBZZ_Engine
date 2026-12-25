@@ -7,6 +7,9 @@
 #include <Engine/Scene/Components/Water/WaterZoneComponent.hpp>
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/Fluid/Bake/WaterfallFluidBake.hpp>
+#include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
+#include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include "InspectorUI.hpp"
 
 namespace fbzz::editor {
@@ -46,19 +49,19 @@ void DrawWaterfallSettings(scene::WaterfallComponent& waterfall, scene::GameObje
     OpArgs args;
     args.Set("node", owner.instanceId);
     ImGui::BeginDisabled(!CanInvokeOperator(ctx, "waterfall.fluid.bake", args));
-    if (ImGui::Button("Bake 3D Fluid")) {
-        InvokeOperator(ctx, "waterfall.fluid.bake", args);
+    if (ImGui::Button(LOC("Bake 3D Fluid"))) {
+        RunOperator(ctx, "waterfall.fluid.bake", args);
     }
     ImGui::EndDisabled();
     if (CanInvokeOperator(ctx, "waterfall.fluid.cancel", args)) {
         ImGui::SameLine();
-        if (ImGui::Button("Cancel Bake")) {
-            InvokeOperator(ctx, "waterfall.fluid.cancel", args);
+        if (ImGui::Button(LOC("Cancel Bake"))) {
+            RunOperator(ctx, "waterfall.fluid.cancel", args);
         }
     }
     const auto status = WaterfallFluidBakeStatus(owner.instanceId);
     if (!status.empty()) {
-        ImGui::TextWrapped("%s", status.c_str());
+        widgets::TextWrapped("%s", status.c_str());
     }
 }
 } // namespace

@@ -4,6 +4,7 @@
 /// @date    2026-12-07
 #include "AssetPreviewPaint.hpp"
 #include <algorithm>
+#include <Editor/UI/Localization.hpp>
 
 namespace fbzz::editor::assetthumbnail {
 
@@ -236,9 +237,9 @@ void DrawPreviewStateBadge(ImVec2 origin, float size, const std::string& name, S
                       { center.x + radius * 0.45f, center.y - radius * 0.45f }, color, 1.5f);
     }
     if (ImGui::IsMouseHoveringRect(origin, { origin.x + size, origin.y + size })) {
-        const char* message = state == State::PENDING ? "Preview loading"
-            : state == State::FAILED ? "Preview failed; changes or Refresh allow retry"
-            : "Preview unavailable for this content or size; asset-type icon shown";
+        const char* message = state == State::PENDING ? LOCT("Preview loading")
+            : state == State::FAILED ? LOCT("Preview failed; changes or Refresh allow retry")
+            : LOCT("Preview unavailable for this content or size; asset-type icon shown");
         ImGui::SetTooltip("%s\n%s", name.c_str(), message);
     }
 }

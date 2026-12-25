@@ -41,7 +41,7 @@ void DrawNavigationInspectors(scene::GameObject* go, EditorContext& ctx, std::an
                                        "(Recast walkableClimb). At 0, the top of a platform and the ground become contiguous."));
 
             ImGui::Spacing();
-            if (ImGui::TreeNode("Area Costs")) {
+            if (ImGui::TreeNode(LOC("Area Costs"))) {
                 static constexpr const char* kAreaNames[] = {
                     "Default (0)", "Area 1", "Area 2", "Area 3", "Area 4",
                     "Area 5",      "Area 6", "Area 7", "Area 8", "Area 9",
@@ -60,7 +60,7 @@ void DrawNavigationInspectors(scene::GameObject* go, EditorContext& ctx, std::an
             if (isBaking || isQueued) {
                 ImGui::BeginDisabled();
             }
-            if (ImGui::Button("Bake NavMesh")) {
+            if (ImGui::Button(LOC("Bake NavMesh"))) {
                 surface.needsBake = true;
             }
             if (isBaking || isQueued) {
@@ -69,17 +69,17 @@ void DrawNavigationInspectors(scene::GameObject* go, EditorContext& ctx, std::an
             ImGui::SameLine();
 
             if (surface.needsBake) {
-                ImGui::TextDisabled("Queued...");
+                ImGui::TextDisabled("%s", LOCT("Queued..."));
             } else if (isBaking) {
                 char progressLabel[32];
-                std::snprintf(progressLabel, sizeof(progressLabel), "Baking... %d%%",
+                std::snprintf(progressLabel, sizeof(progressLabel), LOCT("Baking... %d%%"),
                     static_cast<int>(surface.bakeProgress * 100.0f));
                 ImGui::ProgressBar(surface.bakeProgress, ImVec2(-1.0f, 0.0f), progressLabel);
             } else if (surface.bakeStats.cellsX > 0) {
-                ImGui::TextDisabled("%d polygons / %.2f s",
+                ImGui::TextDisabled(LOCT("%d polygons / %.2f s"),
                     surface.bakeStats.polygonCount, surface.bakeStats.bakeSeconds);
             } else {
-                ImGui::TextDisabled("%zu polygons", surface.navMesh.Polygons().size());
+                ImGui::TextDisabled(LOCT("%zu polygons"), surface.navMesh.Polygons().size());
             }
 
             if (!surface.bakeStats.failReason.empty()) {
@@ -88,7 +88,7 @@ void DrawNavigationInspectors(scene::GameObject* go, EditorContext& ctx, std::an
                                      ImVec4{ 1.0f, 0.42f, 0.35f, 1.0f });
                 ImGui::PopTextWrapPos();
             }
-            ImGui::TextDisabled(LOCT("List, batch baking, and diagnostics are in Tools > Navigation..."));
+            widgets::NoteText(LOCT("List, batch baking, and diagnostics are in Tools > Navigation..."));
         });
 
     // 本体は Reflect() の宣言から描く。カードの既定順 (Surface → Modifier → Agent) を保つため、自動 Inspector ではなくここで呼ぶ。
@@ -107,7 +107,7 @@ void DrawNavigationInspectors(scene::GameObject* go, EditorContext& ctx, std::an
             property::Checkbox("Snap To NavMesh",   &agent.snapToNavMesh);
             if (agent.snapToNavMesh) {
                 ImGui::SameLine();
-                if (ImGui::Button("Apply (Editor)")) {
+                if (ImGui::Button(LOC("Apply (Editor)"))) {
                     scene::Scene* sc = ctx.activeScene;
                     if (sc) {
                         for (scene::EntityID sid : sc->GetEntities<scene::NavMeshSurfaceComponent>()) {
@@ -150,7 +150,7 @@ void DrawNavigationInspectors(scene::GameObject* go, EditorContext& ctx, std::an
                         }
                     }
                 }
-                ImGui::SetItemTooltip("Snap this GO to the NavMesh surface (edit-mode, requires baked NavMesh)");
+                ImGui::SetItemTooltip("%s", LOCT("Snap this GO to the NavMesh surface (edit-mode, requires baked NavMesh)"));
             }
             property::Checkbox("Update Position",   &agent.updatePosition);
             property::Checkbox("Update Rotation",   &agent.updateRotation);
@@ -162,10 +162,10 @@ void DrawNavigationInspectors(scene::GameObject* go, EditorContext& ctx, std::an
                 widgets::ReadOnlyText("Target Follow", "active");
             }
             if (agent.isStuck) {
-                widgets::ColoredText("Stuck! (path recalculated)", { 1.0f, 0.35f, 0.25f, 1.0f });
+                widgets::ColoredText(LOCT("Stuck! (path recalculated)"), { 1.0f, 0.35f, 0.25f, 1.0f });
             }
             const char* stateLabel =
-                (agent.state == scene::NavMeshAgentState::TRAVERSING_LINK) ? "Traversing Link" :
+                (agent.state == scene::NavMeshAgentState::TRAVERSING_LINK) ? LOCT("Traversing Link") :
                 (agent.state == scene::NavMeshAgentState::MOVING)          ? (agent.isStopped ? "Paused" : "Moving") :
                                                                               "Idle";
             widgets::ReadOnlyText("State", stateLabel);
@@ -176,16 +176,16 @@ void DrawNavigationInspectors(scene::GameObject* go, EditorContext& ctx, std::an
                 widgets::ReadOnlyText("Remaining Distance", distBuf);
 
                 if (agent.isStopped) {
-                    if (ImGui::Button("Resume")) {
+                    if (ImGui::Button(LOC("Resume"))) {
                         agent.isStopped = false;
                     }
                 } else {
-                    if (ImGui::Button("Pause")) {
+                    if (ImGui::Button(LOC("Pause"))) {
                         agent.isStopped = true;
                     }
                 }
                 ImGui::SameLine();
-                if (ImGui::Button("Cancel Path")) {
+                if (ImGui::Button(LOC("Cancel Path"))) {
                     agent.Stop();
                 }
             }
@@ -201,7 +201,7 @@ void DrawNavigationInspectors(scene::GameObject* go, EditorContext& ctx, std::an
             property::DragFloat("Wait Time (s)", &patrol.waitTime, 0.05f, 0.0f, 60.0f);
 
             ImGui::Spacing();
-            ImGui::TextDisabled("%zu waypoints", patrol.waypoints.size());
+            ImGui::TextDisabled(LOCT("%zu waypoints"), patrol.waypoints.size());
 
             // Per-waypoint データ表示切り替え
             static bool showPerWaypoint = false;
@@ -230,7 +230,7 @@ void DrawNavigationInspectors(scene::GameObject* go, EditorContext& ctx, std::an
                     ImGui::Indent();
                     property::DragFloat("Wait##wt", &patrol.waypointWaitTimes[i], 0.05f, 0.0f, 60.0f);
                     ImGui::SameLine();
-                    ImGui::DragFloat("Speed##sp", &patrol.waypointSpeeds[i], 0.1f, 0.0f, 50.0f);
+                    ImGui::DragFloat(LOC("Speed##sp"), &patrol.waypointSpeeds[i], 0.1f, 0.0f, 50.0f);
                     ImGui::Unindent();
                 }
                 ImGui::PopID();
@@ -245,11 +245,11 @@ void DrawNavigationInspectors(scene::GameObject* go, EditorContext& ctx, std::an
                 }
             }
 
-            if (go && ImGui::Button("+ Add Waypoint (here)")) {
+            if (go && ImGui::Button(LOC("+ Add Waypoint (here)"))) {
                 patrol.waypoints.push_back(go->transform.worldPosition);
             }
             ImGui::SameLine();
-            if (ImGui::Button("Clear All")) {
+            if (ImGui::Button(LOC("Clear All"))) {
                 patrol.waypoints.clear();
                 patrol.waypointWaitTimes.clear();
                 patrol.waypointSpeeds.clear();
@@ -266,7 +266,7 @@ void DrawNavigationInspectors(scene::GameObject* go, EditorContext& ctx, std::an
             property::Checkbox("Activated",     &link.activated);
             property::DragFloat("Traversal Time (s)", &link.traversalTime, 0.01f, 0.0f, 10.0f);
             property::DragInt("Agent Type Mask",       &link.agentTypeMask, 1, -1, 0x7fffffff);
-            ImGui::TextDisabled("Re-bake NavMesh to apply changes.");
+            widgets::NoteText(LOCT("Re-bake NavMesh to apply changes."));
         });
 
     DrawComponentSection<scene::NavMeshSensorComponent>(go, ctx, m_componentClipboard, m_componentClipboardType, "NavMesh Sensor",
@@ -291,13 +291,13 @@ void DrawNavigationInspectors(scene::GameObject* go, EditorContext& ctx, std::an
             if (sensor.targetVisible) {
                 if (sensor.memoryTime > 0.0f && sensor.memoryTimer > 0.0f) {
                     char buf[64];
-                    std::snprintf(buf, sizeof(buf), "Target visible (memory %.1fs)", sensor.memoryTimer);
+                    std::snprintf(buf, sizeof(buf), LOCT("Target visible (memory %.1fs)"), sensor.memoryTimer);
                     widgets::ColoredText(buf, ImVec4{ 1.0f, 0.35f, 0.25f, 1.0f });
                 } else {
-                    widgets::ColoredText("Target visible", ImVec4{ 1.0f, 0.35f, 0.25f, 1.0f });
+                    widgets::ColoredText(LOCT("Target visible"), ImVec4{ 1.0f, 0.35f, 0.25f, 1.0f });
                 }
             } else {
-                widgets::ColoredText("No target", ImVec4{ 0.6f, 0.6f, 0.6f, 1.0f });
+                widgets::ColoredText(LOCT("No target"), ImVec4{ 0.6f, 0.6f, 0.6f, 1.0f });
             }
         });
 }

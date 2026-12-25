@@ -13,6 +13,7 @@
 
 #include <Editor/Fluid/Authoring/FluidPartOverlay.hpp>
 #include <Editor/Fluid/Authoring/FluidRecipeWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 
 #include <Fluid/Operators/FluidOperatorEval.hpp>
 
@@ -962,7 +963,7 @@ void DrawCollider(ImDrawList* drawList, const FluidViewMapping& mapping, const F
             // 法線が奥行き向きだと、2D の断面はどこも面の上 (距離 0) で固体にならない。
             drawList->AddCircle(c, 4.0f, style.line, 0, style.thickness);
             drawList->AddText({ c.x + 7.0f, c.y - ImGui::GetFontSize() * 0.5f }, style.line,
-                              "Plane faces view (no effect in 2D)");
+                              LOCT("Plane faces view (no effect in 2D)"));
             break;
         }
         const math::Vector3 nd = PlanarDirection(n, { 0.0f, 1.0f, 0.0f });

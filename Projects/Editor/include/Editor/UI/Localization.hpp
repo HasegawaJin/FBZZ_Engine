@@ -43,6 +43,16 @@ void                     SetLanguage(Language language);
 
 /// 表示専用の訳。訳が無ければ英語の原文をそのまま返す。
 [[nodiscard]] const char* Text(const char* english);
+/// @brief 実行中に組み立てた文字列の訳。
+/// @param[in] text 取り消し履歴の操作名のように、リテラルでない文字列。
+/// @return 辞書にあればその訳。無ければ text をそのまま返す。
+/// @note Text と違い、未訳の一覧に数えない。物の名前を含む文字列まで並ぶと、訳す作業の一覧として使えなくなる。
+[[nodiscard]] const char* RuntimeText(const char* text);
+/// @brief 辞書にある訳を探す。
+/// @param[in] english 原文。
+/// @return 訳。辞書に無いか、英語のままにすると決めたものか、英語で表示しているなら nullptr。
+/// @note 未訳の一覧に数えない。
+[[nodiscard]] const char* Find(const char* english);
 /// ウィジェットのラベル。"訳###原文" を返すので ImGui の ID は原文のまま変わらない。
 [[nodiscard]] const char* Label(const char* english);
 

@@ -4,6 +4,7 @@
 /// @date    2026-05-21
 #include <Editor/UI/Widgets/ModalDialog.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <imgui.h>
 #include <algorithm>
 #include <cstring>
@@ -92,9 +93,9 @@ void ModalDialog::OnRender()
                 ImGui::TextDisabled("%s", s_state.note.c_str());
             }
             ImGui::Spacing();
-            const bool ok = ImGui::Button(LOCT("Create"), { buttonWidth(2), 0 }) || entered;
+            const bool ok = ImGui::Button(LOC("Create"), { buttonWidth(2), 0 }) || entered;
             ImGui::SameLine();
-            const bool cancel = ImGui::Button(LOCT("Cancel"), { buttonWidth(2), 0 }) || ImGui::IsKeyPressed(ImGuiKey_Escape);
+            const bool cancel = ImGui::Button(LOC("Cancel"), { buttonWidth(2), 0 }) || ImGui::IsKeyPressed(ImGuiKey_Escape);
             if (ok && s_state.inputBuf[0] != '\0') {
                 if (s_state.onInput) {
                     s_state.onInput(s_state.inputBuf);
@@ -111,13 +112,11 @@ void ModalDialog::OnRender()
             return;
         }
 
-        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + available.x * 0.55f);
-        ImGui::TextUnformatted(LOCT(s_state.message.c_str()));
-        ImGui::PopTextWrapPos();
+        widgets::WrappedText(loc::RuntimeText(s_state.message.c_str()), available.x * 0.55f);
         ImGui::Spacing();
 
         if (s_state.onSave || s_state.onDiscard) {
-            if (ImGui::Button(LOCT("Save"), { buttonWidth(3), 0 })) {
+            if (ImGui::Button(LOC("Save"), { buttonWidth(3), 0 })) {
                 const bool saved = s_state.onSave ? s_state.onSave() : true;
                 if (saved) {
                     s_state.pending = false;
@@ -126,7 +125,7 @@ void ModalDialog::OnRender()
                 }
             }
             ImGui::SameLine();
-            if (ImGui::Button(LOCT("Discard"), { buttonWidth(3), 0 })) {
+            if (ImGui::Button(LOC("Discard"), { buttonWidth(3), 0 })) {
                 if (s_state.onDiscard) {
                     s_state.onDiscard();
                 }
@@ -135,13 +134,13 @@ void ModalDialog::OnRender()
                 ImGui::CloseCurrentPopup();
             }
             ImGui::SameLine();
-            if (ImGui::Button(LOCT("Cancel"), { buttonWidth(3), 0 }) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            if (ImGui::Button(LOC("Cancel"), { buttonWidth(3), 0 }) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
                 s_state.pending = false;
                 s_state.opened = false;
                 ImGui::CloseCurrentPopup();
             }
         } else {
-            if (ImGui::Button("OK", { buttonWidth(2), 0 })) {
+            if (ImGui::Button(LOC("OK"), { buttonWidth(2), 0 })) {
                 if (s_state.onConfirm) {
                     s_state.onConfirm();
                 }
@@ -150,7 +149,7 @@ void ModalDialog::OnRender()
                 ImGui::CloseCurrentPopup();
             }
             ImGui::SameLine();
-            if (ImGui::Button(LOCT("Cancel"), { buttonWidth(2), 0 }) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            if (ImGui::Button(LOC("Cancel"), { buttonWidth(2), 0 }) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
                 s_state.pending = false;
                 s_state.opened = false;
                 ImGui::CloseCurrentPopup();

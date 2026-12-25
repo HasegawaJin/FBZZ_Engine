@@ -298,18 +298,18 @@ bool AssetPathField(const char* label, std::string& path,
             ImGui::OpenPopup("##assetFieldMenu");
         }
         if (ImGui::BeginPopup("##assetFieldMenu")) {
-            if (ImGui::MenuItem("Show in Asset Browser")) {
+            if (ImGui::MenuItem(LOC("Show in Asset Browser"))) {
                 RequestAssetReveal(path, true);
             }
             ImGui::Separator();
-            if (ImGui::MenuItem("Edit Path...")) {
+            if (ImGui::MenuItem(LOC("Edit Path..."))) {
                 storage->SetBool(editingId, true);
                 storage->SetBool(focusReqId, true);
             }
-            if (ImGui::MenuItem("Copy Path")) {
+            if (ImGui::MenuItem(LOC("Copy Path"))) {
                 ImGui::SetClipboardText(path.c_str());
             }
-            if (ImGui::MenuItem("Clear")) {
+            if (ImGui::MenuItem(LOC("Clear"))) {
                 path.clear();
                 changed = true;
             }
@@ -325,7 +325,7 @@ bool AssetPathField(const char* label, std::string& path,
     const bool browse = ImGui::Button("...", { kBtnW, 0.0f });
     ImGui::PopStyleVar();
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Browse Assets...");
+        ImGui::SetTooltip("%s", LOCT("Browse Assets..."));
     }
     if (browse) {
         ws.picker.open        = true;

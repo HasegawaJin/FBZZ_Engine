@@ -16,6 +16,7 @@
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Editor/Asset/Browser/AssetSearch.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Hierarchy/Transform.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
@@ -80,7 +81,7 @@ void TerrainPaintMode::DrawTargetCombo(EditorContext& context, TerrainStrokeReco
 {
     constexpr const char* targets[] = {"Ground Materials", "Fiber Grass Layer", "Objects", "HeightMap Stamp"};
     int target = static_cast<int>(m_state.paintTarget);
-    if (ImGui::Combo("Paint", &target, targets, IM_ARRAYSIZE(targets))) {
+    if (widgets::ItemCombo(LOC("Paint"), &target, targets, IM_ARRAYSIZE(targets))) {
         if (stroke.IsActive()) {
             stroke.Commit(context, "Paint Terrain", false);
         }
@@ -98,9 +99,9 @@ void TerrainPaintMode::DrawMaterialLayers(scene::Scene& scene)
         referenceTerrain = TerrainToolFirstTerrain(scene, nullptr);
     }
 
-    ImGui::TextDisabled("Splat Layer");
+    ImGui::TextDisabled("%s", LOCT("Splat Layer"));
     if (!referenceTerrain) {
-        ImGui::TextDisabled("No terrain in scene.");
+        ImGui::TextDisabled("%s", LOCT("No terrain in scene."));
         return;
     }
 
@@ -130,7 +131,7 @@ void TerrainPaintMode::DrawMaterialLayers(scene::Scene& scene)
         }
     }
     ImGui::EndChild();
-    ImGui::TextDisabled("Add or reorder layers in the Terrain Inspector.");
+    ImGui::TextDisabled("%s", LOCT("Add or reorder layers in the Terrain Inspector."));
 }
 
 bool TerrainPaintMode::ApplyMaterialDab(const TerrainDabInput& input)

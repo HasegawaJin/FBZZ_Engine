@@ -134,7 +134,9 @@ bool ListGlyphButton(const char* id, ListGlyph glyph, bool enabled, const char* 
     const float size = ImGui::GetFrameHeight();
     ImGui::BeginDisabled(!enabled);
     ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(0, 0, 0, 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
     const bool pressed = ImGui::Button(id, { size, size });
+    ImGui::PopStyleVar();
     ImGui::PopStyleColor();
     const bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
 
@@ -165,7 +167,7 @@ bool ListGlyphButton(const char* id, ListGlyph glyph, bool enabled, const char* 
     ImGui::EndDisabled();
 
     if (hovered && tooltip && tooltip[0]) {
-        ImGui::SetTooltip("%s", tooltip);
+        ImGui::SetTooltip("%s", LOCT(tooltip));
     }
     return pressed && enabled;
 }
@@ -355,7 +357,7 @@ int ListRowDragHandle(ImGuiID listId, int index, bool& outInsertAfter)
     if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID)) {
         const ListReorderPayload payload{ listId, index };
         ImGui::SetDragDropPayload("FBZZ_LIST_ROW", &payload, sizeof(payload));
-        ImGui::Text("Move item %d", index);
+        ImGui::Text(LOCT("Move item %d"), index);
         ImGui::EndDragDropSource();
     }
 
@@ -397,7 +399,7 @@ int ListRowDragHandle(ImGuiID listId, int index, bool& outInsertAfter)
 
 bool ListAddButton(std::size_t count, bool addable)
 {
-    ImGui::TextDisabled("%zu item%s", count, count == 1 ? "" : "s");
+    ImGui::TextDisabled(LOCT("%zu item%s"), count, count == 1 ? "" : "s");
     if (!addable) {
         return false;
     }
@@ -525,7 +527,7 @@ ReferenceSlotButtons EndReferenceSlot(bool showPick, bool showClear)
             DrawClearGlyph(drawList, center, buttonSize, color);
         }
         if (hovered) {
-            ImGui::SetTooltip("%s", tip);
+            ImGui::SetTooltip("%s", LOCT(tip));
         }
         return pressed;
     };

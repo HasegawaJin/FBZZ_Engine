@@ -84,7 +84,7 @@ bool DrawFloatMaterialValues(const char* label, std::string_view name, float* va
         float centimetres = values[0] * 100.0f;
         const bool changed = property::DragFloat(label, &centimetres, 0.1f, 0.0f, 20.0f,
             "%.1f", ImGuiSliderFlags_AlwaysClamp);
-        ImGui::SetItemTooltip("Maximum recess. Zero disables parallax.");
+        ImGui::SetItemTooltip("%s", LOCT("Maximum recess. Zero disables parallax."));
         if (changed) {
             values[0] = centimetres * 0.01f;
         }
@@ -119,7 +119,7 @@ void DrawMaterialTextureSlots(asset::MaterialAssetAuthoring& material,
     if ((!descriptor || descriptor->textures.empty()) && !fallbackSlots) {
         return;
     }
-    if (!ImGui::CollapsingHeader("Textures", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (!ImGui::CollapsingHeader(LOC("Textures"), ImGuiTreeNodeFlags_DefaultOpen)) {
         return;
     }
 
@@ -138,7 +138,7 @@ void DrawMaterialTextureSlots(asset::MaterialAssetAuthoring& material,
         const char* label = slot == 5 && parallax ? "Height Map" : LABELS[slot];
         const bool changed = widgets::TextureSlotField(label, path, filter, projectRoot);
         if (slot == 5 && parallax) {
-            ImGui::SetItemTooltip("Linear red channel. White is the surface and black is the deepest recess.");
+            ImGui::SetItemTooltip("%s", LOCT("Linear red channel. White is the surface and black is the deepest recess."));
         }
         if (changed) {
             if (path.empty()) {
@@ -201,8 +201,8 @@ void DrawReflectedMaterialParam(asset::MaterialAssetAuthoring& material, const r
     ImGui::PushID(variable.name.c_str());
     bool changed = false;
     if (!asset::ValidateMaterialValues(variable, values)) {
-        ImGui::TextDisabled("%s: Invalid value/count (expected %u)", label, count);
-        if (!ImGui::SmallButton("Reset to Default")) {
+        ImGui::TextDisabled(LOCT("%s: Invalid value/count (expected %u)"), label, count);
+        if (!ImGui::SmallButton(LOC("Reset to Default"))) {
             ImGui::PopID();
             return;
         }
@@ -295,15 +295,15 @@ void DrawShaderParameters(asset::MaterialAssetAuthoring& material, const rendere
                 }
             }
         };
-        if (standardPbr && ImGui::CollapsingHeader("Surface", ImGuiTreeNodeFlags_DefaultOpen)) {
+        if (standardPbr && ImGui::CollapsingHeader(LOC("Surface"), ImGuiTreeNodeFlags_DefaultOpen)) {
             drawGroup(true);
         }
-        if (ImGui::CollapsingHeader(standardPbr ? "Advanced Shader Parameters" : "Shader Parameters",
+        if (ImGui::CollapsingHeader(standardPbr ? LOC("Advanced Shader Parameters") : LOC("Shader Parameters"),
                 standardPbr ? ImGuiTreeNodeFlags_None : ImGuiTreeNodeFlags_DefaultOpen)) {
             drawGroup(false);
         }
     } else if (!descriptor) {
-        ImGui::TextDisabled("Shader reflection unavailable.");
+        widgets::NoteText(LOCT("Shader reflection unavailable."));
     }
 }
 
@@ -314,10 +314,10 @@ void DrawStoredMaterialParameters(asset::MaterialAssetAuthoring& material, const
     };
     if ((std::any_of(material.params.begin(), material.params.end(), unreflected)
             || std::any_of(material.integerParams.begin(), material.integerParams.end(), unreflected))
-        && ImGui::CollapsingHeader("Stored Parameters", descriptor ? ImGuiTreeNodeFlags_None : ImGuiTreeNodeFlags_DefaultOpen)) {
+        && ImGui::CollapsingHeader(LOC("Stored Parameters"), descriptor ? ImGuiTreeNodeFlags_None : ImGuiTreeNodeFlags_DefaultOpen)) {
         for (const auto& entry : material.integerParams)
             if (unreflected(entry)) {
-                ImGui::TextDisabled("%s: reflection unavailable (%zu values)", entry.first.c_str(), entry.second.size());
+                ImGui::TextDisabled(LOCT("%s: reflection unavailable (%zu values)"), entry.first.c_str(), entry.second.size());
             }
         for (auto& entry : material.params) {
             if (!unreflected(entry) || entry.second.empty()) {
@@ -345,9 +345,9 @@ void DrawWaterMaterialAuthoring(asset::MaterialAssetAuthoring& material,
     const renderer::ShaderDescriptor* descriptor, const std::string& projectRoot, bool sharedGeometry)
 {
     if (sharedGeometry) {
-        ImGui::TextDisabled("Water: shared geometry / CPU sampling contract active.");
+        widgets::NoteText(LOCT("Water: shared geometry / CPU sampling contract active."));
     } else {
-        ImGui::TextWrapped("Water fallback: shared geometry and legacy appearance. The shader needs water_surface_v1 + water_v1 to use project appearance.");
+        widgets::TextWrapped("%s", LOCT("Water fallback: shared geometry and legacy appearance. The shader needs water_surface_v1 + water_v1 to use project appearance."));
     }
 
     const auto legacyField = [descriptor](const char* name, uint32_t offset, uint8_t columns) {
@@ -369,14 +369,14 @@ void DrawWaterMaterialAuthoring(asset::MaterialAssetAuthoring& material,
     }
     DrawMaterialTextureSlots(material, descriptor, projectRoot, false);
     DrawShaderParameters(material, descriptor, false);
-    if (ImGui::CollapsingHeader("Water Services / Legacy Appearance")) {
+    if (ImGui::CollapsingHeader(LOC("Water Services / Legacy Appearance"))) {
         DrawWaterMaterialInspector(material);
     }
 }
 
 void DrawMaterialRenderSettings(asset::MaterialAssetAuthoring& material)
 {
-    if (!ImGui::CollapsingHeader("Render Settings")) {
+    if (!ImGui::CollapsingHeader(LOC("Render Settings"))) {
         return;
     }
     static constexpr const char* BLEND_NAMES[] = { "Opaque", "Alpha Blend", "Additive", "Premultiplied" };
@@ -388,14 +388,14 @@ void DrawMaterialRenderSettings(asset::MaterialAssetAuthoring& material)
     property::DragInt("Render Queue", &material.renderQueue, 1.0f, 0, 5000);
     property::DragInt("Depth Bias", &material.depthBias, 0.25f, -1024, 1024);
     property::DragFloat("Depth Bias Slope", &material.depthBiasSlope, 0.01f, -8.0f, 8.0f);
-    ImGui::SetItemTooltip("Positive values pull this material toward the camera to reduce Z-fighting.");
+    ImGui::SetItemTooltip("%s", LOCT("Positive values pull this material toward the camera to reduce Z-fighting."));
     static constexpr const char* USAGE_NAMES[] = { "Auto", "Particle", "Trail", "UI", "Decal", "Post Process" };
     static_assert(IM_ARRAYSIZE(USAGE_NAMES) == static_cast<int>(asset::RenderPath::PostProcess) + 1);
     int usageIndex = static_cast<int>(material.renderPath);
     if (property::Combo("Material Usage", &usageIndex, USAGE_NAMES, IM_ARRAYSIZE(USAGE_NAMES))) {
         material.renderPath = static_cast<asset::RenderPath>(usageIndex);
     }
-    ImGui::SetItemTooltip("Forward / Deferred is set in Project Settings.");
+    ImGui::SetItemTooltip("%s", LOCT("Forward / Deferred is set in Project Settings."));
     static constexpr const char* MESH_TYPES[] = { "Any", "Surface", "Skinned" };
     int meshType = static_cast<int>(material.meshType);
     if (property::Combo("Mesh Type", &meshType, MESH_TYPES, IM_ARRAYSIZE(MESH_TYPES))) {
@@ -486,7 +486,7 @@ static bool DrawSolidDielectricMaterialInspector(asset::MaterialAssetAuthoring& 
         && material.dielectric.transmission == 0) {
         return false;
     }
-    ImGui::SeparatorText("Dielectric");
+    ImGui::SeparatorText(LOC("Dielectric"));
     auto& dielectric = material.dielectric;
     bool enabled = dielectric.transmission != 0;
     bool changed = property::Checkbox("Glass", &enabled);
@@ -560,7 +560,7 @@ bool DrawMaterialTextureField(asset::MaterialAssetAuthoring& mat, const char* la
     bool changed = false;
 
     ImGui::PushID(key);
-    ImGui::TextUnformatted(label);
+    ImGui::TextUnformatted(LOCT(label));
 
     // サムネイルは入力欄の左に置き、
     // «どの絵を入れたか» をパスの読み合わせなしで確かめられるようにする。
@@ -581,9 +581,9 @@ bool DrawMaterialTextureField(asset::MaterialAssetAuthoring& mat, const char* la
     // Inspector の狭い列で Terrain / Water の長いパスが潰れて読めなくなる。
     const float clearWidth = path.empty()
         ? 0.0f
-        : ImGui::CalcTextSize("Clear").x + style.FramePadding.x * 2.0f + style.ItemInnerSpacing.x;
+        : ImGui::CalcTextSize(LOCT("Clear")).x + style.FramePadding.x * 2.0f + style.ItemInnerSpacing.x;
     ImGui::SetNextItemWidth(std::max(80.0f, ImGui::GetContentRegionAvail().x - clearWidth));
-    if (ImGui::InputTextWithHint("##path", "Drop texture asset or type Assets/...", buf, sizeof(buf))) {
+    if (ImGui::InputTextWithHint("##path", LOCT("Drop texture asset or type Assets/..."), buf, sizeof(buf))) {
         path = NormalizeAssetPath(buf);
         changed = true;
     }
@@ -596,7 +596,7 @@ bool DrawMaterialTextureField(asset::MaterialAssetAuthoring& mat, const char* la
     }
     if (!path.empty()) {
         ImGui::SameLine();
-        if (ImGui::SmallButton("Clear")) {
+        if (ImGui::SmallButton(LOC("Clear"))) {
             path.clear();
             changed = true;
         }
@@ -618,7 +618,7 @@ bool DrawMaterialTextureField(asset::MaterialAssetAuthoring& mat, const char* la
 TerrainLayerDirtyFlags DrawTerrainLayerMaterialInspector(asset::MaterialAssetAuthoring& mat)
 {
     TerrainLayerDirtyFlags flags;
-    if (ImGui::CollapsingHeader("Textures", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (ImGui::CollapsingHeader(LOC("Textures"), ImGuiTreeNodeFlags_DefaultOpen)) {
         flags.textureDirty |= DrawMaterialTextureField(mat, "Diffuse",        "diffuse");
         flags.textureDirty |= DrawMaterialTextureField(mat, "Normal",         "normal");
         flags.textureDirty |= DrawMaterialTextureField(mat, "AO / Roughness", "ao_roughness");
@@ -626,7 +626,7 @@ TerrainLayerDirtyFlags DrawTerrainLayerMaterialInspector(asset::MaterialAssetAut
         Tooltip(LOCT("Height map used for height blending (R channel).\n"
                 "Layers without one use the brightness of Diffuse as height."));
     }
-    if (ImGui::CollapsingHeader("Surface", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (ImGui::CollapsingHeader(LOC("Surface"), ImGuiTreeNodeFlags_DefaultOpen)) {
         flags.paramDirty |= DrawMaterialFloat(mat, "Tiling X",         "tilingX",         8.0f, 0.05f, 0.01f, 512.0f);
         flags.paramDirty |= DrawMaterialFloat(mat, "Tiling Z",         "tilingZ",         8.0f, 0.05f, 0.01f, 512.0f);
         flags.paramDirty |= DrawMaterialFloat(mat, "Normal Strength",  "normalStrength",  1.0f, 0.01f, 0.0f,  8.0f);
@@ -635,7 +635,7 @@ TerrainLayerDirtyFlags DrawTerrainLayerMaterialInspector(asset::MaterialAssetAut
     }
     // 未設定の表示値は TerrainRenderPass の既定値に合わせる。
     /// @see Docs/design/terrain-layers.md
-    if (ImGui::CollapsingHeader("Blending & Projection")) {
+    if (ImGui::CollapsingHeader(LOC("Blending & Projection"))) {
         /// @see https://www.gamedeveloper.com/programming/advanced-terrain-texture-splatting
         flags.paramDirty |= DrawMaterialFloat(mat, "Height Blend", "heightBlend", 0.0f, 0.01f, 0.0f, 1.0f);
         Tooltip(LOCT("How strongly height affects blending. The higher it is, the more the taller layer pushes\n"
@@ -651,7 +651,7 @@ TerrainLayerDirtyFlags DrawTerrainLayerMaterialInspector(asset::MaterialAssetAut
         flags.paramDirty |= DrawMaterialFloat(mat, "Macro Strength", "macroStrength", 0.0f, 0.01f, 0.0f, 1.0f);
         Tooltip(LOCT("Strength of the large-scale variation that hides tile repetition. 0 disables it (no extra fetches)."));
     }
-    if (ImGui::CollapsingHeader("Auto Blend")) {
+    if (ImGui::CollapsingHeader(LOC("Auto Blend"))) {
         flags.paramDirty |= DrawMaterialBoolFloat(mat, "Enabled",      "autoBlendEnabled",  false);
         flags.paramDirty |= DrawMaterialFloat(mat, "Strength",         "autoBlendStrength", 1.0f, 0.01f, 0.0f,    1.0f);
         flags.paramDirty |= DrawMaterialFloat(mat, "Min Height",       "autoMinHeight",     -10000.0f, 0.1f);
@@ -670,7 +670,7 @@ bool DrawWaterMaterialInspector(asset::MaterialAssetAuthoring& mat)
     // 未設定の表示値は WaterRenderPass / CausticsPass / WaterSystem の既定値に合わせる。
     bool dirty = false;
 
-    ImGui::SeparatorText("Surface");
+    ImGui::SeparatorText(LOC("Surface"));
     ImGui::PushID("WaterSurface");
     dirty |= DrawMaterialColor3(mat, "Shallow Color", "shallowColor", { 0.20f, 0.60f, 0.70f });
     dirty |= DrawMaterialColor3(mat, "Deep Color",    "deepColor",    { 0.00f, 0.10f, 0.30f });
@@ -685,7 +685,7 @@ bool DrawWaterMaterialInspector(asset::MaterialAssetAuthoring& mat)
             "No visible effect where the shore is hidden by terrain."));
     ImGui::PopID();
 
-    if (ImGui::CollapsingHeader("Optical Volume")) {
+    if (ImGui::CollapsingHeader(LOC("Optical Volume"))) {
         ImGui::PushID("WaterOpticalVolume");
         dirty |= DrawMaterialBoolFloat(mat, "Use absorption / scattering", "opticalMode", false);
         Tooltip(LOCT("Adjust the light absorbed by water and the light scattered inside it separately.\n"
@@ -702,11 +702,11 @@ bool DrawWaterMaterialInspector(asset::MaterialAssetAuthoring& mat)
             Tooltip(LOCT("Strength of light scattering by particles in the water. The larger it is, the murkier it looks."));
             dirty |= DrawMaterialFloat(mat, "Scattering Direction", "phaseG", 0.0f, 0.01f, -0.95f, 0.95f);
             Tooltip(LOCT("Positive values strengthen light arriving from the far side; 0 scatters evenly in all directions."));
-            ImGui::TextDisabled(LOCT("Water surface color, opacity, Subsurface and Rim are determined by the optical coefficients."));
+            widgets::NoteText(LOCT("Water surface color, opacity, Subsurface and Rim are determined by the optical coefficients."));
 
             // Water Depth の所属判定を通ったカメラだけに水中設定を渡す。
-            ImGui::SeparatorText("Underwater Light");
-            ImGui::TextDisabled(LOCT("Underwater detection requires a finite Water Depth on the Water Component. Spline / Zone use the local water depth."));
+            ImGui::SeparatorText(LOC("Underwater Light"));
+            widgets::NoteText(LOCT("Underwater detection requires a finite Water Depth on the Water Component. Spline / Zone use the local water depth."));
             const auto readUnderwaterParam = [&mat](const char* key, float fallback, float minimum, float maximum) {
                 const float value = ReadFloatParam<1>(mat, key, {fallback})[0];
                 return std::isfinite(value) ? std::clamp(value, minimum, maximum) : fallback;
@@ -734,7 +734,7 @@ bool DrawWaterMaterialInspector(asset::MaterialAssetAuthoring& mat)
         ImGui::PopID();
     }
 
-    ImGui::SeparatorText("Reflection");
+    ImGui::SeparatorText(LOC("Reflection"));
     ImGui::PushID("WaterReflection");
     dirty |= DrawMaterialFloat(mat, "Reflectivity",   "reflectivity",  0.5f,  0.01f,  0.0f, 1.0f);
     dirty |= DrawMaterialFloat(mat, "Fresnel Bias",   "fresnelBias",   0.02f, 0.001f, 0.0f, 1.0f);
@@ -749,7 +749,7 @@ bool DrawWaterMaterialInspector(asset::MaterialAssetAuthoring& mat)
     dirty |= DrawMaterialColor3(mat, "Sky Tint", "skyReflectTint", { 0.45f, 0.82f, 1.0f });
     ImGui::PopID();
 
-    ImGui::SeparatorText("Ripples (procedural)");
+    ImGui::SeparatorText(LOC("Ripples (procedural)"));
     ImGui::PushID("WaterRipples");
     dirty |= DrawMaterialFloat(mat, "Detail Scale",    "detailScale",    0.35f, 0.005f, 0.02f, 4.0f);
     Tooltip(LOCT("Fineness of the ripples (noise cells per 1 m). Normal maps are not used."));
@@ -768,7 +768,7 @@ bool DrawWaterMaterialInspector(asset::MaterialAssetAuthoring& mat)
     Tooltip(LOCT("Apparent speed at which ripples and foam flow. The force that pushes objects is Current Speed."));
     ImGui::PopID();
 
-    ImGui::SeparatorText("Light Response");
+    ImGui::SeparatorText(LOC("Light Response"));
     ImGui::PushID("WaterLight");
     dirty |= DrawMaterialColor3(mat, "Subsurface Color", "sssColor", { 0.12f, 0.50f, 0.46f });
     dirty |= DrawMaterialFloat(mat, "Subsurface", "sssStrength",      0.6f,  0.01f, 0.0f, 1.0f);
@@ -777,7 +777,7 @@ bool DrawWaterMaterialInspector(asset::MaterialAssetAuthoring& mat)
     dirty |= DrawMaterialFloat(mat, "Rim Glow",   "rimGlowStrength",  0.40f, 0.01f, 0.0f, 5.0f);
     ImGui::PopID();
 
-    ImGui::SeparatorText("Foam");
+    ImGui::SeparatorText(LOC("Foam"));
     ImGui::PushID("WaterFoam");
     dirty |= DrawMaterialFloat(mat, "Shore Threshold", "foamThreshold",  0.3f, 0.01f,  0.0f,   10.0f);
     dirty |= DrawMaterialFloat(mat, "Shore Fade",      "foamFade",       0.5f, 0.01f,  0.001f, 10.0f);
@@ -793,23 +793,23 @@ bool DrawWaterMaterialInspector(asset::MaterialAssetAuthoring& mat)
     dirty |= DrawMaterialFloat(mat, "Foam Roughness", "foamRoughness", 0.7f, 0.01f, 0.05f, 1.0f);
     ImGui::PopID();
 
-    ImGui::TextDisabled("Configure wave direction and sea state on the Water component.");
+    widgets::NoteText(LOCT("Configure wave direction and sea state on the Water component."));
 
-    ImGui::SeparatorText("Current");
+    ImGui::SeparatorText(LOC("Current"));
     ImGui::PushID("WaterCurrent");
     dirty |= DrawMaterialFloat(mat, "Current Speed", kCurrentSpeed, 0.0f, 0.01f, 0.0f, 20.0f);
     Tooltip(LOCT("Speed [m/s] at which floating objects are carried in the Flow Direction in rectangular water areas.\n"
         "Spline water areas use the Flow Speed of each point."));
     ImGui::PopID();
 
-    ImGui::SeparatorText("Impact Ripples");
+    ImGui::SeparatorText(LOC("Impact Ripples"));
     ImGui::PushID("WaterImpact");
     dirty |= DrawMaterialColor3(mat, "Ring Color", "rippleRingColor", { 0.88f, 0.97f, 1.0f });
     dirty |= DrawMaterialFloat(mat, "Ring Strength", "rippleRingStrength", 0.72f, 0.01f, 0.0f, 2.0f);
     Tooltip(LOCT("Strength of the white outline on splash and wake ripples."));
     ImGui::PopID();
 
-    ImGui::SeparatorText("Caustics");
+    ImGui::SeparatorText(LOC("Caustics"));
     ImGui::PushID("WaterCaustics");
     dirty |= DrawMaterialBoolFloat(mat, "Enable Caustics", "enableCaustics", false);
     dirty |= DrawMaterialTextureField(mat, "Caustics Texture", "causticsTex");

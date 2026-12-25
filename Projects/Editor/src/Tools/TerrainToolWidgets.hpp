@@ -4,6 +4,7 @@
 /// @date    2026-12-07
 #pragma once
 #include <Editor/UI/Appearance/EditorTheme.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Graphics/Frame/View/Camera.hpp>
@@ -44,7 +45,7 @@ std::string TerrainToolOpStatus(const OpResult& result);
 /// @param[in] allowAll true なら未選択 (-1) の項目を先頭に出す。
 /// @param[in] unsetLabel 未選択の項目の表示名。
 void TerrainToolLayerCombo(const char* label, const scene::TerrainComponent* terrain, int& layer, bool allowAll = false,
-    const char* unsetLabel = "All layers");
+    const char* unsetLabel = LOCT("All layers"));
 
 /// @return パスの末尾 (ファイル名) の表示名。空なら "(empty)"。
 const char* TerrainToolLayerDisplayName(const std::string& path);

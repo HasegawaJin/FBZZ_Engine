@@ -38,6 +38,7 @@
 #include <Engine/Asset/Data/DataAsset.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Editor/Script/Managed/ManagedDataAssetEditor.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Tools/TerrainPaintLibrary.hpp>
 #include <Engine/Asset/Terrain/FzTerrainSerializer.hpp>
 #include <Engine/Scene/Terrain/TerrainAssetSerializer.hpp>
@@ -91,7 +92,7 @@ void InspectorPanel::DrawImportSettingsAssetInspector(EditorContext& ctx, const 
     }
     // .tex descriptor
     inspector_import::DrawTextureImportSettings(ctx, absPath, sourcePath, inspectorState.texture);
-    ImGui::SeparatorText("Preview");
+    ImGui::SeparatorText(LOC("Preview"));
     m_texturePreview.Draw(ctx, sourcePath, 240.0f);
 }
 

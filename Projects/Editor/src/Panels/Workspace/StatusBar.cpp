@@ -9,6 +9,7 @@
 #include <Editor/Asset/Storage/AssetDirtyRegistry.hpp>
 #include <Editor/Diagnostics/Logging/BuildConsole.hpp>
 #include <Editor/UI/Appearance/EditorTheme.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Components/Lighting/LightComponent.hpp>
@@ -40,7 +41,7 @@ float SepWidth()
 
 float SnapToggleWidth()
 {
-    return ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize("Snap").x;
+    return ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(LOCT("Snap")).x;
 }
 
 float SnapFieldsWidth()
@@ -118,7 +119,7 @@ void DrawDrawerToggle(const char* label, bool* visible, const char* tooltipTarge
         ImGui::PopStyleColor();
     }
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("%s %s", *visible ? "Hide" : "Show", tooltipTarget);
+        ImGui::SetTooltip("%s %s", *visible ? LOCT("Hide") : LOCT("Show"), tooltipTarget);
     }
     Sep();
 }
@@ -205,23 +206,23 @@ void StatusBar::Draw(EditorContext& ctx, bool* assetBrowserVisible, bool* consol
     // 下端ドロワー
     DrawManagedProgress(ctx);
     DrawDrawerToggle("Asset Browser", assetBrowserVisible, "Asset Browser");
-    DrawDrawerToggle("Console", consoleVisible, "Console (debug log)");
+    DrawDrawerToggle("Console", consoleVisible, LOCT("Console (debug log)"));
 
     if (ctx.playMode) {
         switch (ctx.playMode->GetState()) {
         case PlayState::Playing:
             ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Color(ThemeColor::Success));
-            ImGui::TextUnformatted("  PLAYING ");
+            ImGui::TextUnformatted(LOCT("  PLAYING "));
             ImGui::PopStyleColor();
             break;
         case PlayState::Paused:
             ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Color(ThemeColor::Warning));
-            ImGui::TextUnformatted("  PAUSED ");
+            ImGui::TextUnformatted(LOCT("  PAUSED "));
             ImGui::PopStyleColor();
             break;
         default:
             ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Color(ThemeColor::TextMuted));
-            ImGui::TextUnformatted("  EDITOR ");
+            ImGui::TextUnformatted(LOCT("  EDITOR "));
             ImGui::PopStyleColor();
             break;
         }
@@ -234,7 +235,7 @@ void StatusBar::Draw(EditorContext& ctx, bool* assetBrowserVisible, bool* consol
     const std::string sceneName = ctx.currentScenePath.empty()
         ? "Untitled"
         : util::path_util::GetFilename(ctx.currentScenePath);
-    ImGui::Text("Scene: %s", sceneName.c_str());
+    ImGui::Text(LOCT("Scene: %s"), sceneName.c_str());
     // Play 中に LoadScene で移った先は「今走っているシーン」であって編集対象ではない。
     // 名前を並べておかないと、遷移したこと自体が画面のどこにも出ない。
     if (!ctx.playSceneName.empty()) {
@@ -242,8 +243,8 @@ void StatusBar::Draw(EditorContext& ctx, bool* assetBrowserVisible, bool* consol
         ImGui::TextColored(EditorTheme::Color(ThemeColor::Success), "\xE2\x96\xB6 %s",
                            ctx.playSceneName.c_str());
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Running scene (loaded during play) \xe2\x80\x94 "
-                              "saving still targets %s, so it is refused until you stop",
+            ImGui::SetTooltip(LOCT("Running scene (loaded during play) \xe2\x80\x94 "
+                              "saving still targets %s, so it is refused until you stop"),
                               sceneName.c_str());
     }
     if (ctx.sceneDirty) {
@@ -255,15 +256,15 @@ void StatusBar::Draw(EditorContext& ctx, bool* assetBrowserVisible, bool* consol
             ctx.requests.Post(request::SaveScene{});
         }
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Scene has unsaved changes \xe2\x80\x94 click to save (Ctrl+S)");
+            ImGui::SetTooltip("%s", LOCT("Scene has unsaved changes \xe2\x80\x94 click to save (Ctrl+S)"));
         }
     }
     if (const int dirtyAssets = static_cast<int>(AssetDirtyRegistry::GetAll().size()); dirtyAssets > 0) {
         ImGui::SameLine(0.0f, 6.0f);
-        ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning), "%d unsaved asset%s",
+        ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning), LOCT("%d unsaved asset%s"),
                            dirtyAssets, dirtyAssets == 1 ? "" : "s");
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Unsaved assets — Save from the Asset Browser");
+            ImGui::SetTooltip("%s", LOCT("Unsaved assets — Save from the Asset Browser"));
         }
     }
     Sep();
@@ -275,7 +276,7 @@ void StatusBar::Draw(EditorContext& ctx, bool* assetBrowserVisible, bool* consol
         selName = go->name.c_str();
     }
     char selText[160];
-    std::snprintf(selText, sizeof(selText), "Sel: %s", selName);
+    std::snprintf(selText, sizeof(selText), LOCT("Sel: %s"), selName);
     const float selW = SepWidth() + ImGui::CalcTextSize(selText).x;
 
     // 残り幅に入らない項目は落とす。reserved は「この項目より優先する後続項目」の幅。
@@ -293,7 +294,7 @@ void StatusBar::Draw(EditorContext& ctx, bool* assetBrowserVisible, bool* consol
         const int meshCount  = static_cast<int>(ctx.activeScene->GetComponents<scene::MeshRenderer>().size());
         const int lightCount = static_cast<int>(ctx.activeScene->GetComponents<scene::LightComponent>().size());
         char stats[96];
-        std::snprintf(stats, sizeof(stats), "Obj: %d  Mesh: %d  Light: %d", objCount, meshCount, lightCount);
+        std::snprintf(stats, sizeof(stats), LOCT("Obj: %d  Mesh: %d  Light: %d"), objCount, meshCount, lightCount);
         DrawIfFits(stats, selW);
     }
 
@@ -301,7 +302,7 @@ void StatusBar::Draw(EditorContext& ctx, bool* assetBrowserVisible, bool* consol
     if (ctx.editorCamera) {
         const auto& p = ctx.editorCamera->m_position;
         char cam[64];
-        std::snprintf(cam, sizeof(cam), "Cam: (%.1f, %.1f, %.1f)", p.x, p.y, p.z);
+        std::snprintf(cam, sizeof(cam), LOCT("Cam: (%.1f, %.1f, %.1f)"), p.x, p.y, p.z);
         DrawIfFits(cam, selW);
     }
 
@@ -314,25 +315,25 @@ void StatusBar::Draw(EditorContext& ctx, bool* assetBrowserVisible, bool* consol
         ctx.snapEnabled ? EditorTheme::Color(ThemeColor::Accent)
                         : EditorTheme::Color(ThemeColor::TextMuted));
     const bool pixelSnap = ctx.uiViewportFocused;
-    ImGui::Checkbox(pixelSnap ? "Pixel Snap###Snap" : "Snap", &ctx.snapEnabled);
+    ImGui::Checkbox(pixelSnap ? LOC("Pixel Snap###Snap") : LOC("Snap"), &ctx.snapEnabled);
     ImGui::PopStyleColor();
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", pixelSnap ? "Snap UI position and size to whole canvas pixels. Hold Ctrl to snap temporarily."
-                                           : "Toggle 3D gizmo snapping\nRight-click each value for presets");
+        ImGui::SetTooltip("%s", pixelSnap ? LOCT("Snap UI position and size to whole canvas pixels. Hold Ctrl to snap temporarily.")
+                                           : LOCT("Toggle 3D gizmo snapping\nRight-click each value for presets"));
     // 左側を削っても入力欄 3 つ分が残らない極端な幅では、チェックボックスだけ残す。
     const bool roomForSnapFields = (windowW - rightW - LastItemEndX()) >= SnapFieldsWidth();
     if (ctx.snapEnabled && roomForSnapFields && !pixelSnap) {
         // Position
         ImGui::SameLine(0.0f, 4.0f);
-        ImGui::TextDisabled("Pos");
+        ImGui::TextDisabled("%s", LOCT("Pos"));
         ImGui::SameLine(0.0f, 2.0f);
         ImGui::SetNextItemWidth(kSnapFieldWidth);
         ImGui::DragFloat("##snap_pos", &ctx.snapPos, 0.01f, 0.001f, 1000.0f, "%.2f");
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Position snap (m)\nRight-click for presets");
+            ImGui::SetTooltip("%s", LOCT("Position snap (m)\nRight-click for presets"));
         }
         if (ImGui::BeginPopupContextItem("##snap_pos_ctx")) {
-            ImGui::TextDisabled("Position snap");
+            ImGui::TextDisabled("%s", LOCT("Position snap"));
             ImGui::Separator();
             static constexpr float kPosP[] = { 0.01f, 0.05f, 0.1f, 0.25f, 0.5f, 1.0f, 2.0f, 5.0f, 10.0f };
             for (float v : kPosP) {
@@ -346,15 +347,15 @@ void StatusBar::Draw(EditorContext& ctx, bool* assetBrowserVisible, bool* consol
         }
         // Rotation
         ImGui::SameLine(0.0f, 4.0f);
-        ImGui::TextDisabled("Rot");
+        ImGui::TextDisabled("%s", LOCT("Rot"));
         ImGui::SameLine(0.0f, 2.0f);
         ImGui::SetNextItemWidth(kSnapFieldWidth);
         ImGui::DragFloat("##snap_rot", &ctx.snapRot, 0.5f, 0.1f, 180.0f, "%.1f\xc2\xb0");
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Rotation snap (degrees)\nRight-click for presets");
+            ImGui::SetTooltip("%s", LOCT("Rotation snap (degrees)\nRight-click for presets"));
         }
         if (ImGui::BeginPopupContextItem("##snap_rot_ctx")) {
-            ImGui::TextDisabled("Rotation snap");
+            ImGui::TextDisabled("%s", LOCT("Rotation snap"));
             ImGui::Separator();
             static constexpr float kRotP[] = { 1.0f, 5.0f, 10.0f, 15.0f, 22.5f, 30.0f, 45.0f, 90.0f };
             for (float v : kRotP) {
@@ -368,15 +369,15 @@ void StatusBar::Draw(EditorContext& ctx, bool* assetBrowserVisible, bool* consol
         }
         // Scale
         ImGui::SameLine(0.0f, 4.0f);
-        ImGui::TextDisabled("Scl");
+        ImGui::TextDisabled("%s", LOCT("Scl"));
         ImGui::SameLine(0.0f, 2.0f);
         ImGui::SetNextItemWidth(kSnapFieldWidth);
         ImGui::DragFloat("##snap_scale", &ctx.snapScale, 0.01f, 0.001f, 100.0f, "%.2f");
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Scale snap\nRight-click for presets");
+            ImGui::SetTooltip("%s", LOCT("Scale snap\nRight-click for presets"));
         }
         if (ImGui::BeginPopupContextItem("##snap_scale_ctx")) {
-            ImGui::TextDisabled("Scale snap");
+            ImGui::TextDisabled("%s", LOCT("Scale snap"));
             ImGui::Separator();
             static constexpr float kSclP[] = { 0.01f, 0.05f, 0.1f, 0.25f, 0.5f, 1.0f, 2.0f };
             for (float v : kSclP) {
@@ -400,9 +401,9 @@ void StatusBar::Draw(EditorContext& ctx, bool* assetBrowserVisible, bool* consol
         ImGui::SameLine(0.0f, 0.0f);
 
         if (compiling || reloading || completed) {
-            const char* label = completed ? "Shaders reloaded"
-                              : reloading ? "Reloading shaders..."
-                              : "Compiling shaders...";
+            const char* label = completed ? LOCT("Shaders reloaded")
+                              : reloading ? LOCT("Reloading shaders...")
+                              : LOCT("Compiling shaders...");
             const ImVec4 barCol = completed
                 ? EditorTheme::Color(ThemeColor::Success)
                 : (compiling ? EditorTheme::Color(ThemeColor::Warning)
@@ -438,12 +439,12 @@ void StatusBar::Draw(EditorContext& ctx, bool* assetBrowserVisible, bool* consol
                     ImGui::TextUnformatted(ctx.hotReloadMessage.c_str());
                 }
                 if (curFile) {
-                    ImGui::Text("Current: %s", curFile);
+                    ImGui::Text(LOCT("Current: %s"), curFile);
                 }
                 if (compiling || reloading) {
-                    ImGui::TextDisabled("Play is disabled until shader compilation finishes");
+                    ImGui::TextDisabled("%s", LOCT("Play is disabled until shader compilation finishes"));
                 }
-                ImGui::TextDisabled("Click to open Build Output");
+                ImGui::TextDisabled("%s", LOCT("Click to open Build Output"));
                 ImGui::EndTooltip();
             }
             ImGui::PopStyleColor(2);
@@ -461,7 +462,7 @@ void StatusBar::Draw(EditorContext& ctx, bool* assetBrowserVisible, bool* consol
                 ctx.requests.Post(request::OpenBuildOutput{});
             }
             if (opensBuildOutput && ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("Click to open Build Output");
+                ImGui::SetTooltip("%s", LOCT("Click to open Build Output"));
             }
         }
     }

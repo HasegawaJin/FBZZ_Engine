@@ -37,6 +37,7 @@
 #include <Engine/Asset/Data/DataAsset.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Editor/Script/Managed/ManagedDataAssetEditor.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Tools/TerrainPaintLibrary.hpp>
 #include <Engine/Asset/Terrain/FzTerrainSerializer.hpp>
 #include <Engine/Scene/Terrain/TerrainAssetSerializer.hpp>
@@ -92,19 +93,19 @@ void InspectorPanel::DrawModelSourceAssetInspector(EditorContext& ctx, const std
         asset::AssetManager::ResolveAssetPath(util::path_util::ToUtf8(
             p.parent_path() / p.stem() / (stem + asset::FZASSET_EXTENSION))));
 
-    ImGui::TextDisabled("Type: 3D Model Source (%s)", ext.c_str());
+    ImGui::TextDisabled(LOCT("Type: 3D Model Source (%s)"), ext.c_str());
     ImGui::Spacing();
 
     if (imported) {
-        ImGui::TextColored({ 0.3f, 0.9f, 0.3f, 1.0f }, "Status: Imported");
+        ImGui::TextColored({ 0.3f, 0.9f, 0.3f, 1.0f }, "%s", LOCT("Status: Imported"));
         ImGui::Spacing();
-        if (ImGui::Button("Reimport...")) {
+        if (ImGui::Button(LOC("Reimport..."))) {
             ctx.requests.Post(request::OpenImportModal{ absPath });
         }
 
         const auto handle = asset::AssetManager::Load<asset::ModelAsset>(absPath);
         if (const auto* m = asset::AssetManager::Get(handle)) {
-            ImGui::SeparatorText("Info");
+            ImGui::SeparatorText(LOC("Info"));
             property::LabelText("LODs",      "%u",  m->LodCount());
             property::LabelText("Skinned",   "%s",  m->IsSkinned() ? "Yes" : "No");
             property::LabelText("Mat Slots", "%zu", m->materialSlotNames.size());
@@ -116,13 +117,13 @@ void InspectorPanel::DrawModelSourceAssetInspector(EditorContext& ctx, const std
         // クリップを持つスキンモデルはその場で再生確認できるようにする。
         if (const asset::Model* previewModel = asset::AssetManager::LoadAndGet<asset::Model>(absPath);
             previewModel && previewModel->skeleton && !previewModel->clips.empty()) {
-            ImGui::SeparatorText("Animation Preview");
+            ImGui::SeparatorText(LOC("Animation Preview"));
             DrawAnimationPreviewWidget(ctx, 240.0f);
         }
     } else {
-        ImGui::TextColored({ 1.0f, 0.6f, 0.1f, 1.0f }, "Status: Not Imported");
+        ImGui::TextColored({ 1.0f, 0.6f, 0.1f, 1.0f }, "%s", LOCT("Status: Not Imported"));
         ImGui::Spacing();
-        if (ImGui::Button("Import...")) {
+        if (ImGui::Button(LOC("Import..."))) {
             ctx.requests.Post(request::OpenImportModal{ absPath });
         }
     }
@@ -131,31 +132,31 @@ void InspectorPanel::DrawModelSourceAssetInspector(EditorContext& ctx, const std
 void InspectorPanel::DrawBakedModelAssetInspector(EditorContext& ctx, const std::string& absPath)
 {
     // .model バイナリ
-    ImGui::TextDisabled("Type: FBZZ Model Asset");
+    ImGui::TextDisabled("%s", LOCT("Type: FBZZ Model Asset"));
     ImGui::Spacing();
 
     const auto handle = asset::AssetManager::Load<asset::ModelAsset>(absPath);
     if (!handle.IsValid()) {
-        ImGui::TextColored({1.0f, 0.3f, 0.3f, 1.0f}, "Load failed");
+        ImGui::TextColored({1.0f, 0.3f, 0.3f, 1.0f}, "%s", LOCT("Load failed"));
     } else if (const auto* m = asset::AssetManager::Get(handle)) {
-        ImGui::SeparatorText("Info");
+        ImGui::SeparatorText(LOC("Info"));
         property::LabelText("LODs",      "%u",  m->LodCount());
         property::LabelText("Skinned",   "%s",  m->IsSkinned() ? "Yes" : "No");
         property::LabelText("Mat Slots", "%zu", m->materialSlotNames.size());
 
         // スケルトン情報
         if (m->IsSkinned() && m->skeleton) {
-            ImGui::SeparatorText("Skeleton");
+            ImGui::SeparatorText(LOC("Skeleton"));
             property::LabelText("Nodes", "%zu", m->skeleton->nodes.size());
         }
 
         // LOD / サブメッシュ一覧
-        ImGui::SeparatorText("Meshes");
+        ImGui::SeparatorText(LOC("Meshes"));
         for (uint32_t lodIdx = 0; lodIdx < m->LodCount(); ++lodIdx) {
             const auto& lod = m->lods[lodIdx];
             const std::string lodLabel =
                 lodIdx == 0
-                ? std::string("LOD 0  (primary)")
+                ? std::string(LOCT("LOD 0  (primary)"))
                 : std::string("LOD ") + std::to_string(lodIdx)
                   + "  (screen < " + std::to_string(lod.screenSizeThreshold).substr(0, 4) + ")";
             if (ImGui::TreeNodeEx(lodLabel.c_str(),
@@ -172,7 +173,7 @@ void InspectorPanel::DrawBakedModelAssetInspector(EditorContext& ctx, const std:
                     ImGui::SameLine();
                     ImGui::Text("%s", slotName);
                     ImGui::SameLine();
-                    ImGui::TextDisabled("%u verts  %u tris", verts, tris);
+                    ImGui::TextDisabled(LOCT("%u verts  %u tris"), verts, tris);
                 }
                 ImGui::TreePop();
             }
@@ -180,16 +181,16 @@ void InspectorPanel::DrawBakedModelAssetInspector(EditorContext& ctx, const std:
 
         // マテリアルスロット
         if (!m->materialSlotNames.empty()) {
-            ImGui::SeparatorText("Material Slots");
+            ImGui::SeparatorText(LOC("Material Slots"));
             for (const auto& slotName : m->materialSlotNames) {
-                ImGui::TextDisabled("  %s  ->  (unbound)", slotName.c_str());
+                ImGui::TextDisabled(LOCT("  %s  ->  (unbound)"), slotName.c_str());
             }
         }
 
         // クリップを持つスキンモデルはその場で再生確認できるようにする。
         if (const asset::Model* previewModel = asset::AssetManager::LoadAndGet<asset::Model>(absPath);
             previewModel && previewModel->skeleton && !previewModel->clips.empty()) {
-            ImGui::SeparatorText("Animation Preview");
+            ImGui::SeparatorText(LOC("Animation Preview"));
             DrawAnimationPreviewWidget(ctx, 240.0f);
         }
     }
@@ -216,10 +217,10 @@ void InspectorPanel::DrawBakedModelAssetInspector(EditorContext& ctx, const std:
             }
         }
         if (fbxCandidate.empty()) {
-            ImGui::TextDisabled("Source: (not found)");
+            ImGui::TextDisabled("%s", LOCT("Source: (not found)"));
         } else {
             const std::string label =
-                "Reimport from " + util::path_util::GetFilename(fbxCandidate);
+                LOCT("Reimport from ") + util::path_util::GetFilename(fbxCandidate);
             if (ImGui::Button(label.c_str())) {
                 ctx.requests.Post(request::OpenImportModal{ fbxCandidate });
             }

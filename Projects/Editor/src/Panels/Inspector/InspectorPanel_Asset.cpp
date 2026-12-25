@@ -40,6 +40,7 @@
 #include <Engine/Asset/Data/DataAsset.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Editor/Script/Managed/ManagedDataAssetEditor.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Tools/TerrainPaintLibrary.hpp>
 #include <Engine/Asset/Terrain/FzTerrainSerializer.hpp>
 #include <Engine/Scene/Terrain/TerrainAssetSerializer.hpp>
@@ -129,7 +130,7 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
     }
 
     ImGui::TextUnformatted(filename.c_str());
-    ImGui::TextWrapped("%s", assetPath.c_str());
+    widgets::TextWrapped("%s", assetPath.c_str());
     const char* saveMode = nullptr;
     if (kind == asset::AssetKind::Material || kind == asset::AssetKind::PhysicsMaterial) {
         saveMode = LOCT("Changes are saved when editing finishes.");
@@ -141,7 +142,7 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
     if (saveMode) {
         const bool modified = AssetDirtyRegistry::IsDirty(absPath);
         ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Color(modified ? ThemeColor::Warning : ThemeColor::TextMuted));
-        ImGui::TextWrapped("%s%s%s", modified ? LOCT("Unsaved changes") : "", modified ? " · " : "", saveMode);
+        widgets::TextWrapped("%s%s%s", modified ? LOCT("Unsaved changes") : "", modified ? " · " : "", saveMode);
         ImGui::PopStyleColor();
     }
     ImGui::Separator();
@@ -215,9 +216,9 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
         break;
     default:
         // 専用の Inspector が無い種別。拡張子だけを示す。
-        ImGui::TextDisabled("Type: %s", ext.c_str());
+        ImGui::TextDisabled(LOCT("Type: %s"), ext.c_str());
         ImGui::Spacing();
-        ImGui::TextDisabled("Drag from Asset Browser to assign to a field.");
+        widgets::NoteText(LOCT("Drag from Asset Browser to assign to a field."));
         break;
     }
 }

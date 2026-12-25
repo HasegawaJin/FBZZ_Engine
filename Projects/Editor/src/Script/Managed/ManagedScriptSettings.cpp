@@ -5,6 +5,7 @@
 #include <Editor/Script/Managed/ManagedScriptSettings.hpp>
 #include <Editor/EditorContext.hpp>
 #include <Editor/Play/PlayModeController.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp>
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -42,7 +43,7 @@ ManagedScriptEnabledState ReadManagedInspectorEnabled(EditorContext& context, co
     }
     const auto result = InvokeOperator(context, "script.enabled_status", args);
     if (!result.ok) {
-        state.diagnostic = result.message;
+        state.diagnostic = OperatorFailureReason(result);
         return state;
     }
     if (const auto* value = result.data.Find("enabled"); value && value->IsBool()) {

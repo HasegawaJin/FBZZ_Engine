@@ -473,10 +473,10 @@ GraphView BehaviorTreePanel::BuildView(EditorContext& ctx,
         const bool isRoot = node.parentId == 0;
         const std::string titleText = item.title;
         item.drawTitle = [titleText, isRoot]() {
-            ImGui::TextUnformatted(titleText.empty() ? "(Unnamed)" : titleText.c_str());
+            ImGui::TextUnformatted(titleText.empty() ? LOCT("(Unnamed)") : titleText.c_str());
             if (isRoot) {
                 ImGui::SameLine();
-                ImGui::TextColored({ 1.0f, 0.76f, 0.28f, 1.0f }, "[Root]");
+                ImGui::TextColored({ 1.0f, 0.76f, 0.28f, 1.0f }, "%s", LOCT("[Root]"));
             }
         };
 
@@ -489,17 +489,17 @@ GraphView BehaviorTreePanel::BuildView(EditorContext& ctx,
             ImGui::Spacing();
             // 優先度は BT で最も重要な情報なので必ず出す。
             if (maxChildren == 0) {
-                ImGui::TextDisabled("priority %d | leaf", order);
+                ImGui::TextDisabled(LOCT("priority %d | leaf"), order);
             } else if (maxChildren < 0) {
-                ImGui::TextDisabled("priority %d | %d child%s", order, childCount,
+                ImGui::TextDisabled(LOCT("priority %d | %d child%s"), order, childCount,
                                     childCount == 1 ? "" : "ren");
             } else {
                 // 子数に上限がある種別は「あと何個繋げるか」まで出す。
-                ImGui::TextDisabled("priority %d | %d/%d child%s", order, childCount,
+                ImGui::TextDisabled(LOCT("priority %d | %d/%d child%s"), order, childCount,
                                     maxChildren, maxChildren == 1 ? "" : "ren");
             }
             if (!abortText.empty())
-                ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.35f, 1.0f), "abort: %s",
+                ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.35f, 1.0f), LOCT("abort: %s"),
                                    abortText.c_str());
         };
 
@@ -676,7 +676,7 @@ void BehaviorTreePanel::DrawNodePalette(float gridX, float gridY, int parentId)
     };
 
     const auto drawGroup = [&](const char* label, const Entry* entries, std::size_t count) {
-        if (!ImGui::BeginMenu(label)) {
+        if (!ImGui::BeginMenu(LOC(label))) {
             return;
         }
         for (std::size_t index = 0; index < count; ++index) {
@@ -727,31 +727,31 @@ void BehaviorTreePanel::DrawValidationBanner()
 void BehaviorTreePanel::DrawToolbar(EditorContext& ctx)
 {
     const bool inEditor = ctx.playMode == nullptr || ctx.playMode->IsInEditor();
-    ImGui::TextUnformatted(m_path.empty() ? "(no tree)" : m_path.c_str());
+    ImGui::TextUnformatted(m_path.empty() ? LOCT("(no tree)") : m_path.c_str());
     if (m_dirty) {
         ImGui::SameLine();
         ImGui::TextColored(ImVec4(1, 0.8f, 0.3f, 1), "*");
     }
     ImGui::SameLine();
-    if (ImGui::Button("Save") && inEditor) {
+    if (ImGui::Button(LOC("Save")) && inEditor) {
         (void)SaveTree();
     }
     ImGui::SameLine();
-    if (ImGui::Button("Reload") && !m_path.empty()) {
+    if (ImGui::Button(LOC("Reload")) && !m_path.empty()) {
         RequestLoadTree(m_path);
     }
     ImGui::SameLine();
-    if (ImGui::Button("Auto Layout")) {
+    if (ImGui::Button(LOC("Auto Layout"))) {
         AutoLayout();
     }
     ImGui::SameLine();
-    if (ImGui::Button("Frame All")) {
+    if (ImGui::Button(LOC("Frame All"))) {
         m_graphCanvas.RequestFrameAll();
     }
     ImGui::SameLine();
     ImGui::Checkbox("Blackboard", &m_showBlackboard);
     ImGui::SameLine();
-    ImGui::TextDisabled("Undo %d / Redo %d", static_cast<int>(m_undoStack.size()),
+    ImGui::TextDisabled(LOCT("Undo %d / Redo %d"), static_cast<int>(m_undoStack.size()),
                         static_cast<int>(m_redoStack.size()));
     if (!inEditor) {
         ImGui::SameLine();
@@ -774,7 +774,7 @@ void BehaviorTreePanel::DrawBlackboardSidebar()
         if (def.reserved) {
             // 予約キーは PerceptionSystem 等が固定添字で書き込む。改名・削除を許すと
             // 実行時に別のキーへ書かれ、原因の判らない不具合になる。
-            ImGui::TextDisabled("%s : %s (reserved)", def.name.c_str(),
+            ImGui::TextDisabled(LOCT("%s : %s (reserved)"), def.name.c_str(),
                                 fbzz::ai::BlackboardTypeName(def.type));
         } else {
             ImGui::SetNextItemWidth(120.0f);
@@ -785,7 +785,7 @@ void BehaviorTreePanel::DrawBlackboardSidebar()
             int type = static_cast<int>(def.type);
             const char* types[] = { "Bool", "Int", "Float", "Vector3", "Entity", "String" };
             ImGui::SetNextItemWidth(80.0f);
-            if (ImGui::Combo("##type", &type, types, IM_ARRAYSIZE(types))) {
+            if (widgets::ItemCombo("##type", &type, types, IM_ARRAYSIZE(types))) {
                 def.type = static_cast<fbzz::ai::BlackboardType>(type);
                 m_dirty = true;
             }
@@ -801,7 +801,7 @@ void BehaviorTreePanel::DrawBlackboardSidebar()
         }
         ImGui::PopID();
     }
-    if (ImGui::Button("+ Key")) {
+    if (ImGui::Button(LOC("+ Key"))) {
         PushUndo();
         fbzz::ai::BlackboardDef def;
         def.name = "NewKey" + std::to_string(m_asset.blackboard.size());
@@ -828,7 +828,7 @@ void BehaviorTreePanel::DrawInspector()
     }
 
     // order = 優先度。BT で最も重要な値なので必ず前面に出す。
-    if (ImGui::InputInt("Priority (order)", &node->order)) {
+    if (ImGui::InputInt(LOC("Priority (order)"), &node->order)) {
         m_dirty = true;
     }
     if (ImGui::IsItemHovered())
@@ -842,7 +842,7 @@ void BehaviorTreePanel::DrawInspector()
     if (pureCondition) {
         int mode = static_cast<int>(node->abortMode);
         const char* modes[] = { "None", "Self", "Lower Priority", "Both" };
-        if (ImGui::Combo("Abort", &mode, modes, IM_ARRAYSIZE(modes))) {
+        if (widgets::ItemCombo(LOC("Abort"), &mode, modes, IM_ARRAYSIZE(modes))) {
             node->abortMode = static_cast<fbzz::ai::AbortMode>(mode);
             m_dirty = true;
         }
@@ -857,10 +857,10 @@ void BehaviorTreePanel::DrawInspector()
     case fbzz::ai::BTNodeType::Wait:
     case fbzz::ai::BTNodeType::Cooldown:
     case fbzz::ai::BTNodeType::TimeLimit:
-        if (ImGui::DragFloat("Duration", &node->duration, 0.05f, 0.0f, 600.0f, "%.2f s")) {
+        if (ImGui::DragFloat(LOC("Duration"), &node->duration, 0.05f, 0.0f, 600.0f, "%.2f s")) {
             m_dirty = true;
         }
-        if (ImGui::DragFloat("Random +/-", &node->durationRandom, 0.05f, 0.0f, 60.0f, "%.2f s")) {
+        if (ImGui::DragFloat(LOC("Random +/-"), &node->durationRandom, 0.05f, 0.0f, 60.0f, "%.2f s")) {
             m_dirty = true;
         }
         if (ImGui::IsItemHovered()) {
@@ -868,17 +868,17 @@ void BehaviorTreePanel::DrawInspector()
         }
         break;
     case fbzz::ai::BTNodeType::Repeat:
-        if (ImGui::InputInt("Count (0 = infinite)", &node->repeatCount)) {
+        if (ImGui::InputInt(LOC("Count (0 = infinite)"), &node->repeatCount)) {
             m_dirty = true;
         }
-        if (ImGui::Checkbox("Until Failure", &node->repeatUntilFailure)) {
+        if (ImGui::Checkbox(LOC("Until Failure"), &node->repeatUntilFailure)) {
             m_dirty = true;
         }
         break;
     case fbzz::ai::BTNodeType::Parallel: {
         int policy = static_cast<int>(node->successPolicy);
         const char* policies[] = { "Require One", "Require All" };
-        if (ImGui::Combo("Success", &policy, policies, IM_ARRAYSIZE(policies))) {
+        if (widgets::ItemCombo(LOC("Success"), &policy, policies, IM_ARRAYSIZE(policies))) {
             node->successPolicy = static_cast<fbzz::ai::BTParallelPolicy>(policy);
             m_dirty = true;
         }
@@ -897,7 +897,7 @@ void BehaviorTreePanel::DrawInspector()
                 current = static_cast<int>(index);
             }
         }
-        if (!keys.empty() && ImGui::Combo("Key", &current, keys.data(), static_cast<int>(keys.size()))) {
+        if (!keys.empty() && ImGui::Combo(LOC("Key"), &current, keys.data(), static_cast<int>(keys.size()))) {
             node->keyName = m_asset.blackboard[static_cast<std::size_t>(current)].name;
             node->valueType = m_asset.blackboard[static_cast<std::size_t>(current)].type;
             m_dirty = true;
@@ -905,28 +905,28 @@ void BehaviorTreePanel::DrawInspector()
         int op = static_cast<int>(node->compareOp);
         const char* ops[] = { "==", "!=", "<", "<=", ">", ">=" };
         if (node->type != fbzz::ai::BTNodeType::SetBlackboard
-            && ImGui::Combo("Op", &op, ops, IM_ARRAYSIZE(ops))) {
+            && widgets::ItemCombo(LOC("Op"), &op, ops, IM_ARRAYSIZE(ops))) {
             node->compareOp = static_cast<fbzz::ai::BTCompareOp>(op);
             m_dirty = true;
         }
         switch (node->valueType) {
         case fbzz::ai::BlackboardType::Bool:
-            if (ImGui::Checkbox("Value", &node->valueBool)) {
+            if (ImGui::Checkbox(LOC("Value"), &node->valueBool)) {
                 m_dirty = true;
             }
             break;
         case fbzz::ai::BlackboardType::Int:
-            if (ImGui::InputInt("Value", &node->valueInt)) {
+            if (ImGui::InputInt(LOC("Value"), &node->valueInt)) {
                 m_dirty = true;
             }
             break;
         case fbzz::ai::BlackboardType::Float:
-            if (ImGui::DragFloat("Value", &node->valueFloat, 0.1f)) {
+            if (ImGui::DragFloat(LOC("Value"), &node->valueFloat, 0.1f)) {
                 m_dirty = true;
             }
             break;
         case fbzz::ai::BlackboardType::Vector3:
-            if (ImGui::DragFloat3("Value", &node->valueVector3.x, 0.1f)) {
+            if (ImGui::DragFloat3(LOC("Value"), &node->valueVector3.x, 0.1f)) {
                 m_dirty = true;
             }
             break;
@@ -936,7 +936,7 @@ void BehaviorTreePanel::DrawInspector()
             }
             break;
         }
-        if (ImGui::DragFloat("Within (s)", &node->withinSeconds, 0.1f, 0.0f, 60.0f)) {
+        if (ImGui::DragFloat(LOC("Within (s)"), &node->withinSeconds, 0.1f, 0.0f, 60.0f)) {
             m_dirty = true;
         }
         if (ImGui::IsItemHovered()) {
@@ -948,25 +948,25 @@ void BehaviorTreePanel::DrawInspector()
         if (widgets::InputString("Target Key", node->moveTargetKey, 64)) {
             m_dirty = true;
         }
-        if (ImGui::DragFloat("Acceptance", &node->acceptanceRadius, 0.05f, 0.0f, 20.0f)) {
+        if (ImGui::DragFloat(LOC("Acceptance"), &node->acceptanceRadius, 0.05f, 0.0f, 20.0f)) {
             m_dirty = true;
         }
-        if (ImGui::Checkbox("Chase Entity", &node->chaseEntity)) {
+        if (ImGui::Checkbox(LOC("Chase Entity"), &node->chaseEntity)) {
             m_dirty = true;
         }
-        if (ImGui::DragFloat("Repath (s)", &node->repathInterval, 0.05f, 0.0f, 5.0f)) {
+        if (ImGui::DragFloat(LOC("Repath (s)"), &node->repathInterval, 0.05f, 0.0f, 5.0f)) {
             m_dirty = true;
         }
         break;
     // LookAt と IsTargetInRange を分ける: ランタイムは LookAt が turnSpeedDeg、IsTargetInRange が
     // range だけを読む。両方出すと「設定したのに効かない」項目を見せることになり、原因不明の調整を誘発する。
     case fbzz::ai::BTNodeType::LookAt:
-        if (ImGui::DragFloat("Turn Speed", &node->turnSpeedDeg, 1.0f, 0.0f, 3600.0f, "%.0f deg/s")) {
+        if (ImGui::DragFloat(LOC("Turn Speed"), &node->turnSpeedDeg, 1.0f, 0.0f, 3600.0f, "%.0f deg/s")) {
             m_dirty = true;
         }
         break;
     case fbzz::ai::BTNodeType::IsTargetInRange:
-        if (ImGui::DragFloat("Range", &node->range, 0.1f, 0.0f, 200.0f)) {
+        if (ImGui::DragFloat(LOC("Range"), &node->range, 0.1f, 0.0f, 200.0f)) {
             m_dirty = true;
         }
         break;
@@ -974,7 +974,7 @@ void BehaviorTreePanel::DrawInspector()
         if (widgets::InputString("Trigger", node->animatorTrigger, 64)) {
             m_dirty = true;
         }
-        if (ImGui::Checkbox("Wait For Animation", &node->waitForAnimation)) {
+        if (ImGui::Checkbox(LOC("Wait For Animation"), &node->waitForAnimation)) {
             m_dirty = true;
         }
         break;
@@ -993,7 +993,7 @@ void BehaviorTreePanel::DrawInspector()
         }
         break;
     case fbzz::ai::BTNodeType::IsHealthBelow:
-        if (ImGui::DragFloat("Threshold", &node->threshold01, 0.01f, 0.0f, 1.0f)) {
+        if (ImGui::DragFloat(LOC("Threshold"), &node->threshold01, 0.01f, 0.0f, 1.0f)) {
             m_dirty = true;
         }
         break;
@@ -1062,20 +1062,20 @@ void BehaviorTreePanel::OnRenderContent(EditorContext& ctx)
         m_openPalette = false;
     }
     if (ImGui::BeginPopup("##BTPalette")) {
-        ImGui::TextDisabled("Add Node");
+        ImGui::TextDisabled("%s", LOCT("Add Node"));
         ImGui::Separator();
         DrawNodePalette(m_paletteGridX, m_paletteGridY, m_paletteParent);
         ImGui::EndPopup();
     }
     if (ImGui::BeginPopup("##BTNodeMenu")) {
-        if (ImGui::BeginMenu("Add Child")) {
+        if (ImGui::BeginMenu(LOC("Add Child"))) {
             DrawNodePalette(m_paletteGridX + NODE_COLUMN_STEP, m_paletteGridY, m_selectedNode);
             ImGui::EndMenu();
         }
-        if (ImGui::MenuItem("Duplicate Subtree")) {
+        if (ImGui::MenuItem(LOC("Duplicate Subtree"))) {
             DuplicateSubtree(m_selectedNode);
         }
-        if (ImGui::MenuItem("Delete Subtree")) {
+        if (ImGui::MenuItem(LOC("Delete Subtree"))) {
             DeleteNode(m_selectedNode);
         }
         ImGui::EndPopup();

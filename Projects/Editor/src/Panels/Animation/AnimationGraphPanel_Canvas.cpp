@@ -162,7 +162,7 @@ std::string BuildTransitionBadge(const scene::AnimationTransition& transition)
         std::snprintf(
             exitBuffer,
             sizeof(exitBuffer),
-            "Exit %.0f%%",
+            LOCT("Exit %.0f%%"),
             transition.exitTime * 100.0f);
         result = exitBuffer;
     }
@@ -299,8 +299,8 @@ void AnimationGraphPanel::DrawNodeCanvas(
         } else if (!animator.states.empty()) {
             target = animator.states.front().name.c_str();
         }
-        ImGui::TextDisabled("DEFAULT FLOW");
-        ImGui::Text("Target: %s", target);
+        ImGui::TextDisabled("%s", LOCT("DEFAULT FLOW"));
+        ImGui::Text(LOCT("Target: %s"), target);
     };
     view.nodes.push_back(std::move(entry));
 
@@ -314,8 +314,8 @@ void AnimationGraphPanel::DrawNodeCanvas(
     anyState.outputs.push_back({ AnyStateOutputPinId(), "OUT", IM_COL32(210, 118, 232, 255),
                                  IM_COL32(242, 176, 255, 255), GraphPinShape::TriangleFilled });
     anyState.drawBody = [&animator]() {
-        ImGui::TextDisabled("GLOBAL TRANSITIONS");
-        ImGui::Text("%d transition%s", static_cast<int>(animator.anyStateTransitions.size()),
+        ImGui::TextDisabled("%s", LOCT("GLOBAL TRANSITIONS"));
+        ImGui::Text(LOCT("%d transition%s"), static_cast<int>(animator.anyStateTransitions.size()),
                      animator.anyStateTransitions.size() == 1 ? "" : "s");
     };
     view.nodes.push_back(std::move(anyState));
@@ -346,7 +346,7 @@ void AnimationGraphPanel::DrawNodeCanvas(
             if (slotState.active) {
                 TextElided(slotState.clipName.empty()
                     ? (slotState.sourcePath.empty()
-                        ? std::string("(no clip)") : SourceFileName(slotState.sourcePath))
+                        ? std::string(LOCT("(no clip)")) : SourceFileName(slotState.sourcePath))
                     : slotState.clipName, budget);
                 char meta[64];
                 std::snprintf(meta, sizeof(meta), "slot %.0f%%  layer %.0f%%%s",
@@ -427,7 +427,7 @@ void AnimationGraphPanel::DrawNodeCanvas(
                 TextElided(!state->clipName.empty()
                     ? state->clipName
                     : (state->sourcePath.empty()
-                        ? std::string("(no clip)") : SourceFileName(state->sourcePath)),
+                        ? std::string(LOCT("(no clip)")) : SourceFileName(state->sourcePath)),
                     budget);
                 break;
             case scene::AnimationStateMode::BlendTree1D:
@@ -787,13 +787,13 @@ void AnimationGraphPanel::DrawNodeCanvas(
         ImGui::OpenPopup("##AnimationGenericNodeMenu");
     }
     if (ImGui::BeginPopup("##AnimationGenericCanvasMenu")) {
-        if (ImGui::MenuItem("+ Empty Node")) {
+        if (ImGui::MenuItem(LOC("+ Empty Node"))) {
             AddStateAt(ctx, animator, "NewNode", instanceId, m_contextSpawnX, m_contextSpawnY);
         }
-        if (ImGui::MenuItem("Auto Layout")) {
+        if (ImGui::MenuItem(LOC("Auto Layout"))) {
             AutoLayoutStates(ctx, animator, instanceId);
         }
-        if (ImGui::MenuItem("Center View")) {
+        if (ImGui::MenuItem(LOC("Center View"))) {
             m_graphCanvas.ResetView();
         }
         ImGui::EndPopup();
@@ -801,36 +801,36 @@ void AnimationGraphPanel::DrawNodeCanvas(
     if (ImGui::BeginPopup("##AnimationGenericNodeMenu")) {
         if (m_selectedNode >= 0 && m_selectedNode < static_cast<int>(animator.states.size())) {
             auto& state = animator.states[static_cast<std::size_t>(m_selectedNode)];
-            if (ImGui::MenuItem("Set as Default")) {
+            if (ImGui::MenuItem(LOC("Set as Default"))) {
                 animator.defaultStateName = state.name;
                 MarkDirty(ctx);
             }
             if ((state.mode == scene::AnimationStateMode::BlendTree1D || state.mode == scene::AnimationStateMode::BlendTree2D)
-                && ImGui::MenuItem("Open Blend Tree")) {
+                && ImGui::MenuItem(LOC("Open Blend Tree"))) {
                 m_openBlendTreeStateName = state.name;
                 m_openBlendTreeState = m_selectedNode;
                 m_selectedMotion = -1;
                 m_graphCanvas.ClearSelection();
             }
-            if (ImGui::MenuItem("Duplicate")) {
+            if (ImGui::MenuItem(LOC("Duplicate"))) {
                 DuplicateState(ctx, animator, m_selectedNode, instanceId);
             }
-            if (ImGui::MenuItem("Delete")) {
+            if (ImGui::MenuItem(LOC("Delete"))) {
                 deleteSelectedStates();
             }
             // OpenPopup はここで呼ばない (親メニューの子として開かれ、すぐ閉じてしまう)。
             // 次フレームの先頭で開く。
-            if (ImGui::MenuItem("Rename", "F2")) {
+            if (ImGui::MenuItem(LOC("Rename"), "F2")) {
                 beginRename(m_selectedNode);
             }
         } else if (m_selectedAnyState) {
-            ImGui::TextDisabled("Any State");
+            ImGui::TextDisabled("%s", LOCT("Any State"));
         } else if (m_selectedKind == NodeKind::Slot) {
             // Slot は定義がスクリプト側にあるので、ここから作れるものが無い。
             // 何も出さないと «メニューが壊れている» ように見えるため、理由を書く。
-            ImGui::TextDisabled("Slot");
+            ImGui::TextDisabled("%s", LOCT("Slot"));
             ImGui::Separator();
-            ImGui::TextDisabled("Driven by script (PlaySlot / StopSlot)");
+            ImGui::TextDisabled("%s", LOCT("Driven by script (PlaySlot / StopSlot)"));
         }
         ImGui::EndPopup();
     }
@@ -843,7 +843,7 @@ void AnimationGraphPanel::DrawNodeCanvas(
             m_renameFocusPending = false;
         }
         const bool committed = ImGui::InputText(
-            "Name", m_renameBuffer, sizeof(m_renameBuffer),
+            LOC("Name"), m_renameBuffer, sizeof(m_renameBuffer),
             ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
 
         if (!m_renameError.empty()) {
@@ -857,9 +857,9 @@ void AnimationGraphPanel::DrawNodeCanvas(
                 animator.states[static_cast<std::size_t>(m_renamingNode)].name;
             const std::string newName = m_renameBuffer;
             if (newName.empty()) {
-                m_renameError = "Name cannot be empty.";
+                m_renameError = LOCT("Name cannot be empty.");
             } else if (newName != oldName && IndexOfState(animator, newName) >= 0) {
-                m_renameError = "A state named '" + newName + "' already exists.";
+                m_renameError = LOCT("A state with this name already exists: ") + newName;
             } else {
                 RenameState(ctx, animator, m_renamingNode, oldName, newName, instanceId);
                 m_renamingStateName.clear();
@@ -867,7 +867,7 @@ void AnimationGraphPanel::DrawNodeCanvas(
                 ImGui::CloseCurrentPopup();
             }
         }
-        ImGui::TextDisabled("Enter to apply / Esc to cancel");
+        ImGui::TextDisabled("%s", LOCT("Enter to apply / Esc to cancel"));
         ImGui::EndPopup();
     } else if (!m_renamingStateName.empty() && !m_renameRequested) {
         // ポップアップ外クリックや Esc で閉じられた。状態を残すと次回の F2 が

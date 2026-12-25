@@ -7,6 +7,7 @@
 #include <Editor/Asset/Storage/AssetPath.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Editor/UI/Widgets/Toast.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
@@ -171,7 +172,7 @@ bool ParticleMaterialField(const char* label, std::string& materialPath,
         // 変換できないテクスチャを materialPath に残すと 1x1 白で描かれ、
         // 「貼ったのに何も出ない」に戻ってしまう。入れる前に捨てる。
         materialPath.clear();
-        Toast::Error("Could not create the Material: " + error);
+        Toast::Error(LOCT("Could not create the Material: ") + error);
         return true;
     }
     materialPath = material;

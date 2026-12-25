@@ -39,7 +39,7 @@ void DrawCreateObjectMenuItems(EditorContext& ctx, const std::string& parentGuid
 void DrawCreateObjectMenu(EditorContext& ctx, PendingObjectCreate& out);
 
 /// @brief pending を実行して空に戻す。
-/// @return Operator の結果。pending が空なら ok かつ noChange。
+/// @return Operator の結果。pending が空なら ok かつ noChange。失敗は通知に出し終えている。
 OpResult InvokePendingObjectCreate(EditorContext& ctx, PendingObjectCreate& pending);
 
 } // namespace fbzz::editor

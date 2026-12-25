@@ -225,7 +225,7 @@ void SceneAutoSaveService::ProcessCrashRecovery()
     m_pendingRecovery.clear();
 
     ModalDialog::OpenConfirm(
-        "Recover Unsaved Work",
+        LOCT("Recover Unsaved Work"),
         "The previous session did not exit cleanly.\n"
         "An auto-saved version of the scene was found.\n\n"
         "Restore it? (Choosing No keeps the last saved scene.)",

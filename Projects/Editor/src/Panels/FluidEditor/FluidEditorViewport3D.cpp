@@ -806,8 +806,8 @@ void DrawViewport3D(EditorContext& ctx, State& state)
     ImGui::SameLine();
 
     ImGui::BeginDisabled();
-    ImGui::SmallButton(ctx.gizmoPivot == EditorContext::GizmoPivot::Pivot ? "Pivot##fe3d_pivot"
-                                                                         : "Center##fe3d_pivot");
+    ImGui::SmallButton(ctx.gizmoPivot == EditorContext::GizmoPivot::Pivot ? LOC("Pivot##fe3d_pivot")
+                                                                         : LOC("Center##fe3d_pivot"));
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
         ImGui::SetTooltip(LOCT("Fluid is operated one part at a time, so Pivot and Center are the same"));
@@ -816,7 +816,7 @@ void DrawViewport3D(EditorContext& ctx, State& state)
 
     ImGui::PushStyleColor(ImGuiCol_Button, ctx.snapEnabled ? ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive)
                                                            : ImGui::GetStyleColorVec4(ImGuiCol_Button));
-    if (ImGui::SmallButton("Snap##fe3d_snap")) {
+    if (ImGui::SmallButton(LOC("Snap##fe3d_snap"))) {
         ctx.snapEnabled = !ctx.snapEnabled;
     }
     ImGui::PopStyleColor();
@@ -824,7 +824,7 @@ void DrawViewport3D(EditorContext& ctx, State& state)
         ImGui::SetTooltip(LOCT("Toggle gizmo snapping (hold Ctrl to enable temporarily). Position uses Fluid's normalized units, rotation uses degrees"));
     }
     ImGui::SameLine();
-    if (ImGui::SmallButton("Reset View##fe3d_reset_view")) {
+    if (ImGui::SmallButton(LOC("Reset View##fe3d_reset_view"))) {
         StartVolumeOrbitSnap(state.volumeOrbit, settings.cameraYawDegrees, 0.0f);
     }
     if (ImGui::IsItemHovered()) {
@@ -846,7 +846,7 @@ void DrawViewport3D(EditorContext& ctx, State& state)
         ImGui::TextDisabled(LOCT("t %.3f s | yaw %.0f° pitch %.0f° | click a part's circle to select"),
                             state.playhead, state.volumeOrbit.yawDegrees, state.volumeOrbit.pitchDegrees);
 
-    ImGui::Checkbox("Center plane##fe3d_center_plane", &state.showVolumeCenterPlane);
+    ImGui::Checkbox(LOC("Center plane##fe3d_center_plane"), &state.showVolumeCenterPlane);
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip(LOCT("Overlay a reference grid through the center without cutting the volume"));
     }
@@ -855,7 +855,7 @@ void DrawViewport3D(EditorContext& ctx, State& state)
     static constexpr const char* kCenterPlaneLabels[] = { "XY (Z=0)", "XZ (Y=0)", "YZ (X=0)" };
     ImGui::BeginDisabled(!state.showVolumeCenterPlane);
     ImGui::SetNextItemWidth(100.0f);
-    if (ImGui::Combo("##fe3d_center_plane_axis", &centerPlane, kCenterPlaneLabels, 3)) {
+    if (widgets::ItemCombo("##fe3d_center_plane_axis", &centerPlane, kCenterPlaneLabels, 3)) {
         state.volumeCenterPlane = static_cast<VolumeCenterPlane>(std::clamp(centerPlane, 0, 2));
     }
     ImGui::EndDisabled();

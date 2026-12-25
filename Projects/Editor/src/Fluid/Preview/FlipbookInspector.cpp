@@ -167,8 +167,8 @@ const AtlasPreview& ResolveAtlasPreview(AtlasPreview& cache, AtlasPreviewOwner& 
     }
     cache.textureId = imguiRenderer->GetImTextureID(handle, *resources);
     if (const renderer::ITexture* texture = resources->Get(handle)) {
-        cache.width  = static_cast<int>(texture->GetWidth());
-        cache.height = static_cast<int>(texture->GetHeight());
+        cache.width  = static_cast<int>(texture->GetSourceWidth());
+        cache.height = static_cast<int>(texture->GetSourceHeight());
     }
     return cache;
 }
@@ -218,7 +218,7 @@ void DrawStatus(const std::string& status, bool isError)
     if (isError) {
         ImGui::PushStyleColor(ImGuiCol_Text, kErrorColor);
     }
-    ImGui::TextWrapped("%s", LOCT(status.c_str()));
+    widgets::TextWrapped("%s", loc::RuntimeText(status.c_str()));
     if (isError) {
         ImGui::PopStyleColor();
     }
@@ -227,7 +227,7 @@ void DrawStatus(const std::string& status, bool isError)
 void DisabledWrapped(const char* text)
 {
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-    ImGui::TextWrapped("%s", text);
+    widgets::TextWrapped("%s", text);
     ImGui::PopStyleColor();
 }
 
@@ -239,7 +239,7 @@ void DisabledWrapped(const char* text)
 bool WarningRow(const char* text, const char* fixLabel = nullptr)
 {
     ImGui::PushStyleColor(ImGuiCol_Text, kWarningColor);
-    ImGui::TextWrapped("! %s", text);
+    widgets::TextWrapped("! %s", text);
     ImGui::PopStyleColor();
     if (fixLabel == nullptr) {
         return false;
@@ -479,9 +479,9 @@ bool DrawAtlasGrid(ParticleFlipbookSettings& flipbook, const AtlasPreview& atlas
         ImGui::Image(widgets::ToImTextureID(atlas.textureId),
                      { zoom, zoom * cellAspect }, uv.min, uv.max);
     }
-    ImGui::Text("Frame %d  (column %d, row %d)", frame, column, row);
+    ImGui::Text(LOCT("Frame %d  (column %d, row %d)"), frame, column, row);
     if (!rowDriven) {
-        ImGui::TextDisabled("Click: Start  /  Right-Click or Shift+Click: End");
+        widgets::NoteText(LOCT("Click: Start  /  Right-Click or Shift+Click: End"));
     }
     ImGui::EndTooltip();
 
@@ -572,11 +572,11 @@ void DrawFramePreview(const AtlasPreview& atlas, const asset::FlipbookFrameRange
 void DrawPreviewControls(PreviewState& preview, const asset::FlipbookFrameSample& live)
 {
     ImGui::BeginGroup();
-    if (ImGui::SmallButton(preview.playing ? "Pause" : "Play")) {
+    if (ImGui::SmallButton(preview.playing ? LOC("Pause") : LOC("Play"))) {
         preview.playing = !preview.playing;
     }
     ImGui::SameLine();
-    if (ImGui::SmallButton("Restart")) {
+    if (ImGui::SmallButton(LOC("Restart"))) {
         preview.time = 0.0f;
     }
 
@@ -585,7 +585,7 @@ void DrawPreviewControls(PreviewState& preview, const asset::FlipbookFrameSample
     const float cycleStart = std::floor(preview.time / lifetime) * lifetime;
     float age = preview.time - cycleStart;
     ImGui::SetNextItemWidth(width);
-    if (ImGui::SliderFloat("##scrub", &age, 0.0f, lifetime, "Age %.2fs")) {
+    if (ImGui::SliderFloat("##scrub", &age, 0.0f, lifetime, LOCT("Age %.2fs"))) {
         preview.playing = false;
         preview.time    = cycleStart + age;
     }
@@ -603,9 +603,9 @@ void DrawPreviewControls(PreviewState& preview, const asset::FlipbookFrameSample
         property::SliderFloat("Seed##preview", &preview.seed, 0.0f, 1.0f, "%.2f");
     }
     if (live.blend > 0.0f) {
-        ImGui::Text("Frame %d > %d  (%.0f%%)", live.frame, live.nextFrame, live.blend * 100.0f);
+        ImGui::Text(LOCT("Frame %d > %d  (%.0f%%)"), live.frame, live.nextFrame, live.blend * 100.0f);
     } else {
-        ImGui::Text("Frame %d", live.frame);
+        ImGui::Text(LOCT("Frame %d"), live.frame);
     }
     ImGui::EndGroup();
 }
@@ -814,7 +814,7 @@ bool DrawSequenceBaker(FlipbookInspectorState& st, asset::MaterialAssetAuthoring
     if (!state.scanError.empty()) {
         ImGui::TextColored(kWarningColor, "%s", state.scanError.c_str());
     } else if (!state.frames.empty()) {
-        ImGui::Text("%d frames:  %s  ...  %s", static_cast<int>(state.frames.size()),
+        ImGui::Text(LOCT("%d frames:  %s  ...  %s"), static_cast<int>(state.frames.size()),
                     FileNameOf(state.frames.front()).c_str(), FileNameOf(state.frames.back()).c_str());
     }
 
@@ -826,11 +826,11 @@ bool DrawSequenceBaker(FlipbookInspectorState& st, asset::MaterialAssetAuthoring
 
     const std::string outputPath = state.frames.empty() ? std::string{} : SequenceAtlasOutputPath(state.frames.front());
     if (!outputPath.empty()) {
-        ImGui::TextDisabled("Output: %s", FileNameOf(outputPath).c_str());
+        ImGui::TextDisabled(LOCT("Output: %s"), FileNameOf(outputPath).c_str());
     }
 
     ImGui::BeginDisabled(state.frames.size() < 2 || outputPath.empty());
-    if (ImGui::Button("Bake & Assign##sequence", { -1.0f, 0.0f })) {
+    if (ImGui::Button(LOC("Bake & Assign##sequence"), { -1.0f, 0.0f })) {
         asset::FlipbookAtlasBakeSettings settings;
         settings.framePaths = state.frames;
         settings.outputPath = outputPath;
@@ -878,12 +878,12 @@ bool DrawProceduralGenerator(FlipbookInspectorState& st, asset::MaterialAssetAut
     property::Checkbox("Generate Motion Vectors", &procedural.generateMotionVectors);
     ImGui::EndDisabled();
     if (distortionPreset) {
-        ImGui::TextDisabled(LOCT("Distortion's RG is itself the displacement, so no Motion Vector is generated."));
+        widgets::NoteText(LOCT("Distortion's RG is itself the displacement, so no Motion Vector is generated."));
     }
-    ImGui::TextDisabled(LOCT("Assigns the generated PNG to this .mat's albedo and\n"
+    widgets::NoteText(LOCT("Assigns the generated PNG to this .mat's albedo and\n"
                              "bakes the blend and flipbook settings matching the preset."));
 
-    if (ImGui::Button("Generate & Assign", { -1.0f, 0.0f })) {
+    if (ImGui::Button(LOC("Generate & Assign"), { -1.0f, 0.0f })) {
         asset::ProceduralFlipbookSettings settings;
         settings.preset       = static_cast<asset::ProceduralFlipbookPreset>(procedural.preset);
         settings.frameSize    = procedural.frameSize;
@@ -977,7 +977,7 @@ bool DrawMotionVectorSection(FlipbookInspectorState& st, asset::MaterialAssetAut
     // 現在の albedo から生成してそのまま割り当てられるようにする。
     const std::string atlasPath = ResolveTextureDiskPath(projectRoot, TextureSlot(material, "albedo"));
     ImGui::BeginDisabled(atlasPath.empty());
-    if (ImGui::Button("Generate From Texture", { -1.0f, 0.0f })) {
+    if (ImGui::Button(LOC("Generate From Texture"), { -1.0f, 0.0f })) {
         asset::FlipbookMotionVectorSettings mvSettings;
         mvSettings.columns = flipbook.spriteColumns;
         mvSettings.rows    = flipbook.spriteRows;
@@ -997,7 +997,7 @@ bool DrawMotionVectorSection(FlipbookInspectorState& st, asset::MaterialAssetAut
     }
     ImGui::EndDisabled();
     if (atlasPath.empty()) {
-        ImGui::TextDisabled(LOCT("Can be generated once albedo is set."));
+        widgets::NoteText(LOCT("Can be generated once albedo is set."));
     }
     DrawStatus(st.motionVectorStatus, st.motionVectorStatusIsError);
     return changed;
@@ -1023,7 +1023,7 @@ bool DrawFlipbookInspector(FlipbookInspectorState& st, asset::MaterialAssetAutho
     bool changed = false;
 
     ImGui::PushID("flipbook");
-    ImGui::SeparatorText("Texture Sheet Animation");
+    ImGui::SeparatorText(LOC("Texture Sheet Animation"));
 
     const std::string& albedo = TextureSlot(material, "albedo");
     const AtlasPreview& atlas = ResolveAtlasPreview(st.atlasPreview, st.atlasPreviewOwner, albedo, resources, imguiRenderer);
@@ -1047,7 +1047,7 @@ bool DrawFlipbookInspector(FlipbookInspectorState& st, asset::MaterialAssetAutho
         ImGui::SameLine();
         DrawPreviewControls(st.preview, live);
     } else {
-        ImGui::TextDisabled(LOCT("Set an atlas in albedo to check the frame layout and animation here."));
+        widgets::NoteText(LOCT("Set an atlas in albedo to check the frame layout and animation here."));
     }
 
     // グリッド
@@ -1059,7 +1059,7 @@ bool DrawFlipbookInspector(FlipbookInspectorState& st, asset::MaterialAssetAutho
     }
     ImGui::SameLine();
     ImGui::BeginDisabled(albedoDiskPath.empty());
-    if (ImGui::SmallButton("Detect")) {
+    if (ImGui::SmallButton(LOC("Detect"))) {
         const asset::TextureAnalysis analysis = asset::AnalyzeTexture(albedoDiskPath);
         st.gridDetect            = {};
         st.gridDetect.candidates = analysis.flipbookCandidates;
@@ -1077,7 +1077,7 @@ bool DrawFlipbookInspector(FlipbookInspectorState& st, asset::MaterialAssetAutho
         ImGui::SetTooltip(LOCT("Estimates the frame layout from tile-boundary discontinuities in albedo."));
     }
     if (ImGui::BeginPopup("##gridCandidates")) {
-        ImGui::TextDisabled("Candidates (best first)");
+        ImGui::TextDisabled("%s", LOCT("Candidates (best first)"));
         for (const asset::FlipbookGridCandidate& candidate : st.gridDetect.candidates) {
             char label[96];
             std::snprintf(label, sizeof(label), "%d x %d    seam %.2f   uniformity %.2f",
@@ -1109,7 +1109,7 @@ bool DrawFlipbookInspector(FlipbookInspectorState& st, asset::MaterialAssetAutho
     } else {
         int first = flipbook.spriteStartFrame;
         int last  = flipbook.spriteEndFrame;
-        if (ImGui::DragIntRange2("Frames", &first, &last, 0.1f, 0, frameCount - 1, "Start %d", "End %d")) {
+        if (ImGui::DragIntRange2(LOC("Frames"), &first, &last, 0.1f, 0, frameCount - 1, LOCT("Start %d"), LOCT("End %d"))) {
             flipbook.spriteStartFrame = first;
             // End = 0 は «最後まで» の意味になるので、範囲を明示している間は 1 以上に保つ。
             flipbook.spriteEndFrame = (std::max)(last, 1);
@@ -1123,7 +1123,7 @@ bool DrawFlipbookInspector(FlipbookInspectorState& st, asset::MaterialAssetAutho
                       LOCT("Random Row: picks one row per particle and plays that row's %d frames."), range.columns);
         DisabledWrapped(note);
     } else if (frameCount > 1) {
-        ImGui::TextDisabled(LOCT("Click the atlas for Start, right-click / Shift+click for End."));
+        widgets::NoteText(LOCT("Click the atlas for Start, right-click / Shift+click for End."));
     }
 
     // 再生のしかた
@@ -1164,11 +1164,11 @@ bool DrawFlipbookInspector(FlipbookInspectorState& st, asset::MaterialAssetAutho
     changed |= DrawMotionVectorSection(st, material, projectRoot);
 
     // アトラスを作る
-    if (ImGui::TreeNode("Bake Atlas From Image Sequence")) {
+    if (ImGui::TreeNode(LOC("Bake Atlas From Image Sequence"))) {
         changed |= DrawSequenceBaker(st, material, projectRoot);
         ImGui::TreePop();
     }
-    if (ImGui::TreeNode("Procedural Flipbook Generator")) {
+    if (ImGui::TreeNode(LOC("Procedural Flipbook Generator"))) {
         changed |= DrawProceduralGenerator(st, material, projectRoot);
         ImGui::TreePop();
     }

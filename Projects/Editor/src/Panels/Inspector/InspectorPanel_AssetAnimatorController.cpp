@@ -37,6 +37,7 @@
 #include <Engine/Asset/Data/DataAsset.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Editor/Script/Managed/ManagedDataAssetEditor.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Tools/TerrainPaintLibrary.hpp>
 #include <Engine/Asset/Terrain/FzTerrainSerializer.hpp>
 #include <Engine/Scene/Terrain/TerrainAssetSerializer.hpp>
@@ -84,12 +85,12 @@ void InspectorPanel::DrawAnimatorControllerAssetInspector(EditorContext& ctx, co
 {
     if (DrawAnimationGraphAssetInspector(ctx)) {
         // Unity と同じく、State / Transition 詳細の直下でクリップと遷移ブレンドを確認できる。
-        ImGui::SeparatorText("Preview");
+        ImGui::SeparatorText(LOC("Preview"));
         DrawAnimationPreviewWidget(ctx, 240.0f);
     } else {
-        ImGui::TextDisabled("Select a State or Transition in Animation Graph.");
+        widgets::NoteText(LOCT("Select a State or Transition in Animation Graph."));
         ImGui::Spacing();
-        ImGui::TextDisabled("The controller can be edited without selecting a Hierarchy object.");
+        widgets::NoteText(LOCT("The controller can be edited without selecting a Hierarchy object."));
     }
     // 未保存表示は他のアセット型と同じ規約に揃える。absPath でなく editorPath で判定するのは、
     // Inspector が表示中の .animcontroller と Animation Graph が開いているドキュメントは
@@ -99,12 +100,11 @@ void InspectorPanel::DrawAnimatorControllerAssetInspector(EditorContext& ctx, co
         NormalizeAssetPath(ctx.animationControllerEditorPath) == NormalizeAssetPath(absPath);
     ImGui::Separator();
     if (isThisControllerOpen && ctx.animationControllerDirty) {
-        ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning),
-                           "Modified - Ctrl+S or Save Controller in Animation Graph.");
+        widgets::NoteText(LOCT("Modified - Ctrl+S or Save Controller in Animation Graph."), EditorTheme::Color(ThemeColor::Warning));
     } else if (isThisControllerOpen) {
-        ImGui::TextDisabled("Saved");
+        ImGui::TextDisabled("%s", LOCT("Saved"));
     } else {
-        ImGui::TextDisabled("Not open. Double-click to edit in Animation Graph.");
+        widgets::NoteText(LOCT("Not open. Double-click to edit in Animation Graph."));
     }
 }
 

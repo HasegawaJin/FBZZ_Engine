@@ -216,7 +216,7 @@ bool PlayToolbarButton(
     DrawPlayToolbarIcon(icon, min, max, iconColor);
 
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ImGui::SetTooltip("%s", tooltip);
+        ImGui::SetTooltip("%s", LOCT(tooltip));
     }
 
     if (!enabled) {
@@ -276,10 +276,10 @@ void EditorApp::BuildMenuBar(EditorContext& ctx)
         const bool canUndo = ctx.undoStack && ctx.undoStack->CanUndo();
         const bool canRedo = ctx.undoStack && ctx.undoStack->CanRedo();
         const std::string undoLabel = canUndo
-            ? "Undo " + ctx.undoStack->GetUndoDescription()
+            ? LOCT("Undo") + std::string(": ") + LOCT(ctx.undoStack->GetUndoDescription().c_str())
             : "Undo";
         const std::string redoLabel = canRedo
-            ? "Redo " + ctx.undoStack->GetRedoDescription()
+            ? LOCT("Redo") + std::string(": ") + LOCT(ctx.undoStack->GetRedoDescription().c_str())
             : "Redo";
         MenuItemOp("edit.undo", undoLabel.c_str());
         MenuItemOp("edit.redo", redoLabel.c_str());
@@ -398,7 +398,7 @@ void EditorApp::BuildMenuBar(EditorContext& ctx)
             if (ImGui::SliderFloat("##ui_scale", &uiScale, scaleMin, scaleMax, "%.2fx")) {
                 OpArgs args;
                 args.Set("scale", uiScale);
-                InvokeOperator("view.set_ui_scale", args);
+                RunOperator("view.set_ui_scale", args);
             }
             MenuItemOp("view.reset_ui_scale");
             ImGui::EndMenu();
@@ -429,9 +429,9 @@ void EditorApp::BuildMenuBar(EditorContext& ctx)
         const auto pixStatus = InvokeOperator("tools.pix_status");
         const auto* pixReady = pixStatus.data.Find("captureReady");
         ImGui::TextDisabled("%s", LOC(pixReady && pixReady->AsBool()
-            ? "PIX: GPU capture ready" : "PIX: next launch with --pix-capture"));
+            ? LOCT("PIX: GPU capture ready") : LOCT("PIX: next launch with --pix-capture")));
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("%s", LOCT(pixStatus.message.c_str()));
+            ImGui::SetTooltip("%s", loc::RuntimeText(pixStatus.message.c_str()));
         }
         ImGui::Separator();
         // Developer
@@ -595,7 +595,7 @@ void EditorApp::BuildPlayToolbar(EditorContext& ctx)
         isPlaying,
         playColor,
         BUTTON_SIZE)) {
-        InvokeOperator("play.start");
+        RunOperator("play.start");
     }
 
     ImGui::SameLine();
@@ -607,7 +607,7 @@ void EditorApp::BuildPlayToolbar(EditorContext& ctx)
         m_playMode.IsShadowBakePending(),
         stopColor,
         BUTTON_SIZE)) {
-        InvokeOperator("play.stop");
+        RunOperator("play.stop");
     }
 
     ImGui::SameLine();
@@ -619,7 +619,7 @@ void EditorApp::BuildPlayToolbar(EditorContext& ctx)
         isPaused,
         pauseColor,
         BUTTON_SIZE)) {
-        InvokeOperator("play.pause");
+        RunOperator("play.pause");
     }
 
     ImGui::SameLine();
@@ -631,7 +631,7 @@ void EditorApp::BuildPlayToolbar(EditorContext& ctx)
         false,
         pauseColor,
         BUTTON_SIZE)) {
-        InvokeOperator("play.step");
+        RunOperator("play.step");
     }
 
 
@@ -642,22 +642,22 @@ void EditorApp::BuildPlayToolbar(EditorContext& ctx)
         ImVec4      reloadColor = { 1.0f, 1.0f, 1.0f, 1.0f };
         switch (ctx.hotReloadState) {
         case EditorContext::HotReloadState::Compiling:
-            reloadText  = "Compiling shaders...";
+            reloadText  = LOCT("Compiling shaders...");
             reloadColor = { 1.0f, 0.85f, 0.2f,  1.0f };
             break;
         case EditorContext::HotReloadState::Reloading:
-            reloadText  = "Reloading shaders...";
+            reloadText  = LOCT("Reloading shaders...");
             reloadColor = { 0.5f, 0.8f,  1.0f,  1.0f };
             break;
         case EditorContext::HotReloadState::Done:
-            reloadText  = "Shaders reloaded";
+            reloadText  = LOCT("Shaders reloaded");
             reloadColor = { 0.35f, 1.0f, 0.45f, 1.0f };
             break;
         case EditorContext::HotReloadState::Failed:
             // コンパイル失敗とロード失敗を区別して表示する。
             reloadText  = ctx.hotReloadMessage.find("error") != std::string::npos
-                ? "Shader errors"
-                : "Shader reload failed";
+                ? LOCT("Shader errors")
+                : LOCT("Shader reload failed");
             reloadColor = { 1.0f, 0.35f, 0.35f, 1.0f };
             break;
         default:
@@ -665,9 +665,12 @@ void EditorApp::BuildPlayToolbar(EditorContext& ctx)
         }
 
         // PLAYING / PAUSED ラベル
-        const char*  playLabel    = standaloneActive
-            ? (m_standalonePlay.IsStopping() ? "STOPPING STANDALONE" : "STANDALONE")
-            : (!isEditor ? (isPlaying ? "PLAYING" : "PAUSED") : nullptr);
+        const char* playLabel = nullptr;
+        if (standaloneActive) {
+            playLabel = LOCT(m_standalonePlay.IsStopping() ? "STOPPING STANDALONE" : "STANDALONE");
+        } else if (!isEditor) {
+            playLabel = LOCT(isPlaying ? "PLAYING" : "PAUSED");
+        }
         const ImVec4 playLabelCol = isPlaying
             ? ImVec4{ 0.28f, 0.88f, 0.53f, 1.0f }
             : ImVec4{ 0.92f, 0.72f, 0.28f, 1.0f };
@@ -698,7 +701,7 @@ void EditorApp::BuildPlayToolbar(EditorContext& ctx)
                     ImGui::TextUnformatted(reloadText);
                     ImGui::PopStyleColor();
                     if (ImGui::IsItemHovered() && !ctx.hotReloadMessage.empty()) {
-                        ImGui::SetTooltip("%s\nClick to open Build Output", ctx.hotReloadMessage.c_str());
+                        ImGui::SetTooltip(LOCT("%s\nClick to open Build Output"), ctx.hotReloadMessage.c_str());
                     }
                     if (ImGui::IsItemClicked()) {
                         ctx.requests.Post(request::OpenBuildOutput{});
@@ -710,7 +713,7 @@ void EditorApp::BuildPlayToolbar(EditorContext& ctx)
                 if (playLabel) {
                     ImGui::TextColored(playLabelCol, "%s", playLabel);
                     if (standaloneActive && ImGui::IsItemHovered()) {
-                        ImGui::SetTooltip("%s\nClick to open the session log", m_standalonePlay.Diagnostic().c_str());
+                        ImGui::SetTooltip(LOCT("%s\nClick to open the session log"), m_standalonePlay.Diagnostic().c_str());
                     }
                     if (standaloneActive && ImGui::IsItemClicked()) {
                         m_playMode.OpenStandaloneLog();
@@ -752,18 +755,18 @@ void EditorApp::DrawBuildNotificationBar(EditorContext& ctx)
     ImGui::AlignTextToFramePadding();
     const char* kind = "HLSL";
     ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.50f, 1.0f),
-                       "  %s build failed  \xE2\x80\x94  %d error(s), %d warning(s)  [%s]",
+                       LOCT("  %s build failed  \xE2\x80\x94  %d error(s), %d warning(s)  [%s]"),
                        kind, fail->errorCount, fail->warnCount, fail->startClock.c_str());
 
     // 右寄せで操作ボタンを置く。
     const float btnW = 150.0f;
     ImGui::SameLine(ImGui::GetWindowWidth() - btnW);
-    if (ImGui::SmallButton("Show")) {
+    if (ImGui::SmallButton(LOC("Show"))) {
         // Build Output を開いて最初のエラーへスクロール
         ctx.requests.Post(request::FocusBuildError{});
     }
     ImGui::SameLine();
-    if (ImGui::SmallButton("Dismiss")) {
+    if (ImGui::SmallButton(LOC("Dismiss"))) {
         ctx.buildConsole->DismissNotification();
     }
 
@@ -789,16 +792,16 @@ void EditorApp::DrawGuidConflictBar(EditorContext&)
 
     ImGui::AlignTextToFramePadding();
     ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning),
-                       "  %zu duplicate guid(s)  \xE2\x80\x94  "
-                       "references resolve to one side only", count);
+                       LOCT("  %zu duplicate guid(s)  \xE2\x80\x94  "
+                       "references resolve to one side only"), count);
 
     const float btnW = 150.0f;
     ImGui::SameLine(ImGui::GetWindowWidth() - btnW);
-    if (ImGui::SmallButton("Fix...") && m_assetMaintenancePanel) {
+    if (ImGui::SmallButton(LOC("Fix...")) && m_assetMaintenancePanel) {
         InvokePanelFocus(m_assetMaintenancePanel);
     }
     ImGui::SameLine();
-    if (ImGui::SmallButton("Dismiss##guid")) {
+    if (ImGui::SmallButton(LOC("Dismiss##guid"))) {
         m_guidConflictBarDismissed = true;
         m_dismissedGuidConflicts   = count;
     }
@@ -851,7 +854,7 @@ bool EditorApp::MenuItemOpArgs(const char* operatorId, const OpArgs& args,
         return false;
     }
 
-    InvokeOperator(operatorId, args);
+    RunOperator(operatorId, args);
     return true;
 }
 
@@ -886,7 +889,7 @@ void EditorApp::RegisterDefaultHotkeys()
         hk.category   = HOTKEY_CATEGORY_TABLE.FromStringOr(op->category, HotkeyCategory::Edit);
 
         const std::string id = op->id;
-        hk.callback = [this, id]() { InvokeOperator(id); };
+        hk.callback = [this, id]() { RunOperator(id); };
         hk.enabled = [this, id]() { return CanInvokeOperator(id); };
 
         m_hotkeys.Register(std::move(hk));
@@ -918,7 +921,7 @@ void EditorApp::RegisterDefaultHotkeys()
             hk.shift    = true;
             hk.scope    = Scope::Global;
             hk.category = HotkeyCategory::Edit;
-            hk.callback = [this]() { InvokeOperator("edit.redo"); };
+            hk.callback = [this]() { RunOperator("edit.redo"); };
             hk.enabled  = [this]() { return CanInvokeOperator("edit.redo"); };
             m_hotkeys.Register(std::move(hk));
         }

@@ -9,6 +9,7 @@
 #include <Editor/Op/HotkeyManager.hpp>
 #include <Editor/UI/Localization.hpp>
 #include <Editor/Scene/Editing/Selection.hpp>
+#include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <imgui.h>
 #include <algorithm>
@@ -37,13 +38,13 @@ void EditorApp::DrawShortcutsOverlay(EditorContext& ctx)
     ImGui::SetNextWindowBgAlpha(0.96f);
 
     bool open = true;
-    if (ImGui::Begin("Keyboard Shortcuts", &open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoFocusOnAppearing)) {
+    if (ImGui::Begin(LOC("Keyboard Shortcuts"), &open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoFocusOnAppearing)) {
         ImGui::TextDisabled("%s", LOCT("Press Esc to close"));
-        ImGui::TextWrapped("%s", LOCT("Greyed-out shortcuts are unavailable for the current selection or panel."));
+        widgets::TextWrapped("%s", LOCT("Greyed-out shortcuts are unavailable for the current selection or panel."));
         ImGui::Separator();
 
         if (!ctx.hotkeyManager) {
-            ImGui::TextDisabled("HotkeyManager is not available.");
+            ImGui::TextDisabled("%s", LOCT("HotkeyManager is not available."));
             ImGui::End();
             return;
         }
@@ -65,14 +66,14 @@ void EditorApp::DrawShortcutsOverlay(EditorContext& ctx)
                 }
 
                 if (!headerDrawn) {
-                    ImGui::SeparatorText(HotkeyManager::CategoryLabel(category));
+                    ImGui::SeparatorText(LOC(HotkeyManager::CategoryLabel(category)));
                     constexpr ImGuiTableFlags kFlags =
                         ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_RowBg;
                     if (!ImGui::BeginTable(HotkeyManager::CategoryLabel(category), 2, kFlags)) {
                         break;
                     }
-                    ImGui::TableSetupColumn("Action",   ImGuiTableColumnFlags_WidthStretch);
-                    ImGui::TableSetupColumn("Shortcut", ImGuiTableColumnFlags_WidthStretch);
+                    ImGui::TableSetupColumn(LOC("Action"),   ImGuiTableColumnFlags_WidthStretch);
+                    ImGui::TableSetupColumn(LOC("Shortcut"), ImGuiTableColumnFlags_WidthStretch);
                     headerDrawn = true;
                 }
 
@@ -92,7 +93,7 @@ void EditorApp::DrawShortcutsOverlay(EditorContext& ctx)
                 }
 
                 ImGui::TableSetColumnIndex(1);
-                const std::string binding = HotkeyManager::FormatBinding(hk);
+                const std::string binding = loc::RuntimeText(HotkeyManager::FormatBinding(hk).c_str());
                 if (active) {
                     ImGui::TextColored({ 0.55f, 0.80f, 1.0f, 1.0f }, "%s", binding.c_str());
                 } else {

@@ -8,6 +8,8 @@
 #include <Editor/EditorContext.hpp>
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
+#include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Engine/Scene/Components/Camera/CameraRigComponents.hpp>
 #include <Engine/Scene/Components/Physics/ConstraintComponents.hpp>
 #include <Engine/Scene/Components/Animation/IKSolverComponent.hpp>
@@ -64,7 +66,7 @@ std::string Guid(scene::Scene& scene, const scene::EntityRef& reference)
 bool Invoke(EditorContext& ctx, InspectorState& state, const char* id, const OpArgs& args)
 {
     const auto result = InvokeOperator(ctx, id, args);
-    state.message = result.ok ? std::string{} : result.message;
+    state.message = result.ok ? std::string{} : OperatorFailureReason(result);
     return true;
 }
 
@@ -110,16 +112,16 @@ bool DrawSlot(EditorContext& ctx, InspectorState& state, const char* label, cons
     const char* current = target ? target->name.c_str() : guid.empty() ? LOCT("Not connected") : LOCT("Reference not found");
     if (guid.empty()) {
         ImGui::TextDisabled(LOCT("Status: not connected"));
-        ImGui::TextWrapped("%s", unboundGuidance);
+        widgets::TextWrapped("%s", unboundGuidance);
     } else if (!target) {
-        ImGui::TextWrapped(LOCT("Status: reference not found. The saved GUID is kept: %s"), guid.c_str());
-        ImGui::TextWrapped(LOCT("Select the reference again from the same Scene, or clear the reference if it is not needed."));
+        widgets::TextWrapped(LOCT("Status: reference not found. The saved GUID is kept: %s"), guid.c_str());
+        widgets::TextWrapped(LOCT("Select the reference again from the same Scene, or clear the reference if it is not needed."));
     } else if (markerOnly && !target->GetComponent<scene::TargetPointComponent>()) {
-        ImGui::TextWrapped(LOCT("Status: %s is not a TargetPoint. This use is for TargetPoint only."), target->name.c_str());
+        widgets::TextWrapped(LOCT("Status: %s is not a TargetPoint. This use is for TargetPoint only."), target->name.c_str());
     } else {
-        ImGui::TextWrapped(LOCT("Status: connected - %s"), target->name.c_str());
+        widgets::TextWrapped(LOCT("Status: connected - %s"), target->name.c_str());
     }
-    ImGui::TextWrapped("%s", guidance);
+    widgets::TextWrapped("%s", guidance);
     ImGui::BeginDisabled(!IsControlPointAuthoringAllowed(ctx));
     bool handled = false;
     if (ImGui::BeginCombo(LOC(label), current)) {
@@ -160,8 +162,8 @@ bool DrawAnchor(EditorContext& ctx, InspectorState& state, scene::GameObject& ow
 {
     IdScope id(kind);
     ImGui::SeparatorText(kind[0] == 'l' ? LOC("Light Placement Reference") : LOC("FlowField Placement Reference"));
-    ImGui::TextWrapped(LOCT("Placement and look-at connect to the Target of a TransformConstraint. Creating a point or selecting an existing TargetPoint also connects it to that constraint."));
-    ImGui::TextWrapped(LOCT("The constraint moves the owner's Transform, so place the point at an independent root or sibling position, not on the owner itself or its children."));
+    widgets::TextWrapped(LOCT("Placement and look-at connect to the Target of a TransformConstraint. Creating a point or selecting an existing TargetPoint also connects it to that constraint."));
+    widgets::TextWrapped(LOCT("The constraint moves the owner's Transform, so place the point at an independent root or sibling position, not on the owner itself or its children."));
     auto* constraint = owner.GetComponent<scene::TransformConstraintComponent>();
     const auto targetGuid = constraint ? Guid(*ctx.activeScene, constraint->target) : std::string{};
     auto* target = targetGuid.empty() ? nullptr : ctx.activeScene->FindByGuid(targetGuid);
@@ -172,11 +174,11 @@ bool DrawAnchor(EditorContext& ctx, InspectorState& state, scene::GameObject& ow
         state.anchorModeInitialized = true;
     }
     if (!constraint || targetGuid.empty()) {
-        ImGui::TextDisabled(LOCT("Status: not connected - select or create a placement reference."));
+        widgets::NoteText(LOCT("Status: not connected - select or create a placement reference."));
     } else if (!target) {
-        ImGui::TextWrapped(LOCT("Status: connection target not found. The saved GUID is kept: %s"), targetGuid.c_str());
+        widgets::TextWrapped(LOCT("Status: connection target not found. The saved GUID is kept: %s"), targetGuid.c_str());
     } else {
-        ImGui::TextWrapped(LOCT("Status: connected - %s (%s)"), target->name.c_str(),
+        widgets::TextWrapped(LOCT("Status: connected - %s (%s)"), target->name.c_str(),
             target->GetComponent<scene::TargetPointComponent>() ? "TargetPoint" : LOCT("Ordinary GameObject"));
         auto selectArgs = Args(owner, "constraint");
         if (Button(ctx, state, LOC("Select Connection Target"), "target_point.select_reference", selectArgs)) {
@@ -191,10 +193,10 @@ bool DrawAnchor(EditorContext& ctx, InspectorState& state, scene::GameObject& ow
                 return true;
             }
             if (state.anchorMode == AnchorModeIndex(constraint->mode)) {
-                ImGui::TextDisabled(LOCT("The selected mode is the same as the current setting."));
+                widgets::NoteText(LOCT("The selected mode is the same as the current setting."));
             }
         } else {
-            ImGui::TextWrapped(LOCT("Select a TargetPoint to change the mode. Existing connections to ordinary GameObjects are kept."));
+            widgets::TextWrapped(LOCT("Select a TargetPoint to change the mode. Existing connections to ordinary GameObjects are kept."));
         }
     }
     if (constraint) {
@@ -203,7 +205,7 @@ bool DrawAnchor(EditorContext& ctx, InspectorState& state, scene::GameObject& ow
     ImGui::BeginDisabled(!IsControlPointAuthoringAllowed(ctx));
     const char* const MODES[] = {LOCT("Follow position"), LOCT("Look at target"), LOCT("Follow position and orientation")};
     property::Combo(LOC("Mode to apply"), &state.anchorMode, MODES, 3);
-    ImGui::TextWrapped(LOCT("Choosing a mode does not change the existing constraint. It takes effect when you press \"Apply Mode to Connected Point\" or select the connection target again."));
+    widgets::TextWrapped(LOCT("Choosing a mode does not change the existing constraint. It takes effect when you press \"Apply Mode to Connected Point\" or select the connection target again."));
     OpArgs args;
     args.Set("node", owner.instanceId);
     args.Set("kind", std::string(kind));
@@ -275,12 +277,12 @@ bool DrawTargetPointReferenceInspector(EditorContext& ctx, scene::GameObject& ob
     IdScope ownerId(object.instanceId.c_str());
     IdScope sectionId("TargetPointReferences");
     ImGui::SeparatorText(LOC("Control Point Connections and Editing"));
-    ImGui::TextWrapped(LOCT("Steps: create and connect a point in the field for each use, or select an existing point. Select the connection target and move the gizmo in the Viewport to edit its position."));
+    widgets::TextWrapped(LOCT("Steps: create and connect a point in the field for each use, or select an existing point. Select the connection target and move the gizmo in the Viewport to edit its position."));
     if (!IsControlPointAuthoringAllowed(ctx)) {
-        ImGui::TextWrapped(LOCT("The Scene is in a state that cannot be edited right now, so creating, connecting and disconnecting control points and gizmo editing are disabled."));
+        widgets::TextWrapped(LOCT("The Scene is in a state that cannot be edited right now, so creating, connecting and disconnecting control points and gizmo editing are disabled."));
     }
     if (!state.message.empty()) {
-        ImGui::TextWrapped("%s", LOCT(state.message.c_str()));
+        widgets::TextWrapped("%s", loc::RuntimeText(state.message.c_str()));
     }
     if (follow)
         if (DrawSlot(ctx, state, "Camera Follow Target", Args(object, "camera_follow"), Guid(*ctx.activeScene, follow->target),
@@ -350,7 +352,7 @@ bool DrawTargetPointReferenceInspector(EditorContext& ctx, scene::GameObject& ob
         }
         const int current = static_cast<int>(warp->targetPointMode);
         if (current < 0 || current > 1) {
-            ImGui::TextDisabled(LOCT("The follow method is invalid"));
+            widgets::NoteText(LOCT("The follow method is invalid"));
         }
         int mode = current == 1 ? 1 : 0;
         ImGui::BeginDisabled(!IsControlPointAuthoringAllowed(ctx));
@@ -372,7 +374,7 @@ bool DrawTargetPointReferenceInspector(EditorContext& ctx, scene::GameObject& ob
             return true;
         }
         if (scene::ControlPointTraitsOf(*lod).inlineNumeric) {
-            ImGui::TextDisabled(LOCT("Distance center: owner origin"));
+            widgets::NoteText(LOCT("Distance center: owner origin"));
         }
     }
     if (light && DrawAnchor(ctx, state, object, "light")) {

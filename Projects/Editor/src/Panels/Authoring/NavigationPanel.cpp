@@ -118,7 +118,7 @@ const char* BakeStateLabel(const scene::NavMeshSurfaceComponent& surface, ImVec4
         return "Baked";
     }
     outColor = kDimColor;
-    return "Not baked";
+    return LOCT("Not baked");
 }
 
 /// Agent Radius が Cell Size に対して小さすぎると侵食が 1 セルも起きない。
@@ -166,7 +166,7 @@ void NavigationPanel::DrawToolbar(EditorContext& ctx)
     }
 
     ImGui::BeginDisabled(surfaceCount == 0 || bakingCount > 0);
-    if (ImGui::Button("Bake All")) {
+    if (ImGui::Button(LOC("Bake All"))) {
         int queued = 0;
         for (scene::EntityID eid : scene.GetEntities<scene::NavMeshSurfaceComponent>()) {
             auto* surface = scene.GetComponent<scene::NavMeshSurfaceComponent>(eid);
@@ -183,9 +183,9 @@ void NavigationPanel::DrawToolbar(EditorContext& ctx)
 
     ImGui::SameLine();
     if (bakingCount > 0) {
-        ImGui::TextColored(kWarnColor, "%d / %d baking...", bakingCount, surfaceCount);
+        ImGui::TextColored(kWarnColor, LOCT("%d / %d baking..."), bakingCount, surfaceCount);
     } else {
-        ImGui::TextColored(kDimColor, "%d surface(s)", surfaceCount);
+        ImGui::TextColored(kDimColor, LOCT("%d surface(s)"), surfaceCount);
     }
 }
 
@@ -195,7 +195,7 @@ void NavigationPanel::DrawOverlaySettings(EditorContext& ctx)
 
     property::Checkbox("Show NavMesh", &debugView.showNavMesh);
     ImGui::SameLine();
-    ImGui::Checkbox("AI Sensors", &debugView.showNavSensors);
+    ImGui::Checkbox(LOC("AI Sensors"), &debugView.showNavSensors);
 
     ImGui::BeginDisabled(!debugView.showNavMesh);
     int mode = static_cast<int>(debugView.navMeshDrawMode);
@@ -270,17 +270,17 @@ void NavigationPanel::DrawSurfaceList(EditorContext& ctx)
             const bool busy = surface->needsBake
                            || surface->bakeState == scene::NavMeshBakeState::Baking;
             ImGui::BeginDisabled(busy);
-            if (ImGui::Button("Bake")) {
+            if (ImGui::Button(LOC("Bake"))) {
                 surface->needsBake = true;
             }
             ImGui::EndDisabled();
             ImGui::SameLine();
-            if (ImGui::Button("Select")) {
+            if (ImGui::Button(LOC("Select"))) {
                 SelectEntity(ctx, eid);
                 ctx.requests.Post(request::FocusOnSelected{});
             }
             ImGui::SameLine();
-            ImGui::Checkbox("Enabled", &surface->enabled);
+            ImGui::Checkbox(LOC("Enabled"), &surface->enabled);
 
             if (surface->bakeState == scene::NavMeshBakeState::Baking) {
                 char label[32];
@@ -298,9 +298,7 @@ void NavigationPanel::DrawSurfaceList(EditorContext& ctx)
                     LOCT("\xe2\x9a\xa0 The terrain, a Modifier, or a setting changed after baking. Please re-bake"));
             }
             if (!surface->bakeStats.failReason.empty()) {
-                ImGui::PushTextWrapPos(0.0f);
-                ImGui::TextColored(kErrColor, "%s", surface->bakeStats.failReason.c_str());
-                ImGui::PopTextWrapPos();
+                widgets::NoteText(surface->bakeStats.failReason.c_str(), kErrColor);
             }
 
             ImGui::Spacing();
@@ -348,7 +346,7 @@ void NavigationPanel::DrawSurfaceList(EditorContext& ctx)
             if (stats.cellsX > 0) {
                 ImGui::Spacing();
                 ImGui::TextColored(kDimColor,
-                    "%d polys / %.0f m\xc2\xb2 / %.2f s   grid %d x %d",
+                    LOCT("%d polys / %.0f m\xc2\xb2 / %.2f s   grid %d x %d"),
                     stats.polygonCount, stats.areaSquareMeters, stats.bakeSeconds,
                     stats.cellsX, stats.cellsZ);
                 const int total = stats.cellsX * stats.cellsZ;
@@ -356,7 +354,7 @@ void NavigationPanel::DrawSurfaceList(EditorContext& ctx)
                     return total > 0 ? 100.0f * static_cast<float>(n) / static_cast<float>(total) : 0.0f;
                 };
                 ImGui::TextColored(kDimColor,
-                    "walkable %.0f%% / steep %.0f%% / step %.0f%% / blocked %.0f%% / eroded %.0f%%",
+                    LOCT("walkable %.0f%% / steep %.0f%% / step %.0f%% / blocked %.0f%% / eroded %.0f%%"),
                     pct(stats.walkableCells), pct(stats.steepCells), pct(stats.stepCells),
                     pct(stats.obstructedCells), pct(stats.erodedCells));
                 if (!surface->bakeDebug.IsValid())
@@ -371,10 +369,7 @@ void NavigationPanel::DrawSurfaceList(EditorContext& ctx)
 
     if (!any) {
         ImGui::TextColored(kWarnColor, LOCT("There is no NavMesh Surface."));
-        ImGui::PushTextWrapPos(0.0f);
-        ImGui::TextColored(kDimColor,
-            LOCT("Add a NavMesh Surface to a GameObject with a Terrain, or attach a Walkable NavMesh Modifier to a floor GameObject."));
-        ImGui::PopTextWrapPos();
+        widgets::NoteText(LOCT("Add a NavMesh Surface to a GameObject with a Terrain, or attach a Walkable NavMesh Modifier to a floor GameObject."), kDimColor);
     }
 }
 
@@ -419,7 +414,7 @@ void NavigationPanel::DrawAgentDiagnostics(EditorContext& ctx)
         }
     }
 
-    ImGui::TextColored(kDimColor, "Agents %d   Modifiers %d   Off-Mesh Links %d",
+    ImGui::TextColored(kDimColor, LOCT("Agents %d   Modifiers %d   Off-Mesh Links %d"),
                        agentCount, modifierCount, linkCount);
 
     // agentTypeId が食い違うと A* は静かに経路なしを返す。Agent 側にも Surface 側にも

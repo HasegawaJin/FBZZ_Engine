@@ -112,7 +112,7 @@ void DrawStatus()
     if (s_state.statusIsError) {
         ImGui::PushStyleColor(ImGuiCol_Text, kErrorColor);
     }
-    ImGui::TextWrapped("%s", LOCT(s_state.status.c_str()));
+    widgets::TextWrapped("%s", loc::RuntimeText(s_state.status.c_str()));
     if (s_state.statusIsError) {
         ImGui::PopStyleColor();
     }
@@ -212,9 +212,9 @@ void RefreshSiblingOutputs()
 void DrawSiblingOutputs()
 {
     RefreshSiblingOutputs();
-    ImGui::SeparatorText("Baked Outputs");
+    ImGui::SeparatorText(LOC("Baked Outputs"));
     if (s_state.outputs.empty()) {
-        ImGui::TextDisabled(LOCT("Not baked yet (no output next to the .fluid)."));
+        widgets::NoteText(LOCT("Not baked yet (no output next to the .fluid)."));
         return;
     }
     if (!ImGui::BeginTable("##outputs", 2, ImGuiTableFlags_SizingStretchProp)) {
@@ -245,7 +245,7 @@ void SummaryRow(const char* label, const char* format, ...)
 {
     ImGui::TableNextRow();
     ImGui::TableNextColumn();
-    ImGui::TextDisabled("%s", label);
+    ImGui::TextDisabled("%s", LOCT(label));
     ImGui::TableNextColumn();
     va_list args;
     va_start(args, format);
@@ -262,7 +262,7 @@ int CountEnabled(const std::vector<Part>& parts)
 void DrawRecipeSummary()
 {
     const fluid::FluidRecipe& recipe = s_state.recipe;
-    ImGui::SeparatorText("Recipe");
+    ImGui::SeparatorText(LOC("Recipe"));
     if (ImGui::BeginTable("##summary", 2, ImGuiTableFlags_SizingStretchProp)) {
         ImGui::TableSetupColumn("##label", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 7.0f);
         ImGui::TableSetupColumn("##value", ImGuiTableColumnFlags_WidthStretch);
@@ -414,7 +414,7 @@ void DrawBakeProgress()
     if (s_bakeJobPath != s_state.path) {
         ImGui::TextDisabled(LOCT("Baking: %s."), FileNameOf(s_bakeJobPath).c_str());
     }
-    if (ImGui::SmallButton("Cancel Bake")) {
+    if (ImGui::SmallButton(LOC("Cancel Bake"))) {
         (void)service->Cancel(s_bakeJobId);
     }
     Tooltip(LOCT("2D baking cannot be stopped midway, so the export continues to the end (the result is discarded)."));
@@ -427,7 +427,7 @@ void DrawMaterialButton()
         return;
     }
     ImGui::BeginDisabled(BakeJobActive());
-    if (ImGui::Button("Create / Update Particle Material", { -1.0f, 0.0f })) {
+    if (ImGui::Button(LOC("Create / Update Particle Material"), { -1.0f, 0.0f })) {
         std::string materialPath;
         if (WriteParticleMaterial(s_state.path, s_state.lastBake, materialPath)) {
             SetStatus(materialPath + LOCT(" written. Assign it to the Material of a ParticleEmitter to use it."), false);
@@ -440,10 +440,10 @@ void DrawMaterialButton()
 
 void DrawBakeSection()
 {
-    ImGui::SeparatorText("Bake");
+    ImGui::SeparatorText(LOC("Bake"));
     const bool volumeMode = s_state.loaded && s_state.recipe.bake.mode == fluid::FluidBakeMode::Volume3D;
     ImGui::BeginDisabled(BakeJobActive() || BakeService() == nullptr || !s_state.loaded);
-    if (ImGui::Button(volumeMode ? "Bake (3D)" : "Bake (2D)", { -1.0f, 0.0f })) {
+    if (ImGui::Button(volumeMode ? LOC("Bake (3D)") : LOC("Bake (2D)"), { -1.0f, 0.0f })) {
         StartBake();
     }
     ImGui::EndDisabled();
@@ -475,7 +475,7 @@ void DrawFluidAssetInspector(const std::string& absPath,
     ImGui::PushID("fluid_asset_summary");
 
     ImGui::BeginDisabled(s_context == nullptr);
-    if (ImGui::Button("Open in Fluid Editor", { -1.0f, ImGui::GetFrameHeight() * 1.8f })) {
+    if (ImGui::Button(LOC("Open in Fluid Editor"), { -1.0f, ImGui::GetFrameHeight() * 1.8f })) {
         s_context->requests.Post(request::OpenFluidEditor{ absPath });
     }
     ImGui::EndDisabled();
@@ -486,7 +486,7 @@ void DrawFluidAssetInspector(const std::string& absPath,
         DrawRecipeSummary();
     } else {
         ImGui::PushStyleColor(ImGuiCol_Text, kErrorColor);
-        ImGui::TextWrapped(LOCT("Failed to load: %s"), s_state.loadError.c_str());
+        widgets::TextWrapped(LOCT("Failed to load: %s"), s_state.loadError.c_str());
         ImGui::PopStyleColor();
     }
     DrawBakeSection();

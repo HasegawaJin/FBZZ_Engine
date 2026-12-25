@@ -14,6 +14,7 @@
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Editor/Asset/Browser/AssetSearch.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Hierarchy/Transform.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
@@ -56,28 +57,28 @@ TerrainHeightStampPaint::TerrainHeightStampPaint(TerrainToolState& state)
 
 void TerrainHeightStampPaint::DrawContent()
 {
-    ImGui::SeparatorText("HeightMap Stamp");
-    ImGui::TextDisabled("Image (PNG / TGA / DDS)");
+    ImGui::SeparatorText(LOC("HeightMap Stamp"));
+    ImGui::TextDisabled("%s", LOCT("Image (PNG / TGA / DDS)"));
     TerrainToolPathField("##HeightStampPath", m_path, sizeof(m_path));
-    ImGui::TextWrapped("Drop a height image here, then click the selected terrain to paste once. The bright edge marks the top of the image.");
-    ImGui::DragFloat("Width [m]", &m_settings.width, 0.5f, 0.01f, 100000.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-    ImGui::DragFloat("Depth [m]", &m_settings.depth, 0.5f, 0.01f, 100000.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-    ImGui::SliderFloat("Rotation [deg]", &m_settings.rotationDegrees, -180.0f, 180.0f, "%.1f");
-    ImGui::DragFloat("Height [m]", &m_settings.heightScale, 0.25f, -100000.0f, 100000.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-    ImGui::DragFloat("Height Offset [m]", &m_settings.heightOffset, 0.25f, -100000.0f, 100000.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-    ImGui::Checkbox("Black = Zero (off: gray = zero)", &m_unipolar);
-    constexpr const char* modes[] = {"Add", "Replace", "Maximum", "Minimum"};
+    widgets::TextWrapped("%s", LOCT("Drop a height image here, then click the selected terrain to paste once. The bright edge marks the top of the image."));
+    ImGui::DragFloat(LOC("Width [m]"), &m_settings.width, 0.5f, 0.01f, 100000.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::DragFloat(LOC("Depth [m]"), &m_settings.depth, 0.5f, 0.01f, 100000.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SliderFloat(LOC("Rotation [deg]"), &m_settings.rotationDegrees, -180.0f, 180.0f, "%.1f");
+    ImGui::DragFloat(LOC("Height [m]"), &m_settings.heightScale, 0.25f, -100000.0f, 100000.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::DragFloat(LOC("Height Offset [m]"), &m_settings.heightOffset, 0.25f, -100000.0f, 100000.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::Checkbox(LOC("Black = Zero (off: gray = zero)"), &m_unipolar);
+    constexpr const char* modes[] = {"Add height", "Replace", "Maximum", "Minimum"};
     int blend = static_cast<int>(m_settings.blend);
-    if (ImGui::Combo("Blend", &blend, modes, IM_ARRAYSIZE(modes))) {
+    if (widgets::ItemCombo(LOC("Blend"), &blend, modes, IM_ARRAYSIZE(modes))) {
         m_settings.blend = static_cast<TerrainHeightStampBlend>(blend);
     }
     if (m_settings.blend != TerrainHeightStampBlend::ADD) {
-        ImGui::Checkbox("Anchor to Clicked Height", &m_anchor);
+        ImGui::Checkbox(LOC("Anchor to Clicked Height"), &m_anchor);
     }
-    ImGui::SliderFloat("Stamp Strength", &m_settings.strength, 0.0f, 1.0f, "%.2f");
-    ImGui::SliderFloat("Edge Fade", &m_settings.edgeFade, 0.0f, 0.5f, "%.2f");
-    ImGui::TextWrapped("Dimensions and height follow the terrain's axes and scale. The inner outline marks where the edge fade ends.");
-    ImGui::TextDisabled("[ / ] : Size    Shift+[ / ] : Strength");
+    ImGui::SliderFloat(LOC("Stamp Strength"), &m_settings.strength, 0.0f, 1.0f, "%.2f");
+    ImGui::SliderFloat(LOC("Edge Fade"), &m_settings.edgeFade, 0.0f, 0.5f, "%.2f");
+    widgets::TextWrapped("%s", LOCT("Dimensions and height follow the terrain's axes and scale. The inner outline marks where the edge fade ends."));
+    ImGui::TextDisabled("%s", LOCT("[ / ] : Size    Shift+[ / ] : Strength"));
     TerrainToolStatus(m_status);
 }
 

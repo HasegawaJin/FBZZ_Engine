@@ -11,6 +11,7 @@
 #include <imgui_internal.h>
 #include <Editor/Import/Settings/ImportSettingsSchema.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Engine/Util/Types/Uuid.hpp>
@@ -79,7 +80,7 @@ void DrawSpriteEditorShortcut(EditorContext& ctx, const std::string& absPath, co
         }
         const char* spriteEditorLabel = IsSpriteTexture(s.type)
             ? "Open Sprite Editor"
-            : "Convert to Sprite & Open";
+            : LOCT("Convert to Sprite & Open");
         if (ImGui::Button(spriteEditorLabel)) {
             if (!IsSpriteTexture(s.type)) {
                 s = asset::DefaultSettingsForType(asset::TextureType::Sprite);
@@ -103,8 +104,8 @@ void DrawSpriteEditorShortcut(EditorContext& ctx, const std::string& absPath, co
         }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
             ImGui::SetTooltip(hasPendingInspectorEdits
-                ? "Apply or Revert the current Import Settings first"
-                : "Create Sprite import settings and open Sprite Editor");
+                ? LOCT("Apply or Revert the current Import Settings first")
+                : LOCT("Create Sprite import settings and open Sprite Editor"));
         }
         ImGui::Spacing();
     }
@@ -116,7 +117,7 @@ bool DrawSpriteSettings(EditorContext& ctx, TextureImportInspectorState& state, 
                         asset::TextureImportSettings& s)
 {
     bool dirty = false;
-    ImGui::SeparatorText("Sprite");
+    ImGui::SeparatorText(LOC("Sprite"));
     static constexpr const char* kSpriteModeNames[] = { "Single", "Multiple" };
     int spriteMode = static_cast<int>(s.spriteMode);
     if (property::Combo("Sprite Mode", &spriteMode, kSpriteModeNames, 2)) {
@@ -124,7 +125,7 @@ bool DrawSpriteSettings(EditorContext& ctx, TextureImportInspectorState& state, 
         dirty = true;
     }
     dirty |= ImGui::DragFloat(
-        "Pixels Per Unit", &s.pixelsPerUnit, 1.0f, 0.001f, 10000.0f, "%.1f");
+        LOC("Pixels Per Unit"), &s.pixelsPerUnit, 1.0f, 0.001f, 10000.0f, "%.1f");
 
     const std::string imagePath =
         absPath.size() > 5 ? absPath.substr(0, absPath.size() - 5) : std::string{};
@@ -145,7 +146,7 @@ bool DrawSpriteSettings(EditorContext& ctx, TextureImportInspectorState& state, 
     if (s.spriteMode == asset::SpriteMode::Multiple) {
         auto& s_sliceColumns = state.sliceColumns;
         auto& s_sliceRows = state.sliceRows;
-        ImGui::SeparatorText("Slice");
+        ImGui::SeparatorText(LOC("Slice"));
         ImGui::SetNextItemWidth(90.0f);
         property::InputInt("Columns", &s_sliceColumns);
         ImGui::SetNextItemWidth(90.0f);
@@ -158,15 +159,15 @@ bool DrawSpriteSettings(EditorContext& ctx, TextureImportInspectorState& state, 
         if (ctx.resources != nullptr) {
             const auto textureHandle = ctx.resources->Textures().Load(imagePath);
             if (const renderer::ITexture* texture = ctx.resources->Get(textureHandle)) {
-                textureWidth = texture->GetWidth();
-                textureHeight = texture->GetHeight();
+                textureWidth = texture->GetSourceWidth();
+                textureHeight = texture->GetSourceHeight();
             }
         }
         const bool canSlice = textureWidth > 0 && textureHeight > 0;
         if (!canSlice) {
             ImGui::BeginDisabled();
         }
-        if (ImGui::Button("Slice Grid")) {
+        if (ImGui::Button(LOC("Slice Grid"))) {
             const int sliceColumns = std::min(
                 s_sliceColumns, static_cast<int>(textureWidth));
             const int sliceRows = std::min(
@@ -198,10 +199,10 @@ bool DrawSpriteSettings(EditorContext& ctx, TextureImportInspectorState& state, 
         }
         if (!canSlice) {
             ImGui::SameLine();
-            ImGui::TextDisabled("Texture preview must be loadable");
+            ImGui::TextDisabled("%s", LOCT("Texture preview must be loadable"));
         }
         ImGui::SameLine();
-        if (ImGui::Button("Add Sprite")) {
+        if (ImGui::Button(LOC("Add Sprite"))) {
             asset::SpriteRect sprite;
             sprite.id = util::GenerateUUID();
             sprite.name = baseName + "_" + std::to_string(s.sprites.size());
@@ -210,7 +211,7 @@ bool DrawSpriteSettings(EditorContext& ctx, TextureImportInspectorState& state, 
         }
     }
 
-    ImGui::SeparatorText("Sprite Rects");
+    ImGui::SeparatorText(LOC("Sprite Rects"));
     int removeIndex = -1;
     for (int i = 0; i < static_cast<int>(s.sprites.size()); ++i) {
         asset::SpriteRect& sprite = s.sprites[static_cast<size_t>(i)];
@@ -232,7 +233,7 @@ bool DrawSpriteSettings(EditorContext& ctx, TextureImportInspectorState& state, 
                     static_cast<int>(sprite.x), static_cast<int>(sprite.y),
                     static_cast<int>(sprite.width), static_cast<int>(sprite.height)
                 };
-                if (ImGui::InputInt4("Rect (x,y,w,h)", rect)) {
+                if (ImGui::InputInt4(LOC("Rect (x,y,w,h)"), rect)) {
                     sprite.x = static_cast<uint32_t>(std::max(0, rect[0]));
                     sprite.y = static_cast<uint32_t>(std::max(0, rect[1]));
                     sprite.width = static_cast<uint32_t>(std::max(0, rect[2]));
@@ -240,7 +241,7 @@ bool DrawSpriteSettings(EditorContext& ctx, TextureImportInspectorState& state, 
                     dirty = true;
                 }
             } else {
-                ImGui::TextDisabled("Rect: Full Texture");
+                ImGui::TextDisabled("%s", LOCT("Rect: Full Texture"));
             }
             float pivot[2] = { sprite.pivotX, sprite.pivotY };
             if (widgets::DragAxes("Pivot", pivot, 2, 0.01f, 0.0f, 1.0f)) {
@@ -260,7 +261,7 @@ bool DrawSpriteSettings(EditorContext& ctx, TextureImportInspectorState& state, 
                 dirty = true;
             }
             if (s.spriteMode == asset::SpriteMode::Multiple
-                && ImGui::Button("Remove")) {
+                && ImGui::Button(LOC("Remove"))) {
                 removeIndex = i;
             }
             ImGui::TreePop();
@@ -279,12 +280,12 @@ bool DrawSpriteSettings(EditorContext& ctx, TextureImportInspectorState& state, 
 bool DrawCompressionSettings(asset::TextureImportSettings& s, ImportCategory texCategory)
 {
     bool dirty = false;
-    ImGui::SeparatorText("Compression");
+    ImGui::SeparatorText(LOC("Compression"));
     // 選択肢は型ごとに絞る (法線に BC1、HDR に BC7 等は破綻するため出さない)。
     if (DrawCompressionCombo("Format", texCategory, s.type, s.compression)) {
         dirty = true;
     }
-    static constexpr const char* kQualNames[] = { "Fast", "Normal", "High" };
+    static constexpr const char* kQualNames[] = { "Fast", "Standard", "High" };
     int qualIdx = static_cast<int>(s.compressionQuality);
     if (property::Combo("Quality", &qualIdx, kQualNames, 3)) {
         s.compressionQuality = static_cast<asset::CompQuality>(qualIdx);
@@ -298,7 +299,7 @@ bool DrawCompressionSettings(asset::TextureImportSettings& s, ImportCategory tex
 bool DrawMipmapSettings(asset::TextureImportSettings& s, const TextureFieldMask& texMask)
 {
     bool dirty = false;
-    ImGui::SeparatorText("Mipmaps");
+    ImGui::SeparatorText(LOC("Mipmaps"));
     dirty |= property::Checkbox("Mipmaps", &s.mipmaps);
     if (texMask.mipDetail) {
         static constexpr const char* kMipFilterNames[] = { "Box", "Kaiser", "Lanczos" };
@@ -322,7 +323,7 @@ bool DrawMipmapSettings(asset::TextureImportSettings& s, const TextureFieldMask&
 bool DrawNormalMapSettings(asset::TextureImportSettings& s)
 {
     bool dirty = false;
-    ImGui::SeparatorText("Normal Map");
+    ImGui::SeparatorText(LOC("Normal Map"));
     dirty |= property::Checkbox("Flip Green (OpenGL)", &s.flipGreen);
     return dirty;
 }
@@ -332,7 +333,7 @@ bool DrawNormalMapSettings(asset::TextureImportSettings& s)
 bool DrawSamplingSettings(asset::TextureImportSettings& s)
 {
     bool dirty = false;
-    ImGui::SeparatorText("Sampling");
+    ImGui::SeparatorText(LOC("Sampling"));
     static constexpr const char* kWrapNames[] = { "Repeat", "Clamp", "Mirror", "Border" };
     int wrapU = static_cast<int>(s.wrapU);
     int wrapV = static_cast<int>(s.wrapV);
@@ -357,7 +358,7 @@ bool DrawSamplingSettings(asset::TextureImportSettings& s)
 bool DrawResolutionSettings(asset::TextureImportSettings& s)
 {
     bool dirty = false;
-    ImGui::SeparatorText("Resolution");
+    ImGui::SeparatorText(LOC("Resolution"));
     int maxSize = static_cast<int>(s.maxSize);
     if (property::InputInt("Max Size", &maxSize)) {
         s.maxSize = static_cast<uint32_t>(std::max(1, maxSize));
@@ -371,7 +372,7 @@ bool DrawResolutionSettings(asset::TextureImportSettings& s)
 bool DrawAlphaSettings(asset::TextureImportSettings& s)
 {
     bool dirty = false;
-    ImGui::SeparatorText("Alpha");
+    ImGui::SeparatorText(LOC("Alpha"));
     static constexpr const char* kAlphaNames[] = { "Straight", "Premultiplied", "None" };
     int alphaIdx = static_cast<int>(s.alphaMode);
     if (property::Combo("Alpha Mode", &alphaIdx, kAlphaNames, 3)) {
@@ -400,15 +401,18 @@ void DrawTextureApplyBar(EditorContext& ctx, const std::string& absPath, const s
             });
     }
 
-    if (ImGui::Button("Apply") || (isTxDirty && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S))) {
+    if (ImGui::Button(LOC("Apply")) || (isTxDirty && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S))) {
         asset::TexDescSerializer ser;
         if (ser.Save(s_texAsset, absPath)) {
             AssetDirtyRegistry::MarkClean(absPath);
+            if (ctx.resources) {
+                ctx.resources->Textures().ReloadLoaded(sourcePath);
+            }
             ctx.requests.Post(request::RefreshAssetBrowser{});
         }
     }
     ImGui::SameLine();
-    if (ImGui::Button("Revert")) {
+    if (ImGui::Button(LOC("Revert"))) {
         asset::TexDescSerializer ser;
         s_texAsset = {};
         if (!ser.Load(absPath, s_texAsset)) {
@@ -420,7 +424,7 @@ void DrawTextureApplyBar(EditorContext& ctx, const std::string& absPath, const s
     }
     if (isTxDirty) {
         ImGui::SameLine();
-        ImGui::TextColored({1.0f, 0.8f, 0.2f, 1.0f}, "Modified");
+        ImGui::TextColored({1.0f, 0.8f, 0.2f, 1.0f}, "%s", LOCT("Modified"));
     }
 }
 
@@ -429,7 +433,7 @@ void DrawTextureApplyBar(EditorContext& ctx, const std::string& absPath, const s
 void DrawTextureImportSettings(EditorContext& ctx, const std::string& absPath, const std::string& sourcePath,
                                TextureImportInspectorState& state)
 {
-    ImGui::TextDisabled("Type: Texture Import Settings");
+    widgets::NoteText(LOCT("Type: Texture Import Settings"));
     ImGui::Spacing();
 
     // TexDescSerializer で読み込んで設定を表示・編集できるようにする
@@ -437,10 +441,10 @@ void DrawTextureImportSettings(EditorContext& ctx, const std::string& absPath, c
     auto& s_texAsset = *state.draft;
     bool dirty = false;
 
-    ImGui::SeparatorText("Source");
+    ImGui::SeparatorText(LOC("Source"));
     ImGui::TextUnformatted(s_texAsset.sourcePath.c_str());
 
-    ImGui::SeparatorText("Import Settings");
+    ImGui::SeparatorText(LOC("Import Settings"));
     auto& s = s_texAsset.settings;
 
     // 元画像の拡張子で分類し、この分類で意味を持つ項目だけを描く。全項目を無条件に
@@ -453,7 +457,7 @@ void DrawTextureImportSettings(EditorContext& ctx, const std::string& absPath, c
     }
     const TextureFieldMask texMask = TextureFieldsFor(texCategory, s);
 
-    ImGui::TextDisabled("Category: %s", ImportCategoryLabel(texCategory));
+    ImGui::TextDisabled(LOCT("Category: %s"), ImportCategoryLabel(texCategory));
 
     DrawSpriteEditorShortcut(ctx, absPath, sourcePath, s_texAsset, texCategory);
 

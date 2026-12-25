@@ -10,6 +10,7 @@
 #include <Editor/UI/Widgets/FileDialog.hpp>
 #include <Editor/EditorContext.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/Resources/IIblBaker.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
@@ -59,11 +60,11 @@ void IblBakePanel::OnRenderContent(EditorContext& ctx)
 {
     ImGui::BeginDisabled(m_status == Status::Baking);
     // HDRI ファイル
-    ImGui::Text("HDRI File (.hdr / .exr)");
+    ImGui::Text("%s", LOCT("HDRI File (.hdr / .exr)"));
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 88.0f);
     ImGui::InputText("##hdriPath", m_hdriPath.data(), m_hdriPath.size());
     ImGui::SameLine();
-    if (ImGui::Button("Browse##hdri")) {
+    if (ImGui::Button(LOC("Browse##hdri"))) {
         std::string chosen;
         if (FileDialog::OpenFile(
                 GetForegroundWindow(),
@@ -81,11 +82,11 @@ void IblBakePanel::OnRenderContent(EditorContext& ctx)
     ImGui::Spacing();
 
     // 出力ディレクトリ
-    ImGui::Text("Output Directory");
+    ImGui::Text("%s", LOCT("Output Directory"));
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 88.0f);
     ImGui::InputText("##outDir", m_outputDir.data(), m_outputDir.size());
     ImGui::SameLine();
-    if (ImGui::Button("Browse##dir")) {
+    if (ImGui::Button(LOC("Browse##dir"))) {
         std::string chosen;
         if (BrowseForFolder(chosen)) {
             snprintf(m_outputDir.data(), m_outputDir.size(), "%s", chosen.c_str());
@@ -94,7 +95,7 @@ void IblBakePanel::OnRenderContent(EditorContext& ctx)
     ImGui::Spacing();
 
     // ベース名
-    ImGui::Text("Base Name");
+    ImGui::Text("%s", LOCT("Base Name"));
     ImGui::SetNextItemWidth(200.0f);
     ImGui::InputText("##baseName", m_baseName.data(), m_baseName.size());
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
@@ -104,7 +105,7 @@ void IblBakePanel::OnRenderContent(EditorContext& ctx)
     ImGui::Separator();
 
     // 詳細設定
-    if (ImGui::CollapsingHeader("Advanced Settings")) {
+    if (ImGui::CollapsingHeader(LOC("Advanced Settings"))) {
         static const char* s_cubeSizeLabels[] = { "512", "1024", "2048", "4096" };
         static const int   s_cubeSizeVals[]   = { 512, 1024, 2048, 4096 };
         static const char* s_irrSizeLabels[]  = { "16", "32", "64" };
@@ -143,7 +144,7 @@ void IblBakePanel::OnRenderContent(EditorContext& ctx)
         ImGui::SetNextItemWidth(100.0f);
         property::DragInt("Prefiltered Mips", &m_prefilteredMips, 1.0f, 3, 8);
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-            ImGui::SetTooltip("Mip 0 = roughness 0 (mirror), Mip N-1 = roughness 1 (diffuse-like)");
+            ImGui::SetTooltip("%s", LOCT("Mip 0 = roughness 0 (mirror), Mip N-1 = roughness 1 (diffuse-like)"));
         }
         ImGui::SetNextItemWidth(100.0f);
         property::DragInt("BRDF LUT Size", &m_brdfLutSize, 1.0f, 128, 512);
@@ -167,11 +168,11 @@ void IblBakePanel::OnRenderContent(EditorContext& ctx)
                       && m_status       != Status::Baking;
 
     ImGui::BeginDisabled(!canBake);
-    if (ImGui::Button(LOCT("Bake IBL"), ImVec2(120.0f, 0.0f))) {
+    if (ImGui::Button(LOC("Bake IBL"), ImVec2(120.0f, 0.0f))) {
         const auto result = InvokeOperator(ctx, "ibl.bake");
         if (!result.ok) {
             m_status = Status::Error;
-            m_statusMsg = result.message;
+            m_statusMsg = OperatorFailureReason(result);
         }
     }
     ImGui::EndDisabled();
@@ -181,8 +182,8 @@ void IblBakePanel::OnRenderContent(EditorContext& ctx)
             progress < 0 ? LOCT("Cancelling...") : progress >= SAVE_PROGRESS ? LOCT("Saving files...")
             : progress >= 25 ? LOCT("Baking IBL...") : LOCT("Preparing HDRI..."));
         ImGui::BeginDisabled(progress < 0 || progress >= SAVE_PROGRESS);
-        if (ImGui::Button(LOCT("Cancel"))) {
-            (void)InvokeOperator(ctx, "ibl.cancel");
+        if (ImGui::Button(LOC("Cancel"))) {
+            RunOperator(ctx, "ibl.cancel");
         }
         ImGui::EndDisabled();
     }
@@ -292,7 +293,7 @@ void IblBakePanel::FinishBake(EditorContext& ctx, const BakeResult& result)
     }
     if (!result.success) {
         m_status = Status::Error;
-        m_statusMsg = LOCT(result.message.c_str());
+        m_statusMsg = loc::RuntimeText(result.message.c_str());
         return;
     }
 

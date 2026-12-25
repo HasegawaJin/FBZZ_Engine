@@ -4,6 +4,9 @@
 /// @date    2026-11-17
 #pragma once
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <string>
+#include <string_view>
+#include <type_traits>
 #include <utility>
 
 namespace fbzz::editor::property {
@@ -17,6 +20,20 @@ inline std::string Caption(const char* label)
     return LOCT(caption.c_str());
 }
 
+/// @brief 訳した項目名を出す。カーソルを合わせると、スクリプト・保存ファイル・資料で使う元の名前も出す。
+/// @param[in] label 項目の原文 (英語)。
+/// @return 値の欄を始める X 座標。値を次の行へ置くなら 0。
+inline float DrawCaption(const char* label)
+{
+    const std::string caption = Caption(label);
+    const float column = widgets::DrawPropertyLabel(caption.c_str());
+    const std::string_view original = std::string_view(label).substr(0, std::string_view(label).find("##"));
+    if (caption != original && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+        ImGui::SetTooltip("%s\n%.*s", caption.c_str(), static_cast<int>(original.size()), original.data());
+    }
+    return column;
+}
+
 /// @note 既存の ImGui ID を保持し、編集中のフォーカスとパネルの設定を継続する。
 template<typename DrawControl>
 bool Draw(const char* label, DrawControl drawControl)
@@ -28,7 +45,7 @@ bool Draw(const char* label, DrawControl drawControl)
     ImGui::PushID(label);
     const auto row = widgets::BeginPropertyRow();
     ImGui::PopID();
-    widgets::PlacePropertyValue(widgets::DrawPropertyLabel(Caption(label).c_str()));
+    widgets::PlacePropertyValue(DrawCaption(label));
     const std::string id = std::string("###") + label;
     const bool changed = drawControl(id.c_str());
     widgets::EndPropertyRow(row);
@@ -41,10 +58,17 @@ bool Checkbox(const char* label, Args&&... args)
     return Draw(label, [&](const char* id) { return ImGui::Checkbox(id, std::forward<Args>(args)...); });
 }
 
+/// @note 項目を配列で渡したときは、表示言語に合わせて訳す。関数で渡したときは、呼び出し側が決めた文字列をそのまま出す。
 template<typename... Args>
 bool Combo(const char* label, Args&&... args)
 {
-    return Draw(label, [&](const char* id) { return ImGui::Combo(id, std::forward<Args>(args)...); });
+    return Draw(label, [&](const char* id) {
+        if constexpr (std::is_invocable_v<bool (*)(const char*, int*, const char* const*, int), const char*, Args...>) {
+            return widgets::ItemCombo(id, std::forward<Args>(args)...);
+        } else {
+            return ImGui::Combo(id, std::forward<Args>(args)...);
+        }
+    });
 }
 
 inline bool DragFloat(const char* label, float* value, float speed = 1.0f, float min = 0, float max = 0,
@@ -161,7 +185,7 @@ inline bool BeginCombo(const char* label, const char* preview, ImGuiComboFlags f
     if (label[0] == '#' && label[1] == '#') {
         return ImGui::BeginCombo(label, preview, flags);
     }
-    widgets::PlacePropertyValue(widgets::DrawPropertyLabel(Caption(label).c_str()));
+    widgets::PlacePropertyValue(DrawCaption(label));
     const std::string id = std::string("###") + label;
     return ImGui::BeginCombo(id.c_str(), preview, flags);
 }

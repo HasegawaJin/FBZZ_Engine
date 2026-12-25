@@ -388,43 +388,43 @@ const char* FluidExtrasPresetDescription(asset::FluidPreset preset)
 {
     switch (preset) {
     case asset::FluidPreset::Smoke:
-        return "One puff that spreads and fades. Lifetime playback.";
+        return LOCT("One puff that spreads and fades. Lifetime playback.");
     case asset::FluidPreset::Fire:
-        return "Fuel burns into heat and soot. Loops.";
+        return LOCT("Fuel burns into heat and soot. Loops.");
     case asset::FluidPreset::Explosion:
-        return "A burst of heat and expansion, then a rolling cloud.";
+        return LOCT("A burst of heat and expansion, then a rolling cloud.");
     case asset::FluidPreset::Steam:
-        return "Thin hot vapour rising in a column. Loops.";
+        return LOCT("Thin hot vapour rising in a column. Loops.");
     case asset::FluidPreset::DustBurst:
-        return "Heavy ground dust pushed outwards along a floor.";
+        return LOCT("Heavy ground dust pushed outwards along a floor.");
     case asset::FluidPreset::Ink:
-        return "Dense fluid curling in still water.";
+        return LOCT("Dense fluid curling in still water.");
     case asset::FluidPreset::MagicWisp:
-        return "Glowing haze drifting on noise. Additive, loops.";
+        return LOCT("Glowing haze drifting on noise. Additive, loops.");
     case asset::FluidPreset::HeatHaze:
-        return "Velocity as a distortion map (no colour). Loops.";
+        return LOCT("Velocity as a distortion map (no colour). Loops.");
     case asset::FluidPreset::WaterSplash:
-        return "Droplets thrown up and falling back to the floor.";
+        return LOCT("Droplets thrown up and falling back to the floor.");
     case asset::FluidPreset::WaterJet:
-        return "A continuous jet of particles. Loops.";
+        return LOCT("A continuous jet of particles. Loops.");
     case asset::FluidPreset::BloodBurst:
-        return "Thick cohesive droplets, short and heavy.";
+        return LOCT("Thick cohesive droplets, short and heavy.");
     case asset::FluidPreset::LavaBlob:
-        return "Viscous glowing liquid that slumps and sticks.";
+        return LOCT("Viscous glowing liquid that slumps and sticks.");
     case asset::FluidPreset::PlasmaBurst:
-        return "The air an arc blows apart: a blue-white ball, gone in a breath.";
+        return LOCT("The air an arc blows apart: a blue-white ball, gone in a breath.");
     case asset::FluidPreset::ArcHaze:
-        return "What an arc leaves behind: thin blue haze drifting on noise. Loops.";
+        return LOCT("What an arc leaves behind: thin blue haze drifting on noise. Loops.");
     case asset::FluidPreset::GroundRing:
-        return "A spreading dust ring for landings and ground impacts.";
+        return LOCT("A spreading dust ring for landings and ground impacts.");
     case asset::FluidPreset::ColdMist:
-        return "Low blue-white mist for frost, ice breaks and cold exhaust.";
+        return LOCT("Low blue-white mist for frost, ice breaks and cold exhaust.");
     case asset::FluidPreset::ChargeVortex:
-        return "A luminous spiral gathering into the centre before release.";
+        return LOCT("A luminous spiral gathering into the centre before release.");
     case asset::FluidPreset::EmberBurst:
-        return "Five hot wisps thrown upwards, then fading.";
+        return LOCT("Five hot wisps thrown upwards, then fading.");
     case asset::FluidPreset::SigilFlare:
-        return "Two luminous seals igniting in sequence and fraying outwards.";
+        return LOCT("Two luminous seals igniting in sequence and fraying outwards.");
     case asset::FluidPreset::Count:
     default:
         return "";
@@ -515,7 +515,7 @@ void FluidExtrasBuildEntries(EditorContext& ctx, FluidGalleryState& gallery)
                 std::string error;
                 entry.valid = asset::LoadFluidRecipe(entry.sourcePath, entry.recipe, &error);
                 entry.description = entry.valid ? NormalizeAssetPath(entry.sourcePath)
-                                                : "Cannot read this template: " + error;
+                                                : LOCT("Cannot read this template: ") + error;
                 entry.shading = fluid::EffectiveShading(entry.recipe);
                 gallery.entries.push_back(std::move(entry));
             }
@@ -634,7 +634,7 @@ bool FluidExtrasValidateName(const std::string& input, std::string& outFile, std
 {
     const std::string name = FluidExtrasTrim(input);
     if (name.empty()) {
-        outError = "Enter a name for the new .fluid.";
+        outError = LOCT("Enter a name for the new .fluid.");
         return false;
     }
     for (const char c : name) {
@@ -646,7 +646,7 @@ bool FluidExtrasValidateName(const std::string& input, std::string& outFile, std
         }
     }
     if (name.back() == '.') {
-        outError = "The name cannot end with a dot.";
+        outError = LOCT("The name cannot end with a dot.");
         return false;
     }
     const std::string lower = util::StringUtils::ToLowerCopy(name);
@@ -668,7 +668,7 @@ std::string FluidExtrasWriteNewRecipe(EditorContext& ctx, const fluid::FluidReci
 
     const std::string directoryText = FluidExtrasTrim(rawDirectory);
     if (directoryText.empty()) {
-        outError = "Enter the folder to create the .fluid in.";
+        outError = LOCT("Enter the folder to create the .fluid in.");
         return {};
     }
     const std::filesystem::path directory = util::path_util::FromUtf8(directoryText);
@@ -686,7 +686,7 @@ std::string FluidExtrasWriteNewRecipe(EditorContext& ctx, const fluid::FluidReci
         return {};
     }
     if (!asset::SaveFluidRecipe(absPath, recipe)) {
-        outError = "Cannot write the .fluid: " + absPath;
+        outError = LOCT("Cannot write the .fluid: ") + absPath;
         return {};
     }
     ctx.requests.Post(request::RefreshAssetBrowser{});
@@ -714,12 +714,12 @@ std::string FluidExtrasUniqueName(const std::string& stem, const std::string& di
 std::string FluidExtrasCreateFromEntry(EditorContext& ctx, FluidGalleryState& gallery)
 {
     if (gallery.selected < 0 || gallery.selected >= static_cast<int>(gallery.entries.size())) {
-        gallery.error = "Pick a template first.";
+        gallery.error = LOCT("Pick a template first.");
         return {};
     }
     const FluidGalleryEntry& entry = gallery.entries[static_cast<std::size_t>(gallery.selected)];
     if (!entry.valid) {
-        gallery.error = "This template cannot be read.";
+        gallery.error = LOCT("This template cannot be read.");
         return {};
     }
     return FluidExtrasWriteNewRecipe(ctx, entry.recipe, gallery.name, gallery.directory, gallery.error);
@@ -729,12 +729,12 @@ const char* FluidExtrasSectionTitle(FluidGallerySection section)
 {
     switch (section) {
     case FluidGallerySection::Gas:
-        return "Gas presets";
+        return LOCT("Gas presets");
     case FluidGallerySection::Liquid:
-        return "Liquid presets";
+        return LOCT("Liquid presets");
     case FluidGallerySection::User:
     default:
-        return "Project templates (Assets/Templates/Fluid)";
+        return LOCT("Project templates (Assets/Templates/Fluid)");
     }
 }
 
@@ -802,7 +802,7 @@ void FluidExtrasDrawEntries(FluidGalleryState& gallery, bool& outCreateNow)
         }
     }
     if (gallery.entries.empty()) {
-        ImGui::TextDisabled("No templates.");
+        ImGui::TextDisabled("%s", LOCT("No templates."));
     }
 }
 
@@ -1228,14 +1228,14 @@ void FluidExtrasLoadBaked(EditorContext& ctx, FluidBakedState& baked)
     // ファイルの読み込み・デコード・ループの継ぎ目の解析は重いので、ワーカーで行う。GPU テクスチャの作成など renderer を触る処理は、ワーカーが終わった後にメインで行う。
     // 2 回目以降の呼び出しは、done を見て待たずに戻る (ポーリング)。
     if (ctx.resources == nullptr) {
-        baked.message = "No renderer: the baked atlas cannot be shown.";
+        baked.message = LOCT("No renderer: the baked atlas cannot be shown.");
         baked.messageIsError = true;
         return;
     }
     FluidExtrasReapFinishedLoadWorkers(baked);
     if (!baked.loading) {
         baked.loaded = false;
-        baked.message = "Loading baked atlas...";
+        baked.message = LOCT("Loading baked atlas...");
         baked.messageIsError = false;
         baked.vfxLoopReport.clear();
         baked.vfxLoopWarning = false;
@@ -1257,7 +1257,7 @@ void FluidExtrasLoadBaked(EditorContext& ctx, FluidBakedState& baked)
         std::thread worker([channel, base, volume, recipe, shading, grid, strength, materialPath]() {
             if (!FluidExtrasLoadFirst(FluidExtrasOutputCandidates(base, volume, false),
                                       channel->color, channel->colorPath) || !channel->color.Valid()) {
-                channel->error = "The baked atlas is not next to the .fluid yet.";
+                channel->error = LOCT("The baked atlas is not next to the .fluid yet.");
             } else {
                 channel->hasMotion = FluidExtrasLoadFirst(FluidExtrasOutputCandidates(base, volume, true),
                     channel->motion, channel->motionPath)
@@ -1512,7 +1512,7 @@ void FluidExtrasDrawOutputRow(const char* label, const std::string& absPath)
     }
     const std::string shown = NormalizeAssetPath(absPath);
     ImGui::PushID(label);
-    if (ImGui::SmallButton("Reveal")) {
+    if (ImGui::SmallButton(LOC("Reveal"))) {
         widgets::RequestAssetReveal(shown, false);
     }
     ImGui::SameLine();
@@ -1648,7 +1648,7 @@ FluidSaveAsResult DrawFluidSaveAsModal(EditorContext& ctx, FluidDocument& docume
     if (saveAs.openRequest) {
         saveAs.openRequest = false;
         saveAs.active = true;
-        ImGui::OpenPopup(kFluidSaveAsPopupId);
+        ImGui::OpenPopup(LOC(kFluidSaveAsPopupId));
     }
     if (!saveAs.active) {
         return {};
@@ -1659,13 +1659,13 @@ FluidSaveAsResult DrawFluidSaveAsModal(EditorContext& ctx, FluidDocument& docume
     }
 
     ImGui::SetNextWindowSize({ 560.0f, 0.0f }, ImGuiCond_Appearing);
-    if (!ImGui::BeginPopupModal(kFluidSaveAsPopupId, nullptr, ImGuiWindowFlags_NoSavedSettings)) {
+    if (!ImGui::BeginPopupModal(LOC(kFluidSaveAsPopupId), nullptr, ImGuiWindowFlags_NoSavedSettings)) {
         saveAs.active = false;
         return {};
     }
 
-    ImGui::TextWrapped("%s is a project template. Saving over it would replace the original, so this writes"
-                       " the recipe you are editing to a new .fluid.",
+    widgets::TextWrapped(LOCT("%s is a project template. Saving over it would replace the original, so this writes"
+                       " the recipe you are editing to a new .fluid."),
                        saveAs.sourceLabel.c_str());
     ImGui::Spacing();
     ImGui::SetNextItemWidth(-120.0f);
@@ -1673,11 +1673,11 @@ FluidSaveAsResult DrawFluidSaveAsModal(EditorContext& ctx, FluidDocument& docume
     ImGui::SetNextItemWidth(-120.0f);
     widgets::InputString("Folder##fe_saveas_folder", saveAs.directory, 512);
     if (!saveAs.error.empty()) {
-        ImGui::TextColored({ 1.0f, 0.45f, 0.3f, 1.0f }, "%s", LOCT(saveAs.error.c_str()));
+        ImGui::TextColored({ 1.0f, 0.45f, 0.3f, 1.0f }, "%s", loc::RuntimeText(saveAs.error.c_str()));
     }
 
     FluidSaveAsResult result;
-    if (ImGui::Button("Save As##fe_saveas_save", { 140.0f, 0.0f })) {
+    if (ImGui::Button(LOC("Save As##fe_saveas_save"), { 140.0f, 0.0f })) {
         const std::string written =
             FluidExtrasWriteNewRecipe(ctx, document.Recipe(), saveAs.name, saveAs.directory, saveAs.error);
         if (!written.empty()) {
@@ -1688,19 +1688,19 @@ FluidSaveAsResult DrawFluidSaveAsModal(EditorContext& ctx, FluidDocument& docume
         }
     }
     ImGui::SameLine();
-    if (ImGui::Button("Cancel##fe_saveas_cancel", { 140.0f, 0.0f })) {
+    if (ImGui::Button(LOC("Cancel##fe_saveas_cancel"), { 140.0f, 0.0f })) {
         saveAs.active = false;
         ImGui::CloseCurrentPopup();
     }
 
     ImGui::Separator();
-    ImGui::TextDisabled("Meant to change the template itself?");
-    if (ImGui::Button("Overwrite this template##fe_saveas_overwrite", { 240.0f, 0.0f })) {
+    ImGui::TextDisabled("%s", LOCT("Meant to change the template itself?"));
+    if (ImGui::Button(LOC("Overwrite this template##fe_saveas_overwrite"), { 240.0f, 0.0f })) {
         result.action = FluidSaveAsAction::Overwrite;
         saveAs.active = false;
         ImGui::CloseCurrentPopup();
     }
-    ImGui::SetItemTooltip("Writes over %s. Auto Save still leaves templates alone.",
+    ImGui::SetItemTooltip(LOCT("Writes over %s. Auto Save still leaves templates alone."),
                           saveAs.sourceLabel.c_str());
     ImGui::EndPopup();
     return result;
@@ -1725,7 +1725,7 @@ std::string DrawFluidTemplateGallery(EditorContext& ctx, const std::string& defa
                           : ctx.projectRoot.empty()   ? std::string{}
                                                       : asset::ProjectAssetsDirText(ctx.projectRoot);
         gallery.error.clear();
-        ImGui::OpenPopup(kFluidGalleryPopupId);
+        ImGui::OpenPopup(LOC(kFluidGalleryPopupId));
     }
     if (gallery.entries.empty()) {
         return {};
@@ -1733,7 +1733,7 @@ std::string DrawFluidTemplateGallery(EditorContext& ctx, const std::string& defa
     FluidExtrasTickThumbnails(ctx, gallery);
 
     ImGui::SetNextWindowSize({ 700.0f, 560.0f }, ImGuiCond_Appearing);
-    if (!ImGui::BeginPopupModal(kFluidGalleryPopupId, nullptr, ImGuiWindowFlags_NoSavedSettings)) {
+    if (!ImGui::BeginPopupModal(LOC(kFluidGalleryPopupId), nullptr, ImGuiWindowFlags_NoSavedSettings)) {
         // 閉じている間は裏の解きもサムネイルも抱えない (次に開いたときに作り直す)。
         FluidExtrasCloseGallery(ctx, gallery);
         return {};
@@ -1750,19 +1750,19 @@ std::string DrawFluidTemplateGallery(EditorContext& ctx, const std::string& defa
         const FluidGalleryEntry& entry = gallery.entries[static_cast<std::size_t>(gallery.selected)];
         ImGui::TextDisabled("%s — %s", entry.label.c_str(), entry.description.c_str());
     } else {
-        ImGui::TextDisabled("Pick a starting point.");
+        ImGui::TextDisabled("%s", LOCT("Pick a starting point."));
     }
     widgets::InputString("Name", gallery.name, 128);
     widgets::InputString("Folder", gallery.directory, 512);
     if (!gallery.error.empty()) {
-        ImGui::TextColored({ 1.0f, 0.45f, 0.3f, 1.0f }, "%s", LOCT(gallery.error.c_str()));
+        ImGui::TextColored({ 1.0f, 0.45f, 0.3f, 1.0f }, "%s", loc::RuntimeText(gallery.error.c_str()));
     }
 
-    if (ImGui::Button("Create", { 120.0f, 0.0f })) {
+    if (ImGui::Button(LOC("Create"), { 120.0f, 0.0f })) {
         create = true;
     }
     ImGui::SameLine();
-    if (ImGui::Button("Cancel", { 120.0f, 0.0f })) {
+    if (ImGui::Button(LOC("Cancel"), { 120.0f, 0.0f })) {
         ImGui::CloseCurrentPopup();
     }
 
@@ -1802,7 +1802,7 @@ void SetFluidBakedResult(EditorContext& ctx, const std::string& fluidPath,
 
     baked.recipe = {};
     if (!asset::LoadFluidRecipe(fluidPath, baked.recipe)) {
-        baked.message = "Cannot read the .fluid: " + NormalizeAssetPath(fluidPath);
+        baked.message = LOCT("Cannot read the .fluid: ") + NormalizeAssetPath(fluidPath);
         baked.messageIsError = true;
         return;
     }
@@ -1825,8 +1825,8 @@ void DrawFluidBakedTab(EditorContext& ctx, State& state)
 {
     FluidBakedState& baked = FluidExtras(ctx).baked;
     if (!baked.has) {
-        ImGui::TextDisabled("Bake this recipe to compare the result here.");
-        ImGui::TextDisabled("The bake writes the atlas next to the .fluid; this tab reads it back.");
+        ImGui::TextDisabled("%s", LOCT("Bake this recipe to compare the result here."));
+        ImGui::TextDisabled("%s", LOCT("The bake writes the atlas next to the .fluid; this tab reads it back."));
         return;
     }
     if (baked.pendingLoad) {
@@ -1844,62 +1844,62 @@ void DrawFluidBakedTab(EditorContext& ctx, State& state)
     if (!baked.loaded) {
         if (!baked.message.empty()) {
             if (baked.messageIsError) {
-                ImGui::TextColored({ 1.0f, 0.45f, 0.3f, 1.0f }, "%s", LOCT(baked.message.c_str()));
+                ImGui::TextColored({ 1.0f, 0.45f, 0.3f, 1.0f }, "%s", loc::RuntimeText(baked.message.c_str()));
             } else {
-                ImGui::TextWrapped("%s", LOCT(baked.message.c_str()));
+                widgets::TextWrapped("%s", loc::RuntimeText(baked.message.c_str()));
             }
         }
-        if (ImGui::Button("Reload", { 120.0f, 0.0f })) {
+        if (ImGui::Button(LOC("Reload"), { 120.0f, 0.0f })) {
             baked.pendingLoad = true;
         }
         return;
     }
 
-    if (ImGui::Button(baked.playing ? "Pause" : "Play", { 64.0f, 0.0f })) {
+    if (ImGui::Button(baked.playing ? LOC("Pause") : LOC("Play"), { 64.0f, 0.0f })) {
         baked.playing = !baked.playing;
     }
     ImGui::SameLine();
     ImGui::SetNextItemWidth(110.0f);
-    ImGui::DragFloat("Playback FPS", &baked.fps, 0.1f, 1.0f, 60.0f, "%.1f");
+    ImGui::DragFloat(LOC("Playback FPS"), &baked.fps, 0.1f, 1.0f, 60.0f, "%.1f");
     ImGui::SameLine();
-    if (ImGui::SmallButton("Baked FPS")) {
+    if (ImGui::SmallButton(LOC("Baked FPS"))) {
         baked.fps = 1.0f / (std::max)(baked.compare.FrameDt(), 1.0e-4f);
     }
 
     const int frames = (std::max)(baked.compare.FrameCount(), 1);
     const int seamFrames = (std::min)(4, (std::max)(frames / 4, 1));
-    if (ImGui::Checkbox("Repeat seam", &baked.seamPlayback)) {
+    if (ImGui::Checkbox(LOC("Repeat seam"), &baked.seamPlayback)) {
         baked.time = 0.0f;
     }
     ImGui::SetItemTooltip(LOCT("Repeats the last few frames into the first few to check the seam"));
     float framePosition = baked.time * baked.fps;
     const int playbackFrames = baked.seamPlayback ? seamFrames * 2 : frames;
-    if (ImGui::SliderFloat(baked.seamPlayback ? "Seam position" : "Frame", &framePosition, 0.0f,
+    if (ImGui::SliderFloat(baked.seamPlayback ? LOC("Seam position") : "Frame", &framePosition, 0.0f,
                            static_cast<float>((std::max)(playbackFrames - 1, 1)), "%.2f")) {
         baked.playing = false;
         baked.time = framePosition / (std::max)(baked.fps, 0.1f);
     }
     if (baked.seamPlayback)
-        ImGui::TextDisabled("Repeating frames %d-%d -> 0-%d", frames - seamFrames, frames - 1,
+        ImGui::TextDisabled(LOCT("Repeating frames %d-%d -> 0-%d"), frames - seamFrames, frames - 1,
                             seamFrames - 1);
     if (baked.seamWarning) {
         ImGui::TextColored({ 1.0f, 0.55f, 0.28f, 1.0f },
-                           "Loop seam warning: area %.0f%%, brightness %.0f%%, pixels %.1f%% (usual %.1f%%)",
+                           LOCT("Loop seam warning: area %.0f%%, brightness %.0f%%, pixels %.1f%% (usual %.1f%%)"),
                            baked.seamAreaJump * 100.0f, baked.seamBrightnessJump * 100.0f,
                            baked.seamPixelDifference * 100.0f, baked.typicalPixelDifference * 100.0f);
     } else {
-        ImGui::TextDisabled("Seam: area %.0f%%, brightness %.0f%%, pixels %.1f%% (usual %.1f%%)",
+        ImGui::TextDisabled(LOCT("Seam: area %.0f%%, brightness %.0f%%, pixels %.1f%% (usual %.1f%%)"),
                              baked.seamAreaJump * 100.0f, baked.seamBrightnessJump * 100.0f,
                              baked.seamPixelDifference * 100.0f, baked.typicalPixelDifference * 100.0f);
     }
     if (baked.volume && baked.appearanceAvailable) {
         const ImVec4 color = baked.appearanceWarning ? ImVec4{ 1.0f, 0.55f, 0.28f, 1.0f }
             : ImVec4{ 0.65f, 0.8f, 0.65f, 1.0f };
-        ImGui::TextColored(color, "6-way playback seam: %.1f%% (usual %.1f%%)",
+        ImGui::TextColored(color, LOCT("6-way playback seam: %.1f%% (usual %.1f%%)"),
             baked.appearanceSeamDifference * 100.0f, baked.appearanceTypicalDifference * 100.0f);
         ImGui::SetItemTooltip(LOCT("Applies 6-way P/N/C/E, MV and frame interpolation, and compares the seam under 3 light directions."));
     }
-    if (ImGui::Button("Inspect VFX loop (30/60 FPS)")) {
+    if (ImGui::Button(LOC("Inspect VFX loop (30/60 FPS)"))) {
         FluidExtrasInspectVfxLoop(baked);
     }
     ImGui::SetItemTooltip(LOCT("Plays the adjacent .vfx three times in a temporary scene and counts blank frames using the actual particle settings and Atlas"));
@@ -1907,19 +1907,19 @@ void DrawFluidBakedTab(EditorContext& ctx, State& state)
         if (baked.vfxLoopWarning) {
             ImGui::TextColored({ 1.0f, 0.55f, 0.28f, 1.0f }, "%s", baked.vfxLoopReport.c_str());
         } else {
-            ImGui::TextWrapped("%s", baked.vfxLoopReport.c_str());
+            widgets::TextWrapped("%s", baked.vfxLoopReport.c_str());
         }
     }
     if (baked.steadyStartFrame >= 0) {
         const float candidate = baked.recipe.output.warmup
             + static_cast<float>(baked.steadyStartFrame) * baked.compare.FrameDt();
-        ImGui::Text("Steady-state start candidate: %.2f s (frame %d)", candidate, baked.steadyStartFrame);
+        ImGui::Text(LOCT("Steady-state start candidate: %.2f s (frame %d)"), candidate, baked.steadyStartFrame);
         if (baked.steadyStartFrame > 0 && state.document.IsOpen()
             && state.document.Path() == baked.sourceFluidPath
             && state.document.Recipe().output.warmup == baked.recipe.output.warmup
             && state.document.Recipe().output.duration == baked.recipe.output.duration) {
             ImGui::SameLine();
-            if (ImGui::SmallButton("Use for Bake Start")) {
+            if (ImGui::SmallButton(LOC("Use for Bake Start"))) {
                 const float delta = candidate - state.document.Recipe().output.warmup;
                 if (delta > 0.0f && delta < state.document.Recipe().output.duration) {
                     (void)state.document.Edit(ctx, "Use Steady Fluid Bake Start", [delta](fluid::FluidRecipe& recipe) {
@@ -1931,22 +1931,22 @@ void DrawFluidBakedTab(EditorContext& ctx, State& state)
             ImGui::SetItemTooltip(LOCT("Moves Bake Start to the candidate time while keeping Bake End. Does not save or bake"));
         }
     } else {
-        ImGui::TextDisabled("No steady-state start candidate in this Bake range.");
+        ImGui::TextDisabled("%s", LOCT("No steady-state start candidate in this Bake range."));
     }
     ImGui::SetNextItemWidth(160.0f);
-    ImGui::SliderFloat("MV Strength", &baked.strengthScale, 0.0f, 2.0f, "x%.2f");
+    ImGui::SliderFloat(LOC("MV Strength"), &baked.strengthScale, 0.0f, 2.0f, "x%.2f");
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Scales the baked S. 1 is the value the atlas was made for.");
+        ImGui::SetTooltip("%s", LOCT("Scales the baked S. 1 is the value the atlas was made for."));
     }
     ImGui::SameLine();
     static constexpr const char* kFluidBakedBackgrounds[] = { "Dark", "Light", "Checker" };
     int background = static_cast<int>(baked.background);
     ImGui::SetNextItemWidth(110.0f);
-    if (ImGui::Combo("Background", &background, kFluidBakedBackgrounds, IM_ARRAYSIZE(kFluidBakedBackgrounds))) {
+    if (widgets::ItemCombo(LOC("Background"), &background, kFluidBakedBackgrounds, IM_ARRAYSIZE(kFluidBakedBackgrounds))) {
         baked.background = static_cast<asset::VolumePreviewBackground>(background);
     }
     ImGui::SameLine();
-    if (ImGui::SmallButton("Reload")) {
+    if (ImGui::SmallButton(LOC("Reload"))) {
         baked.pendingLoad = true;
     }
 
@@ -1982,14 +1982,14 @@ void DrawFluidBakedTab(EditorContext& ctx, State& state)
                       { imageMin.x + width * 0.5f, imageMin.y + width * 0.5f }, IM_COL32(20, 20, 20, 255),
                       2.0f);
 
-    ImGui::TextDisabled("Frame %d  blend %.2f   S = %.4f%s", baked.compare.CurrentFrame(),
+    ImGui::TextDisabled(LOCT("Frame %d  blend %.2f   S = %.4f%s"), baked.compare.CurrentFrame(),
                         baked.compare.CurrentBlend(), baked.compare.MotionStrength(),
-                        baked.compare.Loops() ? "   (Loop)" : "");
+                        baked.compare.Loops() ? LOCT("   (Loop)") : "");
     if (!baked.hasMotion) {
-        ImGui::TextDisabled("No motion vectors were baked, so both halves are the same.");
+        ImGui::TextDisabled("%s", LOCT("No motion vectors were baked, so both halves are the same."));
     }
     if (baked.shading == fluid::FluidShading::Glow) {
-        ImGui::TextDisabled("Additive shading is composited as alpha here; in game it adds to the scene.");
+        ImGui::TextDisabled("%s", LOCT("Additive shading is composited as alpha here; in game it adds to the scene."));
     }
 }
 

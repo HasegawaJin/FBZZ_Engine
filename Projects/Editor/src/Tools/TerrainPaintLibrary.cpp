@@ -13,6 +13,7 @@
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Editor/Panels/Preview/MaterialPreviewCore.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Instances/MeshInstancesAsset.hpp>
@@ -62,7 +63,7 @@ void LoadForm(PaintForm& form, std::string path, const asset::TerrainPaintAsset&
 void DrawStatus(const std::string& status)
 {
     if (!status.empty()) {
-        ImGui::TextWrapped("%s", LOCT(status.c_str()));
+        widgets::TextWrapped("%s", loc::RuntimeText(status.c_str()));
     }
 }
 
@@ -85,21 +86,21 @@ bool DrawForm(EditorContext& ctx, PaintForm& form, bool modal)
     if (form.create) {
         widgets::InputString("Save Path", form.path);
     }
-    if (ImGui::CollapsingHeader("Import Existing Definition")) {
+    if (ImGui::CollapsingHeader(LOC("Import Existing Definition"))) {
         property::AssetPathField("Source", form.importSource, ".fzdata,.terrainpaint,.meshinstances", ctx.projectRoot);
-        if (ImGui::Button("Copy Model / Materials / LOD")) {
+        if (ImGui::Button(LOC("Copy Model / Materials / LOD"))) {
             if (const auto* source = asset::ResolveMeshInstanceDefinition(form.importSource)) {
                 form.parts.assign(source->Parts().begin(), source->Parts().end());
                 form.heights.assign(source->LodHeights().begin(), source->LodHeights().end());
             } else {
-                form.status = "The selected definition could not be loaded.";
+                form.status = LOCT("The selected definition could not be loaded.");
             }
         }
     }
-    ImGui::SeparatorText("Model / Materials");
+    ImGui::SeparatorText(LOC("Model / Materials"));
     for (size_t i = 0; i < form.parts.size(); ++i) {
         ImGui::PushID(static_cast<int>(i));
-        ImGui::Text("Part %zu", i + 1);
+        ImGui::Text(LOCT("Part %zu"), i + 1);
         property::AssetPathField("Mesh", form.parts[i].meshPath, ".fbx,.gltf,.glb,.obj,.mesh,.fzasset", ctx.projectRoot);
         property::AssetPathField("Material", form.parts[i].materialPath, ".mat", ctx.projectRoot);
         int lod = static_cast<int>(form.parts[i].lod);
@@ -115,16 +116,16 @@ bool DrawForm(EditorContext& ctx, PaintForm& form, bool modal)
         }
         ImGui::PopID();
     }
-    if (form.parts.size() < 64 && ImGui::Button("Add Mesh Part")) {
+    if (form.parts.size() < 64 && ImGui::Button(LOC("Add Mesh Part"))) {
         form.parts.push_back({"", "", 0});
     }
-    if (ImGui::CollapsingHeader("LOD Thresholds")) {
+    if (ImGui::CollapsingHeader(LOC("LOD Thresholds"))) {
         for (size_t i = 0; i < form.heights.size(); ++i) {
             ImGui::PushID(static_cast<int>(i));
             property::DragFloat("Screen Height", &form.heights[i], 0.01f, 0.0f, 1.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
             ImGui::PopID();
         }
-        if (form.heights.size() < 4 && ImGui::SmallButton("Add LOD")) {
+        if (form.heights.size() < 4 && ImGui::SmallButton(LOC("Add LOD"))) {
             if (form.heights.back() == 0.0f) {
                 form.heights.back() = form.heights.size() == 1 ? 0.2f : form.heights[form.heights.size() - 2] * 0.5f;
             }
@@ -132,7 +133,7 @@ bool DrawForm(EditorContext& ctx, PaintForm& form, bool modal)
         }
         if (form.heights.size() > 1) {
             ImGui::SameLine();
-            if (ImGui::SmallButton("Remove Last LOD")) {
+            if (ImGui::SmallButton(LOC("Remove Last LOD"))) {
                 form.heights.pop_back();
                 form.heights.back() = 0.0f;
                 for (auto& part : form.parts) {
@@ -141,13 +142,13 @@ bool DrawForm(EditorContext& ctx, PaintForm& form, bool modal)
             }
         }
     }
-    ImGui::SeparatorText("Placement Defaults");
+    ImGui::SeparatorText(LOC("Placement Defaults"));
     auto& p = form.value.placement;
     property::DragFloat("Spacing [m]", &p.spacing, 0.1f, 0.25f, 10000.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
     property::SliderFloat("Density", &p.density, 0.0f, 1.0f);
-    ImGui::DragFloatRange2("Scale Range", &p.minScale, &p.maxScale, 0.01f, 0.01f, 100.0f);
-    ImGui::DragFloatRange2("Yaw [deg]", &p.minYaw, &p.maxYaw, 1.0f, -360.0f, 360.0f);
-    ImGui::DragFloatRange2("Slope [deg]", &p.minSlope, &p.maxSlope, 0.5f, 0.0f, 90.0f);
+    ImGui::DragFloatRange2(LOC("Scale Range"), &p.minScale, &p.maxScale, 0.01f, 0.01f, 100.0f);
+    ImGui::DragFloatRange2(LOC("Yaw [deg]"), &p.minYaw, &p.maxYaw, 1.0f, -360.0f, 360.0f);
+    ImGui::DragFloatRange2(LOC("Slope [deg]"), &p.minSlope, &p.maxSlope, 0.5f, 0.0f, 90.0f);
     property::Checkbox("Align to Surface", &p.alignToNormal);
     property::Checkbox("Face Downslope", &p.alignDownslope);
     if (p.alignDownslope) {
@@ -159,18 +160,18 @@ bool DrawForm(EditorContext& ctx, PaintForm& form, bool modal)
     asset::TerrainPaintAsset candidate = form.value;
     const bool valid = candidate.definition.Replace(form.parts, form.heights, {}) && asset::ValidateTerrainPaintAsset(candidate);
     if (!valid) {
-        ImGui::TextWrapped("Assign every mesh and material. Each LOD needs a part and descending screen-height thresholds.");
+        widgets::TextWrapped("%s", LOCT("Assign every mesh and material. Each LOD needs a part and descending screen-height thresholds."));
     }
     bool saved = false;
     ImGui::BeginDisabled(!valid);
-    if (ImGui::Button(form.create ? "Create Paint Asset" : "Save Paint Asset")) {
+    if (ImGui::Button(form.create ? LOC("Create Paint Asset") : LOC("Save Paint Asset"))) {
         if (form.create && (form.path.empty() || form.path == "Assets/Terrain/Paint/New Paint.terrainpaint")) {
             form.path = "Assets/Terrain/Paint/" + SanitizeMaterialFileName(candidate.name, 0) + ".terrainpaint";
         }
         auto args = TerrainPaintAssetArguments(form.path, candidate);
         args.Set("expected", form.expected);
         const auto result = InvokeOperator(ctx, form.create ? "terrain.paint_asset.create" : "terrain.paint_asset.save", args);
-        form.status = result.message;
+        form.status = OperatorStatusText(result);
         if (result.ok) {
             form.value = candidate;
             form.expected = TerrainPaintAssetFingerprint(candidate);
@@ -180,7 +181,7 @@ bool DrawForm(EditorContext& ctx, PaintForm& form, bool modal)
     ImGui::EndDisabled();
     if (!form.create) {
         ImGui::SameLine();
-        if (ImGui::Button("Reload Paint Asset")) {
+        if (ImGui::Button(LOC("Reload Paint Asset"))) {
             asset::TerrainPaintAsset source;
             if (asset::LoadTerrainPaintAsset(asset::AssetManager::ResolveAssetPath(form.path), source)) {
                 LoadForm(form, form.path, source);
@@ -189,7 +190,7 @@ bool DrawForm(EditorContext& ctx, PaintForm& form, bool modal)
     }
     if (modal) {
         ImGui::SameLine();
-        if (ImGui::Button("Close")) {
+        if (ImGui::Button(LOC("Close"))) {
             ImGui::CloseCurrentPopup();
         }
     }
@@ -544,15 +545,15 @@ bool TerrainPaintLibrary::Draw(EditorContext& context, std::span<const std::stri
     AssetSearch::SetProjectRoot(context.projectRoot);
     next.assign(selected.begin(), selected.end());
     bool changed = false;
-    ImGui::SeparatorText("Paint Library");
+    ImGui::SeparatorText(LOC("Paint Library"));
     widgets::InputString("Search Paint Assets", state.search);
     constexpr const char* categories[]{"All", "Grass", "Trees", "Rocks", "Other"};
     property::Combo("Filter", &state.category, categories, IM_ARRAYSIZE(categories));
-    if (ImGui::Button("+ Create Paint Asset")) {
+    if (ImGui::Button(LOC("+ Create Paint Asset"))) {
         OpenCreate("Assets/Terrain/Paint");
     }
     ImGui::SameLine();
-    if (ImGui::SmallButton("Refresh Library")) {
+    if (ImGui::SmallButton(LOC("Refresh Library"))) {
         AssetSearch::Rebuild();
         state.Release();
     }
@@ -619,10 +620,10 @@ bool TerrainPaintLibrary::Draw(EditorContext& context, std::span<const std::stri
         ImGui::EndTable();
     }
     if (shown == 0) {
-        ImGui::TextWrapped("No matching .terrainpaint assets. Create one from a mesh and material, or copy an existing Instance Set.");
+        widgets::TextWrapped("%s", LOCT("No matching .terrainpaint assets. Create one from a mesh and material, or copy an existing Instance Set."));
     }
     ImGui::EndChild();
-    ImGui::TextDisabled("Select up to 16 assets to mix. Click a thumbnail to inspect it.");
+    ImGui::TextDisabled("%s", LOCT("Select up to 16 assets to mix. Click a thumbnail to inspect it."));
     if (!state.active.empty()) {
         if (const auto* value = state.Source(state.active)) {
             ImGui::SeparatorText(value->name.c_str());
@@ -634,18 +635,18 @@ bool TerrainPaintLibrary::Draw(EditorContext& context, std::span<const std::stri
                     state.orbit.pitch = std::clamp(state.orbit.pitch + ImGui::GetIO().MouseDelta.y * 0.01f, -1.4f, 1.4f);
                 }
             }
-            if (ImGui::Button("Edit Paint Asset")) {
+            if (ImGui::Button(LOC("Edit Paint Asset"))) {
                 LoadForm(state.form, state.active, *value);
                 state.openForm = true;
             }
         }
     }
     if (state.openForm) {
-        ImGui::OpenPopup("Paint Asset Settings");
+        ImGui::OpenPopup(LOC("Paint Asset Settings"));
         state.openForm = false;
     }
     ImGui::SetNextWindowSize({520.0f, 650.0f}, ImGuiCond_Appearing);
-    if (ImGui::BeginPopupModal("Paint Asset Settings", nullptr, ImGuiWindowFlags_None)) {
+    if (ImGui::BeginPopupModal(LOC("Paint Asset Settings"), nullptr, ImGuiWindowFlags_None)) {
         auto candidate = state.form.value;
         if (candidate.definition.Replace(state.form.parts, state.form.heights, {})) {
             if (void* texture = state.Preview(context, "#form", candidate, true)) {
@@ -675,13 +676,13 @@ void TerrainPaintLibrary::DrawInspector(EditorContext& context, const std::strin
     if (m_impl->inspectorPath != path) {
         const auto* source = Resolve(path);
         if (!source) {
-            ImGui::TextWrapped("This Paint asset could not be loaded.");
+            widgets::TextWrapped("%s", LOCT("This Paint asset could not be loaded."));
             return;
         }
         LoadForm(form, path, *source);
         m_impl->inspectorPath = path;
     }
-    ImGui::TextDisabled("Terrain Paint Asset");
+    ImGui::TextDisabled("%s", LOCT("Terrain Paint Asset"));
     auto candidate = form.value;
     if (candidate.definition.Replace(form.parts, form.heights, {})) {
         if (void* texture = m_impl->Preview(context, "#inspector", candidate, true)) {
@@ -703,13 +704,13 @@ void DrawTerrainPaintAssetInspector(EditorContext& context, const std::string& p
     if (currentProject != context.projectRoot || form.path != path) {
         const auto* source = Resolve(path);
         if (!source) {
-            ImGui::TextWrapped("This Paint asset could not be loaded.");
+            widgets::TextWrapped("%s", LOCT("This Paint asset could not be loaded."));
             return;
         }
         LoadForm(form, path, *source);
         currentProject = context.projectRoot;
     }
-    ImGui::TextDisabled("Terrain Paint Asset");
+    ImGui::TextDisabled("%s", LOCT("Terrain Paint Asset"));
     (void)DrawForm(context, form, false);
 }
 
@@ -717,14 +718,14 @@ void DrawMeshInstancesAssetInspector(EditorContext& context, const std::string& 
 {
     const auto* value = asset::AssetManager::Get(asset::AssetManager::Load<asset::MeshInstancesAsset>(path));
     if (!value || !value->instances.Snapshot()) {
-        ImGui::TextWrapped("This mesh placement asset could not be loaded.");
+        widgets::TextWrapped("%s", LOCT("This mesh placement asset could not be loaded."));
         return;
     }
-    ImGui::TextDisabled("Mesh Instances");
-    ImGui::Text("Instances: %zu", value->instances.Snapshot()->placements.size());
-    ImGui::Text("Mesh Parts: %zu", value->instances.Parts().size());
-    ImGui::TextWrapped("Paint Source: %s", value->terrainPaintRef.c_str());
-    ImGui::TextWrapped("Edit placements through Terrain Paint or the Instanced Mesh component.");
+    ImGui::TextDisabled("%s", LOCT("Mesh Instances"));
+    ImGui::Text(LOCT("Instances: %zu"), value->instances.Snapshot()->placements.size());
+    ImGui::Text(LOCT("Mesh Parts: %zu"), value->instances.Parts().size());
+    widgets::TextWrapped(LOCT("Paint Source: %s"), value->terrainPaintRef.c_str());
+    widgets::TextWrapped("%s", LOCT("Edit placements through Terrain Paint or the Instanced Mesh component."));
     (void)context;
 }
 } // namespace fbzz::editor

@@ -31,6 +31,8 @@
 #include <Editor/Viewport/SelectionVisuals.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Camera/CameraComponent.hpp>
 #include <Engine/Scene/Components/Physics/ColliderComponent.hpp>
@@ -524,7 +526,7 @@ void DrawHierarchyOperation(EditorContext& ctx, DeferredHierarchyEdit& deferred,
 {
     if (HierarchyMenuItem(ctx, label, operatorId, args)) {
         deferred.SetLocal([&ctx, operatorId, args = std::move(args)] {
-            InvokeOperator(ctx, operatorId, args);
+            RunOperator(ctx, operatorId, args);
         });
     }
 }
@@ -568,7 +570,7 @@ void DrawHierarchyStateMenu(EditorContext& ctx, DeferredHierarchyEdit& deferred,
         if (ImGui::MenuItem(LOC(hidden ? "Show in Editor" : "Hide in Editor"), nullptr, false, canEdit)) {
             deferred.SetLocal([&ctx, id] { ToggleEditorHiding(ctx, id); });
         }
-        if (ImGui::MenuItem(LOC(ctx.IsLocked(id) ? "Unlock Object" : "Lock Object"))) {
+        if (ImGui::MenuItem(LOC(ctx.IsLocked(id) ? LOC("Unlock Object") : LOC("Lock Object")))) {
             ctx.ToggleLock(id);
         }
     }
@@ -671,7 +673,7 @@ void DrawHierarchyNodeMenu(EditorContext& ctx, const scene::GameObject& object, 
     ImGui::Separator();
 
     if (!multi && HierarchyMenuItem(ctx, "Rename", "edit.rename")) {
-        InvokeOperator(ctx, "edit.rename");
+        RunOperator(ctx, "edit.rename");
     }
     DrawHierarchyOperation(ctx, deferred, "Frame Selected", "view.frame_selected");
     DrawHierarchyOperation(ctx, deferred, "Copy", "edit.copy");
@@ -848,7 +850,7 @@ void DrawHierarchyNode(EditorContext& ctx,
                 OpArgs args;
                 args.Set("node", go.instanceId);
                 args.Set("name", newName);
-                InvokeOperator(ctx, "node.rename", args);
+                RunOperator(ctx, "node.rename", args);
             }
             rename.id = scene::EntityID{};
         }
@@ -1014,7 +1016,7 @@ void DrawHierarchyNode(EditorContext& ctx,
             dl->AddNgonFilled(pfCenter, pfRadius, IM_COL32(100, 180, 255, 235), 4);
             dl->AddNgon(pfCenter, pfRadius, IM_COL32(40, 90, 150, 235), 4, 1.0f);
             if (nodeHovered && ImGui::IsMouseHoveringRect(pfMin, pfMax, false)) {
-                ImGui::SetTooltip("Prefab instance\n%s", go.prefabAssetPath.c_str());
+                ImGui::SetTooltip(LOCT("Prefab instance\n%s"), go.prefabAssetPath.c_str());
             }
         }
 
@@ -1439,7 +1441,7 @@ void SceneHierarchyPanel::OnRenderContent(EditorContext& ctx)
         m_expansionRequests.clear();
     }
     if (!ctx.activeScene) {
-        ImGui::TextDisabled("No active scene");
+        ImGui::TextDisabled("%s", LOCT("No active scene"));
         return;
     }
 
@@ -1479,11 +1481,11 @@ void SceneHierarchyPanel::OnRenderContent(EditorContext& ctx)
     }
 
     if (ctx.mapEditingMode) {
-        ImGui::TextColored({ 0.35f, 0.88f, 0.48f, 1.0f }, "MAP MODE");
+        ImGui::TextColored({ 0.35f, 0.88f, 0.48f, 1.0f }, "%s", LOCT("MAP MODE"));
         toolbar::SameLineIfFits(checkboxWidth(LOCT("Map Objects Only")));
         ImGui::Checkbox(LOC("Map Objects Only"), &ctx.mapHierarchyFilter);
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-            ImGui::SetTooltip("Show only Terrain Grid, Terrain, Water and their children\nUncheck to browse all objects in Map Mode");
+            ImGui::SetTooltip("%s", LOCT("Show only Terrain Grid, Terrain, Water and their children\nUncheck to browse all objects in Map Mode"));
         }
     }
 
@@ -1491,10 +1493,8 @@ void SceneHierarchyPanel::OnRenderContent(EditorContext& ctx)
 
     if (ctx.activeScene->GameObjectCount() == 0 && m_searchFilter[0] == '\0') {
         ImGui::Spacing();
-        ImGui::TextDisabled("Scene is empty");
-        ImGui::PushTextWrapPos(0.0f);
-        ImGui::TextDisabled("Right-click here to create objects, or drag a model / prefab from the Asset Browser into the Scene.");
-        ImGui::PopTextWrapPos();
+        ImGui::TextDisabled("%s", LOCT("Scene is empty"));
+        widgets::NoteText(LOCT("Right-click here to create objects, or drag a model / prefab from the Asset Browser into the Scene."));
     }
 
     // 生成は Operator が Undo を積むので、スナップショット Undo で包む deferred とは分けて持つ。
@@ -1547,7 +1547,7 @@ void SceneHierarchyPanel::OnRenderContent(EditorContext& ctx)
                         OpArgs args;
                         args.Set("node", go.instanceId);
                         args.Set("name", newName);
-                        InvokeOperator(ctx, "node.rename", args);
+                        RunOperator(ctx, "node.rename", args);
                     }
                     m_renamingId = {};
                 }

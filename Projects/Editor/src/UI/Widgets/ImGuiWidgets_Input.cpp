@@ -248,13 +248,28 @@ void DrawLockGlyph(ImDrawList* drawList, ImVec2 center, float size, bool locked,
 
 } // namespace
 
+bool ItemCombo(const char* label, int* current, const char* const items[], int count)
+{
+    const auto translate = [](void* data, int index) { return LOCT(static_cast<const char* const*>(data)[index]); };
+    return ImGui::Combo(label, current, translate, const_cast<const char**>(items), count);
+}
+
+bool ItemCombo(const char* label, int* current, const char* zeroSeparatedItems)
+{
+    std::vector<const char*> items;
+    for (const char* item = zeroSeparatedItems; *item != '\0'; item += std::strlen(item) + 1) {
+        items.push_back(item);
+    }
+    return ItemCombo(label, current, items.data(), static_cast<int>(items.size()));
+}
+
 bool InputString(const char* label, std::string& value, std::size_t capacity)
 {
     // ImGui::InputText は生バッファしか受け取らないため、毎回作り直して書き戻す。
     // capacity より現在値が長い場合は現在値に合わせる (切り詰めて黙って壊さない)。
     std::vector<char> buffer((std::max)(capacity, value.size() + 2), '\0');
     std::memcpy(buffer.data(), value.data(), value.size());
-    if (!ImGui::InputText(label, buffer.data(), buffer.size())) {
+    if (!ImGui::InputText(LOC(label), buffer.data(), buffer.size())) {
         return false;
     }
     value = buffer.data();
@@ -688,8 +703,8 @@ bool DragScaleAxes(const char* id, math::Vector3& scale, bool& uniform, float sp
                   EditorTheme::ColorU32(wasLocked ? ThemeColor::Accent : ThemeColor::TextMuted));
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(wasLocked
-            ? "Uniform scale: ON\nDragging one axis keeps the others in proportion"
-            : "Uniform scale: OFF\nEach axis is edited independently");
+            ? LOCT("Uniform scale: ON\nDragging one axis keeps the others in proportion")
+            : LOCT("Uniform scale: OFF\nEach axis is edited independently"));
     if (lockClicked) {
         uniform = !wasLocked;
     }

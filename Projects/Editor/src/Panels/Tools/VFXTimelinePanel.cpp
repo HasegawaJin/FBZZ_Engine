@@ -177,10 +177,10 @@ void VFXTimelinePanel::OnRenderContent(EditorContext& ctx)
     // ヘッダー
     ImGui::Text("%s", root->name.c_str());
     ImGui::SameLine();
-    ImGui::TextDisabled("(%s / %d tracks)", FormatSeconds(span).c_str(),
+    ImGui::TextDisabled(LOCT("(%s / %d tracks)"), FormatSeconds(span).c_str(),
                         static_cast<int>(m_tracks.size()));
 
-    if (ImGui::Button(vfx->playing ? "Pause" : "Play")) {
+    if (ImGui::Button(vfx->playing ? LOC("Pause") : LOC("Play"))) {
         m_apiScrubTime = -1.0f;
         m_scrubTime = -1.0f;
         if (vfx->playing) {
@@ -190,15 +190,15 @@ void VFXTimelinePanel::OnRenderContent(EditorContext& ctx)
         }
     }
     ImGui::SameLine();
-    if (ImGui::Button("Restart")) {
+    if (ImGui::Button(LOC("Restart"))) {
         m_scrubTime = -1.0f;
         vfx->Restart();
     }
     ImGui::SameLine();
-    ImGui::Checkbox("Loop", &vfx->loop);
+    ImGui::Checkbox(LOC("Loop"), &vfx->loop);
     ImGui::SameLine();
     ImGui::SetNextItemWidth(120.0f);
-    ImGui::SliderFloat("Speed", &vfx->speed, 0.0f, 4.0f, "%.2fx");
+    ImGui::SliderFloat(LOC("Speed"), &vfx->speed, 0.0f, 4.0f, "%.2fx");
 
     float scrub = m_scrubTime >= 0.0f ? m_scrubTime : vfx->time;
     ImGui::SetNextItemWidth(-1.0f);
@@ -279,12 +279,12 @@ void VFXTimelinePanel::OnRenderContent(EditorContext& ctx)
         const bool overBar = mouseX >= barMin.x - kEdgeGrabPx && mouseX <= barMax.x + kEdgeGrabPx;
 
         if (ImGui::IsItemHovered() && overBar) {
-            ImGui::SetTooltip("%s\nstart %s / duration %s%s%s",
+            ImGui::SetTooltip(LOCT("%s\nstart %s / duration %s%s%s"),
                               track.label.c_str(),
                               FormatSeconds(track.start).c_str(),
                               track.duration > 0.0f
                                   ? FormatSeconds(track.duration).c_str() : LOCT("(until root)"),
-                              track.trigger.empty() ? "" : "\ntrigger: ",
+                              track.trigger.empty() ? "" : LOCT("\ntrigger: "),
                               track.trigger.c_str());
         }
 

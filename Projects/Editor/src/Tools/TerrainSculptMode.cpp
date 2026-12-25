@@ -16,6 +16,7 @@
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Editor/Asset/Browser/AssetSearch.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Hierarchy/Transform.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
@@ -99,7 +100,7 @@ std::string TerrainSculptMode::StatusLabel() const
 
 void TerrainSculptMode::DrawContent()
 {
-    ImGui::TextDisabled("Brush Mode");
+    ImGui::TextDisabled("%s", LOCT("Brush Mode"));
     const float rightEdge = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
     constexpr int kSculptModeCount = static_cast<int>(TerrainSculptOp::Terrace) + 1;
     for (int i = 0; i < kSculptModeCount; ++i) {
@@ -115,34 +116,34 @@ void TerrainSculptMode::DrawContent()
 
     ImGui::Spacing();
     if (m_ramp) {
-        ImGui::TextWrapped("Click to set the start, drag to the end, release to build the ramp. "
-                           "Strength 1 matches the slope exactly.");
+        widgets::TextWrapped("%s", LOCT("Click to set the start, drag to the end, release to build the ramp. "
+                           "Strength 1 matches the slope exactly."));
         return;
     }
     switch (m_selected) {
     case TerrainSculptOp::Noise:
-        ImGui::SliderFloat("Noise Scale [m]", &m_state.brush.noiseScale, 0.5f, 200.0f, "%.1f", ImGuiSliderFlags_Logarithmic);
-        ImGui::SliderInt("Octaves", &m_state.brush.noiseOctaves, 1, 8);
+        ImGui::SliderFloat(LOC("Noise Scale [m]"), &m_state.brush.noiseScale, 0.5f, 200.0f, "%.1f", ImGuiSliderFlags_Logarithmic);
+        ImGui::SliderInt(LOC("Octaves"), &m_state.brush.noiseOctaves, 1, 8);
         ImGui::InputScalar("Seed", ImGuiDataType_U32, &m_state.brush.seed);
         ImGui::SameLine();
-        if (ImGui::SmallButton("Next")) {
+        if (ImGui::SmallButton(LOC("Next"))) {
             ++m_state.brush.seed;
         }
         break;
     case TerrainSculptOp::ThermalErosion:
-        ImGui::SliderFloat("Talus [deg]", &m_state.brush.talusDegrees, 5.0f, 85.0f, "%.0f");
-        ImGui::TextDisabled("Slopes steeper than the talus angle crumble.");
+        ImGui::SliderFloat(LOC("Talus [deg]"), &m_state.brush.talusDegrees, 5.0f, 85.0f, "%.0f");
+        ImGui::TextDisabled("%s", LOCT("Slopes steeper than the talus angle crumble."));
         break;
     case TerrainSculptOp::HydraulicErosion:
-        ImGui::SliderInt("Droplets", &m_state.brush.erosionDroplets, 1, 512);
+        ImGui::SliderInt(LOC("Droplets"), &m_state.brush.erosionDroplets, 1, 512);
         ImGui::InputScalar("Seed", ImGuiDataType_U32, &m_state.brush.seed);
         break;
     case TerrainSculptOp::Terrace:
-        ImGui::SliderFloat("Step [m]", &m_state.brush.terraceStep, 0.1f, 50.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
-        ImGui::SliderFloat("Sharpness", &m_state.brush.terraceSharpness, 0.0f, 1.0f, "%.2f");
+        ImGui::SliderFloat(LOC("Step [m]"), &m_state.brush.terraceStep, 0.1f, 50.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
+        ImGui::SliderFloat(LOC("Sharpness"), &m_state.brush.terraceSharpness, 0.0f, 1.0f, "%.2f");
         break;
     default:
-        ImGui::TextDisabled("Shift+drag: Smooth   Ctrl+drag: Lower");
+        ImGui::TextDisabled("%s", LOCT("Shift+drag: Smooth   Ctrl+drag: Lower"));
         break;
     }
 }

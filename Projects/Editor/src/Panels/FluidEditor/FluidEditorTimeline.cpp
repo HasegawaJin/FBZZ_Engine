@@ -430,28 +430,28 @@ void DrawBarContextMenu(EditorContext& ctx, State& state, const TrackGeometry& g
 
     ImGui::TextDisabled("%s", fluidui::PartDisplayName(document.Recipe(), target.kind, target.index).c_str());
     ImGui::Separator();
-    if (ImGui::MenuItem("Add Key at Playhead", "K")) {
+    if (ImGui::MenuItem(LOC("Add Key at Playhead"), "K")) {
         document.selection = target;
         (void)InsertMotionKeyAtPlayhead(ctx, state);
     }
-    if (ImGui::MenuItem("Start at Playhead")) {
+    if (ImGui::MenuItem(LOC("Start at Playhead"))) {
         document.Edit(ctx, "Set Fluid Part Start", [&](fluid::FluidRecipe& recipe) {
             VisitPart(recipe, target.kind, target.index, [&](auto& part) { part.startTime = playheadSolver; });
         });
     }
-    if (ImGui::MenuItem("End at Playhead")) {
+    if (ImGui::MenuItem(LOC("End at Playhead"))) {
         document.Edit(ctx, "Set Fluid Part Duration", [&](fluid::FluidRecipe& recipe) {
             VisitPart(recipe, target.kind, target.index, [&](auto& part) {
                 part.duration = (std::max)(playheadSolver - part.startTime, frameDt);
             });
         });
     }
-    if (ImGui::MenuItem(liquidSource ? "Emit All at Once" : "Run Until End")) {
+    if (ImGui::MenuItem(liquidSource ? LOC("Emit All at Once") : LOC("Run Until End"))) {
         document.Edit(ctx, "Set Fluid Part Duration", [&](fluid::FluidRecipe& recipe) {
             VisitPart(recipe, target.kind, target.index, [](auto& part) { part.duration = 0.0f; });
         });
     }
-    if (ImGui::MenuItem("Clear Motion Keys", nullptr, false, hasKeys)) {
+    if (ImGui::MenuItem(LOC("Clear Motion Keys"), nullptr, false, hasKeys)) {
         document.Edit(ctx, "Clear Fluid Motion Keys", [&](fluid::FluidRecipe& recipe) {
             VisitPart(recipe, target.kind, target.index, [](auto& part) { part.motion.keys.clear(); });
         });
@@ -473,7 +473,7 @@ void DrawTimeline(EditorContext& ctx, State& state)
     g.frameDt = (std::max)(TimelineFrameDt(state, recipe), 1.0e-4f);
 
     // 再生
-    if (ImGui::Button(state.playing ? "Pause###fe_play" : "Play###fe_play")) {
+    if (ImGui::Button(state.playing ? LOC("Pause###fe_play") : LOC("Play###fe_play"))) {
         state.playing = !state.playing;
     }
     ImGui::SetItemTooltip(LOCT("Play / Pause (Space)"));
@@ -494,19 +494,19 @@ void DrawTimeline(EditorContext& ctx, State& state)
     }
     ImGui::SetItemTooltip(LOCT("Forward 1 frame (Right)"));
     ImGui::SameLine();
-    ImGui::Checkbox("Loop##fe_loop", &state.loop);
+    ImGui::Checkbox(LOC("Loop##fe_loop"), &state.loop);
     ImGui::SameLine();
     ImGui::Text("%.2f / %.2f s", state.playhead, g.duration);
     ImGui::SameLine();
     ImGui::BeginDisabled(!document.selection.IsPart());
-    if (ImGui::Button("Key##fe_key")) {
+    if (ImGui::Button(LOC("Key##fe_key"))) {
         (void)InsertMotionKeyAtPlayhead(ctx, state);
     }
     ImGui::EndDisabled();
     ImGui::SetItemTooltip(LOCT("Key the selected part at the playhead (K). Right-click a key to delete it"));
     ImGui::SameLine();
-    ImGui::TextDisabled("solved %.2f s%s | drag snaps to frames (Alt = free)", state.preview.SolvedUntil(),
-                        state.preview.IsSolving() ? " (solving...)" : "");
+    ImGui::TextDisabled(LOCT("solved %.2f s%s | drag snaps to frames (Alt = free)"), state.preview.SolvedUntil(),
+                        state.preview.IsSolving() ? LOCT(" (solving...)") : "");
 
     // 目盛り (ドラッグでスクラブ)
     const ImVec2 rulerMin = ImGui::GetCursorScreenPos();
@@ -544,7 +544,7 @@ void DrawTimeline(EditorContext& ctx, State& state)
     }
     if (rows.empty()) {
         drawList->AddText({ rowsMin.x + 8.0f, rowsMin.y + 4.0f }, kDimTextColor,
-                          "No parts - add Sources / Forces / Colliders with [+] in the Outliner");
+                          LOCT("No parts - add Sources / Forces / Colliders with [+] in the Outliner"));
     }
     for (int r = 0; r < static_cast<int>(rows.size()); ++r) {
         const float y0 = rowsMin.y + static_cast<float>(r) * kRowHeight;

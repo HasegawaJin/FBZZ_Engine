@@ -7,6 +7,7 @@
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/Scene/Editing/SceneEditUtils.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
 #include <Engine/Scene/Components/Gameplay/TargetPointComponent.hpp>
 #include <Engine/Scene/Components/Geometry/SplineComponents.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
@@ -625,7 +626,7 @@ bool ControlPointViewportTool::Update(EditorContext& ctx, const ImVec2& min, con
             args.Set("kind", std::string("water"));
             args.Set("id", static_cast<int>(drag.handle.id));
             args.Set(drag.handle.width ? "width" : "depth", drag.candidate);
-            static_cast<void>(InvokeOperator(ctx, "control_points.set_water_attributes", args));
+            RunOperator(ctx, "control_points.set_water_attributes", args);
             drag.active = false;
         }
         ctx.controlPointMouseClaimFrame = frame;
@@ -738,19 +739,19 @@ bool ControlPointViewportTool::Update(EditorContext& ctx, const ImVec2& min, con
             convert.Set("node", ownerGuid);
             convert.Set("kind", std::string("water"));
             convert.Set("source", std::string("POINT_OBJECTS"));
-            const auto result = InvokeOperator(ctx, "control_points.convert", convert);
+            const auto result = RunOperator(ctx, "control_points.convert", convert);
             if (result.ok) {
                 OpArgs edit;
                 edit.Set("owner", ownerGuid);
-                static_cast<void>(InvokeOperator(ctx, "control_points.edit", edit));
+                RunOperator(ctx, "control_points.edit", edit);
                 const auto* targets = result.data.Find("targets");
                 if (targets && targets->IsArray() && inlineHit < targets->AsArray().size()) {
                     OpArgs select;
                     select.Set("target", targets->AsArray()[inlineHit].AsString());
-                    static_cast<void>(InvokeOperator(ctx, "control_points.select", select));
+                    RunOperator(ctx, "control_points.select", select);
                     ctx.gizmoMode = EditorContext::GizmoMode::Translate;
                 }
-            } else FBZZ_LOG_WARN("Water control point: %s", result.message.c_str());
+            }
             ctx.controlPointMouseClaimFrame = frame;
             return true;
         } else if (hit.IsValid()) {
@@ -759,7 +760,7 @@ bool ControlPointViewportTool::Update(EditorContext& ctx, const ImVec2& min, con
                 && ctx.controlPointOwnerGuid != owner->instanceId) {
                 OpArgs edit;
                 edit.Set("owner", owner->instanceId);
-                static_cast<void>(InvokeOperator(ctx, "control_points.edit", edit));
+                RunOperator(ctx, "control_points.edit", edit);
             }
             if (ImGui::GetIO().KeyCtrl) {
                 ToggleSelection(ctx, hit);

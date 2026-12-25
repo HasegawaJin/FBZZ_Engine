@@ -96,7 +96,7 @@ void InspectorPanel::DrawPhysicsMaterialAssetInspector(EditorContext& ctx, const
     const auto handle = asset::AssetManager::Load<asset::PhysicsMaterialAsset>(relPath);
     auto* physicsMaterial = asset::AssetManager::Get<asset::PhysicsMaterialAsset>(handle);
     if (!physicsMaterial) {
-        ImGui::TextColored({1.0f, 0.3f, 0.3f, 1.0f}, "Failed to load .physmat");
+        ImGui::TextColored({1.0f, 0.3f, 0.3f, 1.0f}, "%s", LOCT("Failed to load .physmat"));
         return;
     }
 
@@ -131,8 +131,8 @@ void InspectorPanel::DrawPhysicsMaterialAssetInspector(EditorContext& ctx, const
     physicsMaterial->Reflect(reflector);
 
     ImGui::Spacing();
-    ImGui::TextDisabled(LOCT("When combine rules differ between materials, the one with higher priority is used"));
-    ImGui::TextDisabled("(Average < Geometric Mean < Minimum < Multiply < Maximum)");
+    widgets::NoteText(LOCT("When combine rules differ between materials, the one with higher priority is used"));
+    widgets::NoteText(LOCT("(Average < Geometric Mean < Minimum < Multiply < Maximum)"));
 
     // 自動保存 (.fzdata と同じ規則: 操作が終わったフレームで書き戻す)。
     const bool editedThisFrame =
@@ -208,16 +208,16 @@ void InspectorPanel::DrawPhysicsMaterialAssetInspector(EditorContext& ctx, const
 
     ImGui::Spacing();
     ImGui::Separator();
-    if (ImGui::Button("Save .physmat")) {
+    if (ImGui::Button(LOC("Save .physmat"))) {
         QueuePhysicsMaterialSave(savePath, handle);
         (void)AssetDirtyRegistry::Save(savePath);
     }
     ImGui::SameLine();
     if (physicsState.physicsFailures.contains(savePath)) {
-        ImGui::TextColored({1.0f, 0.3f, 0.3f, 1.0f}, "Could not save .physmat");
+        ImGui::TextColored({1.0f, 0.3f, 0.3f, 1.0f}, "%s", LOCT("Could not save .physmat"));
     } else
         ImGui::TextDisabled(AssetDirtyRegistry::IsDirty(savePath)
-                            ? "Saving on release..." : "Auto-saved");
+                            ? LOCT("Saving on release...") : LOCT("Auto-saved"));
 }
 
 } // namespace fbzz::editor

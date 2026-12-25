@@ -6,6 +6,7 @@
 #include <Editor/Asset/Browser/AssetSearch.hpp>
 #include <Editor/Import/Queue/AssetImportQueue.hpp>
 #include <Editor/UI/Widgets/Toast.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/Fluid/Import/VectorFieldFile.hpp>
 #include <Engine/Asset/Registry/AssetKind.hpp>
@@ -60,7 +61,7 @@ void AssetBrowserPanel::OnBeforeBegin(EditorContext& ctx)
     if (m_watcher.ConsumeOverflow()) {
         ++ctx.assetBrowserMetadataGeneration;
         ResyncAfterWatcherOverflow();
-        Toast::Info("Asset Browser resynced (file notifications overflowed)");
+        Toast::Info(LOCT("Asset Browser resynced (file notifications overflowed)"));
     }
 
     // 共通アセット索引へ同じイベントを流し、検索結果を実ファイルに追従させる。AssetBrowser が唯一の AssetFileWatcher 所有者であり Poll() はイベントを消費してキューを空にするため、ここを通さないと索引は次のフル再構築まで古いままになる。

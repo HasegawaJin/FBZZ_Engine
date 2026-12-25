@@ -5,6 +5,7 @@
 #include <Editor/Diagnostics/Logging/LogListView.hpp>
 #include <Editor/UI/Appearance/EditorTheme.hpp>
 #include <Editor/Script/Authoring/SourceOpen.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Core/Util/StringUtils.hpp>
 
 #include <imgui.h>
@@ -313,7 +314,7 @@ void LogListView::DrawSeverityToggle(const char* label, LogListSeverity severity
     }
     ImGui::PopStyleColor(2);
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("%d lines\nClick to show / hide", count);
+        ImGui::SetTooltip(LOCT("%d lines\nClick to show / hide"), count);
     }
 }
 
@@ -344,7 +345,7 @@ void LogListView::DrawToolbar(float trailingWidth)
     const float searchW  = (std::max)(100.0f,
                                       ImGui::GetContentRegionAvail().x - copyW - sp - trailing);
     ImGui::SetNextItemWidth(searchW);
-    ImGui::InputTextWithHint("##filter", "Search...", m_filter.data(), m_filter.size());
+    ImGui::InputTextWithHint("##filter", LOCT("Search..."), m_filter.data(), m_filter.size());
     ImGui::SameLine(0.0f, sp);
 
     ImGui::BeginDisabled(selectedCount == 0);
@@ -360,9 +361,9 @@ void LogListView::DrawToolbar(float trailingWidth)
     }
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ImGui::SetTooltip("Click a line, Shift+click (or drag) for a range, Ctrl+click to add.\n"
+        ImGui::SetTooltip("%s", LOCT("Click a line, Shift+click (or drag) for a range, Ctrl+click to add.\n"
                           "Ctrl+A selects every visible line, Ctrl+C copies the selection.\n"
-                          "Right-click a line for Copy All Visible / Open Source.");
+                          "Right-click a line for Copy All Visible / Open Source."));
     }
     if (trailingWidth > 0.0f) {
         ImGui::SameLine(0.0f, sp);
@@ -457,26 +458,26 @@ void LogListView::DrawRow(int row)
     if (ImGui::BeginPopupContextItem("##ctx")) {
         char copySelectedLabel[64];
         std::snprintf(copySelectedLabel, sizeof(copySelectedLabel),
-                      "Copy Selected (%d)###ctx_copy_selected",
+                      LOCT("Copy Selected (%d)###ctx_copy_selected"),
                       static_cast<int>(m_selection.size()));
         if (ImGui::MenuItem(copySelectedLabel, "Ctrl+C", false, !m_selection.empty())) {
             ImGui::SetClipboardText(SelectedText().c_str());
         }
-        if (ImGui::MenuItem("Copy This Line")) {
+        if (ImGui::MenuItem(LOC("Copy This Line"))) {
             ImGui::SetClipboardText(LogListCopyTextOf(line).c_str());
         }
-        if (ImGui::MenuItem("Copy All Visible", nullptr, false, !m_rows.empty())) {
+        if (ImGui::MenuItem(LOC("Copy All Visible"), nullptr, false, !m_rows.empty())) {
             ImGui::SetClipboardText(VisibleText().c_str());
         }
         ImGui::Separator();
-        if (ImGui::MenuItem("Select All", "Ctrl+A", false, !m_rows.empty())) {
+        if (ImGui::MenuItem(LOC("Select All"), "Ctrl+A", false, !m_rows.empty())) {
             SelectRange(0, static_cast<int>(m_rows.size()) - 1, false);
         }
-        if (ImGui::MenuItem("Deselect All", nullptr, false, !m_selection.empty())) {
+        if (ImGui::MenuItem(LOC("Deselect All"), nullptr, false, !m_selection.empty())) {
             m_selection.clear();
         }
         ImGui::Separator();
-        if (ImGui::MenuItem("Open Source", "Double-click", false, canOpen)) {
+        if (ImGui::MenuItem(LOC("Open Source"), "Double-click", false, canOpen)) {
             OpenSourceInExternalEditor(line.file, line.line);
         }
         ImGui::EndPopup();
@@ -498,7 +499,7 @@ void LogListView::DrawList(const ImVec2& size)
 
     if (m_rows.empty()) {
         ImGui::TextDisabled("%s", m_lines.empty() ? m_emptyText
-                                                  : "No lines match the current filters.");
+                                                  : LOCT("No lines match the current filters."));
     } else {
         const float rowStep = LogListRowHeight() + 1.0f;
 

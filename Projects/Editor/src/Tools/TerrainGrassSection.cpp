@@ -14,6 +14,7 @@
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Editor/Asset/Browser/AssetSearch.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Hierarchy/Transform.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
@@ -64,13 +65,13 @@ int TerrainGrassSection::ResolvePaintLayer(bool erasing, int eraseLayer, int fib
 
 void TerrainGrassSection::DrawSetupControls(EditorContext& context, scene::GameObject* target)
 {
-    ImGui::SeparatorText("Grass on the Grass Layer");
-    ImGui::TextDisabled("Grass material (.mat)");
+    ImGui::SeparatorText(LOC("Grass on the Grass Layer"));
+    ImGui::TextDisabled("%s", LOCT("Grass material (.mat)"));
     TerrainToolPathField("##grassMaterial", m_material, sizeof(m_material));
-    ImGui::SliderFloat("Grass Density [/local m2]", &m_density, 0.001f, 8.0f, "%.3f", ImGuiSliderFlags_Logarithmic);
-    ImGui::DragFloat("Grass Width [local m]", &m_bladeWidth, 0.001f, 0.001f, 0.5f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
-    ImGui::DragFloat("Grass Distance [world m]", &m_distance, 1.0f, 1.0f, 2000.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
-    ImGui::TextWrapped("Grass is created around each view. Display distance and density control the local budget (up to 500,000 candidates per view).");
+    ImGui::SliderFloat(LOC("Grass Density [/local m2]"), &m_density, 0.001f, 8.0f, "%.3f", ImGuiSliderFlags_Logarithmic);
+    ImGui::DragFloat(LOC("Grass Width [local m]"), &m_bladeWidth, 0.001f, 0.001f, 0.5f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::DragFloat(LOC("Grass Distance [world m]"), &m_distance, 1.0f, 1.0f, 2000.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+    widgets::TextWrapped("%s", LOCT("Grass is created around each view. Display distance and density control the local budget (up to 500,000 candidates per view)."));
     OpArgs grass;
     grass.Set("node", target ? target->instanceId : std::string{});
     grass.Set("material", std::string(m_material));
@@ -79,7 +80,7 @@ void TerrainGrassSection::DrawSetupControls(EditorContext& context, scene::GameO
     grass.Set("bladeWidth", m_bladeWidth);
     grass.Set("lodFar", m_distance);
     ImGui::BeginDisabled(!target || !CanInvokeOperator(context, "terrain.grass.setup", grass));
-    if (ImGui::Button("Enable Grass on Layer", { -1.0f, 0.0f })) {
+    if (ImGui::Button(LOC("Enable Grass on Layer"), { -1.0f, 0.0f })) {
         const auto result = InvokeOperator(context, "terrain.grass.setup", grass);
         m_status = TerrainToolOpStatus(result);
         if (result.ok)
@@ -98,7 +99,7 @@ void TerrainGrassSection::DrawPaintContent(EditorContext& context, scene::GameOb
     }
     const auto* terrain = object->GetComponent<scene::TerrainComponent>();
     if (!terrain || terrain->LayerCount() == 0) {
-        ImGui::TextWrapped("Add a terrain material layer in the Inspector to paint grass.");
+        widgets::TextWrapped("%s", LOCT("Add a terrain material layer in the Inspector to paint grass."));
         return;
     }
     const auto* fiber = object->GetComponent<scene::FiberComponent>();
@@ -114,22 +115,22 @@ void TerrainGrassSection::DrawPaintContent(EditorContext& context, scene::GameOb
         args.Set("bladeWidth", m_bladeWidth);
         args.Set("lodFar", m_distance);
         ImGui::BeginDisabled(!CanInvokeOperator(context, "terrain.grass.setup", args));
-        if (ImGui::Button("Enable Grass Painting")) {
+        if (ImGui::Button(LOC("Enable Grass Painting"))) {
             m_status = TerrainToolOpStatus(InvokeOperator(context, "terrain.grass.setup", args));
         }
         ImGui::EndDisabled();
     } else {
         const int layer = fiber->m_terrainLayer;
-        ImGui::Text("Grass layer %d  %s", layer, TerrainToolLayerDisplayName(terrain->layerMaterials[layer]));
-        if (ImGui::RadioButton("Grow", !m_erase)) {
+        ImGui::Text(LOCT("Grass layer %d  %s"), layer, TerrainToolLayerDisplayName(terrain->layerMaterials[layer]));
+        if (ImGui::RadioButton(LOC("Grow"), !m_erase)) {
             m_erase = false;
         }
         ImGui::SameLine();
-        if (ImGui::RadioButton("Erase", m_erase)) {
+        if (ImGui::RadioButton(LOC("Erase"), m_erase)) {
             m_erase = true;
         }
         TerrainToolLayerCombo("Erase Into", terrain, m_eraseLayer);
-        ImGui::TextWrapped("Grass follows its painted layer. Choose another layer to erase into. Ctrl+drag inverts Grow / Erase.");
+        widgets::TextWrapped("%s", LOCT("Grass follows its painted layer. Choose another layer to erase into. Ctrl+drag inverts Grow / Erase."));
     }
     TerrainToolStatus(m_status);
 }

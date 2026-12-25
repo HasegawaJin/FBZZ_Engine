@@ -24,6 +24,7 @@
 #include <Editor/Script/Managed/ManagedScriptEditor.hpp>
 #include <Editor/Script/Managed/ManagedSdkBinding.hpp>
 #include <Editor/UI/Widgets/Toast.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/DirectoryUtil.hpp>
 #include <Core/Util/FileIO.hpp>
@@ -39,7 +40,6 @@
 #include <imgui.h>
 #include <toml++/toml.hpp>
 #include <Windows.h>
-#include <algorithm>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -306,7 +306,7 @@ bool ProjectSession::Open(const std::string& projectRoot, const std::string& pro
             // 生成物と fingerprint はキーが同じ guid。片方だけ残すと «記録はあるのに
             // 焼き上がりが無い» 状態になり、再インポートの判定が狂う。
             ImportCacheStore::Forget(sweep.removedGuids);
-            Toast::Info("Cleaned " + std::to_string(sweep.removed)
+            Toast::Info(LOCT("Cleaned ") + std::to_string(sweep.removed)
                         + " unused import cache folders ("
                         + std::to_string(sweep.bytesFreed / (1024 * 1024)) + " MB)");
         }
@@ -337,16 +337,7 @@ bool ProjectSession::Open(const std::string& projectRoot, const std::string& pro
 
     // Debug メニューのレンダリング設定はエディター個人設定であり projectSettings より
     // 優先する。projectSettings.Load() の後に上書きし、プロジェクト共有値に左右されない。
-    ctx.projectSettings.debugView.showColliders        = settings.debugOverlay.showColliders;
-    ctx.projectSettings.debugView.showUIRects          = settings.debugOverlay.showUIRects;
-    ctx.projectSettings.debugView.showTerrainCollision = settings.debugOverlay.showTerrainCollision;
-    ctx.projectSettings.debugView.showDecalBounds      = settings.debugOverlay.showDecalBounds;
-    ctx.projectSettings.debugView.showNavMesh          = settings.debugOverlay.showNavMesh;
-    ctx.projectSettings.debugView.showNavSensors       = settings.debugOverlay.showNavSensors;
-    ctx.projectSettings.debugView.navMeshDrawMode =
-        static_cast<scene::NavMeshDrawMode>(std::clamp(settings.debugOverlay.navMeshDrawMode, 0, 4));
-    ctx.projectSettings.debugView.navMeshDrawDistance  = settings.debugOverlay.navMeshDrawDistance;
-    ctx.projectSettings.render.plan.viewMode = static_cast<renderer::ViewMode>(settings.debugOverlay.viewMode);
+    settings.debugOverlay.ApplyTo(ctx.projectSettings);
 
     // 上書きの後で «保存済み» を採る。ファイルの本文ではなく今の値を基準にしないと、
     // 開いただけで (表記揺れ・個人設定の上書きで) 未保存扱いになり即座に書き直す。

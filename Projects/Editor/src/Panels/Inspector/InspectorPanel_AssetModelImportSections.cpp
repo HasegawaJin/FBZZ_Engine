@@ -106,16 +106,15 @@ bool DrawModelClipTable(FbxImportOptions& options, const FbxScanResult& scan)
 {
     bool dirty = false;
     if (!scan.valid || scan.animNames.empty()) {
-        ImGui::TextDisabled("No animation clips in this FBX.");
+        widgets::NoteText(LOCT("No animation clips in this FBX."));
     } else {
-        ImGui::TextDisabled(
-            "Loop Time bakes into the .anim on reimport.");
+        widgets::NoteText(LOCT("Loop Time bakes into the .anim on reimport."));
         if (ImGui::BeginTable("##ClipImportSettings", 5,
                               ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
-            ImGui::TableSetupColumn("Clip", ImGuiTableColumnFlags_WidthStretch);
-            ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch);
-            ImGui::TableSetupColumn("Start", ImGuiTableColumnFlags_WidthFixed, 64.0f);
-            ImGui::TableSetupColumn("End", ImGuiTableColumnFlags_WidthFixed, 64.0f);
+            ImGui::TableSetupColumn(LOC("Clip"), ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableSetupColumn(LOC("Name"), ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableSetupColumn(LOC("Start"), ImGuiTableColumnFlags_WidthFixed, 64.0f);
+            ImGui::TableSetupColumn(LOC("End"), ImGuiTableColumnFlags_WidthFixed, 64.0f);
             ImGui::TableSetupColumn("Loop Time", ImGuiTableColumnFlags_WidthFixed, 80.0f);
             ImGui::TableHeadersRow();
 
@@ -216,8 +215,8 @@ bool DrawModelRootMotionField(FbxImportOptions& options)
 bool DrawModelSubAssetSelection(FbxImportOptions& options, const FbxScanResult& scan)
 {
     bool dirty = false;
-    ImGui::SeparatorText("Sub Assets");
-    ImGui::TextDisabled(LOCT("Empty selects all. Unchecking limits the selection targets."));
+    ImGui::SeparatorText(LOC("Sub Assets"));
+    widgets::NoteText(LOCT("Empty selects all. Unchecking limits the selection targets."));
     auto drawSelectionList = [&dirty](const char* label,
                                        const std::vector<std::string>& allNames,
                                        std::vector<std::string>& selectedNames)
@@ -228,7 +227,7 @@ bool DrawModelSubAssetSelection(FbxImportOptions& options, const FbxScanResult& 
         ImGui::PushID(label);
         ImGui::TextDisabled("%s", label);
         ImGui::SameLine();
-        if (ImGui::SmallButton("All")) {
+        if (ImGui::SmallButton(LOC("All"))) {
             // 空の配列はインポーター上で「全選択」を意味する。
             selectedNames.clear();
             dirty = true;
@@ -288,7 +287,7 @@ void DrawModelApplyBar(EditorContext& ctx, ModelImportInspectorState& state, con
     }
 
     const bool isModelMetaDirty = AssetDirtyRegistry::IsDirty(absPath) || dirty;
-    if (ImGui::Button("Apply") ||
+    if (ImGui::Button(LOC("Apply")) ||
         (isModelMetaDirty && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S))) {
         if (FbxMetaSerializer::SaveOptions(sourcePath, s_modelOptions)) {
             AssetDirtyRegistry::MarkClean(absPath);
@@ -297,19 +296,19 @@ void DrawModelApplyBar(EditorContext& ctx, ModelImportInspectorState& state, con
         }
     }
     ImGui::SameLine();
-    if (ImGui::Button("Revert")) {
+    if (ImGui::Button(LOC("Revert"))) {
         s_modelOptions = {};
         s_modelOptionsLoaded = FbxMetaSerializer::LoadOptions(sourcePath, s_modelOptions);
         AssetDirtyRegistry::MarkClean(absPath);
     }
     ImGui::SameLine();
-    if (ImGui::Button("Reimport...")) {
+    if (ImGui::Button(LOC("Reimport..."))) {
         ctx.requests.Post(request::OpenImportModal{ sourcePath });
     }
 
     if (isModelMetaDirty) {
         ImGui::SameLine();
-        ImGui::TextColored({1.0f, 0.8f, 0.2f, 1.0f}, "Modified");
+        ImGui::TextColored({1.0f, 0.8f, 0.2f, 1.0f}, "%s", LOCT("Modified"));
     }
 }
 
@@ -318,26 +317,26 @@ void DrawModelApplyBar(EditorContext& ctx, ModelImportInspectorState& state, con
 void DrawModelImportSettings(EditorContext& ctx, const std::string& absPath, const std::string& sourcePath,
                              ModelImportInspectorState& state)
 {
-    ImGui::TextDisabled("Type: Model Import Settings");
+    widgets::NoteText(LOCT("Type: Model Import Settings"));
     ImGui::Spacing();
 
     SyncModelDraft(state, absPath, sourcePath);
     FbxImportOptions& options = *state.draft;
 
     bool dirty = false;
-    ImGui::SeparatorText("Source");
+    ImGui::SeparatorText(LOC("Source"));
     ImGui::TextUnformatted(sourcePath.c_str());
 
-    ImGui::SeparatorText("Model Import Settings");
+    ImGui::SeparatorText(LOC("Model Import Settings"));
     if (!state.optionsLoaded) {
-        ImGui::TextDisabled("No saved model settings; using defaults.");
+        widgets::NoteText(LOCT("No saved model settings; using defaults."));
     }
     dirty |= DrawModelGeneralSettings(options);
 
     // Animation
     // .fbx.meta には既定から外れた設定しか書かないため、meta だけではクリップの
     // 全体像が出ない。原本を軽量スキャンして名前を並べ、meta の値を重ねて表示する。
-    ImGui::SeparatorText("Animation");
+    ImGui::SeparatorText(LOC("Animation"));
     // スキャン結果は FBX ごとにキャッシュする。毎フレーム開くと重い。
     if (state.scannedFbxPath != sourcePath) {
         state.scannedFbxPath = sourcePath;

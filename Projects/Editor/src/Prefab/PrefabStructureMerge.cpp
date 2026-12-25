@@ -10,6 +10,8 @@
 #include <Editor/Play/PlayModeController.hpp>
 #include <Editor/Scene/Editing/Selection.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
+#include <Editor/UI/Localization.hpp>
+#include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Engine/Asset/References/GuidRefCodec.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
@@ -761,20 +763,20 @@ bool DrawPrefabStructureMergeReview(EditorContext& context, scene::EntityID root
     static std::string diagnostic;
     const auto rootGuid = object->instanceId;
     ImGui::PushID(rootGuid.c_str());
-    if (ImGui::SmallButton("Preview Structure Update")) {
+    if (ImGui::SmallButton(LOC("Preview Structure Update"))) {
         PreviewPrefabStructureMerge(*context.activeScene, root, context.projectRoot, review);
         diagnostic.clear();
     }
     if (review.rootGuid == rootGuid) {
-        ImGui::TextWrapped("Update this instance from its source. Local additions, deletions and parent overrides are preserved when compatible.");
+        widgets::TextWrapped("%s", LOCT("Update this instance from its source. Local additions, deletions and parent overrides are preserved when compatible."));
         for (const auto& change : review.merge.changes)
             ImGui::BulletText("%s: %s (%s -> %s)", change.action.c_str(), change.sourceId.c_str(),
                 change.beforeParent.c_str(), change.afterParent.c_str());
         for (const auto& conflict : review.merge.conflicts) {
-            ImGui::TextWrapped("Conflict [%s / %s]: %s", conflict.sourceId.c_str(), conflict.path.c_str(), conflict.reason.c_str());
+            widgets::TextWrapped(LOCT("Conflict [%s / %s]: %s"), conflict.sourceId.c_str(), conflict.path.c_str(), conflict.reason.c_str());
         }
         ImGui::BeginDisabled(!review.merge.CanApply() || !context.undoStack || !context.undoStack->IsRecordingEnabled());
-        if (ImGui::Button("Apply Structure Update")) {
+        if (ImGui::Button(LOC("Apply Structure Update"))) {
             auto command = MakePrefabStructureMergeCommand(context, review);
             if (context.undoStack->Execute(std::move(command))) {
                 review = {};
@@ -786,12 +788,12 @@ bool DrawPrefabStructureMergeReview(EditorContext& context, scene::EntityID root
         }
         ImGui::EndDisabled();
         ImGui::SameLine();
-        if (ImGui::Button("Dismiss Review")) {
+        if (ImGui::Button(LOC("Dismiss Review"))) {
             review = {};
             diagnostic.clear();
         }
         if (!diagnostic.empty()) {
-            ImGui::TextWrapped("%s", diagnostic.c_str());
+            widgets::TextWrapped("%s", diagnostic.c_str());
         }
     }
     ImGui::PopID();

@@ -92,22 +92,22 @@ void InspectorPanel::DrawVelocityFieldAssetInspector(const std::string& absPath,
     const auto handle = asset::AssetManager::Load<fluid::VectorFieldAsset>(relPath);
     auto* field = asset::AssetManager::Get<fluid::VectorFieldAsset>(handle);
     if (!field) {
-        ImGui::TextColored({1.0f, 0.3f, 0.3f, 1.0f}, "Failed to load %s", ext.c_str());
+        ImGui::TextColored({1.0f, 0.3f, 0.3f, 1.0f}, LOCT("Failed to load %s"), ext.c_str());
         return;
     }
 
-    ImGui::Text("Grid: %u x %u x %u  (%zu vectors)",
+    ImGui::Text(LOCT("Grid: %u x %u x %u  (%zu vectors)"),
                 field->sizeX, field->sizeY, field->sizeZ, field->data.size());
-    ImGui::Text("Bounds: [%.2f %.2f %.2f] .. [%.2f %.2f %.2f]",
+    ImGui::Text(LOCT("Bounds: [%.2f %.2f %.2f] .. [%.2f %.2f %.2f]"),
                 field->boundsMin.x, field->boundsMin.y, field->boundsMin.z,
                 field->boundsMax.x, field->boundsMax.y, field->boundsMax.z);
-    ImGui::Text("Max magnitude: %.3f", field->maxMagnitude);
+    ImGui::Text(LOCT("Max magnitude: %.3f"), field->maxMagnitude);
     // 取り込みで固定解像度へ揃えるので、焼いた解像度と表示は一致しないことがある。
     ImGui::TextDisabled(LOCT("Aligned to %u³ on import (GPU atlas tile size)"),
                         fluid::kVelocityFieldTileResolution);
 
     ImGui::Spacing();
-    ImGui::SeparatorText("Re-bake");
+    ImGui::SeparatorText(LOC("Re-bake"));
 
     static const char* kRecipeLabels[] = { "Curl", "Vortex", "Tornado", "Sphere", "Turbulence" };
     auto& s_recipe = inspectorState.vectorField.recipe;
@@ -125,7 +125,7 @@ void InspectorPanel::DrawVelocityFieldAssetInspector(const std::string& absPath,
     property::DragInt("Seed", &s_seed, 1, 1, 100000);
     property::DragFloat("Strength", &s_strength, 0.01f, -100.0f, 100.0f);
 
-    if (ImGui::Button("Bake and Save")) {
+    if (ImGui::Button(LOC("Bake and Save"))) {
         fluid::VectorFieldAsset baked;
         fluid::BakeVectorField(static_cast<fluid::VectorFieldRecipe>(s_recipe),
                                static_cast<uint32_t>(s_resolution),

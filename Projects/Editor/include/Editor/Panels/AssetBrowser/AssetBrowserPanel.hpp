@@ -628,7 +628,8 @@ private:
     /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
     void DrawImportSettingsModal(EditorContext& ctx);
     /// @brief Texture Import Settings ウィンドウを描く。DrawImportSettingsModal から、表示中のときだけ呼ばれる。
-    void DrawTextureImportWindow();
+    /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
+    void DrawTextureImportWindow(EditorContext& ctx);
     /// @brief Model Import Settings ウィンドウを描く。DrawImportSettingsModal から、表示中のときだけ呼ばれる。
     /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
     void DrawModelImportWindow(EditorContext& ctx);

@@ -115,7 +115,7 @@ void InspectorPanel::DrawAudioClipAssetInspector(const std::string& absPath, Ass
     const auto fileBytes =
         std::filesystem::file_size(util::path_util::FromUtf8(absPath), sizeError);
     const uintmax_t sizeOnDisk = sizeError ? 0 : fileBytes;
-    ImGui::Text("File: %.1f KB", static_cast<double>(sizeOnDisk) / 1024.0);
+    ImGui::Text(LOCT("File: %.1f KB"), static_cast<double>(sizeOnDisk) / 1024.0);
 
     // 大きいファイルを自動デコードしないのは、デコード結果が AudioManager のキャッシュに
     // 載り Shutdown まで解放されないため。数分の BGM フォルダを見て回るだけで数百 MB 積み上がる。
@@ -123,10 +123,10 @@ void InspectorPanel::DrawAudioClipAssetInspector(const std::string& absPath, Ass
     const bool wantDecode = s_audioDecoded || sizeOnDisk <= kAutoDecodeLimit;
 
     if (!manager) {
-        ImGui::TextDisabled(LOCT("The audio device is not initialized"));
+        widgets::NoteText(LOCT("The audio device is not initialized"));
     } else {
         if (!s_audioDecoded && !wantDecode) {
-            if (ImGui::Button("Load Preview"))
+            if (ImGui::Button(LOC("Load Preview")))
                 // 次のフレームで復号する
                 s_audioDecoded = true;
             ImGui::SameLine();
@@ -191,7 +191,7 @@ void InspectorPanel::DrawAudioClipAssetInspector(const std::string& absPath, Ass
                 s_audioVoice = 0;
             }
 
-            if (ImGui::Button(playing ? "Stop" : "Play")) {
+            if (ImGui::Button(playing ? LOC("Stop") : LOC("Play"))) {
                 if (playing) {
                     manager->StopVoice(s_audioVoice);
                     s_audioVoice = 0;
@@ -201,7 +201,7 @@ void InspectorPanel::DrawAudioClipAssetInspector(const std::string& absPath, Ass
                 }
             }
             ImGui::SameLine();
-            if (ImGui::Checkbox("Loop", &s_audioLoop) && s_audioVoice != 0) {
+            if (ImGui::Checkbox(LOC("Loop"), &s_audioLoop) && s_audioVoice != 0) {
                 // ループ指定は voice 生成時にしか渡せないため、鳴らし直す。
                 manager->StopVoice(s_audioVoice);
                 s_audioVoice = manager->PlayVoice(relPath, s_audioLoop,
@@ -224,19 +224,19 @@ void InspectorPanel::DrawSynthAssetInspector(EditorContext& ctx, const std::stri
         s_synthValid = asset::LoadSynthAssetFromFile(absPath, s_synth);
     }
     if (!s_synthValid) {
-        ImGui::TextColored({1.0f, 0.3f, 0.3f, 1.0f}, "Failed to load .synth");
+        ImGui::TextColored({1.0f, 0.3f, 0.3f, 1.0f}, "%s", LOCT("Failed to load .synth"));
         return;
     }
 
     const audio::SynthSpec& spec = s_synth.spec;
-    ImGui::Text("Preset : %s",
-                s_synth.presetName.empty() ? "(custom)" : s_synth.presetName.c_str());
-    ImGui::Text("Wave   : %s", audio::WaveToString(spec.wave));
-    ImGui::Text("Length : %.3f s", spec.attack + spec.sustain + spec.decay);
-    ImGui::Text("Pitch  : %.0f Hz (slide %+.2f oct/s)", spec.startFrequency, spec.slide);
+    ImGui::Text(LOCT("Preset : %s"),
+                s_synth.presetName.empty() ? LOCT("(custom)") : s_synth.presetName.c_str());
+    ImGui::Text(LOCT("Wave   : %s"), audio::WaveToString(spec.wave));
+    ImGui::Text(LOCT("Length : %.3f s"), spec.attack + spec.sustain + spec.decay);
+    ImGui::Text(LOCT("Pitch  : %.0f Hz (slide %+.2f oct/s)"), spec.startFrequency, spec.slide);
     ImGui::Separator();
 
-    if (ImGui::Button("Play")) {
+    if (ImGui::Button(LOC("Play"))) {
         if (auto* manager = core::Application::Get().GetAudioManager()) {
             const auto clip = manager->AcquireGeneratedClip(spec);
             if (clip != 0) {
@@ -246,12 +246,12 @@ void InspectorPanel::DrawSynthAssetInspector(EditorContext& ctx, const std::stri
         }
     }
     ImGui::SameLine();
-    if (ImGui::Button("Open in SFX Editor")) {
+    if (ImGui::Button(LOC("Open in SFX Editor"))) {
         SelectAsset(ctx, absPath);
         ctx.requests.Post(request::OpenSfxEditor{});
     }
     ImGui::SameLine();
-    if (ImGui::SmallButton("Reload")) {
+    if (ImGui::SmallButton(LOC("Reload"))) {
         s_synthPath.clear();
     }
 }

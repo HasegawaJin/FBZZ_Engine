@@ -6,6 +6,7 @@
 
 #include <Editor/EditorContext.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Graphics/RHI/UI/IImGuiRenderer.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Core/Util/FileIO.hpp>
@@ -209,7 +210,7 @@ void FontPreviewView::Release()
 void FontPreviewView::Draw(EditorContext& ctx, std::string_view path, float previewHeight)
 {
     if (!ctx.resources || !ctx.imguiRenderer) {
-        ImGui::TextDisabled("Font preview is unavailable.");
+        ImGui::TextDisabled("%s", LOCT("Font preview is unavailable."));
         return;
     }
 
@@ -243,7 +244,7 @@ void FontPreviewView::Draw(EditorContext& ctx, std::string_view path, float prev
     }
 
     if (!m_fileExists) {
-        ImGui::TextDisabled("Font file not found.");
+        ImGui::TextDisabled("%s", LOCT("Font file not found."));
         return;
     }
     if (!m_attempted) {
@@ -254,19 +255,19 @@ void FontPreviewView::Draw(EditorContext& ctx, std::string_view path, float prev
         }
     }
     if (!m_texture.IsValid() || !ctx.resources->Get(m_texture)) {
-        ImGui::TextDisabled("Could not render this font.");
+        ImGui::TextDisabled("%s", LOCT("Could not render this font."));
         return;
     }
     void* rawId = ctx.imguiRenderer->GetImTextureID(m_texture, *ctx.resources);
     if (!rawId) {
-        ImGui::TextDisabled("Font GPU view is unavailable.");
+        ImGui::TextDisabled("%s", LOCT("Font GPU view is unavailable."));
         return;
     }
 
     const float width = (std::max)(1.0f,
         (std::min)(ImGui::GetContentRegionAvail().x, previewHeight * (512.0f / 192.0f)));
     ImGui::Image(widgets::ToImTextureID(rawId), { width, width * (192.0f / 512.0f) });
-    ImGui::TextDisabled("Glyphs absent from this font are omitted.");
+    ImGui::TextDisabled("%s", LOCT("Glyphs absent from this font are omitted."));
 }
 
 } // namespace fbzz::editor

@@ -20,6 +20,8 @@ Component のフィールド・表示名・範囲・単位・説明・表示条�
 - `ImGuiReflector` は `m_honorFieldSpec` が true のときだけ、宣言された表示名・範囲・単位・節を反映する。`DrawReflectedFields` が true にする。マネージドスクリプトの設定など別の宣言経路は false のままで、見た目が変わらない。
 - 専用の部品が要る Component は `FBZZ_CUSTOM_COMPONENT` のまま `DrawComponentSection` の中で `DrawReflectedFields` を呼び、後ろへ自分の部品 (ボタン・プレビュー・図) だけを描く。
 
+表示名・節・選択肢・補足は画面の言語に訳す。訳の置き場と、元の名前の見せ方は [editor-ui-text.md](editor-ui-text.md) にある。
+
 ## ファイル I/O
 Inspector は読み書きをしない。ボタンは Operator を呼ぶだけにする。地形アセットは `terrain.asset.create` / `terrain.asset.save` / `terrain.asset.load` ([TerrainAssetOperators.cpp](../../Projects/Editor/src/Op/World/TerrainAssetOperators.cpp))。Create と Load は Undo に載る。
 

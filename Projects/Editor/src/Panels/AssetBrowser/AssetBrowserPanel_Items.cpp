@@ -21,6 +21,8 @@
 #include <Editor/UI/Appearance/EditorIcons.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
+#include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
@@ -284,7 +286,7 @@ void AssetBrowserPanel::FinalizePendingAssetMove(EditorContext& ctx)
             continue;
         }
         if (!MoveProjectAssetToDirectory(sourcePath, request.targetDir, ctx, srcAbs, dstAbs)) {
-            Toast::Error("Move failed: " + sourcePath);
+            Toast::Error(LOCT("Move failed: ") + sourcePath);
             continue;
         }
         if (util::path_util::SamePathText(ctx.selectedAssetPath, srcAbs)) {
@@ -312,9 +314,9 @@ void AssetBrowserPanel::FinalizePendingAssetMove(EditorContext& ctx)
     RefreshDirectory();
     ctx.requests.Cancel<request::RefreshAssetBrowser>();
     if (movedCount == 1) {
-        Toast::Success("Moved " + util::path_util::GetFilename(lastMoved));
+        Toast::Success(LOCT("Moved ") + util::path_util::GetFilename(lastMoved));
     } else {
-        Toast::Success("Moved " + std::to_string(movedCount) + " items");
+        Toast::Success(LOCT("Moved ") + std::to_string(movedCount) + " items");
     }
 }
 
@@ -373,7 +375,7 @@ void AssetBrowserPanel::DrawFolderColorMenu(const std::string& folderPath, Edito
         if (picked) {
             args.Set("color", FormatAssetBrowserFolderColor(ImGui::ColorConvertFloat4ToU32(*picked)));
         }
-        const auto result = InvokeOperator(ctx, picked ? "asset.folder_color.set" : "asset.folder_color.clear", args);
+        const auto result = RunOperator(ctx, picked ? "asset.folder_color.set" : "asset.folder_color.clear", args);
         if (result.ok && picked) {
             ImGui::CloseCurrentPopup();
         }
@@ -1005,7 +1007,7 @@ void AssetBrowserPanel::HandleEntryDoubleClick(const Entry& e, EditorContext& ct
         // 対応拡張子を足したときに一部の経路だけ取りこぼす。
         OpArgs args;
         args.Set("path", path);
-        InvokeOperator(ctx, "asset.open", args);
+        RunOperator(ctx, "asset.open", args);
     }
 }
 
@@ -1407,9 +1409,9 @@ void AssetBrowserPanel::DrawEntryContextMenu(const Entry& e, EditorContext& ctx,
         if (ImGui::MenuItem(LOC("Extract to Assets"))) {
             const std::string extracted = ExtractSubAsset(e, ctx);
             if (extracted.empty()) {
-                Toast::Error("Extract failed: " + e.name);
+                Toast::Error(LOCT("Extract failed: ") + e.name);
             } else {
-                Toast::Success("Extracted " + util::path_util::GetFilename(extracted));
+                Toast::Success(LOCT("Extracted ") + util::path_util::GetFilename(extracted));
                 // 取り出した実体を選択状態にする。Ctrl+V は貼った項目を選択するため、
                 // 同じ «出して続けて編集する» 結果になる操作で選択の扱いが違うと迷う。
                 m_pendingMenuAction = [this, &ctx, extracted] {
@@ -1422,12 +1424,12 @@ void AssetBrowserPanel::DrawEntryContextMenu(const Entry& e, EditorContext& ctx,
         }
         if (ImGui::IsItemHovered()) {
             ImGui::SetTooltip(
-                "Copy this generated asset into Assets/ as an independent file.\n"
+                "%s", LOCT("Copy this generated asset into Assets/ as an independent file.\n"
                 "It stops being overwritten by reimport. Existing references keep\n"
                 "pointing at the generated one until you reassign them.\n"
                 "\n"
                 "Ctrl+C then Ctrl+V does the same thing, but pastes into the\n"
-                "folder you are currently viewing.");
+                "folder you are currently viewing."));
         }
         ImGui::Separator();
     }
@@ -1442,7 +1444,7 @@ void AssetBrowserPanel::DrawEntryContextMenu(const Entry& e, EditorContext& ctx,
         const char* label = entryKind == asset::AssetKind::Prefab ? "Open Prefab"
             : entryKind == asset::AssetKind::Scene ? "Open Scene" : "Open Asset";
         if (ImGui::MenuItem(LOC(label), nullptr, false, CanInvokeOperator(ctx, "asset.open", args))) {
-            m_pendingMenuAction = [&ctx, args = std::move(args)] { InvokeOperator(ctx, "asset.open", args); };
+            m_pendingMenuAction = [&ctx, args = std::move(args)] { RunOperator(ctx, "asset.open", args); };
         }
         ImGui::Separator();
     }
@@ -1501,7 +1503,7 @@ void AssetBrowserPanel::DrawEntryContextMenu(const Entry& e, EditorContext& ctx,
             }
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)
                 && hasPendingImportSettings) {
-                ImGui::SetTooltip("Apply or Revert the Inspector Import Settings first");
+                ImGui::SetTooltip("%s", LOCT("Apply or Revert the Inspector Import Settings first"));
             }
         }
         if (ImGui::MenuItem(LOC("Import Settings..."))) {
@@ -1568,7 +1570,7 @@ void AssetBrowserPanel::DrawEntryRenameLabel(const Entry& e, EditorContext& ctx)
             ImGui::AlignTextToFramePadding();
             ImGui::TextDisabled("%s", m_renameExtension.c_str());
             if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("The extension is fixed: it identifies the asset type");
+                ImGui::SetTooltip("%s", LOCT("The extension is fixed: it identifies the asset type"));
             }
         }
 
@@ -1594,7 +1596,7 @@ void AssetBrowserPanel::DrawEntryRenameLabel(const Entry& e, EditorContext& ctx)
                         }
                     };
                     if (util::file_io::Exists(newPath)) {
-                        ModalDialog::OpenConfirm("Rename",
+                        ModalDialog::OpenConfirm(LOCT("Rename"),
                             "\"" + util::path_util::GetFilename(newPath) + "\" already exists. Overwrite?",
                             std::move(doRename));
                     } else {

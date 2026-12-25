@@ -181,18 +181,37 @@ struct ImGuiReflector : scene::IReflector {
     bool m_focusScrollRequested = false; ///< 強調項目へのスクロールと展開を要求済みか。
     bool m_focusFound = false; ///< 強調項目を描き終えたか。
 
-    /// @brief 行の見出し文字列。宣言された表示名があればそれを、無ければ保存キーから整形した名前を返す。
+    /// @brief 行の見出しの原文。宣言された表示名があればそれを、無ければ保存キーから整形した名前を返す。
     /// @param[in] name Field に渡された名前 (保存キーの既定)。
-    std::string RowCaption(const char* name) const
+    std::string RowSourceCaption(const char* name) const
     {
         if (m_honorFieldSpec) {
             const char* key = PersistentKey(name);
             const char* display = DisplayName(key);
             if (std::strcmp(display, key) != 0) {
-                return IsNonAscii(display) ? std::string(display) : std::string(loc::Text(display));
+                return display;
             }
         }
-        return HumanizeName(name);
+        return IsNonAscii(name) ? std::string(name) : RawHumanizeName(name);
+    }
+
+    /// @brief 行の見出しを描く。訳した名前には、カーソルを合わせたときに元の名前も添える。
+    /// @param[in] name Field に渡された名前 (保存キーの既定)。
+    /// @return 値の欄を始める X 座標。値を次の行へ置くなら 0。
+    /// @note スクリプト・保存ファイル・AI の操作は元の名前を使うので、訳だけでは «画面のこの項目» を指せない。
+    float DrawRowCaption(const char* name) const
+    {
+        const std::string source = RowSourceCaption(name);
+        const std::string translated = IsNonAscii(source.c_str()) ? source : std::string(loc::Text(source.c_str()));
+        std::string caption = translated;
+        if (m_mixedValue) {
+            caption += std::string(" · ") + LOCT("Mixed values");
+        }
+        const float column = widgets::DrawPropertyLabel(caption.c_str());
+        if (translated != source && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+            ImGui::SetTooltip("%s\n%s", caption.c_str(), source.c_str());
+        }
+        return column;
     }
 
     /// @brief ベクトルの各成分に適用する下限。宣言が無い (または上限が無い) ときは 0 で、DragAxes は範囲なしとして扱う。
@@ -207,10 +226,22 @@ struct ImGuiReflector : scene::IReflector {
         return m_honorFieldSpec && HasFieldMin() && HasFieldMax() ? FieldMax() : 0.0f;
     }
 
+    /// @brief 数値の表示書式。宣言を読まない経路は既定の桁数で表示する。
+    /// @param[in] defaultDecimals 宣言が桁数を決めていないときの小数の桁数。負なら整数。
+    /// @note 変換指定を含まない書式は «特別な値の意味を伝える文» (0 のとき «描画設定に従う» など) なので、画面の言語へ訳す。
+    std::string ValueFormat(int defaultDecimals) const
+    {
+        if (!m_honorFieldSpec) {
+            return defaultDecimals < 0 ? "%d" : "%.3f";
+        }
+        const std::string format = NumberFormat(defaultDecimals);
+        return format.find('%') == std::string::npos ? std::string(loc::Text(format.c_str())) : format;
+    }
+
     /// @brief ベクトルの各成分に使う表示書式。宣言を読まない経路は従来どおり "%.3f"。
     std::string AxisFormat() const
     {
-        return m_honorFieldSpec ? NumberFormat(3) : std::string("%.3f");
+        return ValueFormat(3);
     }
 
     /// @brief 1 行だけ描く指定 (m_onlyKey) があり、name がその行ではないか。
@@ -251,11 +282,7 @@ struct ImGuiReflector : scene::IReflector {
             }
         }
 
-        auto caption = RowCaption(name);
-        if (m_mixedValue) {
-            caption += std::string(" · ") + LOCT("Mixed values");
-        }
-        widgets::PlacePropertyValue(widgets::DrawPropertyLabel(caption.c_str()));
+        widgets::PlacePropertyValue(DrawRowCaption(name));
         m_rowDisabled = !FieldEnabled();
         if (m_rowDisabled) {
             ImGui::BeginDisabled();
@@ -296,7 +323,7 @@ struct ImGuiReflector : scene::IReflector {
         const float speed = FieldStep() > 0.0f ? FieldStep() : widgets::AdaptiveDragSpeed(v);
         const float minimum = HasFieldMin() ? FieldMin() : 0.0f;
         const bool bounded = m_honorFieldSpec && HasFieldMin() && HasFieldMax();
-        const std::string format = m_honorFieldSpec ? NumberFormat(3) : std::string("%.3f");
+        const std::string format = ValueFormat(3);
         if (ImGui::DragFloat("##v", &v, speed, bounded ? FieldMin() : 0.0f, bounded ? FieldMax() : 0.0f,
                              format.c_str(), ImGuiSliderFlags_AlignValueLeft)) {
             if (HasFieldMin()) {
@@ -315,7 +342,7 @@ struct ImGuiReflector : scene::IReflector {
         const int speed = FieldStep() > 0.0f ? (std::max)(1, static_cast<int>(FieldStep())) : 1;
         const int minimum = HasFieldMin() ? static_cast<int>(FieldMin()) : 0;
         const bool bounded = m_honorFieldSpec && HasFieldMin() && HasFieldMax();
-        const std::string format = m_honorFieldSpec ? NumberFormat(-1) : std::string("%d");
+        const std::string format = ValueFormat(-1);
         if (ImGui::DragInt("##v", &v, static_cast<float>(speed), bounded ? static_cast<int>(FieldMin()) : 0,
                            bounded ? static_cast<int>(FieldMax()) : 0, format.c_str(), ImGuiSliderFlags_AlignValueLeft)) {
             if (HasFieldMin()) {
@@ -551,13 +578,13 @@ struct ImGuiReflector : scene::IReflector {
         const bool missing = persistentGuid && !persistentGuid->empty() && !v.IsValid();
 
         // GO 名を解決して表示ラベルを作る
-        std::string goName = "(None)";
+        std::string goName = LOCT("(None)");
         if (v.IsValid() && m_goNameResolver) {
             goName = m_goNameResolver(v);
         } else if (v.IsValid()) {
             goName = "(ID:" + std::to_string(v.index) + ")";
         } else if (missing) {
-            goName = "(Missing GameObject)";
+            goName = LOCT("(Missing GameObject)");
         }
 
         // 現在の参照が型要件を満たすか (validator 未設定時はチェック不能なので OK 扱い)。
@@ -589,13 +616,13 @@ struct ImGuiReflector : scene::IReflector {
         }
         if (ImGui::IsItemHovered()) {
             if (missing) {
-                ImGui::SetTooltip("Saved reference is missing. Choose a GameObject or clear this slot.");
+                ImGui::SetTooltip("%s", LOCT("Saved reference is missing. Choose a GameObject or clear this slot."));
             } else if (!typeOk) {
-                ImGui::SetTooltip("Type mismatch\nThis slot needs a GameObject with \"%s\"", typeName);
+                ImGui::SetTooltip(LOCT("Type mismatch\nThis slot needs a GameObject with \"%s\""), typeName);
             } else if (typed) {
-                ImGui::SetTooltip("Requires: %s\nDrag a GameObject from the Hierarchy", typeName);
+                ImGui::SetTooltip(LOCT("Requires: %s\nDrag a GameObject from the Hierarchy"), typeName);
             } else {
-                ImGui::SetTooltip("Drag a GameObject from the Hierarchy");
+                ImGui::SetTooltip("%s", LOCT("Drag a GameObject from the Hierarchy"));
             }
         }
 
@@ -616,9 +643,9 @@ struct ImGuiReflector : scene::IReflector {
                 ImGui::SetKeyboardFocusHere();
             }
             ImGui::SetNextItemWidth(240.0f);
-            ImGui::InputTextWithHint("##gofilter", "Search...", filter, sizeof(filter));
+            ImGui::InputTextWithHint("##gofilter", LOCT("Search..."), filter, sizeof(filter));
             ImGui::Separator();
-            if (ImGui::Selectable("(None)", !v.IsValid() && !missing)) {
+            if (ImGui::Selectable(LOC("(None)"), !v.IsValid() && !missing)) {
                 v = scene::EntityID::INVALID;
                 changed = true;
             }
@@ -643,8 +670,8 @@ struct ImGuiReflector : scene::IReflector {
                 }
             }
             if (shown == 0)
-                ImGui::TextDisabled("%s", typed ? "No GameObject has that script or component."
-                                                : "No GameObject matches.");
+                ImGui::TextDisabled("%s", LOCT(typed ? "No GameObject has that script or component."
+                                                     : "No GameObject matches."));
             ImGui::EndPopup();
         }
         return changed;
@@ -661,7 +688,7 @@ struct ImGuiReflector : scene::IReflector {
                            const char* emptyTooltip, AcceptDrop&& acceptDrop)
     {
         const auto  slash   = path.find_last_of("/\\");
-        const char* display = path.empty() ? "(None)"
+        const char* display = path.empty() ? LOCT("(None)")
                             : (slash != std::string::npos ? path.c_str() + slash + 1
                                                           : path.c_str());
 
@@ -705,7 +732,7 @@ struct ImGuiReflector : scene::IReflector {
             return;
         }
         const std::string before = v.path;
-        PathReferenceSlot("##prefab", v.path, ".prefab", "Drop a .prefab here, or click to browse",
+        PathReferenceSlot("##prefab", v.path, ".prefab", LOCT("Drop a .prefab here, or click to browse"),
                           [&](const std::string& dropped) { v.path = dropped; });
         m_changed |= v.path != before;
         EndRow();
@@ -730,8 +757,8 @@ struct ImGuiReflector : scene::IReflector {
         }
         const std::string before = v.path;
         const std::string emptyTooltip = v.type.empty()
-            ? std::string("Drop a .fzdata here, or click to browse")
-            : "Drop a .fzdata of type \"" + v.type + "\" here";
+            ? std::string(LOCT("Drop a .fzdata here, or click to browse"))
+            : LOCT("Drop a .fzdata of this type here: ") + v.type;
         PathReferenceSlot("##dataasset", v.path, ".fzdata", emptyTooltip.c_str(), [&](const std::string& dropped) {
             const bool isFzdata = dropped.size() >= 7 &&
                 dropped.compare(dropped.size() - 7, 7, ".fzdata") == 0;
@@ -1268,9 +1295,9 @@ struct ImGuiReflector : scene::IReflector {
         if (!BeginRow(name)) {
             return;
         }
-        const char* current = value.type.empty() ? "(None)" : value.type.c_str();
+        const char* current = value.type.empty() ? LOCT("(None)") : value.type.c_str();
         if (ImGui::BeginCombo("##type", current)) {
-            if (ImGui::Selectable("(None)", value.type.empty())) {
+            if (ImGui::Selectable(LOC("(None)"), value.type.empty())) {
                 value.Clear();
                 m_changed = true;
             }
@@ -1298,7 +1325,7 @@ struct ImGuiReflector : scene::IReflector {
             ImGui::Unindent();
             ImGui::PopID();
         } else if (!value.type.empty()) {
-            ImGui::TextDisabled("Missing serializable type: %s", value.type.c_str());
+            ImGui::TextDisabled(LOCT("Missing serializable type: %s"), value.type.c_str());
         }
     }
 
@@ -1381,7 +1408,7 @@ struct ImGuiReflector : scene::IReflector {
         if (m_honorFieldSpec) {
             format = NumberFormat(defaultDecimals);
         }
-        const char* tooltip = m_honorFieldSpec && !FieldTooltip().empty() ? FieldTooltip().c_str() : nullptr;
+        const char* tooltip = m_honorFieldSpec && !FieldTooltip().empty() ? LOCT(FieldTooltip().c_str()) : nullptr;
         if (m_honorFieldSpec && CurrentFieldHint() == FieldHint::Slider) {
             m_changed |= ImGui::SliderFloat("##v", &v, min, max, format.c_str(), ImGuiSliderFlags_AlignValueLeft);
         } else if (step > 0.0f) {
@@ -1400,8 +1427,8 @@ struct ImGuiReflector : scene::IReflector {
             return;
         }
         // float 版と同じ「塗り付きゲージ + 数値ボックス」にそろえる (以前は素の SliderInt で見た目の違うレンジ入力が混在していた)。
-        const std::string format = m_honorFieldSpec ? NumberFormat(-1) : std::string("%d");
-        const char* tooltip = m_honorFieldSpec && !FieldTooltip().empty() ? FieldTooltip().c_str() : nullptr;
+        const std::string format = ValueFormat(-1);
+        const char* tooltip = m_honorFieldSpec && !FieldTooltip().empty() ? LOCT(FieldTooltip().c_str()) : nullptr;
         if (m_honorFieldSpec && CurrentFieldHint() == FieldHint::Slider) {
             // 宣言が素のスライダーを求めたときだけ旧 Inspector の SliderInt と同じ見た目にする。
             m_changed |= ImGui::SliderInt("##v", &v, min, max, format.c_str(), ImGuiSliderFlags_AlignValueLeft);
@@ -1433,11 +1460,11 @@ struct ImGuiReflector : scene::IReflector {
         if (labels.empty() || !BeginRow(name)) {
             return;
         }
-        const char* current = (v >= 0 && v < (int)labels.size()) ? labels[v] : "??";
+        const char* current = (v >= 0 && v < (int)labels.size()) ? LOCT(labels[v]) : "??";
         if (ImGui::BeginCombo("##v", current)) {
             for (int i = 0; i < (int)labels.size(); ++i) {
                 const bool selected = (v == i);
-                if (ImGui::Selectable(labels[i], selected)) {
+                if (ImGui::Selectable(LOC(labels[i]), selected)) {
                     v = i;
                     m_changed = true;
                 }
@@ -1511,7 +1538,7 @@ struct ImGuiReflector : scene::IReflector {
         if (!m_honorFieldSpec || !m_groupOpen || InsideCollapsedObject() || !m_onlyKey.empty()) {
             return;
         }
-        ImGui::TextDisabled("%s", loc::Text(text));
+        widgets::NoteText(loc::Text(text));
     }
 
     void Field(const char* name, input::KeyCode& v) override
@@ -1532,7 +1559,7 @@ struct ImGuiReflector : scene::IReflector {
         const bool isListening = (s_listeningPtr == &v);
 
         if (isListening) {
-            ImGui::Button("Press any key...", { -1.0f, 0.0f });
+            ImGui::Button(LOC("Press any key..."), { -1.0f, 0.0f });
             // Escape でキャンセル
             if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
                 s_listeningPtr = nullptr;

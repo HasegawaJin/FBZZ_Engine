@@ -37,6 +37,7 @@
 #include <Engine/Asset/Data/DataAsset.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Editor/Script/Managed/ManagedDataAssetEditor.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Tools/TerrainPaintLibrary.hpp>
 #include <Engine/Asset/Terrain/FzTerrainSerializer.hpp>
 #include <Engine/Scene/Terrain/TerrainAssetSerializer.hpp>
@@ -84,7 +85,7 @@ namespace fbzz::editor {
 
 void InspectorPanel::DrawTextureAssetInspector(EditorContext& ctx, const std::string& absPath, const std::string& ext, AssetInspectorState& inspectorState)
 {
-    ImGui::TextDisabled("Type: Texture (%s)", ext.c_str());
+    ImGui::TextDisabled(LOCT("Type: Texture (%s)"), ext.c_str());
     ImGui::Spacing();
 
     // 元画像の隣に "<画像>.meta" サイドカーが存在するか確認 (二重拡張子)
@@ -93,10 +94,10 @@ void InspectorPanel::DrawTextureAssetInspector(EditorContext& ctx, const std::st
         util::path_util::FromUtf8(texDescPath));
 
     if (hasTexDesc) {
-        ImGui::TextColored({0.3f, 0.9f, 0.3f, 1.0f}, ".meta sidecar: found");
+        ImGui::TextColored({0.3f, 0.9f, 0.3f, 1.0f}, "%s", LOCT(".meta sidecar: found"));
         ImGui::TextDisabled("%s", util::path_util::GetFilename(texDescPath).c_str());
         ImGui::Spacing();
-        if (ImGui::Button("Open .meta Inspector")) {
+        if (ImGui::Button(LOC("Open .meta Inspector"))) {
             SelectAsset(ctx, texDescPath);
         }
         auto& s_cachedSpriteMetaPath = inspectorState.texture.cachedSpriteMetaPath;
@@ -116,19 +117,18 @@ void InspectorPanel::DrawTextureAssetInspector(EditorContext& ctx, const std::st
         }
         if (s_cachedIsSprite && ctx.openSpriteEditor) {
             ImGui::SameLine();
-            if (ImGui::Button("Open Sprite Editor")) {
+            if (ImGui::Button(LOC("Open Sprite Editor"))) {
                 ctx.openSpriteEditor(texDescPath);
             }
         }
     } else {
-        ImGui::TextColored({1.0f, 0.8f, 0.2f, 1.0f},
-            "No .meta sidecar for this image.");
+        widgets::NoteText(LOCT("No .meta sidecar for this image."), {1.0f, 0.8f, 0.2f, 1.0f});
         ImGui::Spacing();
-        ImGui::TextWrapped(
-            "Creating a .meta lets you control sRGB, compression, "
-            "mipmaps and other import settings.");
+        widgets::TextWrapped(
+            "%s", LOCT("Creating a .meta lets you control sRGB, compression, "
+            "mipmaps and other import settings."));
         ImGui::Spacing();
-        if (ImGui::Button("Create .meta...")) {
+        if (ImGui::Button(LOC("Create .meta..."))) {
             // GuessTextureType でデフォルト設定を生成して "<画像>.meta" を書き出す
             const asset::TextureType guessedType =
                 asset::GuessTextureType(util::path_util::GetFilename(absPath));
@@ -141,8 +141,7 @@ void InspectorPanel::DrawTextureAssetInspector(EditorContext& ctx, const std::st
             }
         }
         ImGui::Spacing();
-        ImGui::TextDisabled(
-            "Or drag directly to a material slot to use with default settings.");
+        widgets::NoteText(LOCT("Or drag directly to a material slot to use with default settings."));
     }
 }
 

@@ -350,20 +350,20 @@ void AvatarMaskEditor::DrawNode(int nodeIndex, int depth)
         ImGui::PopStyleColor();
         clicked = ImGui::IsItemClicked(ImGuiMouseButton_Left);
         if (ImGui::BeginPopupContextItem()) {
-            if (ImGui::MenuItem("Include branch")) {
+            if (ImGui::MenuItem(LOC("Include branch"))) {
                 ApplyBranchRule(nodeIndex, MaskRuleState::Include);
                 m_dirty = true;
             }
-            if (ImGui::MenuItem("Exclude branch")) {
+            if (ImGui::MenuItem(LOC("Exclude branch"))) {
                 ApplyBranchRule(nodeIndex, MaskRuleState::Exclude);
                 m_dirty = true;
             }
-            if (ImGui::MenuItem("Reset branch")) {
+            if (ImGui::MenuItem(LOC("Reset branch"))) {
                 ApplyBranchRule(nodeIndex, MaskRuleState::Inherit);
                 m_dirty = true;
             }
             ImGui::Separator();
-            ImGui::TextDisabled("Path: %s", path.c_str());
+            ImGui::TextDisabled(LOCT("Path: %s"), path.c_str());
             ImGui::EndPopup();
         }
 
@@ -455,23 +455,23 @@ void AvatarMaskEditor::DrawHierarchyWarnings()
     }
     if (m_sourceChanged && missingRuleCount > 0) {
         ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning),
-                           "%d mask rule(s) no longer exist in this FBX.", missingRuleCount);
+                           LOCT("%d mask rule(s) no longer exist in this FBX."), missingRuleCount);
     }
 }
 
 void AvatarMaskEditor::DrawHierarchy()
 {
     // エントリ一覧
-    ImGui::SeparatorText("Hierarchy");
-    DrawDropZone("Drop bone here to Include", MaskRuleState::Include);
-    DrawDropZone("Drop bone here to Exclude", MaskRuleState::Exclude);
+    ImGui::SeparatorText(LOC("Hierarchy"));
+    DrawDropZone(LOCT("Drop bone here to Include"), MaskRuleState::Include);
+    DrawDropZone(LOCT("Drop bone here to Exclude"), MaskRuleState::Exclude);
 
     if (m_skeleton) {
         ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.55f);
-        ImGui::InputTextWithHint("##mask_search", "Search bone name or path",
+        ImGui::InputTextWithHint("##mask_search", LOCT("Search bone name or path"),
                                  m_state.search, sizeof(m_state.search));
         ImGui::SameLine();
-        ImGui::Checkbox("Changed only", &m_state.changedOnly);
+        ImGui::Checkbox(LOC("Changed only"), &m_state.changedOnly);
 
         m_flatNodes.clear();
         std::vector<bool> visited(m_skeleton->nodes.size(), false);
@@ -492,18 +492,17 @@ void AvatarMaskEditor::DrawHierarchy()
         // 「設定はしてあるのに効かない」は画面から判別できないので、ここで名指しする。
         if (!m_mask.entries.empty() && !m_mask.defaultInclude &&
             maskaudit::CountMaskedBones(*m_skeleton, m_mask) == 0) {
-            ImGui::TextColored(EditorTheme::Color(ThemeColor::Danger),
-                LOCT("This mask matches none of the skeleton's bones. "
-                     "A layer assigned to it moves nothing (check bone names/paths)."));
+            widgets::NoteText(LOCT("This mask matches none of the skeleton's bones. "
+                     "A layer assigned to it moves nothing (check bone names/paths)."), EditorTheme::Color(ThemeColor::Danger));
         }
 
-        ImGui::TextColored(EditorTheme::Color(ThemeColor::Success), "✓ Include");
+        ImGui::TextColored(EditorTheme::Color(ThemeColor::Success), "%s", LOCT("✓ Include"));
         ImGui::SameLine();
-        ImGui::TextColored(EditorTheme::Color(ThemeColor::Danger), "× Exclude");
+        ImGui::TextColored(EditorTheme::Color(ThemeColor::Danger), "%s", LOCT("× Exclude"));
         ImGui::SameLine();
-        ImGui::TextColored(EditorTheme::Color(ThemeColor::TextMuted), "- Inherit");
+        ImGui::TextColored(EditorTheme::Color(ThemeColor::TextMuted), "%s", LOCT("- Inherit"));
         ImGui::SameLine();
-        ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning), "~ Mixed");
+        ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning), "%s", LOCT("~ Mixed"));
         ImGui::SameLine();
         ImGui::TextDisabled(LOCT("| Weight: 0 red → 1 green | Shift+click to select a range"));
         ImGui::BeginChild("##mask_hierarchy", { 0.0f, 300.0f }, true);
@@ -513,9 +512,9 @@ void AvatarMaskEditor::DrawHierarchy()
             }
         ImGui::EndChild();
     } else if (!m_mask.skeletonSourcePath.empty()) {
-        ImGui::TextDisabled(LOCT("Could not load the skeleton."));
+        widgets::NoteText(LOCT("Could not load the skeleton."));
     } else {
-        ImGui::TextDisabled(LOCT("Specify an FBX as the Skeleton Source."));
+        widgets::NoteText(LOCT("Specify an FBX as the Skeleton Source."));
     }
 }
 

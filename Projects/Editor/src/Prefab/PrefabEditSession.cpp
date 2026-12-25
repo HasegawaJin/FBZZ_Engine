@@ -11,6 +11,7 @@
 #include <Editor/Scene/Persistence/SceneIO.hpp>
 #include <Editor/Scene/Editing/Selection.hpp>
 #include <Editor/Play/PlayModeController.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -271,7 +272,7 @@ void PrefabEditSession::ProcessRequests(EditorContext& ctx)
         if (ctx.prefabEditDirty) {
             const std::string name = util::path_util::GetFilename(ctx.prefabEditPath);
             ModalDialog::OpenUnsavedChanges(
-                "Close Prefab",
+                LOCT("Close Prefab"),
                 "The prefab '" + name + "' has unsaved changes.",
                 [this, &ctx]() {
                     if (!Save(ctx)) {
@@ -302,33 +303,33 @@ void PrefabEditSession::DrawBar(EditorContext& ctx)
     ImGui::BeginChild("##prefab_edit_bar", { 0.0f, ImGui::GetFrameHeight() + 8.0f }, false);
     ImGui::Spacing();
 
-    if (ImGui::SmallButton("< Back to Scene")) {
+    if (ImGui::SmallButton(LOC("< Back to Scene"))) {
         ctx.requests.Post(request::ClosePrefabEdit{});
     }
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Return to the scene you were editing (unsaved prefab changes are lost)");
+        ImGui::SetTooltip("%s", LOCT("Return to the scene you were editing (unsaved prefab changes are lost)"));
     }
 
     ImGui::SameLine();
-    ImGui::TextColored(EditorTheme::Color(ThemeColor::Accent), "Prefab: %s%s",
+    ImGui::TextColored(EditorTheme::Color(ThemeColor::Accent), LOCT("Prefab: %s%s"),
                        name.c_str(), ctx.prefabEditDirty ? " *" : "");
 
     ImGui::SameLine();
-    if (ImGui::SmallButton("Save Prefab")) {
+    if (ImGui::SmallButton(LOC("Save Prefab"))) {
         ctx.requests.Post(request::SavePrefabEdit{});
     }
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Write the current state back to the .prefab asset");
+        ImGui::SetTooltip("%s", LOCT("Write the current state back to the .prefab asset"));
     }
 
     ImGui::SameLine();
-    if (ImGui::SmallButton("Save and Close")) {
+    if (ImGui::SmallButton(LOC("Save and Close"))) {
         ctx.requests.Post(request::SavePrefabEdit{});
         ctx.requests.Post(request::ClosePrefabEdit{});
     }
 
     ImGui::SameLine();
-    ImGui::TextDisabled("Editing the asset itself - every instance follows on save");
+    ImGui::TextDisabled("%s", LOCT("Editing the asset itself - every instance follows on save"));
 
     ImGui::EndChild();
     ImGui::PopStyleColor();

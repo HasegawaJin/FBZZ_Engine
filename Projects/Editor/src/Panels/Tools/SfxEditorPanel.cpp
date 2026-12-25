@@ -8,6 +8,7 @@
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/Project/EditorSettings.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
 #include <Engine/Asset/Audio/SynthAsset.hpp>
 #include <Engine/Audio/Synthesis/Synth.hpp>
 #include <Core/Logger/Logger.hpp>
@@ -26,17 +27,14 @@ const char* const kWaveLabels[] = { "Sine", "Square", "Saw", "Triangle", "Noise"
 /// @note パネルのボタンはすべて Operator を呼ぶ。人と AI で実装を分けない。
 void Invoke(EditorContext& ctx, const char* id, const OpArgs& args = {})
 {
-    const OpResult result = InvokeOperator(ctx, id, args);
-    if (!result.ok)
-        FBZZ_LOG_WARN("SFX Editor: %s failed (%s) %s",
-                      id, result.errorCode.c_str(), result.message.c_str());
+    RunOperator(ctx, id, args);
 }
 
 bool Slider(const char* label, float& value, float min, float max, const char* tooltip = nullptr)
 {
-    const bool changed = ImGui::SliderFloat(label, &value, min, max);
+    const bool changed = ImGui::SliderFloat(LOC(label), &value, min, max);
     if (tooltip && ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("%s", tooltip);
+        ImGui::SetTooltip("%s", LOCT(tooltip));
     }
     return changed;
 }
@@ -138,7 +136,7 @@ bool SfxEditorPanel::DrawParameters(EditorContext& ctx)
     // スライダーは Operator を通さない: ドラッグ中は毎フレーム値が変わり、1 フレームごとに
     // sfx.set_param を呼ぶと AI 向けの粒度の操作が秒間 60 回走る。実体は同じ
     // ctx.sfxEditorSpec なので直接書き、離した時点の状態を Operator 経由と揃える。
-    if (ImGui::CollapsingHeader("Envelope", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (ImGui::CollapsingHeader(LOC("Envelope"), ImGuiTreeNodeFlags_DefaultOpen)) {
         changed |= Slider("Attack",  spec.attack,  0.0f, 1.0f, LOCT("Seconds spent rising"));
         changed |= Slider("Sustain", spec.sustain, 0.0f, 2.0f, LOCT("Seconds to hold maximum volume"));
         changed |= Slider("Decay",   spec.decay,   0.0f, 2.0f, LOCT("Seconds until it fades out"));
@@ -146,7 +144,7 @@ bool SfxEditorPanel::DrawParameters(EditorContext& ctx)
                           LOCT("Raises the volume just after sound starts. Adds punch"));
     }
 
-    if (ImGui::CollapsingHeader("Pitch", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (ImGui::CollapsingHeader(LOC("Pitch"), ImGuiTreeNodeFlags_DefaultOpen)) {
         changed |= property::DragFloat("Start Frequency", &spec.startFrequency,
                                     2.0f, 20.0f, 18000.0f, "%.0f Hz");
         changed |= property::DragFloat("Min Frequency", &spec.minFrequency,
@@ -157,7 +155,7 @@ bool SfxEditorPanel::DrawParameters(EditorContext& ctx)
         changed |= Slider("Vibrato Rate",  spec.vibratoRate,  0.0f, 60.0f);
     }
 
-    if (ImGui::CollapsingHeader("Timbre", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (ImGui::CollapsingHeader(LOC("Timbre"), ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::BeginDisabled(spec.wave != audio::SynthWave::Square);
         changed |= Slider("Duty Cycle", spec.dutyCycle, 0.01f, 0.99f, LOCT("Only valid for Square wave"));
         changed |= Slider("Duty Sweep", spec.dutySweep, -4.0f, 4.0f);
@@ -169,14 +167,14 @@ bool SfxEditorPanel::DrawParameters(EditorContext& ctx)
                           LOCT("Coarsens quantization for a retro texture"));
     }
 
-    if (ImGui::CollapsingHeader("Repeat")) {
+    if (ImGui::CollapsingHeader(LOC("Repeat"))) {
         changed |= Slider("Repeat Rate",  spec.repeatRate,  0.0f, 60.0f,
                           LOCT("How often the oscillator is rebuilt. 0 means no repeat"));
         changed |= Slider("Arpeggio Mod", spec.arpeggioMod, 0.0f, 3.0f,
                           LOCT("Multiplier applied to frequency on each repeat"));
     }
 
-    if (ImGui::CollapsingHeader("Output", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (ImGui::CollapsingHeader(LOC("Output"), ImGuiTreeNodeFlags_DefaultOpen)) {
         changed |= Slider("Amplitude", spec.amplitude, 0.0f, 1.0f);
         int seed = static_cast<int>(spec.seed);
         if (property::DragInt("Seed", &seed, 1.0f, 0, 999999)) {
@@ -203,14 +201,14 @@ void SfxEditorPanel::OnRenderContent(EditorContext& ctx)
     }
 
     ImGui::BeginDisabled(!CanInvokeOperator(ctx, "sfx.save"));
-    if (ImGui::Button("Save")) {
+    if (ImGui::Button(LOC("Save"))) {
         Invoke(ctx, "sfx.save");
     }
     ImGui::EndDisabled();
 
     ImGui::SameLine();
     ImGui::BeginDisabled(!CanInvokeOperator(ctx, "sfx.export_wav"));
-    if (ImGui::Button("Export .wav")) {
+    if (ImGui::Button(LOC("Export .wav"))) {
         Invoke(ctx, "sfx.export_wav");
     }
     ImGui::EndDisabled();
@@ -220,7 +218,7 @@ void SfxEditorPanel::OnRenderContent(EditorContext& ctx)
 
     ImGui::Separator();
 
-    ImGui::TextUnformatted("Preset");
+    ImGui::TextUnformatted(LOCT("Preset"));
     for (int i = 0; i < static_cast<int>(audio::SynthPreset::Count); ++i) {
         if (i > 0) {
             ImGui::SameLine();
@@ -236,26 +234,26 @@ void SfxEditorPanel::OnRenderContent(EditorContext& ctx)
         }
     }
 
-    if (ImGui::Button("Randomize")) {
+    if (ImGui::Button(LOC("Randomize"))) {
         Invoke(ctx, "sfx.randomize");
         if (m_autoPreview) {
             Invoke(ctx, "sfx.preview");
         }
     }
     ImGui::SameLine();
-    if (ImGui::Button("Mutate")) {
+    if (ImGui::Button(LOC("Mutate"))) {
         Invoke(ctx, "sfx.mutate");
         if (m_autoPreview) {
             Invoke(ctx, "sfx.preview");
         }
     }
     ImGui::SameLine();
-    if (ImGui::Button("Play")) {
+    if (ImGui::Button(LOC("Play"))) {
         Invoke(ctx, "sfx.preview");
     }
     ImGui::SameLine();
     bool autoPreview = m_autoPreview;
-    if (ImGui::Checkbox("Auto", &autoPreview)) {
+    if (ImGui::Checkbox(LOC("Auto"), &autoPreview)) {
         OpArgs args;
         args.Set("autoPreview", autoPreview);
         Invoke(ctx, "sfx.editor.configure", args);
@@ -269,7 +267,7 @@ void SfxEditorPanel::OnRenderContent(EditorContext& ctx)
         ImGui::PlotLines("##waveform", m_waveform.data(),
                          static_cast<int>(m_waveform.size()), 0, nullptr,
                          -1.0f, 1.0f, ImVec2(-1.0f, 70.0f));
-        ImGui::TextDisabled("%.3f s  /  %zu samples", m_durationSeconds, m_sampleCount);
+        ImGui::TextDisabled(LOCT("%.3f s  /  %zu samples"), m_durationSeconds, m_sampleCount);
     } else {
         ImGui::TextDisabled(LOCT("(Silent — Sustain and Decay are 0, or Amplitude is 0)"));
     }

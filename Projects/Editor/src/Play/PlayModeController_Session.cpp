@@ -13,6 +13,7 @@
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Editor/Script/Managed/ManagedScriptEditor.hpp>
 #include <Editor/UI/Widgets/Toast.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/PlayAssetLoadScope.hpp>
 #include <Engine/Asset/RenderSettings/RenderPipelineAsset.hpp>
@@ -106,18 +107,18 @@ void PlayModeController::StartSession(const SessionStartOptions& options)
         if (status == scene::DirectionalShadowBakeStatus::PENDING) {
             m_pendingShadowBakeScene = EditScene()->GetRenderSceneGeneration();
             m_pendingShadowBakeAllowPhysicalInput = allowPhysicalInput;
-            Toast::Info("Preparing baked shadows before Play");
+            Toast::Info(LOCT("Preparing baked shadows before Play"));
             return;
         }
         if (status == scene::DirectionalShadowBakeStatus::UNAVAILABLE) {
-            Toast::Warning("Shadow bake unavailable. Play will use realtime shadows.");
+            Toast::Warning(LOCT("Shadow bake unavailable. Play will use realtime shadows."));
         }
     }
 
     // 一覧と同じ検証を行う。Awake による設定を許すため、開始可否はランタイムで再判定する。
     OpArgs requirementArgs;
     requirementArgs.Set("showPanel", false);
-    editor::InvokeOperator(Ctx(), "script.requirements.validate", requirementArgs);
+    (void)editor::InvokeOperator(Ctx(), "script.requirements.validate", requirementArgs);
     const auto& requirementReview = Ctx().scriptRequirementReview;
     if (!requirementReview.rows.empty()) {
         for (const auto& row : requirementReview.rows)
@@ -221,7 +222,7 @@ void PlayModeController::TickPendingShadowBake()
 
     m_pendingShadowBakeScene = 0;
     if (status == scene::DirectionalShadowBakeStatus::UNAVAILABLE) {
-        Toast::Warning("Shadow bake unavailable. Play will use realtime shadows.");
+        Toast::Warning(LOCT("Shadow bake unavailable. Play will use realtime shadows."));
     }
     StartSession({.shadowBakePrepared = true, .allowPhysicalInput = m_pendingShadowBakeAllowPhysicalInput});
 }

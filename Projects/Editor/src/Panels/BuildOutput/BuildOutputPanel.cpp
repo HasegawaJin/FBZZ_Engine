@@ -10,6 +10,7 @@
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/UI/Appearance/EditorTheme.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 
 #include <imgui.h>
 
@@ -104,13 +105,13 @@ void BuildOutputPanel::SyncDiagnostics(const BuildRecord* rec)
 
     switch (rec->result) {
     case BuildRecord::Result::Building:
-        m_diagView.SetEmptyText("No diagnostics yet.");
+        m_diagView.SetEmptyText(LOCT("No diagnostics yet."));
         break;
     case BuildRecord::Result::Success:
-        m_diagView.SetEmptyText("Build succeeded - no diagnostics.");
+        m_diagView.SetEmptyText(LOCT("Build succeeded - no diagnostics."));
         break;
     default:
-        m_diagView.SetEmptyText("No diagnostics.");
+        m_diagView.SetEmptyText(LOCT("No diagnostics."));
         break;
     }
 
@@ -134,23 +135,23 @@ void BuildOutputPanel::DrawHeader(EditorContext& ctx, BuildConsole& console, con
     const auto btnW = [&](const char* s) { return ImGui::CalcTextSize(s).x + st.FramePadding.x * 2.0f; };
 
     if (console.IsBuilding() && rec == console.Latest()) {
-        ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning), "Building...");
+        ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning), "%s", LOCT("Building..."));
         if (!console.CurrentFile().empty()) {
             ImGui::SameLine();
-            ImGui::TextDisabled("compiling %s", console.CurrentFile().c_str());
+            ImGui::TextDisabled(LOCT("compiling %s"), console.CurrentFile().c_str());
         }
     } else if (rec) {
         const int e = rec->errorCount;
         const int w = rec->warnCount;
         ImGui::TextColored(EditorTheme::Color(e > 0 ? ThemeColor::Danger : ThemeColor::Success),
-                           "%d error%s", e, e == 1 ? "" : "s");
+                           LOCT("%d error%s"), e, e == 1 ? "" : "s");
         ImGui::SameLine();
         ImGui::TextColored(EditorTheme::Color(w > 0 ? ThemeColor::Warning : ThemeColor::TextMuted),
-                           "%d warning%s", w, w == 1 ? "" : "s");
+                           LOCT("%d warning%s"), w, w == 1 ? "" : "s");
         ImGui::SameLine();
         ImGui::TextDisabled("%s  %.1fs", KindLabel(rec->kind), rec->durationSec);
     } else {
-        ImGui::TextDisabled("No builds yet.");
+        ImGui::TextDisabled("%s", LOCT("No builds yet."));
     }
 
     // 右側: 履歴 / Rebuild / Clear。幅が足りなければ次の行へ回す。
@@ -172,7 +173,7 @@ void BuildOutputPanel::DrawHeader(EditorContext& ctx, BuildConsole& console, con
             ? std::string("Latest: ") + RecordLabel(history.back())
             : RecordLabel(*rec);
         if (ImGui::BeginCombo("##BuildHistory", current.c_str())) {
-            if (ImGui::Selectable("Latest (follow new builds)", viewingLatest)) {
+            if (ImGui::Selectable(LOC("Latest (follow new builds)"), viewingLatest)) {
                 m_selectedBuild = 0;
             }
             ImGui::Separator();
@@ -188,11 +189,11 @@ void BuildOutputPanel::DrawHeader(EditorContext& ctx, BuildConsole& console, con
         ImGui::SameLine(0.0f, sp);
     }
 
-    if (ImGui::Button("Clear")) {
+    if (ImGui::Button(LOC("Clear"))) {
         ClearHistory(console);
     }
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Clear the build history (a running build is kept)");
+        ImGui::SetTooltip("%s", LOCT("Clear the build history (a running build is kept)"));
     }
 }
 
@@ -260,7 +261,7 @@ void BuildOutputPanel::DrawManagedBuildStatus(EditorContext& ctx)
     const ImVec4 color = request.state == ManagedBuildState::FAILED
                        ? EditorTheme::Color(ThemeColor::Danger)
                        : EditorTheme::Color(ThemeColor::TextMuted);
-    ImGui::TextColored(color, "%s  %.0f ms", ManagedBuildStateLabel(request.state),
+    ImGui::TextColored(color, LOCT("%s  %.0f ms"), ManagedBuildStateLabel(request.state),
                        elapsedMilliseconds);
     if (!open) {
         return;
@@ -271,7 +272,7 @@ void BuildOutputPanel::DrawManagedBuildStatus(EditorContext& ctx)
                         compileMilliseconds, validationMilliseconds,
                         applyMilliseconds);
     if (!request.message.empty()) {
-        ImGui::TextWrapped("%s", LOCT(request.message.c_str()));
+        widgets::TextWrapped("%s", loc::RuntimeText(request.message.c_str()));
     }
     if (m_managedDiagnosticRequestId != request.managedRequestId) {
         m_managedDiagnosticRequestId = request.managedRequestId;
@@ -288,7 +289,7 @@ void BuildOutputPanel::DrawManagedBuildStatus(EditorContext& ctx)
         ImGui::SetClipboardText(request.log.c_str());
     }
     if (!request.logFilePath.empty()) {
-        ImGui::TextWrapped(LOCT("Full AgentBuild log: %s"), request.logFilePath.c_str());
+        widgets::TextWrapped(LOCT("Full AgentBuild log: %s"), request.logFilePath.c_str());
         ImGui::SameLine();
         if (ImGui::SmallButton(LOC("Copy log path"))) {
             ImGui::SetClipboardText(request.logFilePath.c_str());
@@ -330,7 +331,7 @@ void BuildOutputPanel::DrawManagedBuildStatus(EditorContext& ctx)
         }
         const std::size_t separator = diagnostic.file.find_last_of("/\\");
         const std::string fileLabel = diagnostic.file.empty()
-                                    ? "(source unavailable)"
+                                    ? LOCT("(source unavailable)")
                                     : diagnostic.file.substr(separator == std::string::npos ? 0 : separator + 1);
         char location[512];
         if (diagnostic.line > 0 && diagnostic.column > 0)
@@ -366,9 +367,9 @@ void BuildOutputPanel::DrawManagedBuildStatus(EditorContext& ctx)
         const ManagedBuildDiagnostic& diagnostic = request.diagnostics[m_managedDiagnosticSelection];
         ImGui::TextColored(EditorTheme::Color(diagnostic.warning ? ThemeColor::Warning : ThemeColor::Danger),
             "%s %s", diagnostic.warning ? LOCT("Warning") : LOCT("Error"), diagnostic.code.c_str());
-        ImGui::TextWrapped("%s", diagnostic.file.c_str());
+        widgets::TextWrapped("%s", diagnostic.file.c_str());
         ImGui::Text("%d:%d", diagnostic.line, diagnostic.column);
-        ImGui::TextWrapped("%s", diagnostic.message.c_str());
+        widgets::TextWrapped("%s", diagnostic.message.c_str());
         if (ImGui::SmallButton(LOC("Copy selected diagnostic"))) {
             const std::string copied = diagnostic.file + ":" + std::to_string(diagnostic.line) + ":" +
                 std::to_string(diagnostic.column) + " " + diagnostic.code + " " + diagnostic.message;
@@ -384,7 +385,7 @@ void BuildOutputPanel::OnRenderContent(EditorContext& ctx)
     BuildConsole* console = ctx.buildConsole;
     if (!console) {
         if (!ctx.managedScripts) {
-            ImGui::TextDisabled("Build console is not available.");
+            ImGui::TextDisabled("%s", LOCT("Build console is not available."));
         }
         return;
     }
@@ -395,7 +396,7 @@ void BuildOutputPanel::OnRenderContent(EditorContext& ctx)
 
     SyncDiagnostics(rec);
     m_diagView.SetInfoToggleVisible(false);
-    m_rawView.SetEmptyText("No output yet.");
+    m_rawView.SetEmptyText(LOCT("No output yet."));
     if (rec && rec->result == BuildRecord::Result::Building) {
         m_rawFeed.Sync(console->LiveLog(), rec->id, console->LiveLogFirstLine(), m_rawView);
     } else if (rec) {
@@ -423,7 +424,7 @@ void BuildOutputPanel::OnRenderContent(EditorContext& ctx)
     const float       diagH     = (std::max)(ImGui::GetFrameHeight() * 2.0f, listsH * m_splitRatio);
 
     ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled("Diagnostics");
+    ImGui::TextDisabled("%s", LOCT("Diagnostics"));
     ImGui::SameLine();
     m_diagView.DrawToolbar();
     m_diagView.DrawList({ 0.0f, diagH });
@@ -431,7 +432,7 @@ void BuildOutputPanel::OnRenderContent(EditorContext& ctx)
     DrawSplitter();
 
     ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled("Output");
+    ImGui::TextDisabled("%s", LOCT("Output"));
     ImGui::SameLine();
     m_rawView.DrawToolbar();
     m_rawView.DrawList({ 0.0f, 0.0f });

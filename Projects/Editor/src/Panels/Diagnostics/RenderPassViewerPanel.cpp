@@ -6,6 +6,7 @@
 #include <Editor/EditorContext.hpp>
 #include <Editor/Play/PlayModeController.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Asset/RenderSettings/RenderPipelineAsset.hpp>
 #include <Engine/Application.hpp>
 #include <Graphics/RHI/UI/IImGuiRenderer.hpp>
@@ -270,8 +271,8 @@ void RenderPassViewerPanel::OnRenderContent(EditorContext& ctx)
     // Resources タブは開いている間だけ焼く。閉じていればタイルの描画も RT も発生しない。
     bool galleryOpen = false;
     if (ImGui::BeginTable("PassViewerLayout", 2, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV)) {
-        ImGui::TableSetupColumn("Passes", ImGuiTableColumnFlags_WidthFixed, 330.0f);
-        ImGui::TableSetupColumn("Detail", ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn(LOC("Passes"), ImGuiTableColumnFlags_WidthFixed, 330.0f);
+        ImGui::TableSetupColumn(LOC("Detail"), ImGuiTableColumnFlags_WidthStretch);
         ImGui::TableNextRow();
         ImGui::TableSetColumnIndex(0);
         DrawPassList(ctx);
@@ -282,15 +283,15 @@ void RenderPassViewerPanel::OnRenderContent(EditorContext& ctx)
             const auto flags = [this](Tab tab) {
                 return m_tabRequest == tab ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
             };
-            if (ImGui::BeginTabItem("Preview", nullptr, flags(Tab::PREVIEW))) {
+            if (ImGui::BeginTabItem(LOC("Preview"), nullptr, flags(Tab::PREVIEW))) {
                 DrawPreview(ctx);
                 ImGui::EndTabItem();
             }
-            if (ImGui::BeginTabItem("Graph", nullptr, flags(Tab::GRAPH))) {
+            if (ImGui::BeginTabItem(LOC("Graph"), nullptr, flags(Tab::GRAPH))) {
                 DrawGraph(ctx);
                 ImGui::EndTabItem();
             }
-            if (ImGui::BeginTabItem("Resources", nullptr, flags(Tab::RESOURCES))) {
+            if (ImGui::BeginTabItem(LOC("Resources"), nullptr, flags(Tab::RESOURCES))) {
                 galleryOpen = true;
                 DrawGallery(ctx);
                 ImGui::EndTabItem();
@@ -356,7 +357,7 @@ void RenderPassViewerPanel::DrawToolbar(EditorContext& ctx)
     }
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_ForTooltip)) {
-        ImGui::SetTooltip("Back (Alt+Left / Mouse 4)");
+        ImGui::SetTooltip("%s", LOCT("Back (Alt+Left / Mouse 4)"));
     }
     ImGui::SameLine(0.0f, 2.0f);
     ImGui::BeginDisabled(!canForward);
@@ -365,7 +366,7 @@ void RenderPassViewerPanel::DrawToolbar(EditorContext& ctx)
     }
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_ForTooltip)) {
-        ImGui::SetTooltip("Forward (Alt+Right / Mouse 5)");
+        ImGui::SetTooltip("%s", LOCT("Forward (Alt+Right / Mouse 5)"));
     }
 
     ImGui::SameLine(0.0f, 16.0f);
@@ -380,15 +381,15 @@ void RenderPassViewerPanel::DrawToolbar(EditorContext& ctx)
     ImGui::SameLine(0.0f, 16.0f);
     ImGui::AlignTextToFramePadding();
     if (m_live) {
-        ImGui::TextColored(LIVE_COLOR, "LIVE");
-        ImGui::SetItemTooltip("Captured this frame.");
+        ImGui::TextColored(LIVE_COLOR, "%s", LOCT("LIVE"));
+        ImGui::SetItemTooltip("%s", LOCT("Captured this frame."));
     } else if (m_passes.empty()) {
-        ImGui::TextColored(WARN_COLOR, "WAITING");
-        ImGui::SetItemTooltip("The %s view has not rendered yet. Make its tab visible.", m_gameView ? "Game" : "Scene");
+        ImGui::TextColored(WARN_COLOR, "%s", LOCT("WAITING"));
+        ImGui::SetItemTooltip(LOCT("The %s view has not rendered yet. Make its tab visible."), m_gameView ? "Game" : LOCT("Scene"));
     } else {
-        ImGui::TextColored(WARN_COLOR, "STALE");
-        ImGui::SetItemTooltip("The %s view did not render this frame (hidden tab?).\nShowing the last capture.",
-                              m_gameView ? "Game" : "Scene");
+        ImGui::TextColored(WARN_COLOR, "%s", LOCT("STALE"));
+        ImGui::SetItemTooltip(LOCT("The %s view did not render this frame (hidden tab?).\nShowing the last capture."),
+                              m_gameView ? "Game" : LOCT("Scene"));
     }
 
     char cpu[32];
@@ -397,22 +398,22 @@ void RenderPassViewerPanel::DrawToolbar(EditorContext& ctx)
     FormatMs(gpu, sizeof(gpu), m_totalGpuMs);
     const std::size_t culled = m_passes.size() - m_executedCount;
     ImGui::SameLine(0.0f, 16.0f);
-    ImGui::Text("%zu passes", m_executedCount);
+    ImGui::Text(LOCT("%zu passes"), m_executedCount);
     if (culled > 0) {
         ImGui::SameLine(0.0f, 4.0f);
-        ImGui::TextDisabled("(+%zu culled)", culled);
+        ImGui::TextDisabled(LOCT("(+%zu culled)"), culled);
     }
     ImGui::SameLine(0.0f, 16.0f);
-    ImGui::Text("CPU %s ms   GPU* %s ms", cpu, gpu);
-    ImGui::SetItemTooltip("Sum over executed passes.\n"
+    ImGui::Text(LOCT("CPU %s ms   GPU* %s ms"), cpu, gpu);
+    ImGui::SetItemTooltip("%s", LOCT("Sum over executed passes.\n"
                           "CPU belongs to this view. GPU samples are delayed and may belong to another view.\n"
-                          "Capture overhead is excluded from the selected pass, but increases frame time.");
+                          "Capture overhead is excluded from the selected pass, but increases frame time."));
 
     const auto resolved = ViewerRenderSettings(ctx);
     const auto& overrides = resolved.graph.passOverrides;
     const std::string optionsLabel = overrides.empty()
-        ? std::string("Options")
-        : "Options (" + std::to_string(overrides.size()) + " overrides)";
+        ? std::string(LOCT("Options"))
+        : std::string(LOCT("Options")) + " (" + std::to_string(overrides.size()) + ")";
     AlignRight(ButtonWidth(optionsLabel.c_str()) + ImGui::GetStyle().ItemSpacing.x + ImGui::CalcTextSize("(?)").x);
     if (overrides.empty()) {
         if (ImGui::Button(optionsLabel.c_str())) {
@@ -429,12 +430,12 @@ void RenderPassViewerPanel::DrawToolbar(EditorContext& ctx)
     ImGui::SameLine();
     ImGui::TextDisabled("(?)");
     ImGui::SetItemTooltip(
-        "Up / Down           step through the pass list\n"
+        "%s", LOCT("Up / Down           step through the pass list\n"
         "Alt+Left / Right    back / forward (also Mouse 4 / 5)\n"
         "Double-click pass   open it in Preview\n"
         "Right-click pass    overrides (disable, keep, extra reads)\n"
         "Resource chips      click to preview, right-click for producer / consumers\n"
-        "Preview / Graph     wheel zooms, drag pans, double-click or F fits");
+        "Preview / Graph     wheel zooms, drag pans, double-click or F fits"));
 }
 
 void RenderPassViewerPanel::DrawOptionsPopup(EditorContext& ctx)
@@ -447,28 +448,28 @@ void RenderPassViewerPanel::DrawOptionsPopup(EditorContext& ctx)
     const bool readOnly = ViewerPipelineControlsReadOnly(ctx);
     auto& render = readOnly ? resolved : ctx.projectSettings.render;
     if (readOnly) ImGui::TextDisabled("%s", ctx.playMode && !ctx.playMode->IsInEditor()
-        ? "Runtime policy (read-only)" : "Render Pipeline Asset policy (read-only)");
+        ? LOCT("Runtime policy (read-only)") : LOCT("Render Pipeline Asset policy (read-only)"));
     ImGui::BeginDisabled(readOnly);
-    ImGui::SeparatorText("Scheduling");
+    ImGui::SeparatorText(LOC("Scheduling"));
     auto& policy = render.graph.schedulePolicy;
     int policyIndex = policy == renderer::RenderGraphSchedulePolicy::MinimizeLifetimes ? 1 : 0;
     ImGui::SetNextItemWidth(200.0f);
-    if (ImGui::Combo("Order", &policyIndex, "Registration order\0Minimize lifetimes\0") && !readOnly)
+    if (widgets::ItemCombo(LOC("Order"), &policyIndex, "Registration order\0Minimize lifetimes\0") && !readOnly)
         policy = policyIndex == 1 ? renderer::RenderGraphSchedulePolicy::MinimizeLifetimes
                                   : renderer::RenderGraphSchedulePolicy::RegistrationOrder;
-    ImGui::SetItemTooltip("Both honour every declared dependency; they differ only where\n"
+    ImGui::SetItemTooltip("%s", LOCT("Both honour every declared dependency; they differ only where\n"
                           "nothing was declared.\n"
                           "Minimize lifetimes keeps fewer intermediate targets alive at once,\n"
                           "and breaks any pass that binds a resource it never declared -\n"
-                          "so it doubles as a test that the declarations are complete.");
+                          "so it doubles as a test that the declarations are complete."));
 
-    ImGui::SeparatorText("Pass overrides");
+    ImGui::SeparatorText(LOC("Pass overrides"));
     auto& overrides = render.graph.passOverrides;
     if (overrides.empty()) {
-        ImGui::TextDisabled("None. Right-click a pass to add one.");
+        ImGui::TextDisabled("%s", LOCT("None. Right-click a pass to add one."));
     } else {
         if (!readOnly) {
-            ImGui::TextDisabled("Saved in ProjectSettings.");
+            ImGui::TextDisabled("%s", LOCT("Saved in ProjectSettings."));
         }
         if (ImGui::BeginTable("Overrides", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit)) {
             for (std::size_t i = 0; i < overrides.size(); ++i) {
@@ -490,7 +491,7 @@ void RenderPassViewerPanel::DrawOptionsPopup(EditorContext& ctx)
                 }
                 ImGui::TextDisabled("%s", summary.c_str());
                 ImGui::TableSetColumnIndex(2);
-                const bool clear = ImGui::SmallButton("Clear");
+                const bool clear = ImGui::SmallButton(LOC("Clear"));
                 ImGui::PopID();
                 if (clear && !readOnly) {
                     overrides.erase(overrides.begin() + static_cast<std::ptrdiff_t>(i));
@@ -499,7 +500,7 @@ void RenderPassViewerPanel::DrawOptionsPopup(EditorContext& ctx)
             }
             ImGui::EndTable();
         }
-        if (ImGui::Button("Clear all") && !readOnly) {
+        if (ImGui::Button(LOC("Clear all")) && !readOnly) {
             overrides.clear();
         }
     }
@@ -701,28 +702,28 @@ void RenderPassViewerPanel::DrawPassOverride(EditorContext& ctx, const std::stri
     const renderer::RenderPassOverride before = edited;
 
     if (readOnly) ImGui::TextDisabled("%s", ctx.playMode && !ctx.playMode->IsInEditor()
-        ? "Runtime policy (read-only)" : "Render Pipeline Asset policy (read-only)");
+        ? LOCT("Runtime policy (read-only)") : LOCT("Render Pipeline Asset policy (read-only)"));
     ImGui::BeginDisabled(readOnly);
-    ImGui::Checkbox("Enabled", &edited.enabled);
-    ImGui::SetItemTooltip("Drop this pass from the graph. Passes that consume its output are culled with it.");
+    ImGui::Checkbox(LOC("Enabled"), &edited.enabled);
+    ImGui::SetItemTooltip("%s", LOCT("Drop this pass from the graph. Passes that consume its output are culled with it."));
     // allowCulling は «刈ってよいか»。UI では意図に近い逆向きの «残す» で見せる。
     bool keepAlive = !edited.allowCulling;
-    if (ImGui::Checkbox("Keep even if unused", &keepAlive)) {
+    if (ImGui::Checkbox(LOC("Keep even if unused"), &keepAlive)) {
         edited.allowCulling = !keepAlive;
     }
-    ImGui::SetItemTooltip("Run this pass even when nothing reads its output.\n"
+    ImGui::SetItemTooltip("%s", LOCT("Run this pass even when nothing reads its output.\n"
                           "Unchecking restores the pass's own setting; it cannot make a\n"
-                          "must-run pass cullable.");
+                          "must-run pass cullable."));
 
-    ImGui::SeparatorText("Extra reads");
-    ImGui::TextDisabled("Make this pass wait for a resource.");
-    ImGui::SetItemTooltip("Execution order is derived from declared dependencies, never set directly.\n"
-                          "Adding a read is how you move a pass later: it must wait for the producer.");
+    ImGui::SeparatorText(LOC("Extra reads"));
+    ImGui::TextDisabled("%s", LOCT("Make this pass wait for a resource."));
+    ImGui::SetItemTooltip("%s", LOCT("Execution order is derived from declared dependencies, never set directly.\n"
+                          "Adding a read is how you move a pass later: it must wait for the producer."));
     for (std::size_t i = 0; i < edited.extraReads.size(); ++i) {
         ImGui::PushID(static_cast<int>(i));
         ImGui::TextUnformatted(edited.extraReads[i].c_str());
         ImGui::SameLine();
-        const bool remove = ImGui::SmallButton("Remove");
+        const bool remove = ImGui::SmallButton(LOC("Remove"));
         ImGui::PopID();
         if (remove) {
             edited.extraReads.erase(edited.extraReads.begin() + static_cast<std::ptrdiff_t>(i));
@@ -743,7 +744,7 @@ void RenderPassViewerPanel::DrawPassOverride(EditorContext& ctx, const std::stri
     offered.erase(std::unique(offered.begin(), offered.end()), offered.end());
 
     ImGui::SetNextItemWidth(220.0f);
-    if (ImGui::BeginCombo("##AddRead", "Add read...", ImGuiComboFlags_HeightLarge)) {
+    if (ImGui::BeginCombo("##AddRead", LOCT("Add read..."), ImGuiComboFlags_HeightLarge)) {
         for (const auto& name : offered) {
             if (std::find(edited.extraReads.begin(), edited.extraReads.end(), name) != edited.extraReads.end()) {
                 continue;
@@ -781,16 +782,16 @@ void RenderPassViewerPanel::DrawPassTooltip(const Capture::PassInfo& pass) const
 {
     ImGui::TextUnformatted(PassLabel(pass).c_str());
     if (pass.culled) {
-        ImGui::TextColored(WARN_COLOR, "Culled - nothing consumed its output.");
+        ImGui::TextColored(WARN_COLOR, "%s", LOCT("Culled - nothing consumed its output."));
     }
     char cpu[32];
     char gpu[32];
     FormatMs(cpu, sizeof(cpu), pass.cpuMs);
     FormatMs(gpu, sizeof(gpu), pass.gpuMs);
-    ImGui::TextDisabled("CPU %s ms   GPU* %s ms", cpu, gpu);
+    ImGui::TextDisabled(LOCT("CPU %s ms   GPU* %s ms"), cpu, gpu);
     ImGui::Separator();
     if (pass.accesses.empty()) {
-        ImGui::TextDisabled("No image resources declared.");
+        ImGui::TextDisabled("%s", LOCT("No image resources declared."));
     }
     for (const auto& access : pass.accesses) {
         ImGui::TextColored(UsageColor(access.usage), "%-2s", UsageTag(access.usage));
@@ -803,15 +804,15 @@ void RenderPassViewerPanel::DrawResourceLinks(const std::string& resource, std::
 {
     ImGui::TextUnformatted(resource.c_str());
     ImGui::Separator();
-    if (passIndex != NPOS && ImGui::MenuItem("Show in Preview")) {
+    if (passIndex != NPOS && ImGui::MenuItem(LOC("Show in Preview"))) {
         ShowResource(resource);
     }
 
     const bool writesHere = passIndex != NPOS && Writes(m_passes[passIndex], resource);
     const std::size_t producer = ProducerOf(resource, passIndex);
-    ImGui::SeparatorText(writesHere ? "Previous writer" : "Producer");
+    ImGui::SeparatorText(writesHere ? LOCT("Previous writer") : LOCT("Producer"));
     if (producer == NPOS) {
-        ImGui::TextDisabled("None this frame");
+        ImGui::TextDisabled("%s", LOCT("None this frame"));
     } else {
         ImGui::PushID("producer");
         if (ImGui::MenuItem(PassLabel(m_passes[producer]).c_str())) {
@@ -824,9 +825,9 @@ void RenderPassViewerPanel::DrawResourceLinks(const std::string& resource, std::
     // 消費者は «このパスの書き込み» か、読むだけなら «読んでいる値を書いたパス» を起点に数える。
     const std::size_t origin = writesHere ? passIndex : producer;
     const auto consumers = origin == NPOS ? std::vector<std::size_t>{} : ConsumersOf(resource, origin);
-    ImGui::SeparatorText("Consumers");
+    ImGui::SeparatorText(LOC("Consumers"));
     if (consumers.empty()) {
-        ImGui::TextDisabled("None this frame");
+        ImGui::TextDisabled("%s", LOCT("None this frame"));
     }
     for (const std::size_t consumer : consumers) {
         ImGui::PushID(static_cast<int>(consumer));
@@ -842,16 +843,16 @@ void RenderPassViewerPanel::DrawPassList(EditorContext& ctx)
     HandleNavigation();
 
     const ImGuiStyle& style = ImGui::GetStyle();
-    const float culledWidth = LabeledWidth(ImGui::GetFrameHeight(), "Culled");
+    const float culledWidth = LabeledWidth(ImGui::GetFrameHeight(), LOCT("Culled"));
     ImGui::SetNextItemWidth(std::max(80.0f, ImGui::GetContentRegionAvail().x - culledWidth - style.ItemSpacing.x));
-    if (ImGui::InputTextWithHint("##PassFilter", "Filter passes", m_filter.InputBuf, IM_ARRAYSIZE(m_filter.InputBuf))) {
+    if (ImGui::InputTextWithHint("##PassFilter", LOCT("Filter passes"), m_filter.InputBuf, IM_ARRAYSIZE(m_filter.InputBuf))) {
         m_filter.Build();
     }
-    ImGui::SetItemTooltip("Comma-separated terms; prefix with - to exclude.\n"
-                          "Up / Down steps through the list while this panel has focus.");
+    ImGui::SetItemTooltip("%s", LOCT("Comma-separated terms; prefix with - to exclude.\n"
+                          "Up / Down steps through the list while this panel has focus."));
     ImGui::SameLine();
-    ImGui::Checkbox("Culled", &m_showCulled);
-    ImGui::SetItemTooltip("Show passes that were culled this frame.");
+    ImGui::Checkbox(LOC("Culled"), &m_showCulled);
+    ImGui::SetItemTooltip("%s", LOCT("Show passes that were culled this frame."));
 
     m_visibleOrder.clear();
     if (!ImGui::BeginTable("Passes", 4,
@@ -860,7 +861,7 @@ void RenderPassViewerPanel::DrawPassList(EditorContext& ctx)
         return;
     }
     ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed, 26.0f);
-    ImGui::TableSetupColumn("Pass", ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupColumn(LOC("Pass"), ImGuiTableColumnFlags_WidthStretch);
     ImGui::TableSetupColumn("CPU ms", ImGuiTableColumnFlags_WidthFixed, 64.0f);
     ImGui::TableSetupColumn("GPU ms*", ImGuiTableColumnFlags_WidthFixed, 56.0f);
     ImGui::TableSetupScrollFreeze(0, 1);
@@ -909,7 +910,7 @@ void RenderPassViewerPanel::DrawPassList(EditorContext& ctx)
         }
         if (ImGui::BeginItemTooltip()) {
             DrawPassTooltip(pass);
-            ImGui::TextDisabled("Double-click: Preview   Right-click: overrides");
+            ImGui::TextDisabled("%s", LOCT("Double-click: Preview   Right-click: overrides"));
             ImGui::EndTooltip();
         }
         if (ImGui::BeginPopupContextItem("PassOverride")) {
@@ -973,7 +974,7 @@ void RenderPassViewerPanel::DrawPassList(EditorContext& ctx)
         ImGui::PushStyleColor(ImGuiCol_Text, disabledText);
         ImGui::Selectable("--", false, ImGuiSelectableFlags_SpanAllColumns);
         ImGui::PopStyleColor();
-        ImGui::SetItemTooltip("Disabled by an override. Right-click to restore.");
+        ImGui::SetItemTooltip("%s", LOCT("Disabled by an override. Right-click to restore."));
         if (ImGui::BeginPopupContextItem("PassOverride")) {
             ImGui::TextUnformatted(name.c_str());
             ImGui::Separator();
@@ -983,7 +984,7 @@ void RenderPassViewerPanel::DrawPassList(EditorContext& ctx)
         ImGui::TableSetColumnIndex(1);
         ImGui::TextDisabled("%s", name.c_str());
         ImGui::SameLine(0.0f, 4.0f);
-        ImGui::TextColored(WARN_COLOR, "disabled");
+        ImGui::TextColored(WARN_COLOR, "%s", LOCT("disabled"));
         ImGui::PopID();
     }
     ImGui::EndTable();
@@ -1003,15 +1004,15 @@ void RenderPassViewerPanel::DrawSelection(EditorContext& ctx)
     }
     ImGui::SameLine(0.0f, 12.0f);
     if (index == NPOS) {
-        ImGui::TextColored(WARN_COLOR, "%s", m_passes.empty() ? "waiting for capture" : "not active in this view");
+        ImGui::TextColored(WARN_COLOR, "%s", m_passes.empty() ? LOCT("waiting for capture") : LOCT("not active in this view"));
     } else if (m_passes[index].culled) {
-        ImGui::TextColored(WARN_COLOR, "culled");
+        ImGui::TextColored(WARN_COLOR, "%s", LOCT("culled"));
     } else {
         char cpu[32];
         char gpu[32];
         FormatMs(cpu, sizeof(cpu), m_passes[index].cpuMs);
         FormatMs(gpu, sizeof(gpu), m_passes[index].gpuMs);
-        ImGui::TextDisabled("#%zu of %zu   CPU %s ms   GPU* %s ms", index + 1, m_executedCount, cpu, gpu);
+        ImGui::TextDisabled(LOCT("#%zu of %zu   CPU %s ms   GPU* %s ms"), index + 1, m_executedCount, cpu, gpu);
     }
 
     const auto resolved = ViewerRenderSettings(ctx);
@@ -1040,7 +1041,7 @@ void RenderPassViewerPanel::DrawSelection(EditorContext& ctx)
     if (index != NPOS) {
         const auto& pass = m_passes[index];
         if (pass.accesses.empty()) {
-            ImGui::TextDisabled("No image resources declared (e.g. compute buffers only).");
+            ImGui::TextDisabled("%s", LOCT("No image resources declared (e.g. compute buffers only)."));
         }
         for (std::size_t i = 0; i < pass.accesses.size(); ++i) {
             const auto& access = pass.accesses[i];
@@ -1054,16 +1055,16 @@ void RenderPassViewerPanel::DrawSelection(EditorContext& ctx)
                 if (access.usage != Usage::Write) {
                     const std::size_t producer = ProducerOf(access.name, index);
                     if (producer == NPOS) {
-                        ImGui::TextDisabled("No earlier producer this frame.");
+                        ImGui::TextDisabled("%s", LOCT("No earlier producer this frame."));
                     } else {
-                        ImGui::Text("Produced by %s", PassLabel(m_passes[producer]).c_str());
+                        ImGui::Text(LOCT("Produced by %s"), PassLabel(m_passes[producer]).c_str());
                     }
                 }
                 if (access.usage != Usage::Read) {
                     const std::size_t consumers = ConsumersOf(access.name, index).size();
-                    ImGui::Text("Read by %zu later pass%s", consumers, consumers == 1 ? "" : "es");
+                    ImGui::Text(LOCT("Read by %zu later pass%s"), consumers, consumers == 1 ? "" : "es");
                 }
-                ImGui::TextDisabled("Click: preview   Right-click: producer / consumers");
+                ImGui::TextDisabled("%s", LOCT("Click: preview   Right-click: producer / consumers"));
                 ImGui::EndTooltip();
             }
             if (ImGui::BeginPopupContextItem("ResourceLinks")) {
@@ -1086,34 +1087,34 @@ void RenderPassViewerPanel::DrawViewSettings(Capture::ViewSettings& view, bool i
     };
 
     int mode = static_cast<int>(view.mode);
-    place(LabeledWidth(140.0f, "Display"));
+    place(LabeledWidth(140.0f, LOCT("Display")));
     ImGui::SetNextItemWidth(140.0f);
-    if (ImGui::Combo("Display", &mode, "Auto\0RGB\0Red\0Green\0Blue\0Alpha\0Signed vector\0Linear depth\0")) {
+    if (widgets::ItemCombo(LOC("Display"), &mode, "Auto\0RGB\0Red\0Green\0Blue\0Alpha\0Signed vector\0Linear depth\0")) {
         view.mode = static_cast<Capture::DisplayMode>(mode);
     }
-    ImGui::SetItemTooltip("Auto: depth as linear depth (camera) or red, everything else as RGB.");
+    ImGui::SetItemTooltip("%s", LOCT("Auto: depth as linear depth (camera) or red, everything else as RGB."));
 
     place(LabeledWidth(ImGui::GetFrameHeight(), "Gamma"));
-    ImGui::Checkbox("Gamma", &view.gamma);
+    ImGui::Checkbox(LOC("Gamma"), &view.gamma);
 
     place(LabeledWidth(80.0f, "EV"));
     ImGui::SetNextItemWidth(80.0f);
     ImGui::DragFloat("EV", &view.exposure, 0.05f, -12.0f, 12.0f, "%+.1f");
-    ImGui::SetItemTooltip("Exposure in stops. Ctrl+click or double-click to type.");
+    ImGui::SetItemTooltip("%s", LOCT("Exposure in stops. Ctrl+click or double-click to type."));
 
-    place(LabeledWidth(170.0f, "Range"));
+    place(LabeledWidth(170.0f, LOCT("Range")));
     float range[2]{ view.rangeMin, view.rangeMax };
     ImGui::SetNextItemWidth(170.0f);
-    if (ImGui::DragFloat2("Range", range, 0.001f, -10000.0f, 10000.0f, "%.4f")) {
+    if (ImGui::DragFloat2(LOC("Range"), range, 0.001f, -10000.0f, 10000.0f, "%.4f")) {
         view.rangeMin = range[0];
         view.rangeMax = std::max(range[1], range[0] + 0.0001f);
     }
-    ImGui::SetItemTooltip("Map this value range to black / white.\n"
+    ImGui::SetItemTooltip("%s", LOCT("Map this value range to black / white.\n"
                           "Linear depth is normalized by camera far distance.\n"
-                          "Shadow atlases use raw depth in Auto. G-Buffer normals use RGB.");
+                          "Shadow atlases use raw depth in Auto. G-Buffer normals use RGB."));
 
-    place(ButtonWidth("Reset"));
-    if (ImGui::SmallButton("Reset")) {
+    place(ButtonWidth(LOCT("Reset")));
+    if (ImGui::SmallButton(LOC("Reset"))) {
         view = {};
     }
 }
@@ -1130,13 +1131,13 @@ void RenderPassViewerPanel::DrawPreview(EditorContext& ctx)
 
     // コンボは «実際に映しているもの» を出す。固定が通らず主出力へ落ちたとき名前と絵が食い違わないように。
     const char* comboLabel = !resolved.empty() ? resolved.c_str()
-                           : (request.outputName.empty() ? "Select output" : request.outputName.c_str());
+                           : (request.outputName.empty() ? LOCT("Select output") : request.outputName.c_str());
     ImGui::SetNextItemWidth(std::clamp(ImGui::GetContentRegionAvail().x * 0.4f, 180.0f, 360.0f));
     if (ImGui::BeginCombo("##Output", comboLabel, ImGuiComboFlags_HeightLarge)) {
         if (!samePass) {
-            ImGui::TextDisabled("Capturing...");
+            ImGui::TextDisabled("%s", LOCT("Capturing..."));
         } else if (outputs.empty()) {
-            ImGui::TextDisabled("This pass has no 2D image outputs.");
+            ImGui::TextDisabled("%s", LOCT("This pass has no 2D image outputs."));
         }
         for (std::size_t i = 0; samePass && i < outputs.size(); ++i) {
             const auto& output = outputs[i];
@@ -1162,22 +1163,22 @@ void RenderPassViewerPanel::DrawPreview(EditorContext& ctx)
                 request.view.rangeMin = 0.0f;
                 request.view.rangeMax = 1.0f;
             }
-            ImGui::SetItemTooltip("%u x %u%s", output.width, output.height, output.depth ? " depth" : "");
+            ImGui::SetItemTooltip("%u x %u%s", output.width, output.height, output.depth ? LOCT(" depth") : "");
             ImGui::PopID();
         }
         ImGui::EndCombo();
     }
     ImGui::SameLine();
     bool pinned = !m_pinnedOutput.empty();
-    if (ImGui::Checkbox("Pin", &pinned)) {
+    if (ImGui::Checkbox(LOC("Pin"), &pinned)) {
         // 空の request.outputName を掴むと何も固定されないので、解決後の名前を掴む。
         m_pinnedOutput = pinned ? resolved : std::string{};
         request.outputName = m_pinnedOutput;
         request.outputIsPreference = pinned;
     }
-    ImGui::SetItemTooltip("Keep showing this output while stepping through passes.\n"
+    ImGui::SetItemTooltip("%s", LOCT("Keep showing this output while stepping through passes.\n"
                           "Passes that do not touch it fall back to their own main output,\n"
-                          "and it comes back as soon as a pass touches it again.");
+                          "and it comes back as soon as a pass touches it again."));
 
     DrawViewSettings(request.view, true);
 
@@ -1186,20 +1187,20 @@ void RenderPassViewerPanel::DrawPreview(EditorContext& ctx)
         && m_lastPreview.passName == request.passName && m_lastPreview.occurrence == request.occurrence;
     if (!ctx.imguiRenderer || !ctx.resources || (!haveCurrent && !haveLast)) {
         ImGui::Spacing();
-        ImGui::TextWrapped("%s", m_capture.Status().c_str());
-        ImGui::TextDisabled("Images show the end of the selected pass, including its inputs.");
+        widgets::TextWrapped("%s", m_capture.Status().c_str());
+        ImGui::TextDisabled("%s", LOCT("Images show the end of the selected pass, including its inputs."));
         return;
     }
     const auto texture = widgets::ToImTextureID(ctx.imguiRenderer->GetImTextureID(m_capture.Preview(), *ctx.resources));
     if (!texture || m_capture.Width() == 0 || m_capture.Height() == 0) {
-        ImGui::TextDisabled("The preview texture is unavailable.");
+        ImGui::TextDisabled("%s", LOCT("The preview texture is unavailable."));
         return;
     }
 
     // 捕捉が追いつくまでは直前の絵を残して注記だけ重ねる。消すと設定を触るたびに点滅する。
     std::string overlay;
     if (!haveCurrent) {
-        overlay = m_live ? m_capture.Status() : "Stale - the view did not render this frame.";
+        overlay = m_live ? m_capture.Status() : LOCT("Stale - the view did not render this frame.");
     } else if (!(captured.view == request.view)
                || (!request.outputIsPreference && captured.outputName != request.outputName)) {
         overlay = "Updating...";
@@ -1311,16 +1312,16 @@ void RenderPassViewerPanel::DrawImageCanvas(ImTextureID texture, float width, fl
     ImGui::TextDisabled("%.0f%%", m_zoom * 100.0f);
     ImGui::SameLine(0.0f, 16.0f);
     if (hoverX >= 0) {
-        ImGui::Text("px %d, %d", hoverX, hoverY);
+        ImGui::Text(LOCT("px %d, %d"), hoverX, hoverY);
     } else {
-        ImGui::TextDisabled("px --");
+        ImGui::TextDisabled("%s", LOCT("px --"));
     }
     ImGui::SameLine(0.0f, 16.0f);
     ImGui::TextDisabled("(?)");
-    ImGui::SetItemTooltip("Wheel: zoom at cursor   Drag: pan   Double-click / F: fit   1: 100%%\n"
-                          "Magenta = non-finite value.");
-    AlignRight(ButtonWidth("Fit") + ImGui::GetStyle().ItemSpacing.x + ButtonWidth("1:1"));
-    if (ImGui::Button("Fit")) {
+    ImGui::SetItemTooltip(LOCT("Wheel: zoom at cursor   Drag: pan   Double-click / F: fit   1: 100%%\n"
+                          "Magenta = non-finite value."));
+    AlignRight(ButtonWidth(LOCT("Fit")) + ImGui::GetStyle().ItemSpacing.x + ButtonWidth("1:1"));
+    if (ImGui::Button(LOC("Fit"))) {
         m_fit = true;
     }
     ImGui::SameLine();
@@ -1410,30 +1411,30 @@ void RenderPassViewerPanel::DrawGraph(EditorContext& ctx)
         }
     }
 
-    ImGui::Checkbox("Heat", &m_graphHeat);
-    ImGui::SetItemTooltip("Colour the node stripe by the slower of CPU and GPU time.");
+    ImGui::Checkbox(LOC("Color by time"), &m_graphHeat);
+    ImGui::SetItemTooltip("%s", LOCT("Colour the node stripe by the slower of CPU and GPU time."));
     ImGui::SameLine();
-    const bool fitClicked = ImGui::Button("Fit");
+    const bool fitClicked = ImGui::Button(LOC("Fit"));
     ImGui::SameLine();
-    const bool frameClicked = ImGui::Button("Frame selected");
+    const bool frameClicked = ImGui::Button(LOC("Frame selected"));
     ImGui::SameLine(0.0f, 16.0f);
     ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled("%zu executed | %d columns", count, columns);
+    ImGui::TextDisabled(LOCT("%zu executed | %d columns"), count, columns);
     if (m_passes.size() > count) {
         ImGui::SameLine(0.0f, 4.0f);
-        ImGui::TextDisabled("| %zu culled not shown", m_passes.size() - count);
+        ImGui::TextDisabled(LOCT("| %zu culled not shown"), m_passes.size() - count);
     }
     ImGui::SameLine(0.0f, 16.0f);
-    ImGui::TextColored(READ_COLOR, "inputs");
+    ImGui::TextColored(READ_COLOR, "%s", LOCT("inputs"));
     ImGui::SameLine(0.0f, 8.0f);
-    ImGui::TextColored(WRITE_COLOR, "outputs");
-    ImGui::SetItemTooltip("Columns are dependency depth, not registration order.\n"
+    ImGui::TextColored(WRITE_COLOR, "%s", LOCT("outputs"));
+    ImGui::SetItemTooltip("%s", LOCT("Columns are dependency depth, not registration order.\n"
                           "Hover or select a pass: blue edges feed it, orange edges read from it.\n"
                           "Edges come from the same declarations the scheduler uses; a pass that\n"
-                          "binds a resource it never declared has no edge here either.");
+                          "binds a resource it never declared has no edge here either."));
 
     if (count == 0) {
-        ImGui::TextWrapped("Waiting for the selected view to render.");
+        widgets::TextWrapped("%s", LOCT("Waiting for the selected view to render."));
         return;
     }
 
@@ -1640,7 +1641,7 @@ void RenderPassViewerPanel::DrawGraph(EditorContext& ctx)
                           ImGui::GetColorU32(ImGuiCol_TextDisabled, alpha), timing);
         }
 
-        const char* hint = "Wheel: zoom   Drag: pan   Double-click: preview   Right-click: overrides   F: fit";
+        const char* hint = LOCT("Wheel: zoom   Drag: pan   Double-click: preview   Right-click: overrides   F: fit");
         draw->AddText({ min.x + 8.0f, max.y - ImGui::GetTextLineHeight() - 6.0f },
                       ImGui::GetColorU32(ImGuiCol_TextDisabled), hint);
         draw->PopClipRect();
@@ -1662,19 +1663,19 @@ void RenderPassViewerPanel::DrawGraph(EditorContext& ctx)
 void RenderPassViewerPanel::DrawGallery(EditorContext& ctx)
 {
     ImGui::SetNextItemWidth(220.0f);
-    if (ImGui::InputTextWithHint("##GalleryFilter", "Filter resources", m_galleryFilter.InputBuf,
+    if (ImGui::InputTextWithHint("##GalleryFilter", LOCT("Filter resources"), m_galleryFilter.InputBuf,
                                  IM_ARRAYSIZE(m_galleryFilter.InputBuf))) {
         m_galleryFilter.Build();
     }
     ImGui::SameLine();
-    ImGui::Checkbox("Issues only", &m_galleryIssuesOnly);
+    ImGui::Checkbox(LOC("Issues only"), &m_galleryIssuesOnly);
     ImGui::SameLine();
     ImGui::SetNextItemWidth(120.0f);
-    ImGui::SliderFloat("Size", &m_tileZoom, 0.5f, 3.0f, "%.1fx");
+    ImGui::SliderFloat(LOC("Size"), &m_tileZoom, 0.5f, 3.0f, "%.1fx");
     // 焼く解像度そのものを拡大率へ合わせる。表示だけ引き伸ばすと拡大しても粗いまま。
     m_capture.galleryTileWidth = static_cast<uint32_t>(std::clamp(192.0f * m_tileZoom, 32.0f, 1024.0f));
     ImGui::SameLine();
-    if (ImGui::Button("Display...")) {
+    if (ImGui::Button(LOC("Display..."))) {
         ImGui::OpenPopup("GalleryDisplay");
     }
     if (ImGui::BeginPopup("GalleryDisplay")) {
@@ -1689,25 +1690,25 @@ void RenderPassViewerPanel::DrawGallery(EditorContext& ctx)
             ++issues;
         }
 
-    ImGui::TextDisabled("%zu images | end of frame", tiles.size());
-    ImGui::SetItemTooltip("Every image is the last state written this frame.\n"
-                          "Click a tile to open its producer in Preview.");
+    ImGui::TextDisabled(LOCT("%zu images | end of frame"), tiles.size());
+    ImGui::SetItemTooltip("%s", LOCT("Every image is the last state written this frame.\n"
+                          "Click a tile to open its producer in Preview."));
     if (issues > 0) {
         ImGui::SameLine();
-        ImGui::TextColored({ 0.95f, 0.55f, 0.35f, 1.0f }, "| %zu declaration mismatches", issues);
+        ImGui::TextColored({ 0.95f, 0.55f, 0.35f, 1.0f }, LOCT("| %zu declaration mismatches"), issues);
         ImGui::SameLine();
-        if (!m_galleryIssuesOnly && ImGui::SmallButton("Show")) {
+        if (!m_galleryIssuesOnly && ImGui::SmallButton(LOC("Show"))) {
             m_galleryIssuesOnly = true;
         }
     }
 
     if (tiles.empty()) {
-        ImGui::TextWrapped("%s", m_capture.GalleryStatus().empty()
-            ? "Waiting for the selected view to render." : m_capture.GalleryStatus().c_str());
+        widgets::TextWrapped("%s", m_capture.GalleryStatus().empty()
+            ? LOCT("Waiting for the selected view to render.") : m_capture.GalleryStatus().c_str());
         return;
     }
     if (!m_capture.GalleryStatus().empty()) {
-        ImGui::TextWrapped("%s", m_capture.GalleryStatus().c_str());
+        widgets::TextWrapped("%s", m_capture.GalleryStatus().c_str());
     }
     if (!ctx.imguiRenderer || !ctx.resources) {
         return;
@@ -1751,9 +1752,9 @@ void RenderPassViewerPanel::DrawGallery(EditorContext& ctx)
                 draw->AddImage(texture, origin, corner);
             } else {
                 draw->AddRectFilled(origin, corner, IM_COL32(24, 24, 28, 255));
-                const ImVec2 textSize = ImGui::CalcTextSize("no image");
+                const ImVec2 textSize = ImGui::CalcTextSize(LOCT("no image"));
                 draw->AddText({ origin.x + (tileWidth - textSize.x) * 0.5f, origin.y + (height - textSize.y) * 0.5f },
-                              ImGui::GetColorU32(ImGuiCol_TextDisabled), "no image");
+                              ImGui::GetColorU32(ImGuiCol_TextDisabled), LOCT("no image"));
             }
             const ImU32 border = hovered ? ImGui::GetColorU32(ImGuiCol_HeaderHovered)
                                : hasIssue ? ImGui::GetColorU32(StyleOf(tile.issue).color)
@@ -1765,17 +1766,17 @@ void RenderPassViewerPanel::DrawGallery(EditorContext& ctx)
 
             if (ImGui::BeginItemTooltip()) {
                 ImGui::TextUnformatted(tile.label.c_str());
-                ImGui::TextDisabled("Resource: %s", tile.resource.c_str());
+                ImGui::TextDisabled(LOCT("Resource: %s"), tile.resource.c_str());
                 if (hasIssue) {
                     const IssueStyle style = StyleOf(tile.issue);
-                    ImGui::TextColored(style.color, "%s", style.label);
-                    ImGui::TextUnformatted(style.tooltip);
+                    ImGui::TextColored(style.color, "%s", LOCT(style.label));
+                    ImGui::TextUnformatted(LOCT(style.tooltip));
                 }
                 if (producer == NPOS) {
-                    ImGui::TextDisabled("No live pass wrote it this frame.");
+                    ImGui::TextDisabled("%s", LOCT("No live pass wrote it this frame."));
                 } else {
-                    ImGui::Text("Last written by %s", PassLabel(m_passes[producer]).c_str());
-                    ImGui::TextDisabled("Click to open it in Preview.");
+                    ImGui::Text(LOCT("Last written by %s"), PassLabel(m_passes[producer]).c_str());
+                    ImGui::TextDisabled("%s", LOCT("Click to open it in Preview."));
                 }
                 ImGui::EndTooltip();
             }
@@ -1786,11 +1787,11 @@ void RenderPassViewerPanel::DrawGallery(EditorContext& ctx)
 
             if (hasIssue) {
                 const IssueStyle style = StyleOf(tile.issue);
-                ImGui::TextColored(style.color, "%s", style.label);
+                ImGui::TextColored(style.color, "%s", LOCT(style.label));
             }
             ImGui::TextUnformatted(widgets::ElideToWidth(tile.label.c_str(), tileWidth).c_str());
             if (tile.sourceWidth > 0) {
-                ImGui::TextDisabled("%u x %u%s", tile.sourceWidth, tile.sourceHeight, tile.depth ? " depth" : "");
+                ImGui::TextDisabled("%u x %u%s", tile.sourceWidth, tile.sourceHeight, tile.depth ? LOCT(" depth") : "");
             } else {
                 ImGui::TextDisabled("--");
             }

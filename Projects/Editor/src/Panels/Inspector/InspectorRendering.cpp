@@ -29,10 +29,9 @@ void DrawRendererMaterialStatus(EditorContext& ctx, size_t submeshCount, bool sk
 
     auto* mc = go->GetComponent<scene::MaterialComponent>();
     if (!mc) {
-        ImGui::SeparatorText("Materials");
-        ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning),
-                           "! Material component required");
-        if (ImGui::Button("Add Material")) {
+        ImGui::SeparatorText(LOC("Materials"));
+        widgets::NoteText(LOCT("! Material component required"), EditorTheme::Color(ThemeColor::Warning));
+        if (ImGui::Button(LOC("Add Material"))) {
             go->AddComponent<scene::MaterialComponent>(CreateDefaultMaterialComponent(skinned));
         }
         return;
@@ -124,7 +123,7 @@ void DrawRenderingInspectors(scene::GameObject* go, EditorContext& ctx, std::any
             if (mr.castShadows) {
                 property::Checkbox("Bake Static Shadow", &mr.bakeStaticShadow);
                 if (ImGui::IsItemHovered()) {
-                    ImGui::SetTooltip("Include this stationary mesh in directional Auto Bake.");
+                    ImGui::SetTooltip("%s", LOCT("Include this stationary mesh in directional Auto Bake."));
                 }
             }
 
@@ -144,9 +143,9 @@ void DrawRenderingInspectors(scene::GameObject* go, EditorContext& ctx, std::any
             if (smr.model) {
                 // submesh の指定 UI は持たない。担当は FBX のノード構造から配置時に決まる (submeshIndices 参照)。
                 const size_t meshCount = smr.SubmeshCount();
-                ImGui::TextDisabled("%zu submesh(es) of %zu | %s skeleton",
+                ImGui::TextDisabled(LOCT("%zu submesh(es) of %zu | %s skeleton"),
                     meshCount, smr.model->meshes.size(),
-                    smr.model->skeleton ? "has" : "no");
+                    smr.model->skeleton ? LOCT("has") : LOCT("no"));
 
                 DrawRendererMaterialStatus(ctx, meshCount, true);
             }
@@ -177,9 +176,9 @@ void DrawRenderingInspectors(scene::GameObject* go, EditorContext& ctx, std::any
                         const scene::GameObject* rendererGo = ctx.activeScene
                             ? ctx.activeScene->FindByGuid(reference.instanceId) : nullptr;
                         ImGui::PushID(static_cast<int>(rendererIndex));
-                        ImGui::TextUnformatted(rendererGo ? rendererGo->name.c_str() : "Missing Renderer");
+                        ImGui::TextUnformatted(rendererGo ? rendererGo->name.c_str() : LOCT("Missing Renderer"));
                         ImGui::SameLine();
-                        if (ImGui::SmallButton("Remove")) {
+                        if (ImGui::SmallButton(LOC("Remove"))) {
                             removeRenderer = static_cast<int>(rendererIndex);
                         }
                         ImGui::PopID();
@@ -191,7 +190,7 @@ void DrawRenderingInspectors(scene::GameObject* go, EditorContext& ctx, std::any
                         }
                     }
 
-                    ImGui::Button("Drop Renderer Here", { -1.0f, 0.0f });
+                    ImGui::Button(LOC("Drop Renderer Here"), { -1.0f, 0.0f });
                     if (scene::GameObject* dropped = AcceptHierarchyDrop(ctx.activeScene)) {
                         if (dropped->GetComponent<scene::MeshRenderer>() ||
                             dropped->GetComponent<scene::SkinnedMeshRenderer>()) {
@@ -205,7 +204,7 @@ void DrawRenderingInspectors(scene::GameObject* go, EditorContext& ctx, std::any
                         }
                     }
 
-                    if (ImGui::SmallButton("Remove LOD")) {
+                    if (ImGui::SmallButton(LOC("Remove LOD"))) {
                         removeLevel = static_cast<int>(levelIndex);
                     }
                     ImGui::TreePop();
@@ -219,7 +218,7 @@ void DrawRenderingInspectors(scene::GameObject* go, EditorContext& ctx, std::any
                 }
             }
 
-            if (ImGui::Button("Add LOD")) {
+            if (ImGui::Button(LOC("Add LOD"))) {
                 scene::LODLevel level{};
                 level.screenRelativeHeight = group.levels.empty()
                     ? 0.5f : group.levels.back().screenRelativeHeight * 0.5f;
@@ -235,13 +234,13 @@ void DrawRenderingInspectors(scene::GameObject* go, EditorContext& ctx, std::any
         [](scene::ProceduralMeshComponent& procedural, EditorContext&) {
             const uint32_t vertexCount = procedural.builder.VertexCount();
             const uint32_t indexCount  = procedural.builder.IndexCount();
-            ImGui::Text("Vertices: %u   Indices: %u   Triangles: %u",
+            ImGui::Text(LOCT("Vertices: %u   Indices: %u   Triangles: %u"),
                         vertexCount, indexCount, indexCount / 3u);
-            ImGui::Text("GPU Mesh: %s", procedural.runtimeMesh.HasMesh() ? "Uploaded" : "Not uploaded");
-            ImGui::Text("Material: %s",
-                        procedural.materialPath.empty() ? "(left to Material component)"
+            ImGui::Text(LOCT("GPU Mesh: %s"), procedural.runtimeMesh.HasMesh() ? LOCT("Uploaded") : LOCT("Not uploaded"));
+            ImGui::Text(LOCT("Material: %s"),
+                        procedural.materialPath.empty() ? LOCT("(left to Material component)")
                                                         : procedural.materialPath.c_str());
-            ImGui::TextDisabled("Built by script (mesh.Apply) at runtime. Not saved with the scene.");
+            widgets::NoteText(LOCT("Built by script (mesh.Apply) at runtime. Not saved with the scene."));
         });
 }
 

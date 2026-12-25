@@ -31,6 +31,7 @@
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Editor/UI/Widgets/Toast.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
@@ -61,9 +62,9 @@ bool DrawFloatParameterCombo(EditorContext& ctx,
                              const scene::AnimatorComponent& animator,
                              std::string& parameterName)
 {
-    const char* preview = parameterName.empty() ? "<Select Float Parameter>" : parameterName.c_str();
+    const char* preview = parameterName.empty() ? LOCT("<Select Float Parameter>") : parameterName.c_str();
     bool changed = false;
-    if (ImGui::BeginCombo(label, preview)) {
+    if (ImGui::BeginCombo(LOC(label), preview)) {
         for (const auto& parameter : animator.parameters) {
             if (parameter.type != scene::ParamType::Float) {
                 continue;
@@ -89,26 +90,26 @@ void DrawBlendTreeWarnings(const scene::AnimatorComponent& animator,
                            const scene::AnimationState& state)
 {
     const auto warning = [](const char* text) {
-        ImGui::TextColored(ImVec4(1.0f, 0.68f, 0.25f, 1.0f), "Warning: %s", text);
+        ImGui::TextColored(ImVec4(1.0f, 0.68f, 0.25f, 1.0f), LOCT("Warning: %s"), text);
     };
 
     if (state.mode == scene::AnimationStateMode::BlendTree1D) {
         if (!HasFloatParameter(animator, state.blendTree1D.paramName)) {
-            warning("Select an existing Float parameter.");
+            warning(LOCT("Select an existing Float parameter."));
         }
         if (state.blendTree1D.motions.empty()) {
-            warning("Add at least one motion.");
+            warning(LOCT("Add at least one motion."));
         }
         for (size_t i = 0; i < state.blendTree1D.motions.size(); ++i) {
             const auto& motion = state.blendTree1D.motions[i];
             if (motion.sourcePath.empty()) {
-                warning("A motion has no source.");
+                warning(LOCT("A motion has no source."));
             }
             for (size_t j = i + 1; j < state.blendTree1D.motions.size(); ++j) {
                 if (std::abs(
                         motion.threshold -
                         state.blendTree1D.motions[j].threshold) <= 0.0001f) {
-                    warning("Duplicate thresholds produce an abrupt selection.");
+                    warning(LOCT("Duplicate thresholds produce an abrupt selection."));
                     return;
                 }
             }
@@ -118,25 +119,25 @@ void DrawBlendTreeWarnings(const scene::AnimatorComponent& animator,
 
     if (!HasFloatParameter(animator, state.blendTree2D.paramX) ||
         !HasFloatParameter(animator, state.blendTree2D.paramY)) {
-        warning("Select existing Float parameters for both axes.");
+        warning(LOCT("Select existing Float parameters for both axes."));
     }
     if (state.blendTree2D.paramX == state.blendTree2D.paramY &&
         !state.blendTree2D.paramX.empty()) {
-        warning("X and Y use the same parameter.");
+        warning(LOCT("X and Y use the same parameter."));
     }
     if (state.blendTree2D.motions.empty()) {
-        warning("Add at least one motion.");
+        warning(LOCT("Add at least one motion."));
     }
     for (size_t i = 0; i < state.blendTree2D.motions.size(); ++i) {
         const auto& motion = state.blendTree2D.motions[i];
         if (motion.sourcePath.empty()) {
-            warning("A motion has no source.");
+            warning(LOCT("A motion has no source."));
         }
         for (size_t j = i + 1; j < state.blendTree2D.motions.size(); ++j) {
             const auto& other = state.blendTree2D.motions[j];
             if (std::abs(motion.posX - other.posX) <= 0.0001f &&
                 std::abs(motion.posY - other.posY) <= 0.0001f) {
-                warning("Duplicate 2D positions cannot be blended reliably.");
+                warning(LOCT("Duplicate 2D positions cannot be blended reliably."));
                 return;
             }
         }
@@ -284,7 +285,7 @@ bool DrawClipCombo(EditorContext& ctx,
     const char* preview = clipName.empty() ? "<Auto / First Clip>" : clipName.c_str();
     bool changed = false;
     if (ImGui::BeginCombo(label, preview)) {
-        if (ImGui::Selectable("<Auto / First Clip>", clipName.empty())) {
+        if (ImGui::Selectable(LOC("<Auto / First Clip>"), clipName.empty())) {
             clipName.clear();
             clipIndex = -1;
             changed = true;
@@ -317,9 +318,9 @@ bool DrawClipCombo(EditorContext& ctx,
     const float clipLength =
         GetClipLength(animator, sourcePath, clipName, clipIndex);
     if (clipLength > 0.0f) {
-        ImGui::TextDisabled("Clip Length: %.3f s", clipLength);
+        ImGui::TextDisabled(LOCT("Clip Length: %.3f s"), clipLength);
     } else {
-        ImGui::TextDisabled("Clip Length: unavailable");
+        widgets::NoteText(LOCT("Clip Length: unavailable"));
     }
     return changed;
 }
@@ -330,7 +331,7 @@ void DrawBlendTreeEditor(EditorContext& ctx,
 {
     static constexpr const char* MODE_NAMES[] = { "Clip", "Blend Tree 1D", "Blend Tree 2D" };
     int mode = static_cast<int>(state.mode);
-    if (ImGui::Combo("Mode", &mode, MODE_NAMES, 3)) {
+    if (widgets::ItemCombo(LOC("Mode"), &mode, MODE_NAMES, 3)) {
         state.mode = static_cast<scene::AnimationStateMode>(mode);
         MarkDirty(ctx);
     }
@@ -376,14 +377,14 @@ void DrawBlendTreeEditor(EditorContext& ctx,
             if (ImGui::DragFloat("Y", &motion.posY, 0.01f)) {
                 MarkDirty(ctx);
             }
-        } else if (ImGui::DragFloat("Threshold", &motion.threshold, 0.01f)) {
+        } else if (ImGui::DragFloat(LOC("Threshold"), &motion.threshold, 0.01f)) {
             MarkDirty(ctx);
         }
         ImGui::SetNextItemWidth(140.0f);
-        if (ImGui::DragFloat("Motion Speed", &motion.speed, 0.01f, -10.0f, 10.0f)) {
+        if (ImGui::DragFloat(LOC("Motion Speed"), &motion.speed, 0.01f, -10.0f, 10.0f)) {
             MarkDirty(ctx);
         }
-        if (ImGui::DragFloat("Motion IK", &motion.ikWeight, 0.01f, 0.0f, 1.0f)) {
+        if (ImGui::DragFloat(LOC("Motion IK"), &motion.ikWeight, 0.01f, 0.0f, 1.0f)) {
             MarkDirty(ctx);
         }
     };
@@ -392,15 +393,15 @@ void DrawBlendTreeEditor(EditorContext& ctx,
         DrawFloatParameterCombo(ctx, "Parameter", animator, state.blendTree1D.paramName);
         ImGui::SetNextItemWidth(140.0f);
         if (ImGui::DragFloat(
-                "Damp Time", &state.blendTree1D.dampTime,
+                LOC("Damp Time"), &state.blendTree1D.dampTime,
                 0.01f, 0.0f, 2.0f, "%.2f s")) {
             MarkDirty(ctx);
         }
-        if (ImGui::Checkbox("Sync Normalized Time", &state.blendTree1D.syncNormalizedTime)) {
+        if (ImGui::Checkbox(LOC("Sync Normalized Time"), &state.blendTree1D.syncNormalizedTime)) {
             MarkDirty(ctx);
         }
         ImGui::TextDisabled(
-            "Runtime: Raw %.3f  |  Blended %.3f",
+            LOCT("Runtime: Raw %.3f  |  Blended %.3f"),
             animator.GetFloat(state.blendTree1D.paramName),
             state.blendTree1D.dampedValueInitialized
                 ? state.blendTree1D.dampedValue
@@ -412,7 +413,7 @@ void DrawBlendTreeEditor(EditorContext& ctx,
             auto& motion = state.blendTree1D.motions[static_cast<size_t>(i)];
             char header[160]{};
             std::snprintf(
-                header, sizeof(header), "Motion %d  |  %.3f  |  %s",
+                header, sizeof(header), LOCT("Motion %d  |  %.3f  |  %s"),
                 i + 1, motion.threshold,
                 motion.clipName.empty() ? "<No Clip>" : motion.clipName.c_str());
             const bool open = ImGui::CollapsingHeader(
@@ -420,13 +421,13 @@ void DrawBlendTreeEditor(EditorContext& ctx,
             if (open) {
                 drawMotion(motion, false);
             }
-            if (open && ImGui::SmallButton("Duplicate")) {
+            if (open && ImGui::SmallButton(LOC("Duplicate"))) {
                 duplicateIndex = i;
             }
             if (open) {
                 ImGui::SameLine();
             }
-            if (ImGui::SmallButton("Remove")) {
+            if (ImGui::SmallButton(LOC("Remove"))) {
                 removeIndex = i;
             }
             ImGui::PopID();
@@ -443,7 +444,7 @@ void DrawBlendTreeEditor(EditorContext& ctx,
                 state.blendTree1D.motions.begin() + removeIndex);
             MarkDirty(ctx);
         }
-        if (ImGui::Button("+ Motion")) {
+        if (ImGui::Button(LOC("+ Motion"))) {
             scene::BlendTreeMotion motion;
             if (animator.ClipCount() != 0) {
                 motion.clipName = animator.ClipAt(0).name;
@@ -456,7 +457,7 @@ void DrawBlendTreeEditor(EditorContext& ctx,
             MarkDirty(ctx);
         }
         ImGui::SameLine();
-        if (ImGui::Button("Sort Thresholds")) {
+        if (ImGui::Button(LOC("Sort Thresholds"))) {
             std::sort(state.blendTree1D.motions.begin(), state.blendTree1D.motions.end(),
                 [](const auto& a, const auto& b) { return a.threshold < b.threshold; });
             MarkDirty(ctx);
@@ -468,27 +469,27 @@ void DrawBlendTreeEditor(EditorContext& ctx,
             "Simple Directional", "Freeform Cartesian"
         };
         int type = static_cast<int>(state.blendTree2D.type);
-        if (ImGui::Combo("2D Type", &type, TYPE_NAMES, 2)) {
+        if (widgets::ItemCombo(LOC("2D Type"), &type, TYPE_NAMES, 2)) {
             state.blendTree2D.type = static_cast<scene::BlendTree2DType>(type);
             MarkDirty(ctx);
         }
         ImGui::SetNextItemWidth(140.0f);
         if (ImGui::DragFloat(
-                "Damp Time##2D", &state.blendTree2D.dampTime,
+                LOC("Damp Time##2D"), &state.blendTree2D.dampTime,
                 0.01f, 0.0f, 2.0f, "%.2f s")) {
             MarkDirty(ctx);
         }
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Smooths both axes. 0 makes direction changes snap.");
+            ImGui::SetTooltip("%s", LOCT("Smooths both axes. 0 makes direction changes snap."));
         }
         if (ImGui::Checkbox(
-                "Sync Normalized Time##2D", &state.blendTree2D.syncNormalizedTime)) {
+                LOC("Sync Normalized Time##2D"), &state.blendTree2D.syncNormalizedTime)) {
             MarkDirty(ctx);
         }
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip(
-                "Share one 0..1 phase across motions.\n"
-                "Needed when rings of different clip lengths overlap (walk vs run).");
+                "%s", LOCT("Share one 0..1 phase across motions.\n"
+                "Needed when rings of different clip lengths overlap (walk vs run)."));
 
         const ImVec2 previewSize(
             std::clamp(ImGui::GetContentRegionAvail().x, 220.0f, 420.0f),
@@ -538,8 +539,8 @@ void DrawBlendTreeEditor(EditorContext& ctx,
                         : IM_COL32(255, 174, 72, 255));
             if (hovered)
                 ImGui::SetTooltip(
-                    "%s\nX %.3f  Y %.3f\nDrag to move",
-                    motion.clipName.empty() ? "<No Clip>" : motion.clipName.c_str(),
+                    LOCT("%s\nX %.3f  Y %.3f\nDrag to move"),
+                    motion.clipName.empty() ? LOCT("<No Clip>") : motion.clipName.c_str(),
                     motion.posX, motion.posY);
             ImGui::PopID();
         }
@@ -550,7 +551,7 @@ void DrawBlendTreeEditor(EditorContext& ctx,
         drawList->AddCircle(
             runtimePoint, 7.0f, IM_COL32(78, 208, 255, 255), 0, 2.0f);
         ImGui::TextDisabled(
-            "Runtime: X %.3f  Y %.3f | Drag orange points to edit",
+            LOCT("Runtime: X %.3f  Y %.3f | Drag orange points to edit"),
             animator.GetFloat(state.blendTree2D.paramX),
             animator.GetFloat(state.blendTree2D.paramY));
 
@@ -561,7 +562,7 @@ void DrawBlendTreeEditor(EditorContext& ctx,
             auto& motion = state.blendTree2D.motions[static_cast<size_t>(i)];
             char header[192]{};
             std::snprintf(
-                header, sizeof(header), "Motion %d  |  (%.2f, %.2f)  |  %s",
+                header, sizeof(header), LOCT("Motion %d  |  (%.2f, %.2f)  |  %s"),
                 i + 1, motion.posX, motion.posY,
                 motion.clipName.empty() ? "<No Clip>" : motion.clipName.c_str());
             const bool open = ImGui::CollapsingHeader(
@@ -569,13 +570,13 @@ void DrawBlendTreeEditor(EditorContext& ctx,
             if (open) {
                 drawMotion(motion, true);
             }
-            if (open && ImGui::SmallButton("Duplicate")) {
+            if (open && ImGui::SmallButton(LOC("Duplicate"))) {
                 duplicateIndex = i;
             }
             if (open) {
                 ImGui::SameLine();
             }
-            if (ImGui::SmallButton("Remove")) {
+            if (ImGui::SmallButton(LOC("Remove"))) {
                 removeIndex = i;
             }
             ImGui::PopID();
@@ -593,7 +594,7 @@ void DrawBlendTreeEditor(EditorContext& ctx,
                 state.blendTree2D.motions.begin() + removeIndex);
             MarkDirty(ctx);
         }
-        if (ImGui::Button("+ Motion")) {
+        if (ImGui::Button(LOC("+ Motion"))) {
             scene::BlendTreeMotion motion;
             if (animator.ClipCount() != 0) {
                 motion.clipName = animator.ClipAt(0).name;
@@ -606,7 +607,7 @@ void DrawBlendTreeEditor(EditorContext& ctx,
     }
 
     if (!animator.currentBlendWeights.empty()) {
-        ImGui::SeparatorText("Runtime Weights");
+        ImGui::SeparatorText(LOC("Runtime Weights"));
         for (const auto& [clipName, weight] : animator.currentBlendWeights) {
             char overlay[192]{};
             std::snprintf(
@@ -668,7 +669,7 @@ void AnimationGraphPanel::DrawBlendTreeCanvas(
         DrawFloatParameterCombo(ctx, "Parameter Y", animator, state.blendTree2D.paramY);
     }
     ImGui::SameLine();
-    if (ImGui::SmallButton("+ Motion")) {
+    if (ImGui::SmallButton(LOC("+ Motion"))) {
         scene::BlendTreeMotion motion;
         if (animator.ClipCount() != 0) {
             motion.clipName = animator.ClipAt(0).name;
@@ -698,11 +699,11 @@ void AnimationGraphPanel::DrawBlendTreeCanvas(
                              IM_COL32(164, 240, 255, 255), GraphPinShape::TriangleFilled });
     root.drawBody = [&state, &animator]() {
         if (state.mode == scene::AnimationStateMode::BlendTree1D) {
-            ImGui::Text("%s", state.blendTree1D.paramName.empty() ? "<Select Float Parameter>" : state.blendTree1D.paramName.c_str());
-            ImGui::TextDisabled("Raw %.3f", animator.GetFloat(state.blendTree1D.paramName));
+            ImGui::Text("%s", state.blendTree1D.paramName.empty() ? LOCT("<Select Float Parameter>") : state.blendTree1D.paramName.c_str());
+            ImGui::TextDisabled(LOCT("Raw %.3f"), animator.GetFloat(state.blendTree1D.paramName));
         } else {
-            ImGui::Text("X: %s", state.blendTree2D.paramX.empty() ? "<none>" : state.blendTree2D.paramX.c_str());
-            ImGui::Text("Y: %s", state.blendTree2D.paramY.empty() ? "<none>" : state.blendTree2D.paramY.c_str());
+            ImGui::Text("X: %s", state.blendTree2D.paramX.empty() ? LOCT("<none>") : state.blendTree2D.paramX.c_str());
+            ImGui::Text("Y: %s", state.blendTree2D.paramY.empty() ? LOCT("<none>") : state.blendTree2D.paramY.c_str());
         }
     };
     view.nodes.push_back(std::move(root));
@@ -726,7 +727,7 @@ void AnimationGraphPanel::DrawBlendTreeCanvas(
             DrawClipCombo(ctx, "Clip", animator, motion->sourcePath, motion->clipName, motion->clipIndex);
             if (state.mode == scene::AnimationStateMode::BlendTree1D) {
                 ImGui::SetNextItemWidth(110.0f);
-                if (ImGui::DragFloat("Threshold", &motion->threshold, 0.01f)) {
+                if (ImGui::DragFloat(LOC("Threshold"), &motion->threshold, 0.01f)) {
                     MarkDirty(ctx);
                 }
             } else {
@@ -740,7 +741,7 @@ void AnimationGraphPanel::DrawBlendTreeCanvas(
                     MarkDirty(ctx);
                 }
             }
-            ImGui::TextDisabled("Speed %.2f | IK %.2f", motion->speed, motion->ikWeight);
+            ImGui::TextDisabled(LOCT("Speed %.2f | IK %.2f"), motion->speed, motion->ikWeight);
         };
         view.nodes.push_back(std::move(node));
         view.links.push_back({ MOTION_LINK_BASE + i, ROOT_OUTPUT_ID, MOTION_INPUT_BASE + i,
@@ -790,10 +791,10 @@ void AnimationGraphPanel::DrawBlendTreeCanvas(
         }
     }
     if (ImGui::BeginPopup("##BlendGenericMotionMenu")) {
-        if (ImGui::MenuItem("Duplicate")) {
+        if (ImGui::MenuItem(LOC("Duplicate"))) {
             pendingDuplicate = m_selectedMotion;
         }
-        if (ImGui::MenuItem("Delete")) {
+        if (ImGui::MenuItem(LOC("Delete"))) {
             pendingDelete = m_selectedMotion;
         }
         ImGui::EndPopup();
@@ -802,14 +803,14 @@ void AnimationGraphPanel::DrawBlendTreeCanvas(
         ImGui::OpenPopup("##BlendGenericCanvasMenu");
     }
     if (ImGui::BeginPopup("##BlendGenericCanvasMenu")) {
-        if (ImGui::MenuItem("+ New Motion")) {
+        if (ImGui::MenuItem(LOC("+ New Motion"))) {
             scene::BlendTreeMotion motion;
             motions.push_back(std::move(motion));
             positions.push_back(interaction.contextSpawnPosition);
             m_selectedMotion = static_cast<int>(motions.size()) - 1;
             MarkDirty(ctx);
         }
-        if (ImGui::MenuItem("Back to Base Layer")) {
+        if (ImGui::MenuItem(LOC("Back to Base Layer"))) {
             m_openBlendTreeStateName.clear();
             m_openBlendTreeState = -1;
             m_selectedMotion = -1;

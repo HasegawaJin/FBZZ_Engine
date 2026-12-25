@@ -224,8 +224,8 @@ bool EditGasSettings(fluid::FluidRecipe& recipe)
     changed |= property::DragFloat("Detail Period", &gas.detailPeriod, 0.01f, 0.05f, 10.0f, "%.2f s");
     Tooltip(LOCT("Period over which detail noise is carried along the flow.\n"
                  "Longer stretches into streaks along the flow; shorter shows the swapping flicker."));
-    if (ImGui::TreeNode("Combustion")) {
-        ImGui::TextDisabled(LOCT("Nothing happens without Source Fuel. Explosion blasts come from Expansion."));
+    if (ImGui::TreeNode(LOC("Combustion"))) {
+        widgets::NoteText(LOCT("Nothing happens without Source Fuel. Explosion blasts come from Expansion."));
         changed |= property::DragFloat("Ignition Temperature", &gas.ignitionTemperature, 0.01f, 0.0f, 10.0f);
         changed |= property::DragFloat("Burn Rate", &gas.burnRate, 0.05f, 0.0f, 50.0f);
         changed |= property::DragFloat("Heat", &gas.burnHeat, 0.05f, 0.0f, 20.0f);
@@ -289,7 +289,7 @@ const char* ForceTypeName(fluid::FluidForceType type)
 bool DragPair(const char* label, float& a, float& b, float speed, float min, float max)
 {
     float values[2] = { a, b };
-    if (!ImGui::DragFloat2(label, values, speed, min, max, "%.3f")) {
+    if (!ImGui::DragFloat2(LOC(label), values, speed, min, max, "%.3f")) {
         return false;
     }
     a = values[0];
@@ -314,7 +314,7 @@ bool EditKeyList(std::vector<Key>& keys, const char* tableId, const char* valueH
     bool sortKeys = false;
     if (!keys.empty()
         && ImGui::BeginTable(tableId, 3, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_BordersInnerH)) {
-        ImGui::TableSetupColumn("Time", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 5.0f);
+        ImGui::TableSetupColumn(LOC("Time"), ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 5.0f);
         ImGui::TableSetupColumn(valueHeader, ImGuiTableColumnFlags_WidthStretch);
         ImGui::TableSetupColumn("##remove", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight());
         ImGui::TableHeadersRow();
@@ -371,7 +371,7 @@ bool EditKeyList(std::vector<Key>& keys, const char* tableId, const char* valueH
 bool EditMotion(fluid::FluidMotion& motion, const char* inheritTooltip)
 {
     bool changed = false;
-    const bool open = ImGui::TreeNodeEx("##motion", ImGuiTreeNodeFlags_None, "Motion (%d keys)",
+    const bool open = ImGui::TreeNodeEx("##motion", ImGuiTreeNodeFlags_None, LOCT("Motion (%d keys)"),
                                         static_cast<int>(motion.keys.size()));
     Tooltip(LOCT("Time -> offset from the center. Straight lines between keys; before the first and after the last, the end key holds.\n"
                  "Time is the recipe clock (including Warmup)."));
@@ -930,7 +930,7 @@ bool EditColorRamp(fluid::FluidColorRamp& ramp, const char* id, const char* lege
         changed |= ImGui::SliderFloat("##position", &stop.position, lo, (std::max)(lo, hi), "%.2f",
                                       ImGuiSliderFlags_AlwaysClamp);
         ImGui::SameLine();
-        ImGui::TextDisabled("Stop %d", i);
+        ImGui::TextDisabled(LOCT("Stop %d"), i);
         ImGui::PopID();
     }
     ImGui::PopID();
@@ -1056,7 +1056,7 @@ bool EditLook(FluidWidgetContext&  , fluid::FluidRecipe& recipe)
             changed |= widgets::ColorEdit4("Lit Color", look.smokeColor);
             ImGui::EndDisabled();
             if (look.useAlbedoRamp) {
-                ImGui::TextDisabled(LOCT("The base color is decided by Albedo Ramp (shadow depth depends on the ratio of Lit to Shadow brightness)."));
+                widgets::NoteText(LOCT("The base color is decided by Albedo Ramp (shadow depth depends on the ratio of Lit to Shadow brightness)."));
             }
             changed |= widgets::ColorEdit4("Shadow Color", look.shadowColor);
             changed |= property::DragFloat("Self Shadow", &look.selfShadow, 0.05f, 0.0f, 20.0f);
@@ -1068,7 +1068,7 @@ bool EditLook(FluidWidgetContext&  , fluid::FluidRecipe& recipe)
             changed |= widgets::ColorEdit4("Glow Color", look.smokeColor);
             ImGui::EndDisabled();
             if (look.useAlbedoRamp && !look.useEmissionRamp) {
-                ImGui::TextDisabled(LOCT("The emission color is decided by Albedo Ramp."));
+                widgets::NoteText(LOCT("The emission color is decided by Albedo Ramp."));
             }
         }
         changed |= property::DragFloat("Opacity", &look.opacity, 0.05f, 0.0f, 50.0f);
@@ -1110,7 +1110,7 @@ bool EditLook(FluidWidgetContext&  , fluid::FluidRecipe& recipe)
         Tooltip(LOCT("A is the liquid's transparency. Highlights appear regardless of A."));
         if (look.useAlbedoRamp) {
             // ランプは RGB だけを置き換え、透け具合は liquidColor の A が持ち続ける。灰色にした欄から A を触れなくならないよう別に出す。
-            ImGui::TextDisabled(LOCT("The liquid color is decided by Albedo Ramp. Transparency is set by Liquid Alpha below."));
+            widgets::NoteText(LOCT("The liquid color is decided by Albedo Ramp. Transparency is set by Liquid Alpha below."));
             changed |= property::SliderFloat("Liquid Alpha", &look.liquidColor.w, 0.0f, 1.0f);
         }
         changed |= property::DragFloat("Radius Scale", &look.liquidRadiusScale, 0.01f, 0.5f, 6.0f);
@@ -1118,8 +1118,8 @@ bool EditLook(FluidWidgetContext&  , fluid::FluidRecipe& recipe)
         changed |= property::SliderFloat("Threshold", &look.liquidThreshold, 0.05f, 2.0f);
         changed |= property::SliderFloat("Specular", &look.specular, 0.0f, 2.0f);
         changed |= widgets::DragVec3("Light Direction", look.lightDirection, 0.01f, -1.0f, 1.0f);
-        if (ImGui::TreeNode("3D Surface")) {
-            ImGui::TextDisabled(LOCT("The liquid surface when baking in 3D (Volume). Has no effect on 2D pictures."));
+        if (ImGui::TreeNode(LOC("3D Surface"))) {
+            widgets::NoteText(LOCT("The liquid surface when baking in 3D (Volume). Has no effect on 2D pictures."));
             changed |= property::DragFloat("Softness", &look.liquidSoftness, 0.002f, 0.005f, 0.5f, "%.3f");
             Tooltip(LOCT("Softness of the liquid surface edge."));
             changed |= property::DragFloat("Extinction", &look.liquidExtinction, 0.5f, 0.0f, 200.0f, "%.1f");
@@ -1161,7 +1161,7 @@ bool EditOutput(FluidWidgetContext&  , fluid::FluidRecipe& recipe)
         output.rows    = std::clamp(grid[1], 1, 32);
         changed = true;
     }
-    ImGui::SeparatorText("Bake Range");
+    ImGui::SeparatorText(LOC("Bake Range"));
     float bakeStart = output.warmup;
     if (property::DragFloat("Bake Start", &bakeStart, 0.01f, 0.0f, 30.0f, "%.2f s")) {
         output.warmup = std::clamp(bakeStart, 0.0f, 30.0f);
@@ -1175,7 +1175,7 @@ bool EditOutput(FluidWidgetContext&  , fluid::FluidRecipe& recipe)
         changed = true;
     }
     Tooltip(LOCT("Time from the simulation start to the end of baking. Moving the end changes the recorded length and the playback FPS."));
-    ImGui::TextDisabled("Capture %.2f - %.2f s  |  %.2f s", output.warmup,
+    ImGui::TextDisabled(LOCT("Capture %.2f - %.2f s  |  %.2f s"), output.warmup,
                         output.warmup + output.duration, output.duration);
     changed |= property::SliderInt("Substeps", &output.substeps, 1, 8);
     changed |= property::Checkbox("Loop", &output.loop);
@@ -1205,7 +1205,7 @@ bool EditOutput(FluidWidgetContext&  , fluid::FluidRecipe& recipe)
     const int frames = fluid::FlipbookFrameCount(recipe);
     const int atlasWidth = output.frameSize * output.columns;
     const int atlasHeight = output.frameSize * output.rows;
-    ImGui::TextDisabled("%d frames  |  atlas %d x %d px  |  %.1f fps", frames, atlasWidth, atlasHeight,
+    ImGui::TextDisabled(LOCT("%d frames  |  atlas %d x %d px  |  %.1f fps"), frames, atlasWidth, atlasHeight,
                         static_cast<float>(frames) / (std::max)(output.duration, 0.05f));
     if (atlasWidth > 4096 || atlasHeight > 4096) {
         ImGui::TextColored(kErrorColor, LOCT("Atlases over 4096px use a lot of GPU memory."));
@@ -1269,7 +1269,7 @@ bool EditBake(FluidWidgetContext&  , fluid::FluidRecipe& recipe)
         changed |= property::Checkbox("Six-way Lightmaps", &bake.sixWayLightmaps);
         Tooltip(LOCT("Also bakes 6-way lightmaps (_6wayP / _6wayN).\n"
                      "Shading wraps around even if the light direction changes at runtime (baking takes longer)."));
-        if (ImGui::TreeNode("Quality")) {
+        if (ImGui::TreeNode(LOC("Quality"))) {
             changed |= widgets::RangeField("Scattering Octaves", bake.scatteringOctaves, 1, 6, "%d",
                                            LOCT("Number of multiple-scattering steps (1 = single scattering). More steps make the inside of the smoke brighter and softer."));
             changed |= widgets::RangeField("Sky Occlusion", bake.skyOcclusion, 0.0f, 1.0f, "%.2f",
@@ -1279,7 +1279,7 @@ bool EditBake(FluidWidgetContext&  , fluid::FluidRecipe& recipe)
             Tooltip(LOCT("Multiplier when HDR color is reduced to 8 bit. 1/Exposure goes into the material's HDR Emissive."));
             changed |= property::Checkbox("Blackbody Emission", &bake.blackbodyEmission);
             if (bake.blackbodyEmission)
-                changed |= ImGui::DragFloatRange2("Kelvin", &bake.blackbodyMinKelvin, &bake.blackbodyMaxKelvin,
+                changed |= ImGui::DragFloatRange2(LOC("Kelvin"), &bake.blackbodyMinKelvin, &bake.blackbodyMaxKelvin,
                                                   10.0f, 500.0f, 15000.0f, "%.0f K");
             ImGui::TreePop();
         }
@@ -1309,7 +1309,7 @@ bool AddPartMenuItems(const char* popupId, const char* const* names, int nameCou
     bool added = false;
     ImGui::PushID(popupId);
     for (int kind = 0; kind < nameCount; ++kind) {
-        if (ImGui::MenuItem(names[kind], nullptr, false, !full) && !added && !full) {
+        if (ImGui::MenuItem(LOC(names[kind]), nullptr, false, !full) && !added && !full) {
             items.push_back(makeItem(kind));
             outNewIndex = static_cast<int>(items.size()) - 1;
             added = true;

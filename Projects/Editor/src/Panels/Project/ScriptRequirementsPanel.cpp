@@ -6,6 +6,8 @@
 #include <Editor/EditorContext.hpp>
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
+#include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 
 namespace fbzz::editor {
 void ScriptRequirementsPanel::OnBeforeBegin(EditorContext& ctx)
@@ -26,33 +28,33 @@ void ScriptRequirementsPanel::OnRenderContent(EditorContext& ctx)
     if (ImGui::Button(review.checked ? LOC("Re-validate") : LOC("Check required settings"))) {
         OpArgs args;
         args.Set("showPanel", false);
-        InvokeOperator(ctx, "script.requirements.validate", args);
+        RunOperator(ctx, "script.requirements.validate", args);
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
     ImGui::TextDisabled(LOCT("Re-validate after making changes"));
     if (!available) {
-        ImGui::TextWrapped(LOCT("Open the scene in edit mode; validation is possible after Script loading completes."));
+        widgets::TextWrapped(LOCT("Open the scene in edit mode; validation is possible after Script loading completes."));
     }
     if (!review.message.empty()) {
-        ImGui::TextWrapped("%s", LOCT(review.message.c_str()));
+        widgets::TextWrapped("%s", loc::RuntimeText(review.message.c_str()));
     }
     if (!IsScriptRequirementReviewCurrent(ctx)) {
-        ImGui::TextWrapped(LOCT("There is no validation result for this scene. Run the check."));
+        widgets::TextWrapped(LOCT("There is no validation result for this scene. Run the check."));
         return;
     }
     ImGui::Separator();
     ImGui::Text(LOCT("As of validation: %d Script(s) / %zu problem(s)"), review.scriptsChecked, review.rows.size());
     if (review.unavailableScripts) {
-        ImGui::TextWrapped(LOCT("%d Script(s) are not loaded, so validation is incomplete. Re-validate after building and loading."), review.unavailableScripts);
+        widgets::TextWrapped(LOCT("%d Script(s) are not loaded, so validation is incomplete. Re-validate after building and loading."), review.unavailableScripts);
     } else if (review.rows.empty()) {
         ImGui::TextColored({0.35f, 0.85f, 0.5f, 1}, LOCT("No required settings are missing as of validation."));
     }
-    ImGui::TextWrapped(LOCT("Clicking an item moves to the Inspector. References set in Awake are re-evaluated during Play."));
+    widgets::TextWrapped(LOCT("Clicking an item moves to the Inspector. References set in Awake are re-evaluated during Play."));
     if (ImGui::BeginTable("requirements", 4, ImGuiTableFlags_BordersInnerH |
         ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY)) {
         ImGui::TableSetupColumn(LOC("Target"));
-        ImGui::TableSetupColumn("Script");
+        ImGui::TableSetupColumn(LOC("Script"));
         ImGui::TableSetupColumn(LOC("Item"));
         ImGui::TableSetupColumn(LOC("Reason"));
         ImGui::TableSetupScrollFreeze(0, 1);
@@ -69,7 +71,7 @@ void ScriptRequirementsPanel::OnRenderContent(EditorContext& ctx)
                 args.Set("index", static_cast<int>(i));
                 args.Set("revision", review.revision);
                 const auto result = InvokeOperator(ctx, "script.requirements.reveal", args);
-                review.message = result.ok ? "" : result.message;
+                review.message = result.ok ? std::string{} : OperatorFailureReason(result);
             }
             ImGui::EndDisabled();
             ImGui::TableNextColumn();
@@ -77,7 +79,7 @@ void ScriptRequirementsPanel::OnRenderContent(EditorContext& ctx)
             ImGui::TableNextColumn();
             ImGui::TextUnformatted(row.issue.fieldKey.empty() ? row.issue.componentDisplay.c_str() : row.issue.fieldKey.c_str());
             ImGui::TableNextColumn();
-            ImGui::TextWrapped("%s", scene::FormatScriptRequirementIssue(row.issue).c_str());
+            widgets::TextWrapped("%s", scene::FormatScriptRequirementIssue(row.issue).c_str());
             ImGui::PopID();
         }
         ImGui::EndTable();

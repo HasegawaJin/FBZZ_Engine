@@ -15,6 +15,7 @@
 #include <Editor/Asset/Browser/AssetSearch.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Hierarchy/Transform.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
@@ -93,23 +94,23 @@ void TerrainToolStatus(const std::string& status)
     }
     const bool ok = status.starts_with("OK");
     ImGui::PushStyleColor(ImGuiCol_Text, ok ? ImVec4(0.4f, 1.0f, 0.4f, 1.0f) : ImVec4(1.0f, 0.4f, 0.4f, 1.0f));
-    ImGui::TextWrapped("%s", LOCT(status.c_str()));
+    widgets::TextWrapped("%s", loc::RuntimeText(status.c_str()));
     ImGui::PopStyleColor();
 }
 
 std::string TerrainToolOpStatus(const OpResult& result)
 {
-    return std::string(result.ok ? "OK: " : "Error: ") + result.message;
+    return (result.ok ? "OK: " : LOCT("Error: ")) + OperatorStatusText(result);
 }
 
 void TerrainToolLayerCombo(const char* label, const scene::TerrainComponent* terrain, int& layer, bool allowAll,
     const char* unsetLabel)
 {
-    std::string preview = layer < 0 ? unsetLabel : "Layer " + std::to_string(layer);
+    std::string preview = layer < 0 ? std::string(LOCT(unsetLabel)) : LOCT("Layer ") + std::to_string(layer);
     if (terrain && layer >= 0 && layer < terrain->LayerCount()) {
         preview += "  " + terrain->layerMaterials[static_cast<size_t>(layer)];
     }
-    if (!ImGui::BeginCombo(label, preview.c_str())) {
+    if (!ImGui::BeginCombo(LOC(label), preview.c_str())) {
         return;
     }
     if (allowAll && ImGui::Selectable(unsetLabel, layer < 0)) {

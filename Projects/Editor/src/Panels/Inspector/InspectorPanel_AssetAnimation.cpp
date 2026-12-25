@@ -86,14 +86,14 @@ namespace fbzz::editor {
 void InspectorPanel::DrawAnimationAssetInspector(EditorContext& ctx, const std::string& absPath)
 {
     // .anim バイナリ
-    ImGui::TextDisabled("Type: Animation Clip");
+    ImGui::TextDisabled("%s", LOCT("Type: Animation Clip"));
     ImGui::Spacing();
 
     const auto handle = asset::AssetManager::Load<asset::AnimationClip>(absPath);
     if (!handle.IsValid()) {
-        ImGui::TextColored({1.0f, 0.3f, 0.3f, 1.0f}, "Load failed");
+        ImGui::TextColored({1.0f, 0.3f, 0.3f, 1.0f}, "%s", LOCT("Load failed"));
     } else if (const auto* clip = asset::AssetManager::Get(handle)) {
-        ImGui::SeparatorText("Info");
+        ImGui::SeparatorText(LOC("Info"));
         property::LabelText("Name",         "%s",    clip->name.c_str());
         property::LabelText("Duration",     "%.3f s", clip->GetDurationSeconds());
         property::LabelText("FPS",          "%.1f",  clip->frameRate);
@@ -101,13 +101,13 @@ void InspectorPanel::DrawAnimationAssetInspector(EditorContext& ctx, const std::
         // Loop Time は .anim へ焼かれた値。.anim は再インポートで上書きされる生成物のため
         // ここでは編集させず、原本の FBX 側で行う設定であることだけ明示する。
         property::LabelText("Loop Time", "%s", clip->loop ? "On" : "Off");
-        ImGui::TextDisabled("Edit in the source FBX > Animation.");
+        widgets::NoteText(LOCT("Edit in the source FBX > Animation."));
 
         // Root Motion
         // "Yes / No" だけだと No のとき専用ノード不在か候補未検出かを切り分けられないため、
         // 解決済みノード名と自動検出の候補を並べて提示する。
         property::LabelText("Root Motion", "%s",
-                         clip->hasRootMotion ? "Yes (clip defined)" : "No");
+                         clip->hasRootMotion ? LOCT("Yes (clip defined)") : "No");
         if (clip->hasRootMotion) {
             property::LabelText("  Node", "%s",
                              clip->rootMotionNodeName.empty()
@@ -122,26 +122,24 @@ void InspectorPanel::DrawAnimationAssetInspector(EditorContext& ctx, const std::
             if (candidate < clip->tracks.size()) {
                 property::LabelText("  Candidate", "%s",
                                  clip->tracks[candidate].nodeName.c_str());
-                ImGui::TextDisabled(
-                    LOCT("Available when the Animator's Root Motion Source is set to Auto Detect."));
+                widgets::NoteText(LOCT("Available when the Animator's Root Motion Source is set to Auto Detect."));
             } else {
-                ImGui::TextDisabled(
-                    LOCT("No candidate node. Explicitly specify Node Name in the Animator."));
+                widgets::NoteText(LOCT("No candidate node. Explicitly specify Node Name in the Animator."));
             }
         }
 
         // Events テーブル
         if (!clip->events.empty()) {
-            ImGui::SeparatorText("Events");
+            ImGui::SeparatorText(LOC("Events"));
             if (ImGui::BeginTable("##anim_events", 4,
                     ImGuiTableFlags_BordersOuter |
                     ImGuiTableFlags_BordersInnerV |
                     ImGuiTableFlags_RowBg |
                     ImGuiTableFlags_SizingStretchProp)) {
-                ImGui::TableSetupColumn("Time",  ImGuiTableColumnFlags_WidthFixed,  52.0f);
-                ImGui::TableSetupColumn("Name",  ImGuiTableColumnFlags_WidthStretch);
-                ImGui::TableSetupColumn("Int",   ImGuiTableColumnFlags_WidthFixed,  36.0f);
-                ImGui::TableSetupColumn("Float", ImGuiTableColumnFlags_WidthFixed,  52.0f);
+                ImGui::TableSetupColumn(LOC("Time"),  ImGuiTableColumnFlags_WidthFixed,  52.0f);
+                ImGui::TableSetupColumn(LOC("Name"),  ImGuiTableColumnFlags_WidthStretch);
+                ImGui::TableSetupColumn(LOC("Int"),   ImGuiTableColumnFlags_WidthFixed,  36.0f);
+                ImGui::TableSetupColumn(LOC("Float"), ImGuiTableColumnFlags_WidthFixed,  52.0f);
                 ImGui::TableHeadersRow();
                 for (const auto& ev : clip->events) {
                     ImGui::TableNextRow();
@@ -157,7 +155,7 @@ void InspectorPanel::DrawAnimationAssetInspector(EditorContext& ctx, const std::
                 ImGui::EndTable();
             }
         } else {
-            ImGui::TextDisabled("(no events)");
+            ImGui::TextDisabled("%s", LOCT("(no events)"));
         }
     }
 
@@ -186,10 +184,10 @@ void InspectorPanel::DrawAnimationAssetInspector(EditorContext& ctx, const std::
             }
         }
         if (fbxCandidate.empty()) {
-            ImGui::TextDisabled("Source: (not found)");
+            ImGui::TextDisabled("%s", LOCT("Source: (not found)"));
         } else {
             const std::string label =
-                "Reimport from " + util::path_util::GetFilename(fbxCandidate);
+                LOCT("Reimport from ") + util::path_util::GetFilename(fbxCandidate);
             if (ImGui::Button(label.c_str())) {
                 ctx.requests.Post(request::OpenImportModal{ fbxCandidate });
             }
@@ -198,9 +196,9 @@ void InspectorPanel::DrawAnimationAssetInspector(EditorContext& ctx, const std::
 
     // Preview
     // 同じフォルダー階層のモデル (.fbx / .fzasset) を自動解決してクリップを再生する。
-    ImGui::SeparatorText("Preview");
+    ImGui::SeparatorText(LOC("Preview"));
     if (!DrawAnimationPreviewWidget(ctx, 240.0f)) {
-        ImGui::TextDisabled("No companion model found for this clip.");
+        widgets::NoteText(LOCT("No companion model found for this clip."));
     }
 }
 

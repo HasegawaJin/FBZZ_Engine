@@ -23,6 +23,7 @@
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Editor/Asset/Browser/AssetSearch.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Hierarchy/Transform.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
@@ -161,7 +162,7 @@ void TerrainInstanceEditor::RefreshSelection(EditorContext& context)
     }
     if(m_instanceDragging) {
         m_instanceDragging=false;
-        m_scatter.Status()="Placement changed; the pending transform was cancelled.";
+        m_scatter.Status()=LOCT("Placement changed; the pending transform was cancelled.");
     }
     m_instanceDraft=m_instanceOriginal=*found;
     m_instanceRevision=snapshot->revision;
@@ -190,7 +191,7 @@ void TerrainInstanceEditor::PublishPreview(EditorContext& context)
 void TerrainInstanceEditor::ApplyAdjustment(EditorContext& context,const std::string& action)
 {
     if(m_state.targetTerrainId.empty()) {
-        m_scatter.Status()="Choose a terrain first.";
+        m_scatter.Status()=LOCT("Choose a terrain first.");
         return;
     }
     OpArgs args;
@@ -204,7 +205,7 @@ void TerrainInstanceEditor::ApplyAdjustment(EditorContext& context,const std::st
     const bool single=m_editScope==3||action=="transform";
     if(single){
         if(m_instanceOwner.empty()||!m_instanceId) {
-            m_scatter.Status()="Select an object in the viewport first.";
+            m_scatter.Status()=LOCT("Select an object in the viewport first.");
             return;
         }
         args.Set("owner",m_instanceOwner);
@@ -213,7 +214,7 @@ void TerrainInstanceEditor::ApplyAdjustment(EditorContext& context,const std::st
     }else if(m_editScope!=2){
         const auto points=m_editScope==1?std::span<const math::Vector3>(m_paint.m_paintArea):std::span<const math::Vector3>(&m_paint.m_paintPreviewCenter,1);
         if((m_editScope==1&&points.size()<3)||(m_editScope==0&&m_paint.m_paintPreviewTerrainId!=m_state.targetTerrainId)) {
-            m_scatter.Status()="Mark an area or point the brush at the terrain first.";
+            m_scatter.Status()=LOCT("Mark an area or point the brush at the terrain first.");
             return;
         }
         auto stroke=OpData::MakeArray();
@@ -230,7 +231,7 @@ void TerrainInstanceEditor::ApplyAdjustment(EditorContext& context,const std::st
     args.Set("seed",m_scatter.Params().seed);
     if(action=="replace"){
         if(m_paint.m_paintPalette.empty()) {
-            m_scatter.Status()="Choose the replacement asset first.";
+            m_scatter.Status()=LOCT("Choose the replacement asset first.");
             return;
         }
         args.Set("replacement",m_paint.m_paintPalette.front().reference);
@@ -241,7 +242,7 @@ void TerrainInstanceEditor::ApplyAdjustment(EditorContext& context,const std::st
         args.Set("scale",OpData(m_instanceDraft.scale));
     }
     const auto result=InvokeOperator(context,"terrain.edit_instances",args);
-    m_scatter.Status()=result.ok?result.message:"Error: "+result.message;
+    m_scatter.Status() = TerrainToolOpStatus(result);
     m_paint.m_nextPaintPreviewTime=0;
     if(result.ok) {
         m_instanceRevision=0;
@@ -253,25 +254,25 @@ void TerrainInstanceEditor::ApplyAdjustment(EditorContext& context,const std::st
 void TerrainInstanceEditor::DrawSelectionControls(EditorContext& context)
 {
     RefreshSelection(context);
-    ImGui::TextWrapped("Click a tree, grass clump or stone. The selected palette filters picking. W / E / R: move / rotate / scale.");
+    widgets::TextWrapped("%s", LOCT("Click a tree, grass clump or stone. The selected palette filters picking. W / E / R: move / rotate / scale."));
     if(m_instanceOwner.empty()) {
         return;
     }
-    ImGui::Text("Selected object ID: %u",m_instanceId);
-    ImGui::DragFloat3("Position [local m]",&m_instanceDraft.position.x,0.05f);
+    ImGui::Text(LOCT("Selected object ID: %u"),m_instanceId);
+    ImGui::DragFloat3(LOC("Position [local m]"),&m_instanceDraft.position.x,0.05f);
     math::Vector3 angles{math::ToDeg(m_instanceDraft.eulerRadians.x),math::ToDeg(m_instanceDraft.eulerRadians.y),math::ToDeg(m_instanceDraft.eulerRadians.z)};
-    if(ImGui::DragFloat3("Rotation [deg]",&angles.x,0.5f)) {
+    if(ImGui::DragFloat3(LOC("Rotation [deg]"),&angles.x,0.5f)) {
         m_instanceDraft.eulerRadians={math::ToRad(angles.x),math::ToRad(angles.y),math::ToRad(angles.z)};
     }
-    ImGui::DragFloat3("Scale",&m_instanceDraft.scale.x,0.01f);
-    if(ImGui::Button("Apply Transform")) {
+    ImGui::DragFloat3(LOC("Scale"),&m_instanceDraft.scale.x,0.01f);
+    if(ImGui::Button(LOC("Apply Transform"))) {
         ApplyAdjustment(context,"transform");
     }
     ImGui::SameLine();
-    if (ImGui::Button("Reset Preview")) {
+    if (ImGui::Button(LOC("Reset Preview"))) {
         m_instanceDraft = m_instanceOriginal;
     }
-    if(ImGui::Button("Delete Object")) {
+    if(ImGui::Button(LOC("Delete Object"))) {
         const float previous=m_editKeep;
         m_editKeep=0;
         ApplyAdjustment(context,"thin");
@@ -282,7 +283,7 @@ void TerrainInstanceEditor::DrawSelectionControls(EditorContext& context)
         if (i) {
             ImGui::SameLine();
         }
-        if (ImGui::RadioButton(gizmos[i], m_instanceGizmo == i)) {
+        if (ImGui::RadioButton(LOC(gizmos[i]), m_instanceGizmo == i)) {
             m_instanceGizmo = i;
         }
     }
@@ -294,33 +295,33 @@ void TerrainInstanceEditor::DrawSelectionControls(EditorContext& context)
 
 void TerrainInstanceEditor::DrawAdjustments(EditorContext& context)
 {
-    if(!ImGui::CollapsingHeader("Adjust existing objects")) {
+    if(!ImGui::CollapsingHeader(LOC("Adjust existing objects"))) {
         return;
     }
     const char* scopes[]{"Last brush position","Outlined area","Whole terrain","Selected object"};
-    ImGui::Combo("Edit scope",&m_editScope,scopes,4);
+    widgets::ItemCombo(LOC("Edit scope"),&m_editScope,scopes,4);
     if(m_editScope!=3) {
-        ImGui::TextWrapped("Applies to the selected palette within this scope. Whole terrain includes all its matching objects.");
+        widgets::TextWrapped("%s", LOCT("Applies to the selected palette within this scope. Whole terrain includes all its matching objects."));
     }
     ImGui::BeginDisabled((m_editScope!=3&&m_paint.m_paintPalette.empty())||m_state.targetTerrainId.empty());
-    if(ImGui::Button("Reground Objects")) {
+    if(ImGui::Button(LOC("Reground Objects"))) {
         ApplyAdjustment(context,"reground");
     }
-    ImGui::SetItemTooltip("Fits roots to edited ground. IDs and size stay fixed; asset rules control slope alignment.");
+    ImGui::SetItemTooltip("%s", LOCT("Fits roots to edited ground. IDs and size stay fixed; asset rules control slope alignment."));
     float percent=m_editKeep*100;
-    if(ImGui::SliderFloat("Keep density",&percent,0,100,"%.0f%%",ImGuiSliderFlags_AlwaysClamp)) {
+    if(ImGui::SliderFloat(LOC("Keep density"),&percent,0,100,"%.0f%%",ImGuiSliderFlags_AlwaysClamp)) {
         m_editKeep=percent/100;
     }
-    if(ImGui::Button("Thin Objects")) {
+    if(ImGui::Button(LOC("Thin Objects"))) {
         ApplyAdjustment(context,"thin");
     }
-    ImGui::DragFloat("Size multiplier",&m_editScale,0.01f,0.01f,100,"%.2f",ImGuiSliderFlags_AlwaysClamp);
-    ImGui::DragFloat("Height multiplier",&m_editHeight,0.01f,0.01f,100,"%.2f",ImGuiSliderFlags_AlwaysClamp);
-    if(ImGui::Button("Resize Objects")) {
+    ImGui::DragFloat(LOC("Size multiplier"),&m_editScale,0.01f,0.01f,100,"%.2f",ImGuiSliderFlags_AlwaysClamp);
+    ImGui::DragFloat(LOC("Height multiplier"),&m_editHeight,0.01f,0.01f,100,"%.2f",ImGuiSliderFlags_AlwaysClamp);
+    if(ImGui::Button(LOC("Resize Objects"))) {
         ApplyAdjustment(context,"scale");
     }
     ImGui::BeginDisabled(m_paint.m_paintPalette.empty());
-    if(ImGui::Button("Replace With First Palette Asset")) {
+    if(ImGui::Button(LOC("Replace With First Palette Asset"))) {
         ApplyAdjustment(context,"replace");
     }
     ImGui::EndDisabled();

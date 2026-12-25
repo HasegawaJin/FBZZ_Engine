@@ -97,7 +97,7 @@ void DrawTransitionTimeline(const scene::AnimatorComponent& animator,
         (std::max)(displaySourceLength, transitionStart + blendSeconds),
         destinationStart + displayDestinationLength);
 
-    ImGui::SeparatorText("Transition Preview");
+    ImGui::SeparatorText(LOC("Transition Preview"));
     const float width = (std::max)(ImGui::GetContentRegionAvail().x, 220.0f);
     constexpr float HEIGHT = 94.0f;
     const ImVec2 origin = ImGui::GetCursorScreenPos();
@@ -173,14 +173,14 @@ void DrawTransitionTimeline(const scene::AnimatorComponent& animator,
     char durationText[96]{};
     std::snprintf(
         durationText, sizeof(durationText),
-        "Blend %.3f s  |  Timeline %.3f s", blendSeconds, timelineLength);
+        LOCT("Blend %.3f s  |  Timeline %.3f s"), blendSeconds, timelineLength);
     drawList->AddText(
         ImVec2(trackLeft, origin.y + 78.0f),
         IM_COL32(166, 172, 182, 255), durationText);
 
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip(
-            "Blue: source clip\nOrange: destination clip\nYellow: transition blend");
+            "%s", LOCT("Blue: source clip\nOrange: destination clip\nYellow: transition blend"));
     }
 }
 
@@ -223,7 +223,7 @@ static void DrawStateNameField(EditorContext& ctx,
     // (Enter だけだと、他の欄へ移ったとき「打ったのに変わらない」)。
     // AutoSelectAll は付けない — 語尾だけ直す操作ができなくなる。
     const bool submitted = ImGui::InputText(
-        "Name##state_name", nameBuffer, sizeof(nameBuffer),
+        LOC("Name##state_name"), nameBuffer, sizeof(nameBuffer),
         ImGuiInputTextFlags_EnterReturnsTrue);
     const bool committed = submitted || ImGui::IsItemDeactivatedAfterEdit();
     ImGui::EndDisabled();
@@ -245,12 +245,12 @@ static void DrawStateNameField(EditorContext& ctx,
     }
 
     if (newName.empty()) {
-        editError = "Name cannot be empty.";
+        editError = LOCT("Name cannot be empty.");
         return;
     }
     for (int i = 0; i < static_cast<int>(animator.states.size()); ++i) {
         if (i != stateIndex && animator.states[static_cast<std::size_t>(i)].name == newName) {
-            editError = "A state named '" + newName + "' already exists.";
+            editError = LOCT("A state with this name already exists: ") + newName;
             return;
         }
     }
@@ -274,13 +274,13 @@ static bool DrawAnimationGraphDetails(EditorContext& ctx,
         selection.type ==
             EditorContext::AnimationGraphSelection::Type::AnyStateTransition;
     ImGui::TextUnformatted(
-        isTransitionSelection ? "Transition Inspector" : "Animation Details");
+        isTransitionSelection ? LOCT("Transition Inspector") : LOCT("Animation Details"));
     // 複数選択中であることを必ず出す: 編集できるのはプライマリ 1 件だけだが Delete は選択全部に
     // 効くため、件数を隠すと「1 個選んだつもりで複数消えた」ように見える。
     if (selection.type == EditorContext::AnimationGraphSelection::Type::State &&
         selection.selectedCount > 1) {
         ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning),
-                           "%d states selected - editing the primary one",
+                           LOCT("%d states selected - editing the primary one"),
                            selection.selectedCount);
     }
     ImGui::Separator();
@@ -306,9 +306,9 @@ static bool DrawAnimationGraphDetails(EditorContext& ctx,
             return false;
         }
 
-        ImGui::Text("Motion %d", selection.motionIndex + 1);
-        ImGui::TextDisabled("State: %s", state.name.c_str());
-        ImGui::SeparatorText(is1D ? "Blend Tree 1D Motion" : "Blend Tree 2D Motion");
+        ImGui::Text(LOCT("Motion %d"), selection.motionIndex + 1);
+        ImGui::TextDisabled(LOCT("State: %s"), state.name.c_str());
+        ImGui::SeparatorText(is1D ? LOCT("Blend Tree 1D Motion") : LOCT("Blend Tree 2D Motion"));
 
         auto& motion = motions[static_cast<size_t>(selection.motionIndex)];
         DrawAnimationSource(ctx, "Source##motion", animator, motion.sourcePath);
@@ -322,7 +322,7 @@ static bool DrawAnimationGraphDetails(EditorContext& ctx,
 
         if (is1D) {
             ImGui::SetNextItemWidth(140.0f);
-            if (ImGui::DragFloat("Threshold##motion", &motion.threshold, 0.01f)) {
+            if (ImGui::DragFloat(LOC("Threshold##motion"), &motion.threshold, 0.01f)) {
                 MarkDirty(ctx);
             }
         } else {
@@ -338,10 +338,10 @@ static bool DrawAnimationGraphDetails(EditorContext& ctx,
         }
 
         ImGui::SetNextItemWidth(140.0f);
-        if (ImGui::DragFloat("Motion Speed##motion", &motion.speed, 0.01f, -10.0f, 10.0f)) {
+        if (ImGui::DragFloat(LOC("Motion Speed##motion"), &motion.speed, 0.01f, -10.0f, 10.0f)) {
             MarkDirty(ctx);
         }
-        if (ImGui::DragFloat("Motion IK##motion", &motion.ikWeight, 0.01f, 0.0f, 1.0f)) {
+        if (ImGui::DragFloat(LOC("Motion IK##motion"), &motion.ikWeight, 0.01f, 0.0f, 1.0f)) {
             MarkDirty(ctx);
         }
         return true;
@@ -354,23 +354,23 @@ static bool DrawAnimationGraphDetails(EditorContext& ctx,
             return false;
         }
         auto& state = animator.states[static_cast<size_t>(selection.stateIndex)];
-        ImGui::TextUnformatted("Animation Node");
-        ImGui::TextDisabled("State Node");
+        ImGui::TextUnformatted(LOCT("Animation Node"));
+        ImGui::TextDisabled("%s", LOCT("State Node"));
         DrawStateNameField(
             ctx, animator, state, selection.stateIndex, ownerKey, selection.layerName);
         DrawBlendTreeEditor(ctx, animator, state);
         if (state.mode == scene::AnimationStateMode::Clip && state.sourcePath.empty()) {
             ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning),
-                               "Empty Node - attach an .anim in Animation (.anim).");
+                               "%s", LOCT("Empty Node - attach an .anim in Animation (.anim)."));
         }
-        ImGui::SeparatorText("State Settings");
-        if (ImGui::DragFloat("IK Weight##det", &state.ikWeight, 0.01f, 0.0f, 1.0f)) {
+        ImGui::SeparatorText(LOC("State Settings"));
+        if (ImGui::DragFloat(LOC("IK Weight##det"), &state.ikWeight, 0.01f, 0.0f, 1.0f)) {
             MarkDirty(ctx);
         }
-        if (ImGui::DragFloat("Speed##det", &state.speed, 0.01f, -10.0f, 10.0f)) {
+        if (ImGui::DragFloat(LOC("Speed##det"), &state.speed, 0.01f, -10.0f, 10.0f)) {
             MarkDirty(ctx);
         }
-        if (ImGui::Checkbox("Loop##det", &state.loop)) {
+        if (ImGui::Checkbox(LOC("Loop##det"), &state.loop)) {
             MarkDirty(ctx);
         }
         // クリップ側の Loop Time と食い違っているときだけ、その旨を出す。
@@ -380,10 +380,10 @@ static bool DrawAnimationGraphDetails(EditorContext& ctx,
                     FindClip(animator, state.sourcePath, state.clipName, state.clipIndex)) {
                 if (clip->loop != state.loop) {
                     ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning),
-                                       "Clip Loop Time is %s",
-                                       clip->loop ? "ON" : "OFF");
+                                       LOCT("Clip Loop Time is %s"),
+                                       clip->loop ? LOCT("ON") : LOCT("OFF"));
                     ImGui::SameLine();
-                    if (ImGui::SmallButton("Use Clip")) {
+                    if (ImGui::SmallButton(LOC("Use Clip"))) {
                         state.loop = clip->loop;
                         MarkDirty(ctx);
                     }
@@ -394,8 +394,7 @@ static bool DrawAnimationGraphDetails(EditorContext& ctx,
     }
 
     if (selection.type == EditorContext::AnimationGraphSelection::Type::AnyState) {
-        ImGui::TextDisabled(
-            "Any State transitions are created by dragging From to a state.");
+        widgets::NoteText(LOCT("Any State transitions are created by dragging From to a state."));
         return true;
     }
 
@@ -405,7 +404,7 @@ static bool DrawAnimationGraphDetails(EditorContext& ctx,
             ClearAnimationGraphSelection(ctx);
             return false;
         }
-        ImGui::TextUnformatted("Any State Transition");
+        ImGui::TextUnformatted(LOCT("Any State Transition"));
         DrawTransitionEditor(
             ctx,
             animator,
@@ -479,10 +478,10 @@ static void DrawTransitionEditor(EditorContext& ctx,
         }
     }
 
-    ImGui::SeparatorText("Transition");
+    ImGui::SeparatorText(LOC("Transition"));
     ImGui::SetNextItemWidth(180.0f);
     if (!stateNames.empty() &&
-        ImGui::Combo("To State", &toIndex, stateNames.data(), static_cast<int>(stateNames.size()))) {
+        ImGui::Combo(LOC("To State"), &toIndex, stateNames.data(), static_cast<int>(stateNames.size()))) {
         transition.toStateName = stateNames[static_cast<size_t>(toIndex)];
         MarkDirty(ctx);
     }
@@ -503,58 +502,57 @@ static void DrawTransitionEditor(EditorContext& ctx,
         sourceLength,
         destinationLength);
 
-    ImGui::SeparatorText("Settings");
-    if (ImGui::Checkbox("Interrupt Active Blend", &transition.interruptActiveBlend)) {
+    ImGui::SeparatorText(LOC("Settings"));
+    if (ImGui::Checkbox(LOC("Interrupt Active Blend"), &transition.interruptActiveBlend)) {
         MarkDirty(ctx);
     }
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("The base skeletal clip can leave the active blend's destination.\nThe current blended pose becomes the new source for in-place clips without events or property tracks.");
+        ImGui::SetTooltip("%s", LOCT("The base skeletal clip can leave the active blend's destination.\nThe current blended pose becomes the new source for in-place clips without events or property tracks."));
     }
-    if (ImGui::Checkbox("Has Exit Time", &transition.hasExitTime)) {
+    if (ImGui::Checkbox(LOC("Has Exit Time"), &transition.hasExitTime)) {
         MarkDirty(ctx);
     }
     ImGui::BeginDisabled(!transition.hasExitTime);
     ImGui::SetNextItemWidth(140.0f);
     if (ImGui::DragFloat(
-            "Exit Time", &transition.exitTime, 0.01f, 0.0f, 1.0f, "%.3f")) {
+            LOC("Exit Time"), &transition.exitTime, 0.01f, 0.0f, 1.0f, "%.3f")) {
         MarkDirty(ctx);
     }
     ImGui::EndDisabled();
 
     if (sourceLength > 0.0f) {
-        ImGui::TextDisabled("Source Clip Length: %.3f s", sourceLength);
+        ImGui::TextDisabled(LOCT("Source Clip Length: %.3f s"), sourceLength);
     } else {
-        ImGui::TextDisabled("Source Clip Length: Blend Tree / unavailable");
+        widgets::NoteText(LOCT("Source Clip Length: Blend Tree / unavailable"));
     }
     if (destinationLength > 0.0f)
         ImGui::TextDisabled(
-            "Destination Clip Length: %.3f s", destinationLength);
+            LOCT("Destination Clip Length: %.3f s"), destinationLength);
     else
-        ImGui::TextDisabled(
-            "Destination Clip Length: Blend Tree / unavailable");
+        widgets::NoteText(LOCT("Destination Clip Length: Blend Tree / unavailable"));
 
-    if (ImGui::Checkbox("Fixed Duration", &transition.fixedDuration)) {
+    if (ImGui::Checkbox(LOC("Fixed Duration"), &transition.fixedDuration)) {
         MarkDirty(ctx);
     }
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(
-            "Enabled: seconds\nDisabled: normalized fraction of the source Clip Length");
+            "%s", LOCT("Enabled: seconds\nDisabled: normalized fraction of the source Clip Length"));
     if (!sourceState && !transition.fixedDuration) {
         ImGui::TextColored(
             ImVec4(1.0f, 0.68f, 0.25f, 1.0f),
-            "Any State has no source Length. Use Fixed Duration.");
+            LOCT("Any State has no source Length. Use Fixed Duration."));
     }
 
     ImGui::SetNextItemWidth(140.0f);
     if (transition.fixedDuration) {
         if (ImGui::DragFloat(
-                "Transition Duration (s)",
+                LOC("Transition Duration (s)"),
                 &transition.transitionDuration, 0.01f, 0.0f, 5.0f)) {
             MarkDirty(ctx);
         }
     } else {
         if (ImGui::DragFloat(
-                "Transition Duration",
+                LOC("Transition Duration"),
                 &transition.transitionDuration, 0.01f, 0.0f, 2.0f)) {
             MarkDirty(ctx);
         }
@@ -564,16 +562,16 @@ static void DrawTransitionEditor(EditorContext& ctx,
                 : 0.0f;
         if (sourceLength > 0.0f)
             ImGui::TextDisabled(
-                "Normalized: %.1f%% | Effective Blend: %.3f s",
+                LOCT("Normalized: %.1f%% | Effective Blend: %.3f s"),
                 transition.transitionDuration * 100.0f,
                 effectiveSeconds);
         else
             ImGui::TextDisabled(
-                "Normalized: %.1f%% | Effective Blend unavailable",
+                LOCT("Normalized: %.1f%% | Effective Blend unavailable"),
                 transition.transitionDuration * 100.0f);
     }
 
-    ImGui::SeparatorText("Conditions");
+    ImGui::SeparatorText(LOC("Conditions"));
     static constexpr const char* OP_NAMES[] = { "Greater", "Less", "Equal", "NotEqual", "True", "False" };
 
     int removeIndex = -1;
@@ -591,7 +589,7 @@ static void DrawTransitionEditor(EditorContext& ctx,
 
         ImGui::SetNextItemWidth(150.0f);
         if (animator.parameters.empty()) {
-            ImGui::TextDisabled("No parameter");
+            ImGui::TextDisabled("%s", LOCT("No parameter"));
         } else {
             if (paramMissing) {
                 ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Color(ThemeColor::Danger));
@@ -619,7 +617,7 @@ static void DrawTransitionEditor(EditorContext& ctx,
 
         int opIndex = static_cast<int>(condition.op);
         ImGui::SetNextItemWidth(110.0f);
-        if (ImGui::Combo("##Op", &opIndex, OP_NAMES, 6)) {
+        if (widgets::ItemCombo("##Op", &opIndex, OP_NAMES, 6)) {
             condition.op = static_cast<scene::ConditionOp>(opIndex);
             MarkDirty(ctx);
         }
@@ -647,7 +645,7 @@ static void DrawTransitionEditor(EditorContext& ctx,
         MarkDirty(ctx);
     }
 
-    if (ImGui::Button("+ Condition")) {
+    if (ImGui::Button(LOC("+ Condition"))) {
         scene::AnimatorCondition condition;
         if (!animator.parameters.empty()) {
             condition.paramName = animator.parameters.front().name;

@@ -120,11 +120,13 @@ constexpr ImVec4 SURFACE        { 0.067f, 0.090f, 0.133f, 1.0f }; ///< #111722
 constexpr ImVec4 SURFACE_RAISED { 0.094f, 0.125f, 0.176f, 1.0f }; ///< #18202D
 constexpr ImVec4 SURFACE_HOVER  { 0.125f, 0.169f, 0.231f, 1.0f }; ///< #202B3B
 constexpr ImVec4 FIELD          { 0.051f, 0.075f, 0.114f, 1.0f }; ///< #0D131D
-constexpr ImVec4 BORDER         { 0.149f, 0.200f, 0.271f, 1.0f }; ///< #263345
-constexpr ImVec4 BORDER_STRONG  { 0.231f, 0.310f, 0.408f, 1.0f }; ///< #3B4F68
+/// 入力欄・切れているチェック・ボタンの縁に使う。欄の地色はパネルの地色とほぼ同じなので、縁が見えないと «そこに欄がある» ことが分からない。
+constexpr ImVec4 BORDER         { 0.192f, 0.259f, 0.353f, 1.0f }; ///< #31425A
+constexpr ImVec4 BORDER_STRONG  { 0.278f, 0.376f, 0.494f, 1.0f }; ///< #47607E
 constexpr ImVec4 TEXT_MAIN      { 0.906f, 0.929f, 0.961f, 1.0f }; ///< #E7EDF5
 constexpr ImVec4 TEXT_MUTED     { 0.553f, 0.604f, 0.682f, 1.0f }; ///< #8D9AAE
-constexpr ImVec4 TEXT_FAINT     { 0.365f, 0.420f, 0.506f, 1.0f }; ///< #5D6B81
+/// 最も控えめな文字。それでも読む文字なので、地色に対して 4.5:1 以上のコントラストを保つ。
+constexpr ImVec4 TEXT_FAINT     { 0.467f, 0.522f, 0.608f, 1.0f }; ///< #77859B
 constexpr ImVec4 ACCENT         { 0.224f, 0.659f, 1.000f, 1.0f }; ///< #39A8FF
 constexpr ImVec4 ACCENT_HOVER   { 0.396f, 0.745f, 1.000f, 1.0f }; ///< #65BEFF
 constexpr ImVec4 ACCENT_ACTIVE  { 0.094f, 0.541f, 0.859f, 1.0f }; ///< #188ADB
@@ -336,7 +338,8 @@ void EditorTheme::Apply()
 
     // ボーダー: パネル境界線を薄く
     style.WindowBorderSize  = 1.0f;
-    style.FrameBorderSize   = 0.0f;
+    // 入力欄・チェック・ボタンにも縁を付ける。無いと、空の欄と切れているチェックが地色に溶けて見えない。
+    style.FrameBorderSize   = 1.0f;
     style.PopupBorderSize   = 1.0f;
     style.ChildBorderSize   = 1.0f;
 

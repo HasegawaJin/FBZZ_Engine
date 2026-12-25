@@ -38,6 +38,7 @@
 #include <Engine/Asset/Data/DataAsset.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Editor/Script/Managed/ManagedDataAssetEditor.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Tools/TerrainPaintLibrary.hpp>
 #include <Engine/Asset/Terrain/FzTerrainSerializer.hpp>
 #include <Engine/Scene/Terrain/TerrainAssetSerializer.hpp>
@@ -194,7 +195,7 @@ void AvatarMaskEditor::DrawApplyBar()
                 return saved;
             });
     }
-    if (ImGui::Button("Apply") ||
+    if (ImGui::Button(LOC("Apply")) ||
         (isMaskDirty && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S))) {
         PrepareForSave();
         if (asset::SaveAvatarMaskAsset(m_absPath, m_mask)) {
@@ -205,7 +206,7 @@ void AvatarMaskEditor::DrawApplyBar()
         }
     }
     ImGui::SameLine();
-    if (ImGui::Button("Revert")) {
+    if (ImGui::Button(LOC("Revert"))) {
         m_mask = asset::AvatarMaskAsset{};
         (void)asset::LoadAvatarMaskAsset(m_absPath, m_mask);
         std::error_code error;
@@ -216,7 +217,7 @@ void AvatarMaskEditor::DrawApplyBar()
     }
     if (isMaskDirty) {
         ImGui::SameLine();
-        ImGui::TextColored({ 1.0f, 0.8f, 0.2f, 1.0f }, "Modified");
+        ImGui::TextColored({ 1.0f, 0.8f, 0.2f, 1.0f }, "%s", LOCT("Modified"));
     }
 }
 

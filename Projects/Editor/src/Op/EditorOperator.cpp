@@ -290,8 +290,7 @@ OpResult OperatorRegistry::Run(const EditorOperator& op, OpContext& context, con
 
     // 可否の判定は、UI と実行で同じ poll を使い、変更を始める前に行う。
     if (op.poll && !op.poll(context, args)) {
-        return OpResult::Err("NOT_AVAILABLE",
-                             "This operator cannot run now: " + op.id);
+        return OpResult::Err("NOT_AVAILABLE", "This operator cannot run now.");
     }
 
     return op.exec(context, args);

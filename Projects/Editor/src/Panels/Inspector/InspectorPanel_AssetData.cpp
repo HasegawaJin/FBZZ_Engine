@@ -99,8 +99,7 @@ void InspectorPanel::DrawDataAssetInspector(EditorContext& ctx, const std::strin
     const std::string relPath = NormalizeAssetPath(absPath);
     asset::DataAsset* data = asset::DataAssetRegistry::Resolve(relPath);
     if (!data) {
-        ImGui::TextColored({1.0f, 0.3f, 0.3f, 1.0f},
-            LOCT("Failed to load .fzdata (type not registered, or parse failure)"));
+        widgets::NoteText(LOCT("Failed to load .fzdata (type not registered, or parse failure)"), {1.0f, 0.3f, 0.3f, 1.0f});
         return;
     }
 
@@ -116,7 +115,7 @@ void InspectorPanel::DrawDataAssetInspector(EditorContext& ctx, const std::strin
         it->second.lastDrawFrame = fzdataDrawFrame;
     }
 
-    ImGui::TextDisabled("Type: %s", data->GetTypeName());
+    ImGui::TextDisabled(LOCT("Type: %s"), data->GetTypeName());
     ImGui::Separator();
 
     // 編集前の状態を控える。DataAsset は多態基底で値コピーできないため、.mat のような
@@ -215,15 +214,15 @@ void InspectorPanel::DrawDataAssetInspector(EditorContext& ctx, const std::strin
     ImGui::Spacing();
     ImGui::Separator();
     // 保険の手動保存 (自動保存があるので通常は不要)。
-    if (ImGui::Button("Save .fzdata")) {
+    if (ImGui::Button(LOC("Save .fzdata"))) {
         (void)SaveDataAsset(savePath);
     }
     ImGui::SameLine();
     if (dataAssetState.saveFailures.contains(savePath)) {
-        ImGui::TextColored({1.0f, 0.3f, 0.3f, 1.0f}, "Could not save .fzdata");
+        ImGui::TextColored({1.0f, 0.3f, 0.3f, 1.0f}, "%s", LOCT("Could not save .fzdata"));
     } else
         ImGui::TextDisabled(AssetDirtyRegistry::IsDirty(savePath)
-                            ? "Saving on release..." : "Auto-saved");
+                            ? LOCT("Saving on release...") : LOCT("Auto-saved"));
 }
 
 } // namespace fbzz::editor

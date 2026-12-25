@@ -11,6 +11,7 @@
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/Scene/Editing/Selection.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/Components/Geometry/SplineComponents.hpp>
 #include <Engine/Scene/Components/Physics/ClothComponent.hpp>
@@ -47,7 +48,7 @@ struct PanelState {
 bool Invoke(EditorContext& ctx, PanelState& state, const char* id, const OpArgs& args)
 {
     const auto result = InvokeOperator(ctx, id, args);
-    state.message = result.ok ? std::string{} : result.message;
+    state.message = result.ok ? std::string{} : OperatorFailureReason(result);
     if (result.ok && std::string_view(id) == "target_point.inspect_connections") {
         state.referencingOwners.clear();
         if (const auto* owners = result.data.Find("owners"); owners && owners->IsArray()) {
@@ -84,9 +85,9 @@ bool DrawMarkerConnections(EditorContext& ctx, scene::GameObject& object, PanelS
 {
     IdScope scope("MarkerConnections");
     ImGui::SeparatorText(LOC("Target Point"));
-    ImGui::TextWrapped(LOCT("Select a point in the Scene View and drag the move gizmo. Release to confirm; press Esc to cancel."));
-    ImGui::TextWrapped(LOCT("Target points that use orientation can also be edited with the rotate and scale tools. Water width and depth are changed in the control point section of the consumer."));
-    ImGui::TextWrapped(LOCT("Parenting only sets the placement reference. The point is connected only once a consumer's Inspector references it."));
+    widgets::TextWrapped(LOCT("Select a point in the Scene View and drag the move gizmo. Release to confirm; press Esc to cancel."));
+    widgets::TextWrapped(LOCT("Target points that use orientation can also be edited with the rotate and scale tools. Water width and depth are changed in the control point section of the consumer."));
+    widgets::TextWrapped(LOCT("Parenting only sets the placement reference. The point is connected only once a consumer's Inspector references it."));
     OpArgs query;
     query.Set("target", object.instanceId);
     if (Button(ctx, state, state.connectionsChecked ? LOC("Recheck Connections") : LOC("Check Connections"),
@@ -96,7 +97,7 @@ bool DrawMarkerConnections(EditorContext& ctx, scene::GameObject& object, PanelS
     if (state.connectionsChecked) {
         ImGui::TextDisabled(LOCT("Objects referencing this point at check time: %zu"), state.referencingOwners.size());
         if (state.referencingOwners.empty()) {
-            ImGui::TextWrapped(LOCT("No connections found. Select a consumer and specify this TargetPoint in its control point or target field."));
+            widgets::TextWrapped(LOCT("No connections found. Select a consumer and specify this TargetPoint in its control point or target field."));
         }
         for (const auto& guid : state.referencingOwners) {
             IdScope ownerId(guid.c_str());
@@ -177,11 +178,11 @@ bool DrawPointOwner(EditorContext& ctx, scene::GameObject& object, Component& co
         return true;
     }
     if (!objects) {
-        ImGui::TextWrapped(LOCT("\"Convert to TargetPoint\" creates ControlPoints and each point as children of the parent and connects them automatically. Then press \"Edit Points\"."));
+        widgets::TextWrapped(LOCT("\"Convert to TargetPoint\" creates ControlPoints and each point as children of the parent and connects them automatically. Then press \"Edit Points\"."));
         return false;
     }
-    ImGui::TextWrapped(LOCT("Select the Hierarchy parent, then ControlPoints, then Point, or click a point in the Scene View and edit it with the move gizmo."));
-    ImGui::TextWrapped(LOCT("To connect to existing points, open each row below and select a TargetPoint. The order of the points is the order of the rows."));
+    widgets::TextWrapped(LOCT("Select the Hierarchy parent, then ControlPoints, then Point, or click a point in the Scene View and edit it with the move gizmo."));
+    widgets::TextWrapped(LOCT("To connect to existing points, open each row below and select a TargetPoint. The order of the points is the order of the rows."));
     const bool baked = component.pointRuntimeMode == scene::ControlPointRuntimeMode::BAKED_STATIC;
     ImGui::TextDisabled(LOCT("Runtime: %s"), baked ? LOCT("Static bake") : LOCT("Follows points (LIVE)"));
     auto runtime = args;
@@ -196,12 +197,12 @@ bool DrawPointOwner(EditorContext& ctx, scene::GameObject& object, Component& co
         return true;
     }
     if (baked) {
-        ImGui::TextDisabled(LOCT("At runtime the baked shape is used."));
+        widgets::NoteText(LOCT("At runtime the baked shape is used."));
     }
     for (size_t index = 0; index < component.pointBindings.size(); ++index) {
         const auto& row = component.pointBindings[index];
         IdScope pointId(static_cast<int>(row.id));
-        if (!ImGui::TreeNode("Point", LOCT("Point %zu"), index + 1)) {
+        if (!ImGui::TreeNode(LOC("Point"), LOCT("Point %zu"), index + 1)) {
             continue;
         }
         bool handled = ChooseTarget(ctx, state, args, row.target, row.id);
@@ -263,7 +264,7 @@ bool DrawClothMotion(EditorContext& ctx, scene::GameObject& object, const scene:
         state.motionLifetime = lifetime;
     }
     ImGui::SeparatorText(LOC("Cloth Motion"));
-    ImGui::TextWrapped(LOCT("Bending and stretching get softer toward the right, and sway settles faster toward the right. Check it with Play after applying."));
+    widgets::TextWrapped(LOCT("Bending and stretching get softer toward the right, and sway settles faster toward the right. Check it with Play after applying."));
     property::SliderFloat(LOC("Bend Compliance"), &state.motionDraft.bendCompliance, 0.0f, 0.1f, "%.5f", ImGuiSliderFlags_Logarithmic);
     property::SliderFloat(LOC("Stretchability"), &state.motionDraft.stretchCompliance, 0.0f, 0.001f, "%.8f", ImGuiSliderFlags_Logarithmic);
     property::SliderFloat(LOC("Sway damping"), &state.motionDraft.damping, 0.0f, 20.0f, "%.2f");
@@ -290,12 +291,12 @@ bool DrawClothAnchors(EditorContext& ctx, scene::GameObject& object, scene::Clot
 {
     IdScope scope("cloth");
     ImGui::SeparatorText(LOC("Cloth Pin Targets"));
-    ImGui::TextWrapped(LOCT("To pick points on screen, choose \"Edit Pins on Screen\" then \"Place Pin Target\", and click points on the cloth. You can move the pin target with the gizmo."));
+    widgets::TextWrapped(LOCT("To pick points on screen, choose \"Edit Pins on Screen\" then \"Place Pin Target\", and click points on the cloth. You can move the pin target with the gizmo."));
     if (Button(ctx, state, ctx.clothPinPainting ? LOC("End On-Screen Pin Editing") : LOC("Edit Pins On Screen"), "cloth.paint_mode", {})) {
         return true;
     }
-    ImGui::TextWrapped(LOCT("Specify the particle to pin and use \"Create TargetPoint and Pin\" to create and connect a point. Select a pin target to move it with the gizmo."));
-    ImGui::TextWrapped(LOCT("An existing TargetPoint, Bone or ordinary GameObject can also be chosen as a pin target. Not every physics particle of the cloth needs to be a child object."));
+    widgets::TextWrapped(LOCT("Specify the particle to pin and use \"Create TargetPoint and Pin\" to create and connect a point. Select a pin target to move it with the gizmo."));
+    widgets::TextWrapped(LOCT("An existing TargetPoint, Bone or ordinary GameObject can also be chosen as a pin target. Not every physics particle of the cloth needs to be a child object."));
     ImGui::TextDisabled(LOCT("Connections: %zu"), cloth.attachments.size());
     for (const auto& row : cloth.attachments) {
         IdScope rowId(row.bindingId ? static_cast<int>(row.bindingId) : row.particle);
@@ -303,7 +304,7 @@ bool DrawClothAnchors(EditorContext& ctx, scene::GameObject& object, scene::Clot
         ImGui::Text(LOCT("Particle %d : %s"), row.particle, target ? target->name.c_str()
             : row.targetReference.guid.empty() && !row.target.IsValid() ? LOCT("Not connected") : LOCT("Reference not found"));
         if (row.topologySignature == 0) {
-            ImGui::TextDisabled(LOCT("Legacy connection: reconnecting validates the current particle layout."));
+            widgets::NoteText(LOCT("Legacy connection: reconnecting validates the current particle layout."));
         }
         if (ImGui::SmallButton(LOC("Edit Connection"))) {
             state.attachmentId = row.bindingId;
@@ -384,7 +385,7 @@ bool DrawControlPointInspector(EditorContext& ctx, scene::GameObject& object)
     }
     if (object.GetComponent<scene::TargetPointComponent>()) {
         if (!state.message.empty()) {
-            ImGui::TextWrapped("%s", LOCT(state.message.c_str()));
+            widgets::TextWrapped("%s", loc::RuntimeText(state.message.c_str()));
         }
         if (DrawMarkerConnections(ctx, object, state)) {
             return true;
@@ -405,23 +406,23 @@ bool DrawControlPointInspector(EditorContext& ctx, scene::GameObject& object)
     }
     ImGui::SeparatorText(LOC("Control Points"));
     if (!state.message.empty()) {
-        ImGui::TextWrapped("%s", LOCT(state.message.c_str()));
+        widgets::TextWrapped("%s", loc::RuntimeText(state.message.c_str()));
     }
     if (water && !splineWater) {
-        ImGui::TextWrapped(LOCT("The shape of a Rectangle water surface is set by its bounds settings. To edit the outline or channel with points, change Water > Surface Shape > Shape to Spline Lake or Spline River."));
+        widgets::TextWrapped(LOCT("The shape of a Rectangle water surface is set by its bounds settings. To edit the outline or channel with points, change Water > Surface Shape > Shape to Spline Lake or Spline River."));
     }
     if (!IsControlPointAuthoringAllowed(ctx)) {
-        ImGui::TextWrapped(LOCT("Creating, connecting and moving control points is done in edit mode. Wait until Play, restoration and the script build have finished."));
+        widgets::TextWrapped(LOCT("Creating, connecting and moving control points is done in edit mode. Wait until Play, restoration and the script build have finished."));
     }
     ImGui::BeginDisabled(!IsControlPointAuthoringAllowed(ctx));
     bool handled = false;
     if (splineWater) {
         const auto snapshot = scene::ResolveWaterControlPoints(*ctx.activeScene, object.GetID(), *water);
         if (snapshot.bakeStale) {
-            ImGui::TextColored({1.0f, 0.7f, 0.25f, 1.0f}, LOCT("Points have changed. Update the bake before Play."));
+            widgets::NoteText(LOCT("Points have changed. Update the bake before Play."), {1.0f, 0.7f, 0.25f, 1.0f});
         }
         if (!snapshot.valid) {
-            ImGui::TextWrapped(LOCT("Check point connections, the lake height, and positions, widths and depths."));
+            widgets::TextWrapped(LOCT("Check point connections, the lake height, and positions, widths and depths."));
         }
         handled = DrawPointOwner(ctx, object, *water, "water", state);
         if (!handled && scene::ControlPointTraitsOf(*water).targetObjects
@@ -437,10 +438,10 @@ bool DrawControlPointInspector(EditorContext& ctx, scene::GameObject& object)
     if (!handled && spline) {
         const auto snapshot = scene::ResolveSplinePoints(*ctx.activeScene, object.GetID(), *spline);
         if (snapshot.bakeStale) {
-            ImGui::TextColored({1.0f, 0.7f, 0.25f, 1.0f}, LOCT("Points have changed. Update the bake before Play."));
+            widgets::NoteText(LOCT("Points have changed. Update the bake before Play."), {1.0f, 0.7f, 0.25f, 1.0f});
         }
         if (!snapshot.valid) {
-            ImGui::TextWrapped(LOCT("Check point connections and Transforms."));
+            widgets::TextWrapped(LOCT("Check point connections and Transforms."));
         }
         handled = DrawPointOwner(ctx, object, *spline, "spline", state);
     }

@@ -46,6 +46,17 @@ inline constexpr const char* kSpriteAssetFilter =
 /// @note Editor のピッカーが同じ集合を指す必要があるため、Editor 側では別定義せず参照する。
 inline constexpr const char* kAudioClipAssetFilter = scene::kAudioClipExtensions;
 
+/// @brief 決まった言葉の一覧から選ぶ欄。項目は表示言語に合わせて訳す。
+/// @param[in] label 欄のラベル。訳は呼び出し側で LOC を通す。
+/// @param[in,out] current 選んでいる項目の番号。
+/// @param[in] items 項目の原文 (英語)。
+/// @param[in] count items の個数。
+/// @return 選び直したら true。
+/// @note 利用者が付けた名前の一覧には使わない。たまたま辞書にある名前が訳されてしまう。その場合は ImGui::Combo を使う。
+bool ItemCombo(const char* label, int* current, const char* const items[], int count);
+/// @brief "項目\0項目\0" の形で渡す ItemCombo。
+bool ItemCombo(const char* label, int* current, const char* zeroSeparatedItems);
+
 /// @note std::string を直接編集する InputText。
 /// @return 値が変わったとき true。
 bool InputString(const char* label, std::string& value, std::size_t capacity = 512);
@@ -70,9 +81,9 @@ inline bool FlowFieldChannelMask(const char* label, std::uint32_t& mask)
     bool changed = false;
     char preview[16];
     if (mask == 0xFFFFFFFFu) {
-        std::snprintf(preview, sizeof(preview), "All");
+        std::snprintf(preview, sizeof(preview), "%s", LOCT("All"));
     } else if (mask == 0u) {
-        std::snprintf(preview, sizeof(preview), "None");
+        std::snprintf(preview, sizeof(preview), "%s", LOCT("None"));
     } else {
         std::snprintf(preview, sizeof(preview), "0x%08X", mask);
     }
@@ -82,14 +93,14 @@ inline bool FlowFieldChannelMask(const char* label, std::uint32_t& mask)
         ImGui::OpenPopup("##channels");
     }
     ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
-    ImGui::TextUnformatted(label);
+    ImGui::TextUnformatted(LOCT(label));
     if (ImGui::BeginPopup("##channels")) {
-        if (ImGui::SmallButton("All")) {
+        if (ImGui::SmallButton(LOC("All"))) {
             mask = 0xFFFFFFFFu;
             changed = true;
         }
         ImGui::SameLine();
-        if (ImGui::SmallButton("None")) {
+        if (ImGui::SmallButton(LOC("None"))) {
             mask = 0u;
             changed = true;
         }
@@ -151,6 +162,25 @@ bool EmptyState(const char* icon, const char* title,
 
 /// @note 色付きテキスト
 void ColoredText(const char* text, ImVec4 color);
+
+/// @brief 項目の下に添える補足を、控えめな色で描く。幅に収まらないときは折り返す。
+/// @param[in] text 表示する文。書式文字列としては扱わない。
+void NoteText(const char* text);
+
+/// @brief 項目の下に添える警告などを、指定した色で描く。幅に収まらないときは折り返す。
+/// @param[in] text 表示する文。書式文字列としては扱わない。
+/// @param[in] color 文字の色。
+void NoteText(const char* text, const ImVec4& color);
+
+/// @brief 今の文字の色で、幅に合わせて折り返した文を描く。
+/// @param[in] text 表示する文。書式文字列としては扱わない。
+/// @param[in] width 折り返す幅 [px]。0 以下なら、残りの幅を使う。
+/// @see Editor/UI/Widgets/LineBreaking.hpp
+void WrappedText(const char* text, float width = 0.0f);
+
+/// @brief ImGui::TextWrapped の代わり。日本語を文字の間で折り返す。
+/// @param[in] format printf と同じ書式。
+void TextWrapped(const char* format, ...) IM_FMTARGS(1);
 
 /// @note 読み取り専用テキストフィールド
 void ReadOnlyText(const char* label, const char* text);
@@ -250,12 +280,15 @@ void EndPropertyRow(const PropertyRowScope& row);
 /// @note 割合だけだと狭いドックで数値が欠け、広げると余白だけ伸びるので上下でクランプする。
 /// @note ラベル列の幅。font (1em) 基準で、狭い窓では値の入力欄を潰さないよう頭打ちにする。
 /// @note 上限は font 基準の em 数。CJK は 1 文字 1em、欧文は約 0.5em なので、同じ em 数では
-/// @note CJK の方が入る文字数が少なくラベルがすぐ «...» になる。言語ごとに上限を変える理由。
+/// @note CJK の方が入る文字数が少なくラベルがすぐ «...» になる。言語ごとに上限と割合を変える理由。
+/// @note 日本語は幅 420px の Inspector で 10 文字まで入る。項目名の訳はこの長さに収める。
+/// @see Docs/design/editor-ui-text.md
 [[nodiscard]] inline float PropertyLabelColumnWidth()
 {
     const float font    = ImGui::GetFontSize();
-    const float maxEm   = loc::GetLanguage() == loc::Language::English ? 9.0f : 12.0f;
-    const float ratio   = ImGui::GetWindowWidth() * 0.34f;
+    const bool  english = loc::GetLanguage() == loc::Language::English;
+    const float maxEm   = english ? 9.0f : 14.0f;
+    const float ratio   = ImGui::GetWindowWidth() * (english ? 0.34f : 0.40f);
     return (std::min)((std::max)(ratio, font * 5.0f), font * maxEm);
 }
 

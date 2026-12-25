@@ -14,6 +14,7 @@
 #include "InspectorBoneBake.hpp"
 #include <Editor/UI/Appearance/EditorTheme.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Animation/Controllers/AnimatorControllerAsset.hpp>
 #include <Engine/Asset/Animation/Rig/AvatarMaskAsset.hpp>
@@ -65,7 +66,7 @@ void DrawRootMotionEnum(const char* label, Enum& value, const char* const (&labe
     for (std::size_t i = 0; i < N; ++i) {
         translated[i] = LOCT(labels[i]);
     }
-    if (ImGui::Combo(label, &selected, translated, static_cast<int>(N))) {
+    if (ImGui::Combo(LOC(label), &selected, translated, static_cast<int>(N))) {
         value = static_cast<Enum>(selected);
     }
 }
@@ -79,7 +80,7 @@ void DrawRootMotionSettings(scene::AnimatorComponent& anim)
     using scene::RootMotionMode;
     using scene::RootMotionSource;
 
-    if (!ImGui::CollapsingHeader("Root Motion")) {
+    if (!ImGui::CollapsingHeader(LOC("Root Motion"))) {
         return;
     }
     ImGui::PushID("RootMotion");
@@ -94,13 +95,13 @@ void DrawRootMotionSettings(scene::AnimatorComponent& anim)
 
     switch (anim.rootMotion.mode) {
     case RootMotionMode::ExtractOnly:
-        ImGui::TextDisabled(LOCT("Receive the movement with Script::OnAnimatorMove() and apply it."));
+        widgets::NoteText(LOCT("Receive the movement with Script::OnAnimatorMove() and apply it."));
         break;
     case RootMotionMode::ApplyToRigidBody:
-        ImGui::TextDisabled(LOCT("Passes the horizontal component to the RigidBody velocity. Physics resolves falling and collisions."));
+        widgets::NoteText(LOCT("Passes the horizontal component to the RigidBody velocity. Physics resolves falling and collisions."));
         break;
     case RootMotionMode::ApplyToTransform:
-        ImGui::TextDisabled(LOCT("Moves the Transform directly. Colliders are treated as teleporting."));
+        widgets::NoteText(LOCT("Moves the Transform directly. Colliders are treated as teleporting."));
         break;
     default:
         break;
@@ -129,7 +130,7 @@ void DrawRootMotionSettings(scene::AnimatorComponent& anim)
             anim.rootMotion.nodeName = nodeName;
             anim.rootMotionSamples.clear();
         }
-        ImGui::TextDisabled(LOCT("e.g. mixamorig:Hips / Armature|Root"));
+        widgets::NoteText(LOCT("e.g. mixamorig:Hips / Armature|Root"));
     }
 
     char targetPath[128] = {};
@@ -138,7 +139,7 @@ void DrawRootMotionSettings(scene::AnimatorComponent& anim)
     if (property::InputText("Target", targetPath, sizeof(targetPath))) {
         anim.rootMotion.targetPath = targetPath;
     }
-    ImGui::TextDisabled(LOCT("Empty = this GameObject. \"..\" for the parent (when the RigidBody is on the parent)."));
+    widgets::NoteText(LOCT("Empty = this GameObject. \"..\" for the parent (when the RigidBody is on the parent)."));
 
     static const char* kAxisNames[] = { "Use Clip", "Disabled", "Enabled" };
     DrawRootMotionEnum("Horizontal (XZ)", anim.rootMotion.applyXZ, kAxisNames);
@@ -152,11 +153,11 @@ void DrawRootMotionSettings(scene::AnimatorComponent& anim)
 
     // 実行中の値。歩幅とゲーム速度が合っているかはここを見ながら詰める。
     if (anim.rootMotion.mode != RootMotionMode::None) {
-        ImGui::SeparatorText("Runtime");
+        ImGui::SeparatorText(LOC("Runtime"));
         const auto& delta = anim.rootMotionDeltaPosition;
         const auto& velocity = anim.rootMotionWorldVelocity;
-        ImGui::Text("Delta  %.4f, %.4f, %.4f", delta.x, delta.y, delta.z);
-        ImGui::Text("Speed  %.3f m/s (world %.3f, %.3f, %.3f)",
+        ImGui::Text(LOCT("Delta  %.4f, %.4f, %.4f"), delta.x, delta.y, delta.z);
+        ImGui::Text(LOCT("Speed  %.3f m/s (world %.3f, %.3f, %.3f)"),
                     velocity.Length(), velocity.x, velocity.y, velocity.z);
         ImGui::TextDisabled(anim.rootMotionAppliedByEngine
                                 ? LOCT("Applied by the engine")
@@ -271,13 +272,13 @@ void DrawAnimatorLayers(scene::AnimatorComponent& anim, EditorContext& ctx)
                 markLayerDirty();
             }
             if (layer.mask.path.empty()) {
-                ImGui::TextDisabled(LOCT("  Mask not set = affects the whole body"));
+                widgets::NoteText(LOCT("  Mask not set = affects the whole body"));
             }
 
             // Additive Reference の設定欄
             if (layer.mode == scene::AnimationLayerMode::Additive) {
-                ImGui::SeparatorText("Additive Reference Pose");
-                ImGui::TextDisabled(LOCT("If empty, the first frame of the additive clip itself is the reference."));
+                ImGui::SeparatorText(LOC("Additive Reference Pose"));
+                widgets::NoteText(LOCT("If empty, the first frame of the additive clip itself is the reference."));
                 // 基準ポーズも通常の Source と同じ種類のアセットを受ける。
                 // .anim だけ弾いていると、クリップ単体で持っている基準ポーズ
                 // (Pose_XXX.anim 等) をドロップで割り当てられない。
@@ -299,28 +300,28 @@ void DrawAnimatorLayers(scene::AnimatorComponent& anim, EditorContext& ctx)
             }
 
             // State Machine の設定欄
-            ImGui::SeparatorText("State Machine");
+            ImGui::SeparatorText(LOC("State Machine"));
             if (layer.states.empty()) {
                 ImGui::TextDisabled(LOCT("  State not set"));
             } else {
-                ImGui::Text("States: %d   Default: %s",
+                ImGui::Text(LOCT("States: %d   Default: %s"),
                             static_cast<int>(layer.states.size()),
-                            layer.defaultStateName.empty() ? "(first)"
+                            layer.defaultStateName.empty() ? LOCT("(first)")
                                                            : layer.defaultStateName.c_str());
                 if (!layer.runtime.currentStateName.empty()) {
-                    ImGui::TextDisabled("  Current: %s",
+                    ImGui::TextDisabled(LOCT("  Current: %s"),
                                         layer.runtime.currentStateName.c_str());
                 }
             }
 
             // Slot (ランタイム表示のみ)
             if (layer.slot.active) {
-                ImGui::SeparatorText("Slot");
+                ImGui::SeparatorText(LOC("Slot"));
                 ImGui::Text("%s", layer.slot.clipName.empty()
                             ? layer.slot.sourcePath.c_str() : layer.slot.clipName.c_str());
                 ImGui::ProgressBar(layer.slot.weight, { -1.0f, 0.0f },
                                    layer.slot.stopping ? "fading out" : "blending in");
-                if (ImGui::SmallButton("Stop Slot")) {
+                if (ImGui::SmallButton(LOC("Stop Slot"))) {
                     anim.StopSlot(layer.name);
                 }
             }
@@ -371,7 +372,7 @@ void DrawSpringBoneInspector(scene::GameObject* go,
                 ImGui::SetTooltip(LOCT("Discards inertia if it moves more than this distance in one frame"));
             }
 
-            ImGui::SeparatorText("Chains");
+            ImGui::SeparatorText(LOC("Chains"));
             int removeChain = -1;
             for (int ci = 0; ci < static_cast<int>(spring.chains.size()); ++ci) {
                 auto& chain = spring.chains[static_cast<size_t>(ci)];
@@ -379,14 +380,14 @@ void DrawSpringBoneInspector(scene::GameObject* go,
 
                 char header[64];
                 std::snprintf(header, sizeof(header), "##springchain%d", ci);
-                const float removeW = ImGui::CalcTextSize("Remove").x +
+                const float removeW = ImGui::CalcTextSize(LOCT("Remove")).x +
                                       ImGui::GetStyle().FramePadding.x * 2.0f;
                 const float checkboxW = ImGui::GetFrameHeight();
 
                 const bool open = ImGui::TreeNodeEx(
                     header, ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap,
-                    "Chain %d  (%s)", ci,
-                    chain.rootBoneName.empty() ? "no root" : chain.rootBoneName.c_str());
+                    LOCT("Chain %d  (%s)"), ci,
+                    chain.rootBoneName.empty() ? LOCT("no root") : chain.rootBoneName.c_str());
 
                 ImGui::SameLine(ImGui::GetContentRegionMax().x - removeW - checkboxW
                                 - ImGui::GetStyle().ItemSpacing.x);
@@ -395,7 +396,7 @@ void DrawSpringBoneInspector(scene::GameObject* go,
                 ImGui::PushStyleColor(ImGuiCol_Button,        EditorTheme::Color(ThemeColor::Danger));
                 ImGui::PushStyleColor(ImGuiCol_ButtonHovered, EditorTheme::Color(ThemeColor::Danger));
                 ImGui::PushStyleColor(ImGuiCol_ButtonActive,  EditorTheme::Color(ThemeColor::AccentActive));
-                if (ImGui::SmallButton("Remove")) {
+                if (ImGui::SmallButton(LOC("Remove"))) {
                     removeChain = ci;
                 }
                 ImGui::PopStyleColor(3);
@@ -434,7 +435,7 @@ void DrawSpringBoneInspector(scene::GameObject* go,
                         chain.nodes.clear();
                     }
 
-                    ImGui::TextDisabled("Simulated Bones: %d",
+                    ImGui::TextDisabled(LOCT("Simulated Bones: %d"),
                                         static_cast<int>(chain.nodes.size()));
 
                     if (!chain.enabled) {
@@ -448,11 +449,11 @@ void DrawSpringBoneInspector(scene::GameObject* go,
             if (removeChain >= 0) {
                 spring.chains.erase(spring.chains.begin() + removeChain);
             }
-            if (ImGui::Button("+ Add Chain", { -1.0f, 0.0f })) {
+            if (ImGui::Button(LOC("+ Add Chain"), { -1.0f, 0.0f })) {
                 spring.chains.push_back(scene::SpringBoneChain{});
             }
 
-            ImGui::SeparatorText("Colliders");
+            ImGui::SeparatorText(LOC("Colliders"));
             int removeCollider = -1;
             for (int di = 0; di < static_cast<int>(spring.colliders.size()); ++di) {
                 auto& collider = spring.colliders[static_cast<size_t>(di)];
@@ -460,13 +461,13 @@ void DrawSpringBoneInspector(scene::GameObject* go,
 
                 char header[64];
                 std::snprintf(header, sizeof(header), "##springcol%d", di);
-                const float removeW = ImGui::CalcTextSize("Remove").x +
+                const float removeW = ImGui::CalcTextSize(LOCT("Remove")).x +
                                       ImGui::GetStyle().FramePadding.x * 2.0f;
                 const float checkboxW = ImGui::GetFrameHeight();
 
                 const bool open = ImGui::TreeNodeEx(
-                    header, ImGuiTreeNodeFlags_AllowOverlap, "Collider %d  (%s)", di,
-                    collider.boneName.empty() ? "root" : collider.boneName.c_str());
+                    header, ImGuiTreeNodeFlags_AllowOverlap, LOCT("Collider %d  (%s)"), di,
+                    collider.boneName.empty() ? LOCT("root") : collider.boneName.c_str());
 
                 ImGui::SameLine(ImGui::GetContentRegionMax().x - removeW - checkboxW
                                 - ImGui::GetStyle().ItemSpacing.x);
@@ -475,7 +476,7 @@ void DrawSpringBoneInspector(scene::GameObject* go,
                 ImGui::PushStyleColor(ImGuiCol_Button,        EditorTheme::Color(ThemeColor::Danger));
                 ImGui::PushStyleColor(ImGuiCol_ButtonHovered, EditorTheme::Color(ThemeColor::Danger));
                 ImGui::PushStyleColor(ImGuiCol_ButtonActive,  EditorTheme::Color(ThemeColor::AccentActive));
-                if (ImGui::SmallButton("Remove")) {
+                if (ImGui::SmallButton(LOC("Remove"))) {
                     removeCollider = di;
                 }
                 ImGui::PopStyleColor(3);
@@ -508,15 +509,15 @@ void DrawSpringBoneInspector(scene::GameObject* go,
             if (removeCollider >= 0) {
                 spring.colliders.erase(spring.colliders.begin() + removeCollider);
             }
-            if (ImGui::Button("+ Add Collider", { -1.0f, 0.0f })) {
+            if (ImGui::Button(LOC("+ Add Collider"), { -1.0f, 0.0f })) {
                 spring.colliders.push_back(scene::SpringBoneCollider{});
             }
 
-            ImGui::SeparatorText("Runtime Diagnostics");
-            ImGui::Text("Updates: %llu",
+            ImGui::SeparatorText(LOC("Runtime Diagnostics"));
+            ImGui::Text(LOCT("Updates: %llu"),
                         static_cast<unsigned long long>(spring.runtimeUpdateCount));
-            ImGui::Text("Simulated Bones: %d", spring.runtimeSimulatedBoneCount);
-            ImGui::Text("Active Colliders: %d", spring.runtimeActiveColliderCount);
+            ImGui::Text(LOCT("Simulated Bones: %d"), spring.runtimeSimulatedBoneCount);
+            ImGui::Text(LOCT("Active Colliders: %d"), spring.runtimeActiveColliderCount);
         });
 }
 
@@ -545,12 +546,12 @@ void DrawAnimationInspectors(scene::GameObject* go, EditorContext& ctx, std::any
                     // 保存先の決定とファイルの書き込みは Operator が行う。Inspector は書き込まない。
                     OpArgs createArgs;
                     createArgs.Set("node", go->instanceId);
-                    InvokeOperator(ctx, "animator.controller.create", createArgs);
+                    RunOperator(ctx, "animator.controller.create", createArgs);
                 }
                 return;
             }
 
-            if (ImGui::Button("Open Animation Graph", ImVec2(-1.0f, 0.0f))) {
+            if (ImGui::Button(LOC("Open Animation Graph"), ImVec2(-1.0f, 0.0f))) {
                 // selectedAssetPath 任せにしないのは、ここでの選択は GameObject であって
                 // .animcontroller ではないため。開くべき Controller はこの Animator が指す
                 // ものなので、パスを明示して渡す。
@@ -574,12 +575,12 @@ void DrawAnimationInspectors(scene::GameObject* go, EditorContext& ctx, std::any
             DrawBoneBakeControls(anim);
 
             if (!anim.currentStateName.empty()) {
-                ImGui::SeparatorText("Runtime");
-                ImGui::Text("Current: %s", anim.currentStateName.c_str());
+                ImGui::SeparatorText(LOC("Runtime"));
+                ImGui::Text(LOCT("Current: %s"), anim.currentStateName.c_str());
                 ImGui::ProgressBar(anim.GetNormalizedTime(), { -1.0f, 0.0f });
                 if (!anim.blendToState.empty()) {
                     ImGui::TextDisabled(
-                        "-> %s  (blend: %.0f%%)",
+                        LOCT("-> %s  (blend: %.0f%%)"),
                         anim.blendToState.c_str(), anim.blendWeight * 100.0f);
                 }
             }
@@ -593,9 +594,9 @@ void DrawAnimationInspectors(scene::GameObject* go, EditorContext& ctx, std::any
     DrawComponentSection<scene::BoneComponent>(go, ctx, m_componentClipboard, m_componentClipboardType, "Bone",
         [](scene::BoneComponent& bone, EditorContext&) {
             ImGui::BeginDisabled();
-            ImGui::Text("Bone Name: %s", bone.boneName.c_str());
-            ImGui::Text("Node Index: %d   Bone Index: %d", bone.nodeIndex, bone.boneIndex);
-            ImGui::Text("Generated: %s", bone.generated ? "Yes" : "No");
+            ImGui::Text(LOCT("Bone Name: %s"), bone.boneName.c_str());
+            ImGui::Text(LOCT("Node Index: %d   Bone Index: %d"), bone.nodeIndex, bone.boneIndex);
+            ImGui::Text(LOCT("Generated: %s"), bone.generated ? LOCT("Yes") : LOCT("No"));
             ImGui::EndDisabled();
         });
 
@@ -622,24 +623,24 @@ void DrawAnimationInspectors(scene::GameObject* go, EditorContext& ctx, std::any
                 char header[64];
                 std::snprintf(header, sizeof(header), "##chain%d", ci);
 
-                const float removeW   = ImGui::CalcTextSize("Remove").x + ImGui::GetStyle().FramePadding.x * 2.0f;
+                const float removeW   = ImGui::CalcTextSize(LOCT("Remove")).x + ImGui::GetStyle().FramePadding.x * 2.0f;
                 const float checkboxW = ImGui::GetFrameHeight();
 
                 bool open = ImGui::TreeNodeEx(header,
                     ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap,
-                    "Chain %d  (%s)", ci, tipLabel);
+                    LOCT("Chain %d  (%s)"), ci, tipLabel);
 
                 ImGui::SameLine(ImGui::GetContentRegionMax().x - removeW - checkboxW
                                 - ImGui::GetStyle().ItemSpacing.x);
                 ImGui::Checkbox("##en", &chain.enabled);
                 if (ImGui::IsItemHovered()) {
-                    ImGui::SetTooltip("Enable / Disable this chain");
+                    ImGui::SetTooltip("%s", LOCT("Enable / Disable this chain"));
                 }
                 ImGui::SameLine();
         ImGui::PushStyleColor(ImGuiCol_Button,        EditorTheme::Color(ThemeColor::Danger));
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, EditorTheme::Color(ThemeColor::Danger));
         ImGui::PushStyleColor(ImGuiCol_ButtonActive,  EditorTheme::Color(ThemeColor::AccentActive));
-                if (ImGui::SmallButton("Remove")) {
+                if (ImGui::SmallButton(LOC("Remove"))) {
                     removeIdx = ci;
                 }
                 ImGui::PopStyleColor(3);
@@ -685,7 +686,7 @@ void DrawAnimationInspectors(scene::GameObject* go, EditorContext& ctx, std::any
                     property::DragFloat("Weight", &chain.weight, 0.01f, 0.0f, 1.0f, "%.2f");
 
                     if (chain.type == scene::IKSolverType::FullBodyBiped) {
-                        ImGui::SeparatorText("Full Body Biped");
+                        ImGui::SeparatorText(LOC("Full Body Biped"));
                         property::DragInt("Iterations", &chain.fullBodyIterations,
                                        1.0f, 1, 16);
                         property::DragFloat("Max Joint Correction",
@@ -693,28 +694,27 @@ void DrawAnimationInspectors(scene::GameObject* go, EditorContext& ctx, std::any
                                          1.0f, 1.0f, 180.0f, "%.1f deg");
                         property::DragFloat("Tolerance", &chain.fullBodyTolerance,
                                          0.0005f, 0.0001f, 0.1f, "%.4f m");
-                        ImGui::TextDisabled(
-                            "Runs FootPlace -> FABRIK -> AimAt -> HandPlace repeatedly.");
-                        ImGui::Text("Iterations Used: %d", ik.runtimeFullBodyIterations);
-                        ImGui::Text("Effector Error: %.4f m", ik.runtimeFullBodyError);
-                        ImGui::Text("Converged: %s",
-                                    ik.runtimeFullBodyConverged ? "yes" : "no");
+                        widgets::NoteText(LOCT("Runs FootPlace -> FABRIK -> AimAt -> HandPlace repeatedly."));
+                        ImGui::Text(LOCT("Iterations Used: %d"), ik.runtimeFullBodyIterations);
+                        ImGui::Text(LOCT("Effector Error: %.4f m"), ik.runtimeFullBodyError);
+                        ImGui::Text(LOCT("Converged: %s"),
+                                    ik.runtimeFullBodyConverged ? LOCT("yes") : LOCT("no"));
                     }
 
                     if (ci == 0) {
-                        ImGui::SeparatorText("Runtime Diagnostics");
-                        ImGui::Text("Updates: %llu",
+                        ImGui::SeparatorText(LOC("Runtime Diagnostics"));
+                        ImGui::Text(LOCT("Updates: %llu"),
                                     static_cast<unsigned long long>(ik.runtimeUpdateCount));
-                        ImGui::Text("Animator IK Weight: %.3f", ik.runtimeAnimatorWeight);
-                        ImGui::Text("Solved Chains: %d / %d",
+                        ImGui::Text(LOCT("Animator IK Weight: %.3f"), ik.runtimeAnimatorWeight);
+                        ImGui::Text(LOCT("Solved Chains: %d / %d"),
                                     ik.runtimeSolvedChainCount,
                                     static_cast<int>(ik.chains.size()));
-                        ImGui::Text("Grounded L/R: %s / %s",
-                                    ik.runtimeLeftFootGrounded ? "yes" : "no",
-                                    ik.runtimeRightFootGrounded ? "yes" : "no");
-                        ImGui::Text("Hip Offset: %.4f", ik.runtimeHipOffset);
-                        ImGui::Text("Skinning Upload: %s",
-                                    ik.runtimeSkinningUploaded ? "yes" : "no");
+                        ImGui::Text(LOCT("Grounded L/R: %s / %s"),
+                                    ik.runtimeLeftFootGrounded ? LOCT("yes") : LOCT("no"),
+                                    ik.runtimeRightFootGrounded ? LOCT("yes") : LOCT("no"));
+                        ImGui::Text(LOCT("Hip Offset: %.4f"), ik.runtimeHipOffset);
+                        ImGui::Text(LOCT("Skinning Upload: %s"),
+                                    ik.runtimeSkinningUploaded ? LOCT("yes") : LOCT("no"));
                     }
 
                     // Bones
@@ -732,8 +732,8 @@ void DrawAnimationInspectors(scene::GameObject* go, EditorContext& ctx, std::any
                         if (chain.boneNames.size() != 3) {
                             chain.boneNames.resize(3);
                         }
-                        ImGui::SeparatorText("Bones");
-                        ImGui::TextDisabled("Drag from Hierarchy or type name");
+                        ImGui::SeparatorText(LOC("Bones"));
+                        widgets::NoteText(LOCT("Drag from Hierarchy or type name"));
                         {
                         char buf[256];
                         std::snprintf(buf, sizeof(buf), "%s", chain.boneNames[0].c_str());
@@ -766,10 +766,10 @@ void DrawAnimationInspectors(scene::GameObject* go, EditorContext& ctx, std::any
                     // 接続先の解決には使わない。Resolve は «名前が一致するオブジェクト» へ接続し直し、
                     // 階層からのドロップは落としたオブジェクトへ接続する。
                     // 解決状態は色付きドットで即座に確認できる。
-                    ImGui::SeparatorText("Targets");
+                    ImGui::SeparatorText(LOC("Targets"));
                     {
                         char buf[256];
-                        const float resolveW = ImGui::CalcTextSize("Resolve").x
+                        const float resolveW = ImGui::CalcTextSize(LOCT("Resolve")).x
                                              + ImGui::GetStyle().FramePadding.x * 2.0f;
                         const float dotW     = ImGui::GetFrameHeight();
 
@@ -785,7 +785,7 @@ void DrawAnimationInspectors(scene::GameObject* go, EditorContext& ctx, std::any
                                 : ImVec4(0.8f, 0.2f, 0.2f, 1.0f);
                             ImGui::TextColored(dotColor, resolved ? "●" : "○");
                             if (ImGui::IsItemHovered()) {
-                                ImGui::SetTooltip(resolved ? "Resolved" : "Not resolved — click Resolve");
+                                ImGui::SetTooltip(resolved ? LOCT("Resolved") : LOCT("Not resolved — click Resolve"));
                             }
                             ImGui::SameLine();
                             ImGui::SetNextItemWidth(
@@ -810,14 +810,14 @@ void DrawAnimationInspectors(scene::GameObject* go, EditorContext& ctx, std::any
 
                         DrawObjectField("Resolve##t", "##tgt",  chain.targetName, false);
                         ImGui::SameLine();
-                        ImGui::TextUnformatted("Target");
+                        ImGui::TextUnformatted(LOCT("Target"));
 
                         // Auto Pole: ON のとき Pole フィールドを非活性化し、IKSystem が自動計算する。
                         property::Checkbox("Auto Pole##ap", &chain.autoPole);
                         if (ImGui::IsItemHovered())
                             ImGui::SetTooltip(
-                                "Automatically compute pole direction from owner rotation or FK bend angle.\n"
-                                "No Pole GameObject needed. Pole field is ignored when enabled.");
+                                "%s", LOCT("Automatically compute pole direction from owner rotation or FK bend angle.\n"
+                                "No Pole GameObject needed. Pole field is ignored when enabled."));
                         if (chain.autoPole) {
                             widgets::DragVec3("Auto Pole Local Dir",
                                               chain.autoPoleLocalDirection,
@@ -826,42 +826,42 @@ void DrawAnimationInspectors(scene::GameObject* go, EditorContext& ctx, std::any
                                               1.0f);
                             if (ImGui::IsItemHovered())
                                 ImGui::SetTooltip(
-                                    "Owner-local knee direction. Zero uses FK bend direction.\n"
-                                    "Example: Player with 180 yaw offset can use +Z or -Z depending on rig forward.");
+                                    "%s", LOCT("Owner-local knee direction. Zero uses FK bend direction.\n"
+                                    "Example: Player with 180 yaw offset can use +Z or -Z depending on rig forward."));
                         }
                         if (chain.autoPole) {
                             ImGui::BeginDisabled();
                         }
                         DrawObjectField("Resolve##p", "##pole", chain.poleName,   true);
                         ImGui::SameLine();
-                        ImGui::TextUnformatted("Pole");
+                        ImGui::TextUnformatted(LOCT("Pole"));
                         if (chain.autoPole) {
                             ImGui::EndDisabled();
                         }
                     }
 
                     // Settings
-                        ImGui::SeparatorText("Settings");
+                        ImGui::SeparatorText(LOC("Settings"));
                         property::DragFloat("Max Extension", &chain.maxExtension,
                                          0.005f, 0.5f, 1.0f, "%.3f");
                         if (ImGui::IsItemHovered()) {
-                            ImGui::SetTooltip("Limits how far the chain can stretch (ratio of total bone length)");
+                            ImGui::SetTooltip("%s", LOCT("Limits how far the chain can stretch (ratio of total bone length)"));
                         }
                         property::DragFloat("Softness", &chain.softness,
                                          0.005f, 0.0f, 0.5f, "%.3f");
                         if (ImGui::IsItemHovered()) {
-                            ImGui::SetTooltip("Exponential ease-out before max extension (0 = off)");
+                            ImGui::SetTooltip("%s", LOCT("Exponential ease-out before max extension (0 = off)"));
                         }
-                        ImGui::DragFloatRange2("Bend Angle", &chain.minBendAngleDegrees,
+                        ImGui::DragFloatRange2(LOC("Bend Angle"), &chain.minBendAngleDegrees,
                                                &chain.maxBendAngleDegrees,
                                                1.0f, 0.0f, 179.0f,
-                                               "Min %.1f deg", "Max %.1f deg");
+                                               LOCT("Min %.1f deg"), LOCT("Max %.1f deg"));
                         widgets::DragVec3("Target Offset", chain.targetOffset, 0.001f, 0.0f, 0.0f);
                         if (ImGui::IsItemHovered()) {
-                            ImGui::SetTooltip("World-space offset added to the target position");
+                            ImGui::SetTooltip("%s", LOCT("World-space offset added to the target position"));
                         }
                         if (chain.type == scene::IKSolverType::HandPlace) {
-                            ImGui::SeparatorText("Hand Placement");
+                            ImGui::SeparatorText(LOC("Hand Placement"));
                             widgets::DragQuatEuler3(
                                 "Rotation Offset", chain.handRotationOffset, 0.5f);
                             property::DragFloat("Rotation Weight", &chain.handRotationWeight,
@@ -882,7 +882,7 @@ void DrawAnimationInspectors(scene::GameObject* go, EditorContext& ctx, std::any
                                 connect(false, dropped->GetID());
                             }
                             ImGui::SameLine();
-                            if (ImGui::SmallButton("Resolve##solverTarget") && ctx.activeScene) {
+                            if (ImGui::SmallButton(LOC("Resolve##solverTarget")) && ctx.activeScene) {
                                 const scene::GameObject* found = ctx.activeScene->Find(chain.targetName);
                                 connect(false, found ? found->GetID() : scene::EntityID::INVALID);
                                 if (found) {
@@ -930,7 +930,7 @@ void DrawAnimationInspectors(scene::GameObject* go, EditorContext& ctx, std::any
                             if (removeBone >= 0) {
                                 chain.boneNames.erase(chain.boneNames.begin() + removeBone);
                             }
-                            if (ImGui::Button("+ Spine Bone", { -1.0f, 0.0f })) {
+                            if (ImGui::Button(LOC("+ Spine Bone"), { -1.0f, 0.0f })) {
                                 chain.boneNames.emplace_back();
                             }
                         }
@@ -938,14 +938,14 @@ void DrawAnimationInspectors(scene::GameObject* go, EditorContext& ctx, std::any
                         DrawTargetField();
                         widgets::DragVec3("Target Offset", chain.targetOffset, 0.001f, 0.0f, 0.0f);
                         if (chain.type == scene::IKSolverType::FABRIK) {
-                            ImGui::SeparatorText("Auto Slope Weight");
+                            ImGui::SeparatorText(LOC("Auto Slope Weight"));
                             property::Checkbox("Auto Slope Weight", &chain.spineAutoWeight);
                             if (chain.spineAutoWeight) {
                                 property::DragFloat("Flat Weight", &chain.spineFlatWeight,
                                                  0.005f, 0.0f, 1.0f, "%.3f");
                                 property::DragFloat("Slope Ramp (m)", &chain.spineSlopeRampMeters,
                                                  0.005f, 0.001f, 1.0f, "%.3f m");
-                                ImGui::TextDisabled("Flat %.3f -> Slope %.3f at %.3f m",
+                                ImGui::TextDisabled(LOCT("Flat %.3f -> Slope %.3f at %.3f m"),
                                     chain.spineFlatWeight, chain.weight,
                                     chain.spineSlopeRampMeters);
                             }
@@ -961,10 +961,10 @@ void DrawAnimationInspectors(scene::GameObject* go, EditorContext& ctx, std::any
                     }
 
                     if (chain.type == scene::IKSolverType::FootPlace) {
-                        ImGui::SeparatorText("Foot Placement");
+                        ImGui::SeparatorText(LOC("Foot Placement"));
                         property::Checkbox("Use Animator IK Weight", &chain.useAnimatorIKWeight);
                         property::Checkbox("Use Ragdoll Foot Shape", &chain.useRagdollFootShape);
-                        ImGui::Text("Physics foot shape: %s", chain.runtimePhysicsFootShape ? "active" : "manual offset");
+                        ImGui::Text(LOCT("Physics foot shape: %s"), chain.runtimePhysicsFootShape ? LOCT("active") : LOCT("manual offset"));
                         property::DragFloat("Ray Up Ratio", &chain.rayUpRatio, 0.01f, 0.0f, 2.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
                         property::DragFloat("Ray Down Ratio", &chain.rayDownRatio, 0.01f, 0.0f, 4.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
                         property::DragFloat("Surface Offset", &chain.footSurfaceOffset, 0.001f, 0.0f, 0.5f, "%.3f m", ImGuiSliderFlags_AlwaysClamp);
@@ -973,11 +973,11 @@ void DrawAnimationInspectors(scene::GameObject* go, EditorContext& ctx, std::any
                         property::DragFloat("Plant Distance", &chain.footPlantDistance,
                                          0.001f, 0.0f, 1.0f, "%.3f m", ImGuiSliderFlags_AlwaysClamp);
                         property::DragFloat("Smooth Time", &chain.smoothTime, 0.005f, 0.0f, 1.0f, "%.3f s", ImGuiSliderFlags_AlwaysClamp);
-                        ImGui::TextWrapped("Surface Offset is manual ankle height; Ragdoll Foot Shape uses the physical sole instead.");
-                        ImGui::TextWrapped("Keep Bend Reserve at zero to preserve the animation's knee bend.");
+                        widgets::TextWrapped("%s", LOCT("Surface Offset is manual ankle height; Ragdoll Foot Shape uses the physical sole instead."));
+                        widgets::TextWrapped("%s", LOCT("Keep Bend Reserve at zero to preserve the animation's knee bend."));
                         property::Checkbox("Adjust Hip", &chain.adjustHip);
                         if (chain.adjustHip) {
-                            if (ImGui::Button("Animation Priority")) {
+                            if (ImGui::Button(LOC("Animation Priority"))) {
                                 chain.hipWeight = 0.5f;
                                 chain.maxHipLowering = 0.05f;
                                 chain.maxHipRaising = 0.0f;
@@ -994,11 +994,11 @@ void DrawAnimationInspectors(scene::GameObject* go, EditorContext& ctx, std::any
                             }
                         }
                         widgets::DragVec3("Foot Normal Axis", chain.footNormalAxis, 0.01f, -1.0f, 1.0f);
-                        ImGui::Text("Foot correction L/R: %.3f / %.3f m", chain.smoothedLeft, chain.smoothedRight);
-                        ImGui::Text("Hip target / applied: %.3f / %.3f m%s",
-                            chain.runtimeHipTarget, chain.runtimeAppliedHip, chain.runtimeHipLimited ? " (limited)" : "");
-                        ImGui::Text("Grounded L/R: %s / %s",
-                            chain.runtimeLeftGrounded ? "yes" : "no", chain.runtimeRightGrounded ? "yes" : "no");
+                        ImGui::Text(LOCT("Foot correction L/R: %.3f / %.3f m"), chain.smoothedLeft, chain.smoothedRight);
+                        ImGui::Text(LOCT("Hip target / applied: %.3f / %.3f m%s"),
+                            chain.runtimeHipTarget, chain.runtimeAppliedHip, chain.runtimeHipLimited ? LOCT(" (limited)") : "");
+                        ImGui::Text(LOCT("Grounded L/R: %s / %s"),
+                            chain.runtimeLeftGrounded ? LOCT("yes") : LOCT("no"), chain.runtimeRightGrounded ? LOCT("yes") : LOCT("no"));
                     }
 
                     // Ground Snap
@@ -1019,7 +1019,7 @@ void DrawAnimationInspectors(scene::GameObject* go, EditorContext& ctx, std::any
             }
 
             // チェーン追加
-            if (ImGui::Button("+ Add Chain", { -1.0f, 0.0f })) {
+            if (ImGui::Button(LOC("+ Add Chain"), { -1.0f, 0.0f })) {
                 scene::IKChain chain;
                 chain.enabled = true;
                 ik.chains.push_back(std::move(chain));

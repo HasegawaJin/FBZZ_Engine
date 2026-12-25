@@ -362,11 +362,11 @@ void MaterialPreviewView::DrawNormalMap(EditorContext& ctx,
     }
 
     ImGui::Spacing();
-    ImGui::SeparatorText("Normal map (raw RGB)");
-    ImGui::TextWrapped("%s", texturePath.c_str());
+    ImGui::SeparatorText(LOC("Normal map (raw RGB)"));
+    widgets::TextWrapped("%s", texturePath.c_str());
 
     if (!ctx.resources) {
-        ImGui::TextWrapped("Normal map preview unavailable: renderer resources are unavailable.");
+        widgets::TextWrapped("%s", LOCT("Normal map preview unavailable: renderer resources are unavailable."));
         return;
     }
     if (!m_normalMapTextureResolved) {
@@ -378,17 +378,17 @@ void MaterialPreviewView::DrawNormalMap(EditorContext& ctx,
         m_normalMapNextFileCheck = now + kNormalMapRetryInterval;
     }
     if (!m_normalMapTexture.IsValid()) {
-        ImGui::TextWrapped("Failed to load the normal map texture. Check the asset path and image format.");
+        widgets::TextWrapped("%s", LOCT("Failed to load the normal map texture. Check the asset path and image format."));
         return;
     }
     if (!ctx.imguiRenderer) {
-        ImGui::TextWrapped("Normal map loaded, but the preview renderer is unavailable.");
+        widgets::TextWrapped("%s", LOCT("Normal map loaded, but the preview renderer is unavailable."));
         return;
     }
 
     void* rawId = ctx.imguiRenderer->GetImTextureID(m_normalMapTexture, *ctx.resources);
     if (!rawId) {
-        ImGui::TextWrapped("Normal map loaded, but its GPU view is unavailable.");
+        widgets::TextWrapped("%s", LOCT("Normal map loaded, but its GPU view is unavailable."));
         return;
     }
 

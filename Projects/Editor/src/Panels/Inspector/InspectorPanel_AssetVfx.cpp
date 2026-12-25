@@ -37,6 +37,7 @@
 #include <Engine/Asset/Data/DataAsset.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Editor/Script/Managed/ManagedDataAssetEditor.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Tools/TerrainPaintLibrary.hpp>
 #include <Engine/Asset/Terrain/FzTerrainSerializer.hpp>
 #include <Engine/Scene/Terrain/TerrainAssetSerializer.hpp>
@@ -86,7 +87,7 @@ void InspectorPanel::DrawVfxAssetInspector(EditorContext& ctx, const std::string
     // ここが受け持つのは «開く前に中身の見当を付ける» ところまで。
     // 同名のメンバー関数 (この関数自身) ではなく、VfxAssetSummary の名前空間関数を明示して呼ぶ。
     ::fbzz::editor::DrawVfxAssetInspector(ctx, absPath);
-    ImGui::SeparatorText("Preview");
+    ImGui::SeparatorText(LOC("Preview"));
     const VfxAssetSummary& summary = GetVfxAssetSummary(absPath);
     std::string previewTexturePath;
     for (const VfxSummaryEntry& entry : summary.entries) {
@@ -107,10 +108,10 @@ void InspectorPanel::DrawVfxAssetInspector(EditorContext& ctx, const std::string
         break;
     }
     if (previewTexturePath.empty()) {
-        ImGui::TextDisabled("No particle texture to preview.");
+        widgets::NoteText(LOCT("No particle texture to preview."));
     } else {
         m_texturePreview.Draw(ctx, previewTexturePath, 240.0f);
-        ImGui::TextDisabled("Open in Prefab Mode to play the effect.");
+        widgets::NoteText(LOCT("Open in Prefab Mode to play the effect."));
     }
 }
 

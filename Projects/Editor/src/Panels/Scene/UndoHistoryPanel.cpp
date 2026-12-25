@@ -7,6 +7,7 @@
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Editor/UI/Widgets/ModalDialog.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
 #include <Editor/Op/EditorOperator.hpp>
 #include <imgui.h>
 
@@ -15,7 +16,7 @@ namespace fbzz::editor {
 void UndoHistoryPanel::OnRenderContent(EditorContext& ctx)
 {
     if (!ctx.undoStack) {
-        ImGui::TextDisabled("No undo stack");
+        ImGui::TextDisabled("%s", LOCT("No undo stack"));
         return;
     }
 
@@ -26,7 +27,7 @@ void UndoHistoryPanel::OnRenderContent(EditorContext& ctx)
     if (!canClear) {
         ImGui::BeginDisabled();
     }
-    if (ImGui::Button(LOCT("Clear History"))) {
+    if (ImGui::Button(LOC("Clear History"))) {
         const auto revision = stack.GetRevision();
         ModalDialog::OpenConfirm(LOCT("Clear History"), LOCT("Clear this undo and redo history?"),
             [&ctx, expectedStack = &stack, revision] {
@@ -35,7 +36,7 @@ void UndoHistoryPanel::OnRenderContent(EditorContext& ctx)
                 }
                 OpArgs args;
                 args.Set("action", std::string("clear"));
-                InvokeOperator(ctx, "edit.history.control", args);
+                RunOperator(ctx, "edit.history.control", args);
             });
     }
     if (!canClear) {
@@ -55,11 +56,11 @@ void UndoHistoryPanel::OnRenderContent(EditorContext& ctx)
         const bool isCurrent = (stack.GetCursor() == 0);
         ImGui::PushStyleColor(ImGuiCol_Text,
             isCurrent ? ImVec4(0.4f, 0.9f, 0.4f, 1.0f) : ImVec4(0.5f, 0.5f, 0.5f, 1.0f));
-        if (ImGui::Selectable("<Initial State>", isCurrent)) {
+        if (ImGui::Selectable(LOC("<Initial State>"), isCurrent)) {
             OpArgs args;
             args.Set("action", std::string("jump"));
             args.Set("index", 0);
-            InvokeOperator(ctx, "edit.history.control", args);
+            RunOperator(ctx, "edit.history.control", args);
         }
         if (isCurrent && stack.GetRevision() != m_lastRevision) {
             ImGui::SetScrollHereY(0.5f);
@@ -88,12 +89,12 @@ void UndoHistoryPanel::OnRenderContent(EditorContext& ctx)
 
         ImGui::PushStyleColor(ImGuiCol_Text, color);
         char label[256];
-        std::snprintf(label, sizeof(label), "%s##hist%zu", e.description.c_str(), i);
+        std::snprintf(label, sizeof(label), "%s##hist%zu", loc::RuntimeText(e.description.c_str()), i);
         if (ImGui::Selectable(label, isCurrent)) {
             OpArgs args;
             args.Set("action", std::string("jump"));
             args.Set("index", static_cast<int>(i + 1));
-            InvokeOperator(ctx, "edit.history.control", args);
+            RunOperator(ctx, "edit.history.control", args);
         }
         ImGui::PopStyleColor();
 
@@ -101,7 +102,7 @@ void UndoHistoryPanel::OnRenderContent(EditorContext& ctx)
             ImGui::SetScrollHereY(0.5f);
         }
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Jump to this state");
+            ImGui::SetTooltip("%s", LOCT("Jump to this state"));
         }
     }
 

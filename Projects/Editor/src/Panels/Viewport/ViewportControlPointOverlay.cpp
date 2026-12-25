@@ -18,6 +18,8 @@
 #include <Engine/Scene/ControlPoints/PresentationControlPoints.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
+#include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -185,7 +187,7 @@ bool InvokeAction(EditorContext& ctx, OverlayState& state, std::string_view opId
 {
     const OpResult result = InvokeOperator(ctx, opId, args);
     state.statusMessage.clear();
-    state.message = result.ok ? std::string{} : result.message;
+    state.message = result.ok ? std::string{} : OperatorFailureReason(result);
     return result.ok;
 }
 
@@ -198,7 +200,7 @@ bool ConvertSource(EditorContext& ctx, OverlayState& state, scene::GameObject& o
     convert.Set("source", std::string(toObjects ? "POINT_OBJECTS" : "INLINE"));
     const OpResult converted = InvokeOperator(ctx, "control_points.convert", convert);
     state.statusMessage.clear();
-    state.message = converted.ok ? std::string{} : converted.message;
+    state.message = converted.ok ? std::string{} : OperatorFailureReason(converted);
     if (!converted.ok) {
         return true;
     }
@@ -264,13 +266,13 @@ bool DrawOwnerView(EditorContext& ctx, OverlayState& state, scene::GameObject& o
             } else {
                 state.statusMessage = LOCT("Could not check the status");
             }
-            ImGui::TextWrapped("%s", LOCT(state.statusMessage.c_str()));
+            widgets::TextWrapped("%s", loc::RuntimeText(state.statusMessage.c_str()));
             ImGui::TextDisabled(LOCT("Check the details and bake updates in the Inspector."));
             ImGui::PopID();
             return true;
         }
         if (!state.statusMessage.empty()) {
-            ImGui::TextWrapped("%s", LOCT(state.statusMessage.c_str()));
+            widgets::TextWrapped("%s", loc::RuntimeText(state.statusMessage.c_str()));
         }
         ImGui::TextDisabled(LOCT("Check the details and bake updates in the Inspector."));
     } else if (view.stale) {
@@ -392,7 +394,7 @@ bool DrawControlPointOverlay(EditorContext& ctx, const ImVec2& viewportMin,
             ImGui::TextDisabled(LOCT("Other point-list settings are shown in the Inspector"));
         }
         if (!state.message.empty()) {
-            ImGui::TextColored({1.0f, 0.62f, 0.48f, 1.0f}, "%s", LOCT(state.message.c_str()));
+            ImGui::TextColored({1.0f, 0.62f, 0.48f, 1.0f}, "%s", loc::RuntimeText(state.message.c_str()));
         }
         if (!handled && !views.empty()) {
             const auto& first = views.front();
@@ -414,11 +416,11 @@ bool DrawControlPointOverlay(EditorContext& ctx, const ImVec2& viewportMin,
             const float helpHeight = ImGui::CalcTextSize(help, nullptr, false, wrapWidth).y
                 + ImGui::GetStyle().ItemSpacing.y;
             if (remainingHeight >= helpHeight) {
-                ImGui::TextWrapped("%s", help);
+                widgets::TextWrapped("%s", help);
             }
         }
     } else if (!state.message.empty()) {
-        ImGui::TextColored({1.0f, 0.62f, 0.48f, 1.0f}, "%s", LOCT(state.message.c_str()));
+        ImGui::TextColored({1.0f, 0.62f, 0.48f, 1.0f}, "%s", loc::RuntimeText(state.message.c_str()));
     }
 
     if (!handled && selectedPoint) {
@@ -430,7 +432,7 @@ bool DrawControlPointOverlay(EditorContext& ctx, const ImVec2& viewportMin,
             const float instructionHeight = ImGui::CalcTextSize(instructions, nullptr, false, wrapWidth).y
                 + ImGui::GetStyle().ItemSpacing.y;
             if (cardMax.y - ImGui::GetCursorScreenPos().y - 6.0f >= instructionHeight) {
-                ImGui::TextWrapped("%s", instructions);
+                widgets::TextWrapped("%s", instructions);
             }
         }
     }

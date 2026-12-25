@@ -164,10 +164,10 @@ void DrawAnimationMaskPreviewPanelContent(EditorContext& ctx)
         }
     }
 
-    ImGui::TextColored(ImVec4(0.55f, 0.80f, 1.0f, 1.0f), "Animation Mask Preview");
+    ImGui::TextColored(ImVec4(0.55f, 0.80f, 1.0f, 1.0f), "%s", LOCT("Animation Mask Preview"));
     // スキンメッシュは「そのメッシュのノード」ではなく「頂点を動かすボーン」で色が決まる。
     // メッシュノードで引くと、マスク対象がアーマチュアの外にあるため常に 0 になっていた。
-    ImGui::TextDisabled("Skinned mesh is colored by the mask weight of the bones that skin it.");
+    ImGui::TextDisabled("%s", LOCT("Skinned mesh is colored by the mask weight of the bones that skin it."));
     widgets::AssetPathField("Model", modelPath, ".fbx,.fzasset,.asset,.obj,.gltf,.glb", ctx.projectRoot);
     widgets::AssetPathField("Mask", maskPath, ".mask,.maskpreset", ctx.projectRoot);
 

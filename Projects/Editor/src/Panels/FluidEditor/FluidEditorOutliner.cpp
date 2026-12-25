@@ -233,18 +233,18 @@ void DrawPartRow(EditorContext& ctx, State& state, FluidSelectionKind list, int 
 
     if (ImGui::BeginPopupContextItem("##row_context")) {
         document.selection = FluidSelection{ list, index };
-        if (ImGui::MenuItem("Rename", "F2")) {
+        if (ImGui::MenuItem(LOC("Rename"), "F2")) {
             BeginRename(state, list, index);
         }
         const bool room = count < MaxParts(list);
-        if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, room)) {
+        if (ImGui::MenuItem(LOC("Duplicate"), "Ctrl+D", false, room)) {
             action.kind = RowAction::Kind::Duplicate;
             action.index = index;
         }
         if (!room) {
             ImGui::SetItemTooltip(LOCT("%s allows at most %d parts"), ListTitle(list), MaxParts(list));
         }
-        if (ImGui::MenuItem("Copy", "Ctrl+C")) {
+        if (ImGui::MenuItem(LOC("Copy"), "Ctrl+C")) {
             action.kind = RowAction::Kind::Copy;
             action.index = index;
         }
@@ -260,17 +260,17 @@ void DrawPartRow(EditorContext& ctx, State& state, FluidSelectionKind list, int 
         if (!pastable) {
             ImGui::SetItemTooltip(LOCT("Nothing copied for this type"));
         }
-        if (ImGui::MenuItem("Delete", "Del")) {
+        if (ImGui::MenuItem(LOC("Delete"), "Del")) {
             action.kind = RowAction::Kind::Remove;
             action.index = index;
         }
         ImGui::Separator();
-        if (ImGui::MenuItem("Move Up", nullptr, false, index > 0)) {
+        if (ImGui::MenuItem(LOC("Move Up"), nullptr, false, index > 0)) {
             action.kind = RowAction::Kind::Move;
             action.index = index;
             action.to = index - 1;
         }
-        if (ImGui::MenuItem("Move Down", nullptr, false, index + 1 < count)) {
+        if (ImGui::MenuItem(LOC("Move Down"), nullptr, false, index + 1 < count)) {
             action.kind = RowAction::Kind::Move;
             action.index = index;
             action.to = index + 1;
@@ -369,7 +369,7 @@ void DrawPartList(EditorContext& ctx, State& state, FluidSelectionKind list)
     if (ImGui::SmallButton("+##add")) {
         ImGui::OpenPopup("add_part");
     }
-    ImGui::SetItemTooltip("Add %s", ListTitle(list));
+    ImGui::SetItemTooltip(LOCT("Add %s"), ListTitle(list));
 
     if (ImGui::BeginPopup("add_part")) {
         // 行が 1 つも無いリストへ貼るための入口。行を右クリックできないので «+» から出す。
@@ -404,7 +404,7 @@ void DrawPartList(EditorContext& ctx, State& state, FluidSelectionKind list)
             ImGui::PopID();
         }
         if (count == 0) {
-            ImGui::TextDisabled("(none — press +)");
+            ImGui::TextDisabled("%s", LOCT("(none — press +)"));
         }
         ImGui::TreePop();
     }
@@ -464,7 +464,7 @@ void OutlinerHandleClipboardKeys(EditorContext& ctx, State& state)
 
 void DrawOutliner(EditorContext& ctx, State& state)
 {
-    ImGui::TextDisabled("SETTINGS");
+    ImGui::TextDisabled("%s", LOCT("SETTINGS"));
     DrawSectionEntry(state, "Simulation##fe_section", FluidSelectionKind::Simulation,
                      LOCT("Type (gas / liquid), seed, grid and solver"));
     DrawSectionEntry(state, "Look##fe_section", FluidSelectionKind::Look, LOCT("Shading, color, ramp, detail, fire, liquid surface"));
@@ -473,14 +473,14 @@ void DrawOutliner(EditorContext& ctx, State& state)
 
     ImGui::Spacing();
     ImGui::Separator();
-    ImGui::TextDisabled("PARTS");
+    ImGui::TextDisabled("%s", LOCT("PARTS"));
     DrawPartList(ctx, state, FluidSelectionKind::Source);
     DrawPartList(ctx, state, FluidSelectionKind::Force);
     DrawPartList(ctx, state, FluidSelectionKind::Collider);
 
     ImGui::Spacing();
-    ImGui::TextDisabled("Drag the grip to reorder. V = preview visibility, S = solo.");
-    ImGui::TextDisabled("Ctrl+D duplicate, Ctrl+C / Ctrl+V copy & paste (across .fluid files).");
+    ImGui::TextDisabled("%s", LOCT("Drag the grip to reorder. V = preview visibility, S = solo."));
+    ImGui::TextDisabled("%s", LOCT("Ctrl+D duplicate, Ctrl+C / Ctrl+V copy & paste (across .fluid files)."));
 
     // 部品を描き終えてから読む。リストの描画中に足す・消すと、残りの行が消えた添字を読む。
     OutlinerHandleClipboardKeys(ctx, state);

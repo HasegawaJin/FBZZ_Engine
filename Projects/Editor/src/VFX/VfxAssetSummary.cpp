@@ -11,6 +11,8 @@
 #include <Editor/UI/Appearance/EditorTheme.hpp>
 #include <Editor/Prefab/PrefabSerializer.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
+#include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Scene/Components/Audio/AudioSourceComponent.hpp>
@@ -150,7 +152,7 @@ VfxSummaryEntry MakeVfxEntry(scene::GameObject& gameObject, int depth)
 
     if (entry.kind.empty()) {
         if (gameObject.GetComponent<scene::VFXComponent>()) {
-            entry.kind = "VFX (nested)";
+            entry.kind = LOCT("VFX (nested)");
         } else if (gameObject.GetComponent<scene::LightComponent>()) {
             entry.kind = "Light";
         } else if (gameObject.GetComponent<scene::FlowField>()) {
@@ -297,55 +299,54 @@ const VfxAssetSummary& GetVfxAssetSummary(const std::string& diskPath)
 
 void DrawVfxAssetInspector(EditorContext& ctx, const std::string& diskPath)
 {
-    ImGui::TextDisabled("Type: VFX (Prefab)");
+    ImGui::TextDisabled("%s", LOCT("Type: VFX (Prefab)"));
 
     const bool inPrefabEdit = ctx.InPrefabEditMode();
     const bool playing      = ctx.playMode != nullptr && !ctx.playMode->IsInEditor();
 
     ImGui::BeginDisabled(playing);
-    if (ImGui::Button("Open in Prefab Mode", { -1.0f, 0.0f })) {
+    if (ImGui::Button(LOC("Open in Prefab Mode"), { -1.0f, 0.0f })) {
         OpArgs args;
         args.Set("path", diskPath);
-        InvokeOperator(ctx, "asset.open", args);
+        RunOperator(ctx, "asset.open", args);
     }
     ImGui::EndDisabled();
 
     if (playing) {
-        ImGui::TextDisabled(LOCT("Cannot be opened during Play (stop first)."));
+        widgets::NoteText(LOCT("Cannot be opened during Play (stop first)."));
     } else if (inPrefabEdit)
         // 編集中でも切り替えられる。今のプレハブは保存してから閉じる。
-        ImGui::TextDisabled(LOCT("Saves the current prefab and switches to this one."));
+        widgets::NoteText(LOCT("Saves the current prefab and switches to this one."));
     else {
-        ImGui::TextDisabled(LOCT("Temporarily sets the current scene aside and plays this one. Tune the duration in VFX Timeline."));
+        widgets::NoteText(LOCT("Temporarily sets the current scene aside and plays this one. Tune the duration in VFX Timeline."));
     }
 
     const VfxAssetSummary& summary = GetVfxAssetSummary(diskPath);
     if (!summary.valid) {
         ImGui::Separator();
-        ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning), "%s", LOCT(summary.error.c_str()));
+        ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning), "%s", loc::RuntimeText(summary.error.c_str()));
         return;
     }
 
-    ImGui::SeparatorText("Playback");
+    ImGui::SeparatorText(LOC("Playback"));
     if (summary.hasRoot) {
-        ImGui::TextDisabled("speed x%.2f / %s%s%s", summary.rootSpeed,
-                            summary.rootLoop ? "loop" : "one-shot",
-                            summary.rootPlayOnAwake ? " / play on awake" : "",
-                            summary.rootAutoDestroy ? " / auto destroy" : "");
+        ImGui::TextDisabled(LOCT("speed x%.2f / %s%s%s"), summary.rootSpeed,
+                            summary.rootLoop ? LOCT("loop") : LOCT("one-shot"),
+                            summary.rootPlayOnAwake ? LOCT(" / play on awake") : "",
+                            summary.rootAutoDestroy ? LOCT(" / auto destroy") : "");
         if (summary.endless) {
-            ImGui::TextDisabled(LOCT("Duration: infinite (contains looping elements)"));
+            widgets::NoteText(LOCT("Duration: infinite (contains looping elements)"));
         } else
             ImGui::TextDisabled(LOCT("Duration: %s%s"), FormatVfxSeconds(summary.effectiveDuration).c_str(),
                                 summary.authoredDuration > 0.0f ? LOCT(" (specified)") : LOCT(" (computed from children)"));
     } else {
         // ルートに VFXComponent が無いと VFXSystem が時刻を配らず、何も鳴らない。
-        ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning),
-                           LOCT("The root has no VFX component."));
+        widgets::NoteText(LOCT("The root has no VFX component."), EditorTheme::Color(ThemeColor::Warning));
     }
 
-    ImGui::SeparatorText("Layers");
+    ImGui::SeparatorText(LOC("Layers"));
     if (summary.entries.empty()) {
-        ImGui::TextDisabled(LOCT("There are no child objects."));
+        widgets::NoteText(LOCT("There are no child objects."));
         return;
     }
 
@@ -355,9 +356,9 @@ void DrawVfxAssetInspector(EditorContext& ctx, const std::string& diskPath)
         return;
     }
 
-    ImGui::TableSetupColumn("Object", ImGuiTableColumnFlags_WidthStretch, 0.45f);
-    ImGui::TableSetupColumn("Type", ImGuiTableColumnFlags_WidthStretch, 0.32f);
-    ImGui::TableSetupColumn("Window", ImGuiTableColumnFlags_WidthStretch, 0.23f);
+    ImGui::TableSetupColumn(LOC("Object"), ImGuiTableColumnFlags_WidthStretch, 0.45f);
+    ImGui::TableSetupColumn(LOC("Type"), ImGuiTableColumnFlags_WidthStretch, 0.32f);
+    ImGui::TableSetupColumn(LOC("Window"), ImGuiTableColumnFlags_WidthStretch, 0.23f);
     ImGui::TableHeadersRow();
 
     for (const VfxSummaryEntry& entry : summary.entries) {
@@ -393,9 +394,9 @@ void DrawVfxAssetInspector(EditorContext& ctx, const std::string& diskPath)
 
         ImGui::TableSetColumnIndex(2);
         if (!entry.trigger.empty()) {
-            ImGui::TextDisabled("trigger: %s", entry.trigger.c_str());
+            ImGui::TextDisabled(LOCT("trigger: %s"), entry.trigger.c_str());
         } else if (entry.loop) {
-            ImGui::TextDisabled("%s - loop", FormatVfxSeconds(entry.start).c_str());
+            ImGui::TextDisabled(LOCT("%s - loop"), FormatVfxSeconds(entry.start).c_str());
         } else if (entry.hasWindow && entry.end > entry.start)
             ImGui::TextDisabled("%s - %s", FormatVfxSeconds(entry.start).c_str(),
                                 FormatVfxSeconds(entry.end).c_str());

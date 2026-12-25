@@ -8,6 +8,7 @@
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
 #include "../../Tools/WorldAuthoring.hpp"
 #include <Engine/Scene/Components/World/WorldPcgAuthoringComponent.hpp>
 #include <Engine/Scene/GameObject.hpp>
@@ -49,7 +50,7 @@ bool EditProfileLabel(const char* label, std::string& value)
 {
     char text[257]{};
     CopyText(text, value);
-    if (!ImGui::InputText(label, text, sizeof(text))) {
+    if (!ImGui::InputText(LOC(label), text, sizeof(text))) {
         return false;
     }
     value = text;
@@ -59,7 +60,7 @@ bool EditProfileLabel(const char* label, std::string& value)
 bool EditProfileRange(const char* label, float& minimum, float& maximum)
 {
     float values[]{minimum, maximum};
-    if (!ImGui::InputFloat2(label, values)) {
+    if (!ImGui::InputFloat2(LOC(label), values)) {
         return false;
     }
     minimum = values[0];
@@ -88,11 +89,11 @@ bool DrawRulePresentation(EditorContext& context, scene::WorldPcgRule& rule)
         changed |= property::AssetPathField("Placement asset", rule.prototypeRef, ".terrainpaint,.meshinstances,.fzdata",
             context.projectRoot, PROFILE_PICKER_HOST);
     }
-    if (!ImGui::TreeNode("Mesh parts and LOD")) {
+    if (!ImGui::TreeNode(LOC("Mesh parts and LOD"))) {
         return changed;
     }
     if (rule.parts.empty()) {
-        ImGui::TextDisabled("The placement asset supplies mesh parts and LODs.");
+        ImGui::TextDisabled("%s", LOCT("The placement asset supplies mesh parts and LODs."));
     } else {
         for (std::size_t index = 0; index < rule.lodHeights.size(); ++index) {
             ImGui::PushID(static_cast<int>(index));
@@ -100,7 +101,7 @@ bool DrawRulePresentation(EditorContext& context, scene::WorldPcgRule& rule)
             ImGui::PopID();
         }
         ImGui::BeginDisabled(rule.lodHeights.size() >= 4);
-        if (ImGui::SmallButton("Add LOD")) {
+        if (ImGui::SmallButton(LOC("Add LOD"))) {
             auto& heights = rule.lodHeights;
             if (heights.back() == 0.0f) {
                 const float previous = heights.size() == 1 ? 0.2f : heights[heights.size() - 2];
@@ -112,7 +113,7 @@ bool DrawRulePresentation(EditorContext& context, scene::WorldPcgRule& rule)
         ImGui::EndDisabled();
         ImGui::SameLine();
         ImGui::BeginDisabled(rule.lodHeights.size() <= 1);
-        if (ImGui::SmallButton("Remove last LOD")) {
+        if (ImGui::SmallButton(LOC("Remove last LOD"))) {
             const auto last = rule.lodHeights.size() - 1;
             std::erase_if(rule.parts, [&](const auto& part) { return part.lod == last; });
             rule.lodHeights.pop_back();
@@ -134,7 +135,7 @@ bool DrawRulePresentation(EditorContext& context, scene::WorldPcgRule& rule)
                 part.lod = static_cast<std::uint32_t>(lod);
                 changed = true;
             }
-            if (ImGui::SmallButton("Remove part")) {
+            if (ImGui::SmallButton(LOC("Remove part"))) {
                 removePart = index;
             }
             ImGui::TreePop();
@@ -146,7 +147,7 @@ bool DrawRulePresentation(EditorContext& context, scene::WorldPcgRule& rule)
         changed = true;
     }
     ImGui::BeginDisabled(rule.parts.size() >= 64);
-    if (ImGui::SmallButton("Add mesh part")) {
+    if (ImGui::SmallButton(LOC("Add mesh part"))) {
         if (rule.parts.empty()) {
             rule.lodHeights = {0.0f};
         }
@@ -161,7 +162,7 @@ bool DrawRulePresentation(EditorContext& context, scene::WorldPcgRule& rule)
 bool DrawRuleConditions(EditorContext& context, scene::WorldPcgRule& rule, const scene::WorldPcgProfile& profile)
 {
     bool changed = false;
-    if (ImGui::TreeNode("Ground and water")) {
+    if (ImGui::TreeNode(LOC("Ground and water"))) {
         changed |= EditProfileLabel("Biome", rule.biome);
         changed |= EditProfileRange("Elevation (m)", rule.minHeight, rule.maxHeight);
         changed |= EditProfileRange("Slope (deg)", rule.minSlope, rule.maxSlope);
@@ -178,7 +179,7 @@ bool DrawRuleConditions(EditorContext& context, scene::WorldPcgRule& rule, const
         if (rule.useWaterLevel) {
             changed |= EditProfileRange("Height from water (m)", rule.minWaterOffset, rule.maxWaterOffset);
             changed |= property::InputFloat("Water level fade (m)", &rule.waterLevelFade);
-            ImGui::TextDisabled("Negative heights select submerged ground.");
+            ImGui::TextDisabled("%s", LOCT("Negative heights select submerged ground."));
         }
         changed |= property::InputFloat("Distance below cliff (m)", &rule.maxCliffDistance);
         if (rule.maxCliffDistance > 0.0f) {
@@ -186,7 +187,7 @@ bool DrawRuleConditions(EditorContext& context, scene::WorldPcgRule& rule, const
         }
         ImGui::TreePop();
     }
-    if (ImGui::TreeNode("Terrain materials")) {
+    if (ImGui::TreeNode(LOC("Terrain materials"))) {
         changed |= property::AssetPathField("Required material", rule.includeMaterial, ".mat", context.projectRoot, PROFILE_PICKER_HOST);
         if (!rule.includeMaterial.empty()) {
             changed |= property::InputFloat("Minimum material weight", &rule.minMaterialWeight);
@@ -201,13 +202,13 @@ bool DrawRuleConditions(EditorContext& context, scene::WorldPcgRule& rule, const
         }
         ImGui::TreePop();
     }
-    if (ImGui::TreeNode("Clustering and neighbors")) {
+    if (ImGui::TreeNode(LOC("Clustering and neighbors"))) {
         changed |= property::InputFloat("Cluster strength", &rule.clusterStrength);
         changed |= property::InputFloat("Cluster size (m)", &rule.noiseScale);
         changed |= EditProfileLabel("Shared patch group", rule.patchGroup);
         changed |= EditProfileRange("Patch range", rule.minPatch, rule.maxPatch);
-        if (ImGui::BeginCombo("Neighbor rule", rule.neighborRule.empty() ? "None" : rule.neighborRule.c_str())) {
-            if (ImGui::Selectable("None", rule.neighborRule.empty()) && !rule.neighborRule.empty()) {
+        if (ImGui::BeginCombo(LOC("Neighbor rule"), rule.neighborRule.empty() ? "None" : rule.neighborRule.c_str())) {
+            if (ImGui::Selectable(LOC("None"), rule.neighborRule.empty()) && !rule.neighborRule.empty()) {
                 rule.neighborRule.clear();
                 rule.minNeighborDistance = 0.0f;
                 rule.maxNeighborDistance = 0.0f;
@@ -289,14 +290,14 @@ void DrawCellGrid(const OpData::Array& cells, int (&selected)[2])
             draw->AddRect(low, high, IM_COL32(255, 221, 124, 255), 0.0f, 2.0f);
         }
         if (hovered && ImGui::IsMouseHoveringRect(low, high)) {
-            ImGui::SetTooltip("Cell %d, %d\n%s / %s\n%s", x, z, String(cell, "resident"), String(cell, "state"), String(cell, "diagnostic"));
+            ImGui::SetTooltip(LOCT("Cell %d, %d\n%s / %s\n%s"), x, z, String(cell, "resident"), String(cell, "state"), String(cell, "diagnostic"));
             if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
                 selected[0] = x;
                 selected[1] = z;
             }
         }
     }
-    ImGui::TextDisabled("Green: near   Blue: HLOD   Gray: unloaded   Red: failed");
+    ImGui::TextDisabled("%s", LOCT("Green: near   Blue: HLOD   Gray: unloaded   Red: failed"));
 }
 
 } // namespace
@@ -376,7 +377,7 @@ bool WorldAuthoringPanel::Run(EditorContext& context, const char* operation, con
         if (std::string_view(operation) == "pcg.volume.inspect") {
             m_volumeBounds = {};
         }
-        m_error = result.errorCode + ": " + result.message;
+        m_error = OperatorFailureReason(result);
         return false;
     }
     m_error.clear();
@@ -400,7 +401,7 @@ bool WorldAuthoringPanel::ActionButton(EditorContext& context, const char* label
                                        const OpArgs& args, OpData* output)
 {
     ImGui::BeginDisabled(!CanInvokeOperator(context, operation, args));
-    const bool clicked = ImGui::Button(label);
+    const bool clicked = ImGui::Button(LOC(label));
     ImGui::EndDisabled();
     return clicked && Run(context, operation, args, output);
 }
@@ -446,7 +447,7 @@ void WorldAuthoringPanel::InspectPartition(EditorContext& context)
         m_partitionData = result.data;
         ReadPartitionSettings(m_partitionData);
     } else if (result.errorCode != "NO_PARTITION") {
-        m_error = result.errorCode + ": " + result.message;
+        m_error = OperatorFailureReason(result);
     }
 }
 
@@ -460,7 +461,7 @@ void WorldAuthoringPanel::RefreshStreaming(EditorContext& context)
         m_streamData = result.data;
         m_streamError.clear();
     } else {
-        m_streamError = result.errorCode + ": " + result.message;
+        m_streamError = OperatorFailureReason(result);
     }
 }
 
@@ -497,7 +498,7 @@ void WorldAuthoringPanel::RefreshPcgPreview(EditorContext& context, bool automat
     const auto* owner = context.activeScene ? context.activeScene->FindByGuid(m_volume) : nullptr;
     const auto* volume = owner ? context.activeScene->GetComponent<scene::WorldPcgVolumeComponent>(owner->GetID()) : nullptr;
     if (!volume) {
-        m_previewStatus = "Select a PCG volume.";
+        m_previewStatus = LOCT("Select a PCG volume.");
         return;
     }
 
@@ -540,7 +541,8 @@ void WorldAuthoringPanel::RefreshPcgPreview(EditorContext& context, bool automat
 
     auto result = InvokeOperator(context, "pcg.preview", args);
     if (!result.ok) {
-        m_previewStatus = result.errorCode == "PCG_LIVE_BUDGET" ? "Live preview paused. " + result.message : result.message;
+        const std::string reason = OperatorFailureReason(result);
+        m_previewStatus = result.errorCode == "PCG_LIVE_BUDGET" ? LOCT("Live preview paused. ") + reason : reason;
         return;
     }
     m_previewData = std::move(result.data);
@@ -557,7 +559,7 @@ void WorldAuthoringPanel::RefreshPcgPreview(EditorContext& context, bool automat
 
 void WorldAuthoringPanel::DrawPartition(EditorContext& context)
 {
-    if (!ImGui::CollapsingHeader("World cells", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (!ImGui::CollapsingHeader(LOC("World cells"), ImGuiTreeNodeFlags_DefaultOpen)) {
         return;
     }
     ImGui::SetNextItemWidth(-110);
@@ -565,7 +567,7 @@ void WorldAuthoringPanel::DrawPartition(EditorContext& context)
         ClearPreview();
         m_partitionData = {};
     }
-    if (ImGui::Button("Use selected partition")) {
+    if (ImGui::Button(LOC("Use selected partition"))) {
         if (auto* selected = context.GetSelectedGO()) {
             CopyText(m_partition, selected->instanceId);
             ClearPreview();
@@ -576,12 +578,12 @@ void WorldAuthoringPanel::DrawPartition(EditorContext& context)
     if (ActionButton(context, "Inspect", "worldcell.inspect", PartitionArgs(), &m_partitionData)) {
         ReadPartitionSettings(m_partitionData);
     }
-    ImGui::TextDisabled("Leave the target empty to resolve or create a partition.");
+    ImGui::TextDisabled("%s", LOCT("Leave the target empty to resolve or create a partition."));
     if (!m_partitionData.IsNull()) {
-        ImGui::Text("Persisted cells: %d", Integer(m_partitionData, "cells"));
-        ImGui::TextWrapped("Manifest: %s", String(m_partitionData, "manifest"));
+        ImGui::Text(LOCT("Persisted cells: %d"), Integer(m_partitionData, "cells"));
+        widgets::TextWrapped(LOCT("Manifest: %s"), String(m_partitionData, "manifest"));
     }
-    if (ImGui::TreeNode("Grid and loading distances")) {
+    if (ImGui::TreeNode(LOC("Grid and loading distances"))) {
         property::InputText("Manifest path", m_manifest, sizeof(m_manifest));
         property::InputFloat3("Grid origin (m)", m_origin);
         property::InputFloat("Cell size (m)", &m_cellSize);
@@ -609,12 +611,12 @@ void WorldAuthoringPanel::DrawPartition(EditorContext& context)
     }
     property::Checkbox("Include scene content", &m_includeScene);
     property::Checkbox("Build HLOD on bake", &m_buildHlod);
-    ImGui::Checkbox("Stream terrain tiles", &m_includeTerrain);
-    ImGui::Checkbox("Stream near light probes", &m_includeLightProbes);
+    ImGui::Checkbox(LOC("Stream terrain tiles"), &m_includeTerrain);
+    ImGui::Checkbox(LOC("Stream near light probes"), &m_includeLightProbes);
     if (m_includeTerrain) {
         property::Checkbox("Render-only HLOD terrain", &m_omitTerrainCollisionInHlod);
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Enable only when physics actors stay in near cells.");
+            ImGui::SetTooltip("%s", LOCT("Enable only when physics actors stay in near cells."));
         }
     }
     auto bake = PartitionArgs();
@@ -650,7 +652,7 @@ void WorldAuthoringPanel::DrawPcg(EditorContext& context)
         m_volumeBounds = {};
         m_volumeDraft = false;
     }
-    if (ImGui::Button("Use selected volume")) {
+    if (ImGui::Button(LOC("Use selected volume"))) {
         if (auto* selected = context.GetSelectedGO()) {
             CopyText(m_volume, selected->instanceId);
             m_volumeDraft = false;
@@ -680,7 +682,7 @@ void WorldAuthoringPanel::DrawPcg(EditorContext& context)
         }
     }
     DrawPcgProfile(context);
-    if (ImGui::TreeNode("Volume settings")) {
+    if (ImGui::TreeNode(LOC("Volume settings"))) {
         bool changed = property::AssetPathField("Profile", m_profile, ".pcg", context.projectRoot, PROFILE_PICKER_HOST);
         changed |= property::Checkbox("Override bounds", &m_overrideBounds);
         changed |= property::InputFloat3("Bounds minimum (m)", m_boundsMin);
@@ -750,7 +752,7 @@ void WorldAuthoringPanel::DrawPcg(EditorContext& context)
     }
     const auto previewArgs = PreviewArgs();
     ImGui::BeginDisabled(!m_volume[0] || !CanInvokeOperator(context, "pcg.preview", previewArgs));
-    if (ImGui::Button("Preview")) {
+    if (ImGui::Button(LOC("Preview"))) {
         RefreshPcgPreview(context, false);
     }
     ImGui::EndDisabled();
@@ -764,18 +766,18 @@ void WorldAuthoringPanel::DrawPcg(EditorContext& context)
     ImGui::EndDisabled();
     DrawPcgDebugControls(context);
     if (!m_previewData.IsNull()) {
-        ImGui::Text("Candidates %d  |  Instances %d  |  Groups %d  |  Cells %d",
+        ImGui::Text(LOCT("Candidates %d  |  Instances %d  |  Groups %d  |  Cells %d"),
             Integer(m_previewData, "candidateCount"), Integer(m_previewData, "instanceCount"),
             Integer(m_previewData, "groupCount"), Integer(m_previewData, "cellCount"));
         const int placementCap = Integer(m_previewData, "maxPlacementsPerCell");
         if (placementCap > 0) {
-            ImGui::Text("Placement cap %d per 128 m cell", placementCap);
+            ImGui::Text(LOCT("Placement cap %d per 128 m cell"), placementCap);
         }
-        if (const auto* rejected = m_previewData.Find("rejected"); rejected && ImGui::TreeNode("Rejected points")) {
+        if (const auto* rejected = m_previewData.Find("rejected"); rejected && ImGui::TreeNode(LOC("Rejected points"))) {
             DrawScalarSummary(*rejected);
             ImGui::TreePop();
         }
-        if (const auto* points = m_previewData.Find("points"); points && points->IsArray() && ImGui::TreeNode("Preview positions")) {
+        if (const auto* points = m_previewData.Find("points"); points && points->IsArray() && ImGui::TreeNode(LOC("Preview positions"))) {
             for (const auto& point : points->AsArray()) {
                 if (const auto* position = point.Find("position"); position && position->IsVec3()) {
                     const auto value = position->AsVec3();
@@ -786,15 +788,15 @@ void WorldAuthoringPanel::DrawPcg(EditorContext& context)
         }
     }
     if (!m_previewFingerprint.empty()) {
-        ImGui::TextWrapped("Current preview: %s", m_previewFingerprint.c_str());
+        widgets::TextWrapped(LOCT("Current preview: %s"), m_previewFingerprint.c_str());
     }
     if (const auto* draft = m_previewData.Find("draft"); draft && draft->AsBool()) {
-        ImGui::TextWrapped("Draft preview. Save the profile or apply the volume settings before generating.");
+        widgets::TextWrapped("%s", LOCT("Draft preview. Save the profile or apply the volume settings before generating."));
     }
     if (!m_previewStatus.empty()) {
-        ImGui::TextWrapped("%s", LOCT(m_previewStatus.c_str()));
+        widgets::TextWrapped("%s", loc::RuntimeText(m_previewStatus.c_str()));
     } else if (m_livePreview && m_previewPending && m_volume[0]) {
-        ImGui::TextDisabled("Updating preview after input settles...");
+        ImGui::TextDisabled("%s", LOCT("Updating preview after input settles..."));
     }
     auto* selected = context.GetSelectedGO();
     ImGui::BeginDisabled(!selected);
@@ -810,7 +812,7 @@ void WorldAuthoringPanel::DrawPcg(EditorContext& context)
 
 void WorldAuthoringPanel::DrawPcgDebugControls(EditorContext& context)
 {
-    if (!ImGui::TreeNode("Scene visualization")) {
+    if (!ImGui::TreeNode(LOC("Scene visualization"))) {
         return;
     }
     property::Checkbox("PCG bounds and exclusions", &m_showPcgBounds);
@@ -823,10 +825,10 @@ void WorldAuthoringPanel::DrawPcgDebugControls(EditorContext& context)
     ActionButton(context, "Refresh volume bounds", "pcg.volume.inspect", inspect, &m_volumeBounds);
     ImGui::EndDisabled();
     const auto filter = [](const char* label, const OpData* counts, std::string& selected) {
-        if (!counts || !counts->IsObject() || !ImGui::BeginCombo(label, selected.empty() ? "All" : selected.c_str())) {
+        if (!counts || !counts->IsObject() || !ImGui::BeginCombo(LOC(label), selected.empty() ? LOCT("All") : selected.c_str())) {
             return;
         }
-        if (ImGui::Selectable("All", selected.empty())) {
+        if (ImGui::Selectable(LOC("All"), selected.empty())) {
             selected.clear();
         }
         for (const auto& [name, count] : counts->AsObject()) {
@@ -844,11 +846,11 @@ void WorldAuthoringPanel::DrawPcgDebugControls(EditorContext& context)
     if (m_showRejected) {
         filter("Rejection reason", m_previewData.Find("rejected"), m_debugReason);
     }
-    if (const auto* counts = m_previewData.Find("ruleCounts"); counts && ImGui::TreeNode("Accepted by rule")) {
+    if (const auto* counts = m_previewData.Find("ruleCounts"); counts && ImGui::TreeNode(LOC("Accepted by rule"))) {
         DrawScalarSummary(*counts);
         ImGui::TreePop();
     }
-    ImGui::TextWrapped("Circles show placements. Crosses show rejected ground sites. Hover for details.");
+    widgets::TextWrapped("%s", LOCT("Circles show placements. Crosses show rejected ground sites. Hover for details."));
     ImGui::TreePop();
 }
 
@@ -870,18 +872,18 @@ bool WorldAuthoringPanel::ReadPcgProfileDraft(const OpData& data)
 bool WorldAuthoringPanel::DrawPcgProfileRules(EditorContext& context, scene::WorldPcgProfile& profile)
 {
     bool changed = false;
-    if (ImGui::TreeNode("Profile settings")) {
+    if (ImGui::TreeNode(LOC("Profile settings"))) {
         changed |= EditProfileLabel("Profile name", profile.name);
         changed |= EditProfileLabel("Profile key", profile.key);
         changed |= ImGui::InputScalar("Seed", ImGuiDataType_U64, &profile.seed);
         float minimum[]{profile.bounds.min.x, profile.bounds.min.z};
         float maximum[]{profile.bounds.max.x, profile.bounds.max.z};
-        if (ImGui::InputFloat2("Minimum XZ (m)", minimum)) {
+        if (ImGui::InputFloat2(LOC("Minimum XZ (m)"), minimum)) {
             profile.bounds.min.x = minimum[0];
             profile.bounds.min.z = minimum[1];
             changed = true;
         }
-        if (ImGui::InputFloat2("Maximum XZ (m)", maximum)) {
+        if (ImGui::InputFloat2(LOC("Maximum XZ (m)"), maximum)) {
             profile.bounds.max.x = maximum[0];
             profile.bounds.max.z = maximum[1];
             changed = true;
@@ -894,7 +896,7 @@ bool WorldAuthoringPanel::DrawPcgProfileRules(EditorContext& context, scene::Wor
     }
 
     ImGui::BeginDisabled(profile.rules.size() >= MAX_PROFILE_RULES);
-    if (ImGui::Button("Add rule")) {
+    if (ImGui::Button(LOC("Add rule"))) {
         scene::WorldPcgRule rule;
         rule.name = "New rule";
         AppendProfileRule(profile, std::move(rule));
@@ -903,7 +905,7 @@ bool WorldAuthoringPanel::DrawPcgProfileRules(EditorContext& context, scene::Wor
     }
     if (!profile.rules.empty()) {
         ImGui::SameLine();
-        if (ImGui::Button("Duplicate rule")) {
+        if (ImGui::Button(LOC("Duplicate rule"))) {
             auto copy = profile.rules[m_selectedRule];
             copy.name = "Copy of " + (copy.name.empty() ? copy.key : copy.name);
             if (copy.name.size() > 256) {
@@ -920,7 +922,7 @@ bool WorldAuthoringPanel::DrawPcgProfileRules(EditorContext& context, scene::Wor
     }
 
     ImGui::SameLine();
-    if (ImGui::Button("Remove rule")) {
+    if (ImGui::Button(LOC("Remove rule"))) {
         profile.rules.erase(profile.rules.begin() + static_cast<std::ptrdiff_t>(m_selectedRule));
         m_selectedRule = 0;
         return true;
@@ -928,7 +930,7 @@ bool WorldAuthoringPanel::DrawPcgProfileRules(EditorContext& context, scene::Wor
     const auto labelFor = [](const auto& rule) -> const char* {
         return rule.name.empty() ? rule.key.c_str() : rule.name.c_str();
     };
-    if (ImGui::BeginCombo("Rule", labelFor(profile.rules[m_selectedRule]))) {
+    if (ImGui::BeginCombo(LOC("Rule"), labelFor(profile.rules[m_selectedRule]))) {
         for (std::size_t index = 0; index < profile.rules.size(); ++index) {
             ImGui::PushID(static_cast<int>(index));
             if (ImGui::Selectable(labelFor(profile.rules[index]), index == m_selectedRule)) {
@@ -941,13 +943,13 @@ bool WorldAuthoringPanel::DrawPcgProfileRules(EditorContext& context, scene::Wor
     auto& rule = profile.rules[m_selectedRule];
     ImGui::PushID(rule.key.c_str());
     changed |= EditProfileLabel("Rule name", rule.name);
-    ImGui::TextDisabled("Rule key  %s", rule.key.c_str());
+    ImGui::TextDisabled(LOCT("Rule key  %s"), rule.key.c_str());
     changed |= DrawRulePresentation(context, rule);
     changed |= property::InputFloat("Candidate spacing (m)", &rule.spacing);
     changed |= property::SliderFloat("Density", &rule.density, 0.0f, 1.0f);
     changed |= property::InputFloat("Minimum separation (m)", &rule.minSpacing);
     changed |= property::InputFloat("Manual object clearance (m)", &rule.protectedDistance);
-    if (ImGui::TreeNode("Size and orientation")) {
+    if (ImGui::TreeNode(LOC("Size and orientation"))) {
         changed |= EditProfileRange("Scale", rule.minScale, rule.maxScale);
         changed |= property::InputFloat("Size bias", &rule.scaleBias);
         changed |= EditProfileRange("Yaw (deg)", rule.minYaw, rule.maxYaw);
@@ -968,14 +970,14 @@ bool WorldAuthoringPanel::DrawPcgProfileRules(EditorContext& context, scene::Wor
 
 void WorldAuthoringPanel::DrawPcgProfile(EditorContext& context)
 {
-    if (!ImGui::TreeNode("Project placement profiles")) {
+    if (!ImGui::TreeNode(LOC("Project placement profiles"))) {
         return;
     }
     if (property::AssetPathField("Profile file", m_profileFile, ".pcg", context.projectRoot, PROFILE_PICKER_HOST) && m_profileDirty) {
         ClearPreview();
     }
     ImGui::BeginDisabled(m_profileDirty);
-    if (ImGui::Button("New profile")) {
+    if (ImGui::Button(LOC("New profile"))) {
         m_profileDraft.emplace();
         m_profileDraft->name = "Custom placement";
         scene::WorldPcgRule rule;
@@ -1005,7 +1007,7 @@ void WorldAuthoringPanel::DrawPcgProfile(EditorContext& context)
     ImGui::EndDisabled();
     if (m_profileDirty) {
         ImGui::SameLine();
-        if (ImGui::Button("Discard draft")) {
+        if (ImGui::Button(LOC("Discard draft"))) {
             m_profileDraft.reset();
             m_editProfileText = false;
             m_profileText[0] = '\0';
@@ -1017,7 +1019,7 @@ void WorldAuthoringPanel::DrawPcgProfile(EditorContext& context)
         }
     }
 
-    if (ImGui::TreeNode("Rock nature preset")) {
+    if (ImGui::TreeNode(LOC("Rock nature preset"))) {
         property::AssetPathField("Rock", m_rockSource, ".terrainpaint", context.projectRoot, PROFILE_PICKER_HOST);
         property::AssetPathField("Pebbles", m_pebbleSource, ".terrainpaint", context.projectRoot, PROFILE_PICKER_HOST);
         OpArgs rockArgs;
@@ -1036,7 +1038,7 @@ void WorldAuthoringPanel::DrawPcgProfile(EditorContext& context)
         ImGui::TreePop();
     }
 
-    if (!m_editProfileText && ImGui::SmallButton("Edit TOML")) {
+    if (!m_editProfileText && ImGui::SmallButton(LOC("Edit TOML"))) {
         std::string text;
         if (!m_profileDraft || scene::SerializeWorldPcgProfile(*m_profileDraft, text, m_error)) {
             if (text.size() < sizeof(m_profileText)) {
@@ -1045,7 +1047,7 @@ void WorldAuthoringPanel::DrawPcgProfile(EditorContext& context)
                 m_editProfileText = true;
                 m_error.clear();
             } else {
-                m_error = "The profile exceeds the TOML editor's text limit.";
+                m_error = LOCT("The profile exceeds the TOML editor's text limit.");
             }
         }
     }
@@ -1054,7 +1056,7 @@ void WorldAuthoringPanel::DrawPcgProfile(EditorContext& context)
             m_profileDirty = true;
             ClearPreview();
         }
-        if (ImGui::SmallButton("Edit rules")) {
+        if (ImGui::SmallButton(LOC("Edit rules"))) {
             scene::WorldPcgProfile profile;
             if (scene::DeserializeWorldPcgProfile(m_profileText, profile, m_error)) {
                 m_profileDraft = std::move(profile);
@@ -1068,7 +1070,7 @@ void WorldAuthoringPanel::DrawPcgProfile(EditorContext& context)
     }
 
     ImGui::BeginDisabled(m_profileFile.empty() || (!m_profileDraft && (!m_editProfileText || !m_profileText[0])));
-    if (ImGui::Button("Save profile")) {
+    if (ImGui::Button(LOC("Save profile"))) {
         std::string text;
         if (!m_profileDraft || scene::SerializeWorldPcgProfile(*m_profileDraft, text, m_error)) {
             if (m_editProfileText) {
@@ -1091,9 +1093,9 @@ void WorldAuthoringPanel::DrawPcgProfile(EditorContext& context)
     ImGui::EndDisabled();
     if (m_profileDirty) {
         ImGui::SameLine();
-        ImGui::TextDisabled("Unsaved changes");
+        ImGui::TextDisabled("%s", LOCT("Unsaved changes"));
     }
-    if (!m_profileLoadedPath.empty() && m_profileFile == m_profileLoadedPath && ImGui::Button("Use saved profile for volume")) {
+    if (!m_profileLoadedPath.empty() && m_profileFile == m_profileLoadedPath && ImGui::Button(LOC("Use saved profile for volume"))) {
         m_profile = m_profileLoadedPath;
         m_volumeDraft = true;
         ClearPreview();
@@ -1104,24 +1106,24 @@ void WorldAuthoringPanel::DrawPcgProfile(EditorContext& context)
 
 void WorldAuthoringPanel::DrawStreaming(EditorContext& context)
 {
-    if (!ImGui::CollapsingHeader("Streaming", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (!ImGui::CollapsingHeader(LOC("Streaming"), ImGuiTreeNodeFlags_DefaultOpen)) {
         return;
     }
-    if (ImGui::Button("Refresh streaming status")) {
+    if (ImGui::Button(LOC("Refresh streaming status"))) {
         RefreshStreaming(context);
     }
-    ImGui::Text("Near %d  |  HLOD %d  |  In flight %d", Integer(m_streamData, "near"), Integer(m_streamData, "hlod"), Integer(m_streamData, "inFlight"));
-    ImGui::Text("Resident bytes: %s", String(m_streamData, "residentBytes"));
+    ImGui::Text(LOCT("Near %d  |  HLOD %d  |  In flight %d"), Integer(m_streamData, "near"), Integer(m_streamData, "hlod"), Integer(m_streamData, "inFlight"));
+    ImGui::Text(LOCT("Resident bytes: %s"), String(m_streamData, "residentBytes"));
     if (const auto* source = m_streamData.Find("source"); source && source->IsVec3()) {
         const auto value = source->AsVec3();
-        ImGui::Text("Source (m): %.1f, %.1f, %.1f", value.x, value.y, value.z);
+        ImGui::Text(LOCT("Source (m): %.1f, %.1f, %.1f"), value.x, value.y, value.z);
     }
     const char* diagnostic = String(m_streamData, "diagnostic");
     if (diagnostic[0]) {
-        ImGui::TextWrapped("%s", diagnostic);
+        widgets::TextWrapped("%s", diagnostic);
     }
     if (!m_streamError.empty()) {
-        ImGui::TextWrapped("%s", m_streamError.c_str());
+        widgets::TextWrapped("%s", m_streamError.c_str());
     }
     if (property::Checkbox("Override source position", &m_overrideSource) && m_overrideSource) {
         if (const auto* source = m_streamData.Find("source"); source && source->IsVec3()) {
@@ -1134,7 +1136,7 @@ void WorldAuthoringPanel::DrawStreaming(EditorContext& context)
     if (m_overrideSource) {
         property::InputFloat3("Source position (m)", m_source);
     }
-    ImGui::InputInt2("Cell (X, Z)", m_cell);
+    ImGui::InputInt2(LOC("Cell (X, Z)"), m_cell);
     const auto control = [this, &context](const char* label, const char* action) {
         auto args = PartitionArgs();
         args.Set("action", std::string(action));
@@ -1163,11 +1165,11 @@ void WorldAuthoringPanel::DrawStreaming(EditorContext& context)
         DrawCellGrid(cells->AsArray(), m_cell);
     }
     if (cells && cells->IsArray() && ImGui::BeginTable("World cell status", 5, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY, ImVec2(0, 180))) {
-        ImGui::TableSetupColumn("Cell");
-        ImGui::TableSetupColumn("Desired");
-        ImGui::TableSetupColumn("Resident");
-        ImGui::TableSetupColumn("State");
-        ImGui::TableSetupColumn("Objects");
+        ImGui::TableSetupColumn(LOC("Cell"));
+        ImGui::TableSetupColumn(LOC("Desired"));
+        ImGui::TableSetupColumn(LOC("Resident"));
+        ImGui::TableSetupColumn(LOC("State"));
+        ImGui::TableSetupColumn(LOC("Objects"));
         ImGui::TableHeadersRow();
         ImGuiListClipper clipper;
         clipper.Begin(static_cast<int>(cells->AsArray().size()));
@@ -1200,24 +1202,24 @@ void WorldAuthoringPanel::OnRenderContent(EditorContext& context)
         InspectPartition(context);
         RefreshStreaming(context);
     }
-    ImGui::TextUnformatted("World / PCG");
-    ImGui::TextDisabled("Configure cells, preview generation, then bake and stream.");
+    ImGui::TextUnformatted(LOCT("World / PCG"));
+    ImGui::TextDisabled("%s", LOCT("Configure cells, preview generation, then bake and stream."));
     if (!context.activeScene) {
-        ImGui::TextWrapped("Open a Scene to configure world cells and generation volumes.");
+        widgets::TextWrapped("%s", LOCT("Open a Scene to configure world cells and generation volumes."));
     }
     if (!m_error.empty()) {
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.45f, 0.35f, 1));
-        ImGui::TextWrapped("%s", m_error.c_str());
+        widgets::TextWrapped("%s", m_error.c_str());
         ImGui::PopStyleColor();
     } else if (!m_message.empty()) {
-        ImGui::TextWrapped("%s", m_message.c_str());
+        widgets::TextWrapped("%s", m_message.c_str());
     }
     DrawPartition(context);
     DrawPcg(context);
     widgets::DrawAssetPickerModal(context.resources, context.imguiRenderer, PROFILE_PICKER_HOST);
     DrawStreaming(context);
     ImGui::Separator();
-    if (!m_details.empty() && ImGui::TreeNode("Last operation details")) {
+    if (!m_details.empty() && ImGui::TreeNode(LOC("Last operation details"))) {
         ImGui::BeginChild("World operation result", ImVec2(0, 160), ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar);
         ImGui::TextUnformatted(m_details.c_str());
         ImGui::EndChild();

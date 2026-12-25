@@ -16,6 +16,8 @@
 #include <Engine/Asset/RenderSettings/RenderPipelineAsset.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Editor/Script/Managed/ManagedDataAssetEditor.hpp>
+#include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
 #include <Engine/Asset/Animation/Sequences/SequenceAsset.hpp>
 #include <Engine/Asset/Audio/SynthAsset.hpp>
 #include <Engine/Asset/Fluid/Import/VectorFieldFile.hpp>
@@ -57,7 +59,7 @@ void NotifyAssetCreated(const std::string& path)
     // RefreshDirectory() 側では掃除しない。あちらはファイル監視や各操作の後に高頻度で走り、そこで掃除すると壊れているアセットの再インポートを延々と試み続けるため、「実体が増えた瞬間」だけに絞る。
     asset::AssetManager::FlushFailed();
 
-    Toast::Success("Created " + util::path_util::GetFilename(path));
+    Toast::Success(LOCT("Created ") + util::path_util::GetFilename(path));
 }
 
 } // namespace
@@ -106,7 +108,7 @@ void AssetBrowserPanel::DrawFbxContents(EditorContext& ctx)
     ImGui::Spacing();
 
     if (!m_selectedModel) {
-        ImGui::TextColored({ 1.0f, 0.4f, 0.4f, 1.0f }, "Failed to load");
+        ImGui::TextColored({ 1.0f, 0.4f, 0.4f, 1.0f }, "%s", LOCT("Failed to load"));
         return;
     }
 
@@ -114,7 +116,7 @@ void AssetBrowserPanel::DrawFbxContents(EditorContext& ctx)
     const bool hasMesh = !model.meshes.empty();
     const bool hasClip = !model.clips.empty();
     if (!hasMesh && !hasClip) {
-        ImGui::TextDisabled("  (no meshes or clips)");
+        ImGui::TextDisabled("%s", LOCT("  (no meshes or clips)"));
         return;
     }
 
@@ -226,7 +228,7 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
         finishCreate(newDir);
     }
     ImGui::Separator();
-    if (ImGui::MenuItem("Scene")) {
+    if (ImGui::MenuItem(LOC("Scene"))) {
         std::string newPath = UniqueAssetPath(directory + "/New Scene", ".scene");
         if (!CreateEditorAsset("scene", newPath)) {
             return;
@@ -248,7 +250,7 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
             finishCreate(newPath);
         }
     }
-    if (ImGui::MenuItem("Fluid Effect")) {
+    if (ImGui::MenuItem(LOC("Fluid Effect"))) {
         std::string newPath = UniqueAssetPath(directory + "/New Fluid", ".fluid");
         // 既定は煙のプリセット。空のレシピだと焼いても何も写らず、«壊れている» のか
         // «設定が無い» のか区別できない。
@@ -275,7 +277,7 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
         finishCreate(newPath);
     }
     // 演出タイムライン。空でも「合図を並べる EventTrack 1 本」だけは入れて出す。完全に空の .sequence は SequencePlayerComponent に挿しても何も起きず、設定が足りないのかアセットが壊れているのか見分けが付かない。
-    if (ImGui::MenuItem("Sequence")) {
+    if (ImGui::MenuItem(LOC("Sequence"))) {
         std::string newPath = UniqueAssetPath(directory + "/New Sequence", ".sequence");
         if (!CreateEditorAsset("sequence", newPath)) {
             FBZZ_LOG_ERROR("Sequence creation failed: %s", newPath.c_str());
@@ -292,7 +294,7 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
         }
         finishCreate(newPath);
     }
-    if (ImGui::MenuItem("Behavior Tree")) {
+    if (ImGui::MenuItem(LOC("Behavior Tree"))) {
         std::string newPath = UniqueAssetPath(directory + "/New Behavior Tree", ".behaviortree");
 
         // ルート 1 個の最小構成で作る。ValidateBehaviorTreeAsset が「ルート 0 個」を拒否するため空のまま保存できず、すぐ編集を始められる形で生成する。
@@ -325,7 +327,7 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
 
     // Data Asset (純共有 ScriptableObject)
     // プリセットを選んで .synth を生成する。空の SynthSpec は無音に近く、そこから耳で目的の音へ辿り着くのは現実的でないため、「Laser」から始めて調整させる。
-    if (ImGui::BeginMenu("Synth Clip")) {
+    if (ImGui::BeginMenu(LOC("Synth Clip"))) {
         for (int i = 0; i < static_cast<int>(audio::SynthPreset::Count); ++i) {
             const auto preset = static_cast<audio::SynthPreset>(i);
             const char* presetName = audio::PresetToString(preset);
@@ -344,17 +346,17 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
         ImGui::EndMenu();
     }
 
-    if (ImGui::MenuItem("Terrain Paint Asset")) {
+    if (ImGui::MenuItem(LOC("Terrain Paint Asset"))) {
         OpArgs args;
         args.Set("directory", NormalizeAssetPath(directory));
-        (void)InvokeOperator(ctx, "terrain.paint_asset.new", args);
+        RunOperator(ctx, "terrain.paint_asset.new", args);
     }
     // 登録済み DataAsset 型を列挙し、選んだ型の .fzdata を生成する。フィールドの既定値は Inspector の初回 Resolve 時に補完する。
-    if (ImGui::BeginMenu("Data Asset")) {
+    if (ImGui::BeginMenu(LOC("Data Asset"))) {
         DrawManagedDataAssetCreateMenu(ctx, directory);
         const auto types = asset::DataAssetFactory::RegisteredTypeNames();
         if (types.empty()) {
-            ImGui::TextDisabled("(no DataAsset types registered)");
+            ImGui::TextDisabled("%s", LOCT("(no DataAsset types registered)"));
         }
         for (const auto& typeName : types) {
             if (ImGui::MenuItem(typeName.c_str())) {
@@ -383,9 +385,8 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
             return [this, context, scriptsDir, operatorId, label](const std::string& name) {
                 OpArgs args;
                 args.Set("name", name);
-                const OpResult result = InvokeOperator(*context, operatorId, args);
+                const OpResult result = RunOperator(*context, operatorId, args);
                 if (!result.ok) {
-                    FBZZ_LOG_WARN("%s creation failed: %s", label, result.message.c_str());
                     return;
                 }
                 const OpData* pathValue = result.data.Find("path");
@@ -399,17 +400,17 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
             };
         };
 
-        if (ImGui::MenuItem("Script (attach to GameObject)...")) {
-            ModalDialog::OpenInput("New C# Script", "Enemy",
+        if (ImGui::MenuItem(LOC("Script (attach to GameObject)..."))) {
+            ModalDialog::OpenInput(LOCT("New C# Script"), "Enemy",
                 makeCSharpCallback("asset.create_csharp_script", "C# Script"),
                 setupNote + "\nComponent is appended only when the name does not already end with it.");
         }
-        if (ImGui::MenuItem("Helper Class (not attached)...")) {
-            ModalDialog::OpenInput("New C# Helper", "DamageCalculator",
+        if (ImGui::MenuItem(LOC("Helper Class (not attached)..."))) {
+            ModalDialog::OpenInput(LOCT("New C# Helper"), "DamageCalculator",
                 makeCSharpCallback("asset.create_csharp_helper", "C# Helper"), setupNote);
         }
-        if (ImGui::MenuItem("DataAsset Type...")) {
-            ModalDialog::OpenInput("New C# DataAsset Type", "WeaponData",
+        if (ImGui::MenuItem(LOC("DataAsset Type..."))) {
+            ModalDialog::OpenInput(LOCT("New C# DataAsset Type"), "WeaponData",
                 makeCSharpCallback("asset.create_csharp_data_asset_type", "C# DataAsset Type"),
                 setupNote + "\nThis creates the managed type; .fzdata instance authoring is separate.");
         }
@@ -426,9 +427,8 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
                 OpArgs args;
                 args.Set("name", name);
                 args.Set("kind", std::string(value));
-                const OpResult result = InvokeOperator(ctx, "asset.hlsl.create", args);
+                const OpResult result = RunOperator(ctx, "asset.hlsl.create", args);
                 if (!result.ok) {
-                    FBZZ_LOG_WARN("HLSL creation failed: %s", result.message.c_str());
                     return;
                 }
                 const auto* path = result.data.Find("path");
@@ -441,25 +441,25 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
             };
         };
 
-        if (ImGui::MenuItem("Surface Shader (VS+PS)")) {
-            ModalDialog::OpenInput("New Surface Shader", "MyMaterial",
+        if (ImGui::MenuItem(LOC("Surface Shader (VS+PS)"))) {
+            ModalDialog::OpenInput(LOCT("New Surface Shader"), "MyMaterial",
                 makeHlslCallback(ScriptCodeGen::HlslKind::SurfaceVSPS),
-                "Generated under Material/Custom/");
+                LOCT("Generated under Material/Custom/"));
         }
-        if (ImGui::MenuItem("Particle Shader (PS)")) {
-            ModalDialog::OpenInput("New Particle Shader", "MyParticle",
+        if (ImGui::MenuItem(LOC("Particle Shader (PS)"))) {
+            ModalDialog::OpenInput(LOCT("New Particle Shader"), "MyParticle",
                 makeHlslCallback(ScriptCodeGen::HlslKind::ParticlePS),
-                "Generated under Material/Custom/ (assign via a .mat with render_path = \"particle\")");
+                LOCT("Generated under Material/Custom/ (assign via a .mat with render_path = \"particle\")"));
         }
-        if (ImGui::MenuItem("PostProcess Shader (VS+PS)")) {
-            ModalDialog::OpenInput("New PostProcess Shader", "MyPostEffect",
+        if (ImGui::MenuItem(LOC("PostProcess Shader (VS+PS)"))) {
+            ModalDialog::OpenInput(LOCT("New PostProcess Shader"), "MyPostEffect",
                 makeHlslCallback(ScriptCodeGen::HlslKind::PostProcessVSPS),
-                "Generated under PostProcess/Custom/");
+                LOCT("Generated under PostProcess/Custom/"));
         }
-        if (ImGui::MenuItem("Compute Shader (CS)")) {
-            ModalDialog::OpenInput("New Compute Shader", "MyCompute",
+        if (ImGui::MenuItem(LOC("Compute Shader (CS)"))) {
+            ModalDialog::OpenInput(LOCT("New Compute Shader"), "MyCompute",
                 makeHlslCallback(ScriptCodeGen::HlslKind::ComputeCS),
-                "Generated under PostProcess/Custom/");
+                LOCT("Generated under PostProcess/Custom/"));
         }
         ImGui::EndMenu();
     }

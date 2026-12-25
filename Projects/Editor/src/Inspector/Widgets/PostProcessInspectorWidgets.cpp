@@ -135,8 +135,7 @@ void DrawSummaryBar(const asset::PostProcessProfile& profile)
 
     const widgets::ComponentBodyScope card = widgets::BeginCard();
     if (total == 0) {
-        ImGui::TextColored(EditorTheme::Color(ThemeColor::TextMuted),
-                           LOCT("No overrides - this profile does not change the screen"));
+        widgets::NoteText(LOCT("No overrides - this profile does not change the screen"), EditorTheme::Color(ThemeColor::TextMuted));
     } else if (active == total) {
         ImGui::TextColored(EditorTheme::Color(ThemeColor::Text),
                            LOCT("Overriding %d effects"), active);
@@ -150,12 +149,10 @@ void DrawSummaryBar(const asset::PostProcessProfile& profile)
 
     const SlotConflicts conflicts = DetectConflicts(profile);
     if (conflicts.antiAliasing) {
-        ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning),
-            LOCT("FXAA and TAA share the same AA slot - FXAA takes priority when rendering"));
+        widgets::NoteText(LOCT("FXAA and TAA share the same AA slot - FXAA takes priority when rendering"), EditorTheme::Color(ThemeColor::Warning));
     }
     if (conflicts.ambientOcclusion) {
-        ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning),
-            LOCT("SSAO and GTAO share the same AO slot - SSAO takes priority when rendering"));
+        widgets::NoteText(LOCT("SSAO and GTAO share the same AO slot - SSAO takes priority when rendering"), EditorTheme::Color(ThemeColor::Warning));
     }
     widgets::EndCard(card);
 }
@@ -296,18 +293,18 @@ CardAction DrawOverrideCard(VolumeOverride& entry, int index, int count,
         ImGui::OpenPopup("##overrideMenu");
     }
     if (ImGui::BeginPopup("##overrideMenu")) {
-        if (ImGui::MenuItem("Reset", nullptr, false)) {
+        if (ImGui::MenuItem(LOC("Reset"), nullptr, false)) {
             action = CardAction::Reset;
         }
         ImGui::Separator();
-        if (ImGui::MenuItem("Move Up", nullptr, false, index > 0)) {
+        if (ImGui::MenuItem(LOC("Move Up"), nullptr, false, index > 0)) {
             action = CardAction::MoveUp;
         }
-        if (ImGui::MenuItem("Move Down", nullptr, false, index + 1 < count)) {
+        if (ImGui::MenuItem(LOC("Move Down"), nullptr, false, index + 1 < count)) {
             action = CardAction::MoveDown;
         }
         ImGui::Separator();
-        if (ImGui::MenuItem("Remove")) {
+        if (ImGui::MenuItem(LOC("Remove"))) {
             action = CardAction::Remove;
         }
         ImGui::EndPopup();
@@ -321,10 +318,9 @@ CardAction DrawOverrideCard(VolumeOverride& entry, int index, int count,
             : nullptr;
     if (inertReason) {
         ImGui::Indent();
-        ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning),
-                           LOCT("Has no effect in this pipeline"));
+        widgets::NoteText(LOCT("Has no effect in this pipeline"), EditorTheme::Color(ThemeColor::Warning));
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("%s\n→ Project Settings > Rendering > Pipeline", inertReason);
+            ImGui::SetTooltip(LOCT("%s\n→ Project Settings > Rendering > Pipeline"), inertReason);
         }
         ImGui::Unindent();
     }
@@ -334,7 +330,7 @@ CardAction DrawOverrideCard(VolumeOverride& entry, int index, int count,
 
         if (inertReason) {
             ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning), "%s", inertReason);
-            ImGui::TextDisabled(LOCT("Becomes active when Project Settings > Rendering > Pipeline is set to Deferred / Deferred+"));
+            widgets::NoteText(LOCT("Becomes active when Project Settings > Rendering > Pipeline is set to Deferred / Deferred+"));
             ImGui::Spacing();
         }
 
@@ -349,8 +345,7 @@ CardAction DrawOverrideCard(VolumeOverride& entry, int index, int count,
         // パラメーターを持たない効果 (FXAA) は本文が空になる。
         // 空のカードは「壊れている」ように見えるので、そうでないことを書いておく。
         if (entry.GetTypeName() && std::strcmp(entry.GetTypeName(), "FXAA") == 0) {
-            ImGui::TextColored(EditorTheme::Color(ThemeColor::TextFaint),
-                               LOCT("There are no parameters to adjust."));
+            widgets::NoteText(LOCT("There are no parameters to adjust."), EditorTheme::Color(ThemeColor::TextFaint));
         }
         ImGui::EndDisabled();
 
@@ -369,9 +364,8 @@ void DrawEmptyState()
     ImGui::Spacing();
     ImGui::TextColored(EditorTheme::Color(ThemeColor::TextMuted),
                        LOCT("No effects yet"));
-    ImGui::TextColored(EditorTheme::Color(ThemeColor::TextFaint),
-                       LOCT("Adding Bloom, Fog and so on from [+ Add Override] above\n"
-                       "will apply them to the Post Process Volumes that reference this profile."));
+    widgets::NoteText(LOCT("Adding Bloom, Fog and so on from [+ Add Override] above\n"
+                       "will apply them to the Post Process Volumes that reference this profile."), EditorTheme::Color(ThemeColor::TextFaint));
     ImGui::Spacing();
     widgets::EndCard(card);
 }
@@ -395,7 +389,7 @@ PostProcessInspectorResult DrawVolumeOverrideListInspector(
     ImGui::PushStyleColor(ImGuiCol_Button,        EditorTheme::Color(ThemeColor::AccentSoft));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, EditorTheme::Color(ThemeColor::AccentHover));
     ImGui::PushStyleColor(ImGuiCol_ButtonActive,  EditorTheme::Color(ThemeColor::AccentActive));
-    if (ImGui::Button("+  Add Override", ImVec2(-1.0f, 0.0f))) {
+    if (ImGui::Button(LOC("+  Add Override"), ImVec2(-1.0f, 0.0f))) {
         ImGui::OpenPopup("##addOverride");
     }
     ImGui::PopStyleColor(3);

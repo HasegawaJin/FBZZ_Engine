@@ -4,6 +4,7 @@
 /// @date    2026-06-07
 #include "AssetBrowserCommon.hpp"
 #include <Editor/UI/Widgets/Toast.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <filesystem>
 #include <Core/Util/DirectoryUtil.hpp>
 #include <Core/Util/FileIO.hpp>
@@ -129,7 +130,7 @@ void AssetBrowserPanel::CopyExternalFilesInto(
                           util::path_util::ToUtf8(dest).c_str());
         } else {
             FBZZ_LOG_WARN("Failed to import dropped asset: %s", src.c_str());
-            Toast::Error("Import failed: " + util::path_util::GetFilename(src));
+            Toast::Error(LOCT("Import failed: ") + util::path_util::GetFilename(src));
         }
     }
 

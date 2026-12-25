@@ -16,6 +16,7 @@
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Editor/Asset/Browser/AssetSearch.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Hierarchy/Transform.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
@@ -226,7 +227,7 @@ void TerrainRecipeSection::Restore(const OpData& recipe, TerrainMapsSection& map
 
 void TerrainRecipeSection::Draw(EditorContext& context, scene::GameObject* target, TerrainMapsSection& maps, TerrainFlowSection& flow)
 {
-    if (!ImGui::TreeNode("Terrain Recipe")) {
+    if (!ImGui::TreeNode(LOC("Terrain Recipe"))) {
         return;
     }
     TerrainToolPathField("##TerrainRecipePath", m_terrainRecipePath, sizeof(m_terrainRecipePath));
@@ -236,12 +237,12 @@ void TerrainRecipeSection::Draw(EditorContext& context, scene::GameObject* targe
         args.Set("node", target->instanceId);
     }
     ImGui::BeginDisabled(m_terrainRecipePath[0] == '\0');
-    if (ImGui::Button("Save Recipe")) {
+    if (ImGui::Button(LOC("Save Recipe"))) {
         args.Set("recipe", Capture(target ? target->GetComponent<scene::TerrainComponent>() : nullptr, maps, flow));
         m_terrainRecipeStatus = TerrainToolOpStatus(InvokeOperator(context, "terrain.recipe.save", args));
     }
     ImGui::SameLine();
-    if (ImGui::Button("Load Recipe")) {
+    if (ImGui::Button(LOC("Load Recipe"))) {
         const auto result = InvokeOperator(context, "terrain.recipe.load", args);
         m_terrainRecipeStatus = TerrainToolOpStatus(result);
         if (result.ok)

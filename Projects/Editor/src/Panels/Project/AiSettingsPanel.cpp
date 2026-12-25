@@ -9,6 +9,7 @@
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/UI/Appearance/EditorTheme.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 
 #include <imgui.h>
 
@@ -49,7 +50,7 @@ const char* DrawPermissionSelector(int& selection)
         ImGui::EndCombo();
     }
     const auto& permission = PERMISSIONS[selection];
-    ImGui::TextWrapped("%s", LOCT(permission.description));
+    widgets::TextWrapped("%s", LOCT(permission.description));
     return permission.value;
 }
 
@@ -103,10 +104,10 @@ void AiSettingsPanel::OnRenderContent(EditorContext& ctx)
     ImGui::Spacing();
     ImGui::SeparatorText(LOC("Client setup"));
     if (!m_status.nodeFound) {
-        ImGui::TextWrapped("%s", LOCT("Install Node.js 24.10 or later and add it to PATH."));
+        widgets::TextWrapped("%s", LOCT("Install Node.js 24.10 or later and add it to PATH."));
     }
     if (!m_status.mcpDistFound) {
-        ImGui::TextWrapped("%s", LOCT("Build Projects/EditorMcp with npm run build."));
+        widgets::TextWrapped("%s", LOCT("Build Projects/EditorMcp with npm run build."));
     }
 
     if (ImGui::BeginTabBar("AIClients")) {
@@ -128,7 +129,7 @@ void AiSettingsPanel::OnRenderContent(EditorContext& ctx)
     if (!m_message.empty()) {
         const ThemeColor color = m_messageIsError ? ThemeColor::Danger : ThemeColor::Info;
         ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Color(color));
-        ImGui::TextWrapped("%s", m_message.c_str());
+        widgets::TextWrapped("%s", m_message.c_str());
         ImGui::PopStyleColor();
     }
 
@@ -160,7 +161,7 @@ void AiSettingsPanel::DrawConnection(EditorContext& ctx)
     }
     ImGui::EndDisabled();
 
-    ImGui::TextWrapped("%s", ai::DEFAULT_EDITOR_COMMAND_BUS_PIPE);
+    widgets::TextWrapped("%s", ai::DEFAULT_EDITOR_COMMAND_BUS_PIPE);
     if (ImGui::SmallButton(LOC("Copy pipe name"))) {
         ImGui::SetClipboardText(ai::DEFAULT_EDITOR_COMMAND_BUS_PIPE);
         SetMessage(LOCT("Pipe name copied."), false);
@@ -182,7 +183,7 @@ void AiSettingsPanel::SetCommandBusEnabled(EditorContext& ctx, bool enabled)
 void AiSettingsPanel::DrawCodexSetup()
 {
     const char* permission = DrawPermissionSelector(m_codexPermission);
-    ImGui::TextWrapped("%s", LOCT("Paste into .codex/config.toml, updating the fbzz_editor entry if it exists. Open a new Codex session to connect."));
+    widgets::TextWrapped("%s", LOCT("Paste into .codex/config.toml, updating the fbzz_editor entry if it exists. Open a new Codex session to connect."));
     ImGui::BeginDisabled(!m_status.mcpDistFound);
     if (ImGui::Button(LOC("Copy Codex MCP settings"))) {
         const auto config = ai::AiSetupService::BuildCodexMcpConfig(m_status.mcpStdioPath, permission);
@@ -195,7 +196,7 @@ void AiSettingsPanel::DrawCodexSetup()
 void AiSettingsPanel::DrawClaudeCodeSetup()
 {
     const char* permission = DrawPermissionSelector(m_claudeCodePermission);
-    ImGui::TextWrapped("%s", LOCT("Run the copied registration command in your project's terminal."));
+    widgets::TextWrapped("%s", LOCT("Run the copied registration command in your project's terminal."));
     ImGui::BeginDisabled(!m_status.mcpDistFound);
     if (ImGui::Button(LOC("Copy Claude Code command"))) {
         const auto command = ai::AiSetupService::BuildClaudeCodeCommand(m_status.mcpStdioPath, permission);
@@ -209,7 +210,7 @@ void AiSettingsPanel::DrawClaudeDesktopSetup(const EditorContext& ctx)
 {
     if (m_status.desktopConfigBroken) {
         ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Color(ThemeColor::Danger));
-        ImGui::TextWrapped("%s", LOCT("Fix claude_desktop_config.json before registering."));
+        widgets::TextWrapped("%s", LOCT("Fix claude_desktop_config.json before registering."));
         ImGui::PopStyleColor();
     } else {
         DrawStatus("Claude Desktop", m_status.desktopRegistered ? "MCP registered" : "MCP not registered",
@@ -258,11 +259,11 @@ void AiSettingsPanel::DrawDiagnostics(const EditorContext& ctx)
                m_status.mcpDistFound ? ThemeColor::Success : ThemeColor::Warning);
     if (!ctx.projectRoot.empty()) {
         ImGui::TextDisabled("%s", LOCT("Project root"));
-        ImGui::TextWrapped("%s", ctx.projectRoot.c_str());
+        widgets::TextWrapped("%s", ctx.projectRoot.c_str());
     }
     if (m_status.mcpDistFound) {
         ImGui::TextDisabled("%s", LOCT("MCP entry point"));
-        ImGui::TextWrapped("%s", m_status.mcpStdioPath.c_str());
+        widgets::TextWrapped("%s", m_status.mcpStdioPath.c_str());
     }
 }
 

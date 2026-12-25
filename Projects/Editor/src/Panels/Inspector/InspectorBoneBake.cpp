@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-12
 #include <Editor/Inspector/Widgets/PropertyControls.hpp>
+#include <Editor/UI/Localization.hpp>
 #include "InspectorBoneBake.hpp"
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <imgui.h>
@@ -18,8 +19,8 @@ void DrawBoneBakeControls(scene::AnimatorComponent& animator)
     property::DragFloat("Full detail distance (m)", &animator.boneBakeMinDistance, 0.5f, 0.0f, 10000.0f);
     property::Checkbox("CPU bone transforms required", &animator.boneBakeRequireCpuBones);
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Keep enabled when scripts, sockets or other components read bone transforms.");
+        ImGui::SetTooltip("%s", LOCT("Keep enabled when scripts, sockets or other components read bone transforms."));
     }
-    ImGui::TextDisabled("Playback: %s", scene::BoneBakeFallbackName(animator.boneBake.fallback));
+    ImGui::TextDisabled(LOCT("Playback: %s"), scene::BoneBakeFallbackName(animator.boneBake.fallback));
 }
 }

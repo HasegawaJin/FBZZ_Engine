@@ -243,6 +243,7 @@ private:
 /// InvokeOperator は NO_REGISTRY を返す (EditorApp::Init の途中でも落ちない)。
 [[nodiscard]] bool CanInvokeOperator(EditorContext& ctx, std::string_view id,
                                      const OpArgs& args = {});
-OpResult InvokeOperator(EditorContext& ctx, std::string_view id, const OpArgs& args = {});
+/// @note 結果を捨てると、失敗したことが誰にも伝わらない。画面の操作で結果を使わないときは RunOperator (Editor/UI/OperatorFeedback.hpp) を呼ぶ。
+[[nodiscard]] OpResult InvokeOperator(EditorContext& ctx, std::string_view id, const OpArgs& args = {});
 
 } // namespace fbzz::editor

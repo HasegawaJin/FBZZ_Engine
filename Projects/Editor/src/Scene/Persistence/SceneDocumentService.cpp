@@ -351,12 +351,12 @@ bool SceneDocumentService::OpenScenePath(const std::string& path)
         ClearEntitySelection(Ctx());
         RebuildEditorUi();
         MarkSceneDirty();
-        Toast::Info("Prefab updated: " + std::to_string(updated) + " instance(s)");
+        Toast::Info(LOCT("Prefab updated: ") + std::to_string(updated) + " instance(s)");
         FBZZ_LOG_INFO("Opened scene: prefab assets were newer; %d instance(s) updated", updated);
     }
 
     AddRecentScene(path);
-    Toast::Info("Opened: " + util::path_util::GetFilename(path));
+    Toast::Info(LOCT("Opened: ") + util::path_util::GetFilename(path));
     FBZZ_LOG_INFO("Opened scene: %s", path.c_str());
     return true;
 }
@@ -424,7 +424,7 @@ bool SceneDocumentService::SaveScenePath(const std::string& requestedPath, bool 
         FBZZ_LOG_ERROR("Save refused: %s changed on disk after it was opened. "
                        "Reload it, or save through Ctrl+S to choose which version wins.",
                        util::path_util::GetFilename(path).c_str());
-        Toast::Error("Save refused: " + util::path_util::GetFilename(path) +
+        Toast::Error(LOCT("Save refused: ") + util::path_util::GetFilename(path) +
                      " changed on disk");
         return false;
     }
@@ -440,7 +440,7 @@ bool SceneDocumentService::RejectWhileSceneSaving()
     if (!m_pendingSceneSave.result.valid()) {
         return false;
     }
-    Toast::Info("Scene save is in progress.");
+    Toast::Info(LOCT("Scene save is in progress."));
     return true;
 }
 
@@ -477,7 +477,7 @@ bool SceneDocumentService::StartSceneSave(const std::string& path, const SceneSa
     m_pendingSceneSave = {TaskSystem::Submit(std::move(save)), path, std::move(afterSave),
                           editRevision, undoRevision, backup};
     if (!backup) {
-        Toast::Info("Saving: " + util::path_util::GetFilename(path));
+        Toast::Info(LOCT("Saving: ") + util::path_util::GetFilename(path));
     }
     return true;
 }
@@ -500,7 +500,7 @@ void SceneDocumentService::PollSave()
         if (!Ctx().sceneDirty && !AssetDirtyRegistry::HasAny()) {
             pending.afterSave();
         } else {
-            Toast::Info("New edits arrived during saving. Save them before continuing.");
+            Toast::Info(LOCT("New edits arrived during saving. Save them before continuing."));
         }
     }
 }
@@ -515,7 +515,7 @@ bool SceneDocumentService::FinishSceneSave(const std::string& path, bool backup,
             }
             Toast::Push(Toast::Level::Info, "Auto-saved (backup in Library/AutoSave)", 2.5f);
         } else {
-            Toast::Error("Auto-save failed. See Console.");
+            Toast::Error(LOCT("Auto-save failed. See Console."));
             FBZZ_LOG_WARN("AutoSave failed: %s", path.c_str());
         }
         return result.succeeded;
@@ -548,7 +548,7 @@ bool SceneDocumentService::FinishSceneSave(const std::string& path, bool backup,
         m_hooks.sceneSaved();
     }
     AddRecentScene(path);
-    Toast::Success("Saved: " + util::path_util::GetFilename(path));
+    Toast::Success(LOCT("Saved: ") + util::path_util::GetFilename(path));
     FBZZ_LOG_INFO("Saved scene: %s", path.c_str());
     return true;
 }
@@ -586,7 +586,7 @@ void SceneDocumentService::RestoreAutoSavedScene(const std::string& autosavePath
         loading.emplace(*m_hooks.window, L"Recovering scene");
     }
     if (!SceneIO::Load(*Ctx().editScene, autosavePath, &core::Window::LoadingScope::Pump)) {
-        Toast::Error("Failed to load auto-saved scene");
+        Toast::Error(LOCT("Failed to load auto-saved scene"));
         return;
     }
 
@@ -597,7 +597,7 @@ void SceneDocumentService::RestoreAutoSavedScene(const std::string& autosavePath
     RebuildEditorUi();
     // 復旧直後は未保存状態にして、ユーザーに保存を促す。
     MarkSceneDirty();
-    Toast::Success("Recovered auto-saved scene");
+    Toast::Success(LOCT("Recovered auto-saved scene"));
     FBZZ_LOG_INFO("CrashRecovery: restored %s", autosavePath.c_str());
 }
 

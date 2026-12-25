@@ -15,6 +15,7 @@
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Graphics/RHI/UI/IImGuiRenderer.hpp>
@@ -57,7 +58,7 @@ bool ComboFromList(const char* label, int& value, const int (&items)[N])
     char preview[16]{};
     std::snprintf(preview, sizeof(preview), "%d", value);
     bool changed = false;
-    if (ImGui::BeginCombo(label, preview)) {
+    if (ImGui::BeginCombo(LOC(label), preview)) {
         for (const int item : items) {
             char text[16]{};
             std::snprintf(text, sizeof(text), "%d", item);
@@ -119,7 +120,7 @@ bool DrawEmitterSettings(asset::VolumeEmitterSettings& e)
         ImGui::SetTooltip(LOCT("On: everything bursts out at frame 0 (one-shot)\n"
                                "Off: keeps emitting at a fixed interval (can loop)"));
     }
-    changed |= ImGui::DragInt(e.burst ? "Count" : "Count / sec", &e.count, 1.0f, 1, 512);
+    changed |= ImGui::DragInt(e.burst ? LOC("Count") : LOC("Count / sec"), &e.count, 1.0f, 1, 512);
     changed |= property::DragFloat3("Origin", &e.origin.x, 0.01f, -1.0f, 1.0f);
     changed |= property::DragFloat("Origin Radius", &e.originRadius, 0.005f, 0.0f, 0.5f);
     changed |= property::DragFloat3("Direction", &e.direction.x, 0.01f, -1.0f, 1.0f);
@@ -149,7 +150,7 @@ bool DrawEmitterSettings(asset::VolumeEmitterSettings& e)
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip(LOCT("Elongation along the direction of travel = Stretch + Stretch/Speed x speed. Faster droplets become longer streaks."));
     }
-    changed |= ImGui::DragFloatRange2("Color Key", &e.colorKeyMin, &e.colorKeyMax, 0.01f, 0.0f, 1.0f);
+    changed |= ImGui::DragFloatRange2(LOC("Color Key"), &e.colorKeyMin, &e.colorKeyMax, 0.01f, 0.0f, 1.0f);
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip(LOCT("Chosen randomly from this range per puff, and picks a color from Look > Albedo Ramp."));
     }
@@ -332,10 +333,10 @@ void VolumeFlipbookBakePanel::OnRenderContent(EditorContext& ctx)
 {
     const bool busy = JobActive(ctx);
     ImGui::BeginDisabled(busy);
-    if (ImGui::CollapsingHeader("Source", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (ImGui::CollapsingHeader(LOC("Source"), ImGuiTreeNodeFlags_DefaultOpen)) {
         DrawSourceSettings(ctx);
     }
-    if (ImGui::CollapsingHeader("Look", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (ImGui::CollapsingHeader(LOC("Look"), ImGuiTreeNodeFlags_DefaultOpen)) {
         DrawLookSettings();
     }
     ImGui::EndDisabled();
@@ -366,7 +367,7 @@ void VolumeFlipbookBakePanel::DrawSourceSettings(EditorContext& /*ctx*/)
 
     ImGui::TextDisabled(LOCT("3D preview and baking of a .fluid are done in the Fluid Editor"));
 
-    if (ImGui::BeginCombo("Preset", source.preset.c_str())) {
+    if (ImGui::BeginCombo(LOC("Preset"), source.preset.c_str())) {
         for (const asset::VolumeSourceDesc& desc : asset::VolumeSources()) {
             const bool selected = desc.name == source.preset;
             if (ImGui::Selectable(desc.name.c_str(), selected) && !selected) {
@@ -410,7 +411,7 @@ void VolumeFlipbookBakePanel::DrawSourceSettings(EditorContext& /*ctx*/)
                                    "The material plays in FPS mode."));
     }
     if (source.preset == asset::kVolumeEmitterSourceName
-        && ImGui::TreeNodeEx("Emitter", ImGuiTreeNodeFlags_DefaultOpen)) {
+        && ImGui::TreeNodeEx(LOC("Emitter"), ImGuiTreeNodeFlags_DefaultOpen)) {
         changed |= DrawEmitterSettings(source.emitter);
         ImGui::TreePop();
     }
@@ -421,7 +422,7 @@ void VolumeFlipbookBakePanel::DrawSourceSettings(EditorContext& /*ctx*/)
     property::InputText("Output Name", m_baseName.data(), m_baseName.size());
 
     const asset::FlipbookGrid grid = asset::ComputeFlipbookGrid(source.frameCount, m_settings.columns);
-    ImGui::TextDisabled("Atlas: %d x %d frames / %d x %d px", grid.columns, grid.rows,
+    ImGui::TextDisabled(LOCT("Atlas: %d x %d frames / %d x %d px"), grid.columns, grid.rows,
                         grid.columns * m_settings.tileSize, grid.rows * m_settings.tileSize);
     if (changed) {
         MarkSettingsChanged();
@@ -431,7 +432,7 @@ void VolumeFlipbookBakePanel::DrawSourceSettings(EditorContext& /*ctx*/)
 void VolumeFlipbookBakePanel::DrawLookSettings()
 {
     bool changed = false;
-    if (ImGui::SmallButton("Reset Look")) {
+    if (ImGui::SmallButton(LOC("Reset Look"))) {
         asset::ApplyVolumeSourceLook(m_settings);
         changed = true;
     }
@@ -467,7 +468,7 @@ void VolumeFlipbookBakePanel::DrawLookSettings()
         ImGui::SetTooltip(LOCT("Also bakes 6-way lightmaps (_6wayP / _6wayN) in addition to the color Atlas.\n"
                                "Shading wraps around even if the light direction changes at runtime (baking takes longer)."));
 
-    if (ImGui::TreeNodeEx("Quality", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (ImGui::TreeNodeEx(LOC("Quality"), ImGuiTreeNodeFlags_DefaultOpen)) {
         changed |= property::SliderInt("Scattering Octaves", &m_settings.scatteringOctaves, 1, 6);
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip(LOCT("Number of multiple-scattering steps (1 = single scattering).\n"
@@ -493,21 +494,21 @@ void VolumeFlipbookBakePanel::DrawLookSettings()
             ImGui::SetTooltip(LOCT("Decides the emission color from temperature via blackbody radiation (luminance is temperature to the 4th power).\n"
                                    "Only the core is white and it gets darker red outward, like a real flame."));
         if (m_settings.blackbodyEmission)
-            changed |= ImGui::DragFloatRange2("Kelvin", &m_settings.blackbodyMinKelvin, &m_settings.blackbodyMaxKelvin,
+            changed |= ImGui::DragFloatRange2(LOC("Kelvin"), &m_settings.blackbodyMinKelvin, &m_settings.blackbodyMaxKelvin,
                                               10.0f, 500.0f, 15000.0f, "%.0f K");
         ImGui::TreePop();
     }
-    if (ImGui::TreeNode("Albedo Ramp")) {
+    if (ImGui::TreeNode(LOC("Albedo Ramp"))) {
         ImGui::TextDisabled(LOCT("puff Color Key -> smoke and liquid color"));
         changed |= DrawRamp(m_settings.albedoRamp);
         ImGui::TreePop();
     }
-    if (ImGui::TreeNode("Emission Ramp")) {
+    if (ImGui::TreeNode(LOC("Emission Ramp"))) {
         ImGui::TextDisabled(LOCT("Temperature -> emission color (left = cool / right = hottest)"));
         changed |= DrawRamp(m_settings.emissionRamp);
         ImGui::TreePop();
     }
-    if (ImGui::TreeNode("Liquid")) {
+    if (ImGui::TreeNode(LOC("Liquid"))) {
         auto& liquid = m_settings.liquid;
         changed |= property::DragFloat("Threshold", &liquid.threshold, 0.005f, 0.05f, 1.5f);
         if (ImGui::IsItemHovered()) {
@@ -563,7 +564,7 @@ void VolumeFlipbookBakePanel::DrawDisplayControls()
     }
     ImGui::SameLine();
     ImGui::SetNextItemWidth(80.0f);
-    ImGui::Combo("Size", &m_previewSize, kSizes, IM_ARRAYSIZE(kSizes));
+    widgets::ItemCombo(LOC("Size"), &m_previewSize, kSizes, IM_ARRAYSIZE(kSizes));
 }
 
 void VolumeFlipbookBakePanel::DrawVolumeTab(EditorContext& ctx)
@@ -574,12 +575,12 @@ void VolumeFlipbookBakePanel::DrawVolumeTab(EditorContext& ctx)
     const asset::VolumeFlipbookBaker& baker = ctx.fluidBake->VolumeBaker();
     const bool busy = !ctx.fluidBake->IsVolumeBakerFree();
     ImGui::BeginDisabled(busy);
-    if (ImGui::Button(m_playing ? "Pause" : "Play", { 64.0f, 0.0f })) {
+    if (ImGui::Button(m_playing ? LOC("Pause") : LOC("Play"), { 64.0f, 0.0f })) {
         m_playing = !m_playing;
     }
     ImGui::SameLine();
     ImGui::SetNextItemWidth(90.0f);
-    ImGui::DragFloat("Speed", &m_playSpeed, 0.01f, 0.05f, 4.0f, "%.2fx");
+    ImGui::DragFloat(LOC("Speed"), &m_playSpeed, 0.01f, 0.05f, 4.0f, "%.2fx");
     const float duration = BakeDuration();
     if (property::SliderFloat("Time", &m_previewTime, 0.0f, duration, "%.2f s")) {
         m_playing = false;
@@ -595,7 +596,7 @@ void VolumeFlipbookBakePanel::DrawVolumeTab(EditorContext& ctx)
     ImGui::SameLine();
     DrawDisplayControls();
     ImGui::SameLine();
-    ImGui::Checkbox("Light Arrow", &m_showLightArrow);
+    ImGui::Checkbox(LOC("Light Arrow"), &m_showLightArrow);
     ImGui::EndDisabled();
 
     const auto target = baker.PreviewTarget();
@@ -648,7 +649,7 @@ void VolumeFlipbookBakePanel::DrawVolumeTab(EditorContext& ctx)
         drawList->AddText({ tip.x + 8.0f, tip.y - 8.0f }, kLightColor, facing);
     }
 
-    ImGui::TextDisabled("Frame %d / %d", frame, frames - 1);
+    ImGui::TextDisabled(LOCT("Frame %d / %d"), frame, frames - 1);
     if (m_view == VolumeView::Motion) {
         ImGui::TextDisabled(LOCT("Red = moves right / green = moves down (gray is still)"));
     }
@@ -664,14 +665,14 @@ void VolumeFlipbookBakePanel::DrawFlipbookTab(EditorContext& ctx)
         ImGui::TextDisabled(LOCT("After a Bake, you can play the without-MV and with-MV versions side by side here."));
         return;
     }
-    if (ImGui::Button(m_comparePlaying ? "Pause" : "Play", { 64.0f, 0.0f })) {
+    if (ImGui::Button(m_comparePlaying ? LOC("Pause") : LOC("Play"), { 64.0f, 0.0f })) {
         m_comparePlaying = !m_comparePlaying;
     }
     ImGui::SameLine();
     ImGui::SetNextItemWidth(110.0f);
-    ImGui::DragFloat("Playback FPS", &m_compareFps, 0.1f, 1.0f, 60.0f, "%.1f");
+    ImGui::DragFloat(LOC("Playback FPS"), &m_compareFps, 0.1f, 1.0f, 60.0f, "%.1f");
     ImGui::SameLine();
-    if (ImGui::SmallButton("Baked FPS")) {
+    if (ImGui::SmallButton(LOC("Baked FPS"))) {
         m_compareFps = 1.0f / m_compare->FrameDt();
     }
     const int frames = m_compare->FrameCount();
@@ -705,7 +706,7 @@ void VolumeFlipbookBakePanel::DrawFlipbookTab(EditorContext& ctx)
                       IM_COL32(20, 20, 20, 255), 2.0f);
 
     ImGui::TextDisabled(LOCT("Frame %d -> next frame  blend %.2f   S = %.4f%s"), m_compare->CurrentFrame(),
-                        m_compare->CurrentBlend(), m_compare->MotionStrength(), m_compare->Loops() ? "   (Loop)" : "");
+                        m_compare->CurrentBlend(), m_compare->MotionStrength(), m_compare->Loops() ? LOCT("   (Loop)") : "");
     ImGui::TextDisabled(LOCT("The lower the Playback FPS, the better the difference in interpolation between frames shows."));
 }
 
@@ -732,7 +733,7 @@ void VolumeFlipbookBakePanel::StartBake(EditorContext& ctx)
 
 void VolumeFlipbookBakePanel::DrawBake(EditorContext& ctx)
 {
-    ImGui::SeparatorText("Bake");
+    ImGui::SeparatorText(LOC("Bake"));
     const FluidJobStatus* job = m_jobId != 0 && ctx.fluidBake != nullptr ? ctx.fluidBake->Find(m_jobId) : nullptr;
     if (job != nullptr && !job->Finished()) {
         if (job->state == FluidJobState::Queued) {
@@ -746,7 +747,7 @@ void VolumeFlipbookBakePanel::DrawBake(EditorContext& ctx)
                           (std::max)(baker.TotalFrames(), 1));
             ImGui::ProgressBar(job->progress, { -1.0f, 0.0f }, overlay);
         }
-        if (ImGui::Button("Cancel", { -1.0f, 0.0f })) {
+        if (ImGui::Button(LOC("Cancel"), { -1.0f, 0.0f })) {
             (void)ctx.fluidBake->Cancel(m_jobId);
         }
         ImGui::TextDisabled(LOCT("Baking continues even if you close the panel."));
@@ -755,7 +756,7 @@ void VolumeFlipbookBakePanel::DrawBake(EditorContext& ctx)
     if (ctx.fluidBake != nullptr && !ctx.fluidBake->IsVolumeBakerFree()) {
         ImGui::TextDisabled(LOCT("Another job (such as AI) is using the 3D Baker. This Bake will wait its turn."));
     }
-    if (ImGui::Button("Bake", { -1.0f, 0.0f })) {
+    if (ImGui::Button(LOC("Bake"), { -1.0f, 0.0f })) {
         StartBake(ctx);
     }
     if (m_framing.boxCutFrames > 0 || m_framing.tileCutFrames > 0 || m_framing.overflowFrames > 0) {
@@ -765,7 +766,7 @@ void VolumeFlipbookBakePanel::DrawBake(EditorContext& ctx)
         if (m_statusIsError) {
             ImGui::TextColored({ 1.0f, 0.4f, 0.3f, 1.0f }, "%s", m_status.c_str());
         } else {
-            ImGui::TextWrapped("%s", m_status.c_str());
+            widgets::TextWrapped("%s", m_status.c_str());
         }
     }
     if (m_lastResult.success) {
@@ -782,11 +783,11 @@ void VolumeFlipbookBakePanel::DrawBake(EditorContext& ctx)
 
 void VolumeFlipbookBakePanel::DrawApply(EditorContext& ctx)
 {
-    ImGui::SeparatorText("Apply to Material");
+    ImGui::SeparatorText(LOC("Apply to Material"));
     property::AssetPathField("Particle Material", m_materialPath, ".mat", ctx.projectRoot);
     const bool busy = JobActive(ctx);
     ImGui::BeginDisabled(!m_lastResult.success || m_materialPath.empty() || busy);
-    if (ImGui::Button("Apply", { -1.0f, 0.0f })) {
+    if (ImGui::Button(LOC("Apply"), { -1.0f, 0.0f })) {
         ApplyToMaterial(ctx);
     }
     ImGui::EndDisabled();
@@ -795,7 +796,7 @@ void VolumeFlipbookBakePanel::DrawApply(EditorContext& ctx)
                              "If 6-way was baked, the 6-way maps go into albedo / emissive so they follow the light."));
 
     ImGui::BeginDisabled(m_materialPath.empty() || busy);
-    if (ImGui::Button("Preview as VFX", { -1.0f, 0.0f })) {
+    if (ImGui::Button(LOC("Preview as VFX"), { -1.0f, 0.0f })) {
         OpenInPrefabPreview(ctx);
     }
     ImGui::EndDisabled();
@@ -830,11 +831,11 @@ void VolumeFlipbookBakePanel::ApplyToMaterial(EditorContext& ctx)
     const std::string project = ctx.projectRoot;
     const auto applyToDisk = [context, project, file](const asset::MaterialAssetAuthoring& value, std::string& reason) {
         if (context->projectRoot != project) {
-            reason = "Project changed.";
+            reason = LOCT("Project changed.");
             return false;
         }
         if (!asset::SaveMaterialAssetToFile(file, value)) {
-            reason = "Material write failed.";
+            reason = LOCT("Material write failed.");
             return false;
         }
         asset::AssetManager::ReloadPath(file);
@@ -877,7 +878,7 @@ void VolumeFlipbookBakePanel::OpenInPrefabPreview(EditorContext& ctx)
     args.Set("path", file.generic_string());
     const OpResult result = InvokeOperator(ctx, "asset.open", args);
     m_status = result.ok ? LOCT("Opening in Prefab edit mode: ") + NormalizeAssetPath(file.generic_string())
-                         : LOCT("Cannot open: ") + result.message;
+                         : LOCT("Cannot open: ") + OperatorFailureReason(result);
     m_statusIsError = !result.ok;
 }
 

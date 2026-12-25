@@ -20,6 +20,7 @@
 #include <Editor/Scene/Editing/SceneEditUtils.hpp>
 #include <Editor/Scene/Editing/Selection.hpp>
 #include <Editor/Fluid/Bake/WaterfallFluidBake.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
 #include <Editor/Viewport/ViewportCamera.hpp>
 #include <Editor/Tools/ControlPointEditing.hpp>
 #include <Editor/Tools/TargetPointReferenceEditing.hpp>
@@ -472,6 +473,11 @@ OpResult EditorApp::InvokeOperator(std::string_view id, const OpArgs& args)
 {
     OpContext context = MakeOpContext();
     return m_operators.Invoke(id, context, args);
+}
+
+OpResult EditorApp::RunOperator(std::string_view id, const OpArgs& args)
+{
+    return RunNotifyingFailure(m_ctx, id, [&] { return InvokeOperator(id, args); });
 }
 
 } // namespace fbzz::editor

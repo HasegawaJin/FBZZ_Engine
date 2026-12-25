@@ -14,6 +14,7 @@
 #include "InspectorCommon.hpp"
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
 #include <algorithm>
 #include <cstring>
 
@@ -49,8 +50,7 @@ void DrawDecalRuntimeOpacity(scene::DecalComponent& dc)
 void DrawDecalFlipbookSummary(const scene::DecalComponent& dc)
 {
     if (dc.frameRate <= 0.0f && dc.lifetime < 0.0f) {
-        ImGui::TextColored({ 1.0f, 0.75f, 0.35f, 1.0f },
-            LOCT("Stops on the first frame with Permanent + Frame Rate 0"));
+        widgets::NoteText(LOCT("Stops on the first frame with Permanent + Frame Rate 0"), { 1.0f, 0.75f, 0.35f, 1.0f });
     }
     const int rows = (dc.frameCount + dc.framesPerRow - 1) / dc.framesPerRow;
     ImGui::TextDisabled(LOCT("Atlas %d x %d frames"), dc.framesPerRow, rows);
@@ -152,7 +152,7 @@ void DrawEnvironmentInspectors(scene::GameObject* go, EditorContext& ctx, std::a
             property::Checkbox("IBL Enabled", &elc.enabled);
             ImGui::Spacing();
 
-            ImGui::SeparatorText("IBL Source");
+            ImGui::SeparatorText(LOC("IBL Source"));
             static constexpr const char* kSourceNames[] = { "Static DDS", "Dynamic Sky" };
             int source = static_cast<int>(elc.source);
             if (property::Combo("Source", &source, kSourceNames, 2)) {
@@ -161,13 +161,13 @@ void DrawEnvironmentInspectors(scene::GameObject* go, EditorContext& ctx, std::a
             }
 
             if (elc.source == scene::IblSource::StaticDDS) {
-                ImGui::SeparatorText("IBL Cubemaps (.dds)");
+                ImGui::SeparatorText(LOC("IBL Cubemaps (.dds)"));
                 property::AssetPathField("Irradiance##iblIrr", elc.irradiancePath, ".dds,.hdr", ctx.projectRoot);
                 property::AssetPathField("Prefiltered##iblPre", elc.prefilterPath, ".dds,.hdr", ctx.projectRoot);
                 property::AssetPathField("Raw HDR##iblRaw", elc.rawEnvironmentPath, ".dds", ctx.projectRoot);
                 property::DragFloat("Environment Rotation", &elc.rotationY, 0.5f, -360.0f, 360.0f, "%.1f deg");
             } else {
-                ImGui::TextDisabled(LOCT("Bakes the SkyRenderer sky into IBL at runtime."));
+                widgets::NoteText(LOCT("Bakes the SkyRenderer sky into IBL at runtime."));
             }
 
             // 強度の節 (Overall Intensity から Max Mip Level まで) は Reflect() の宣言から描く。
@@ -178,8 +178,7 @@ void DrawEnvironmentInspectors(scene::GameObject* go, EditorContext& ctx, std::a
 
             if (elc.source == scene::IblSource::StaticDDS &&
                 (elc.irradiancePath.empty() || elc.prefilterPath.empty()))
-                ImGui::TextColored({1.0f, 0.7f, 0.2f, 1.0f},
-                    LOCT("(!) IBL is disabled if no path is set"));
+                widgets::NoteText(LOCT("(!) IBL is disabled if no path is set"), {1.0f, 0.7f, 0.2f, 1.0f});
         });
 
     // ReflectionProbeComponent
@@ -198,7 +197,7 @@ void DrawEnvironmentInspectors(scene::GameObject* go, EditorContext& ctx, std::a
             DrawReflectedFields(rpc, ctx, hooks);
 
             ImGui::Spacing();
-            ImGui::TextDisabled(LOCT("(i) Local reflection blending will be enabled in a future implementation"));
+            widgets::NoteText(LOCT("(i) Local reflection blending will be enabled in a future implementation"));
         });
 
     // LightProbeVolumeComponent
@@ -211,7 +210,7 @@ void DrawEnvironmentInspectors(scene::GameObject* go, EditorContext& ctx, std::a
                 lpv.boxExtents = { ext[0], ext[1], ext[2] };
             }
             int grid[3] = { lpv.probeCountX, lpv.probeCountY, lpv.probeCountZ };
-            if (ImGui::DragInt3("Probe Count", grid, 0.1f, 1, 64)) {
+            if (ImGui::DragInt3(LOC("Probe Count"), grid, 0.1f, 1, 64)) {
                 lpv.probeCountX = grid[0];
                 lpv.probeCountY = grid[1];
                 lpv.probeCountZ = grid[2];
@@ -220,10 +219,10 @@ void DrawEnvironmentInspectors(scene::GameObject* go, EditorContext& ctx, std::a
             const math::Vector3 spacing{ lpv.boxExtents.x * 2.0f / static_cast<float>(clamped[0]),
                                          lpv.boxExtents.y * 2.0f / static_cast<float>(clamped[1]),
                                          lpv.boxExtents.z * 2.0f / static_cast<float>(clamped[2]) };
-            ImGui::TextDisabled("%d probes / spacing %.2f x %.2f x %.2f m",
+            ImGui::TextDisabled(LOCT("%d probes / spacing %.2f x %.2f x %.2f m"),
                                 lpv.ProbeCount(), spacing.x, spacing.y, spacing.z);
 
-            ImGui::SeparatorText("Lighting");
+            ImGui::SeparatorText(LOC("Lighting"));
             property::DragFloat("Intensity", &lpv.intensity, 0.01f, 0.0f, 8.0f);
             property::DragFloat("Normal Bias (m)", &lpv.normalBias, 0.01f, 0.0f, 2.0f);
             if (ImGui::IsItemHovered())
@@ -238,7 +237,7 @@ void DrawEnvironmentInspectors(scene::GameObject* go, EditorContext& ctx, std::a
                 ImGui::SetTooltip(LOCT("Applies the darkness found by probes to specular reflection as well.\n"
                                        "Removes the blue sky reflection that remains indoors."));
 
-            ImGui::SeparatorText("Bake");
+            ImGui::SeparatorText(LOC("Bake"));
             property::SliderInt("Bounces", &lpv.bounces, 1, 4);
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip(LOCT("1 = one bounce of direct light. 2 or more redraw surfaces that received the previous result,\n"
@@ -269,14 +268,14 @@ void DrawEnvironmentInspectors(scene::GameObject* go, EditorContext& ctx, std::a
                 std::snprintf(label, sizeof(label), "bounce %d/%d  %d/%d", pass + 1, passes, lpv.runtimeCursor, total);
                 ImGui::ProgressBar(lpv.realtimeUpdate && lpv.runtimeReady ? 1.0f : progress, ImVec2(-1.0f, 0.0f), label);
             } else if (lpv.runtimeReady) {
-                ImGui::TextColored({ 0.5f, 0.9f, 0.5f, 1.0f }, "Baked (%d probes, %d bounce%s)", total, passes, passes > 1 ? "s" : "");
+                ImGui::TextColored({ 0.5f, 0.9f, 0.5f, 1.0f }, LOCT("Baked (%d probes, %d bounce%s)"), total, passes, passes > 1 ? "s" : "");
             } else {
-                ImGui::TextDisabled(LOCT("Not baked — bakes automatically when IBL (Environment Light) is enabled"));
+                widgets::NoteText(LOCT("Not baked — bakes automatically when IBL (Environment Light) is enabled"));
             }
-            if (ImGui::Button("Bake", ImVec2(-1.0f, 0.0f))) {
+            if (ImGui::Button(LOC("Bake"), ImVec2(-1.0f, 0.0f))) {
                 OpArgs args;
                 args.Set("node", go->instanceId);
-                InvokeOperator(ctx, "component.light_probe.bake", args);
+                RunOperator(ctx, "component.light_probe.bake", args);
             }
         });
 
@@ -284,7 +283,7 @@ void DrawEnvironmentInspectors(scene::GameObject* go, EditorContext& ctx, std::a
     DrawComponentSection<scene::PostProcessVolumeComponent>(go, ctx, m_componentClipboard, m_componentClipboardType, "Post Process Volume",
         [](scene::PostProcessVolumeComponent& ppv, EditorContext& ctx) {
 
-            ImGui::SeparatorText("Profile");
+            ImGui::SeparatorText(LOC("Profile"));
 
             // 未割当の volume は何も適用しない。設定の所有者は共有 .fzdata。
             property::AssetPathField("Profile", ppv.profile.ref.path, ".fzdata", ctx.projectRoot);
@@ -293,11 +292,9 @@ void DrawEnvironmentInspectors(scene::GameObject* go, EditorContext& ctx, std::a
             const auto* resolvedProfile = ppv.profile.Get();
             const bool usingProfile = resolvedProfile != nullptr;
             if (ppv.profile.ref.path.empty()) {
-                ImGui::TextColored({ 1.0f, 0.75f, 0.3f, 1.0f },
-                    LOCT("Post Process Profile (.fzdata) is not set — this volume applies nothing"));
+                widgets::NoteText(LOCT("Post Process Profile (.fzdata) is not set — this volume applies nothing"), { 1.0f, 0.75f, 0.3f, 1.0f });
             } else if (!usingProfile) {
-                ImGui::TextColored({ 1.0f, 0.4f, 0.4f, 1.0f },
-                    LOCT("Cannot resolve the profile — the path is broken or the type does not match"));
+                widgets::NoteText(LOCT("Cannot resolve the profile — the path is broken or the type does not match"), { 1.0f, 0.4f, 0.4f, 1.0f });
             }
 
             // プロファイルに定義された効果だけがこの volume の対象になる。
@@ -318,8 +315,7 @@ void DrawEnvironmentInspectors(scene::GameObject* go, EditorContext& ctx, std::a
                     driven += entry->GetDisplayName();
                 }
                 if (driven.empty()) {
-                    ImGui::TextColored({ 1.0f, 0.75f, 0.3f, 1.0f },
-                        LOCT("This profile overrides nothing (0 Overrides)"));
+                    widgets::NoteText(LOCT("This profile overrides nothing (0 Overrides)"), { 1.0f, 0.75f, 0.3f, 1.0f });
                 } else {
                     ImGui::TextDisabled(LOCT("Overridden effects: %s"), driven.c_str());
                     if (inactiveCount > 0) {
@@ -346,7 +342,7 @@ void DrawEnvironmentInspectors(scene::GameObject* go, EditorContext& ctx, std::a
             // プロファイル編集は全参照へ届くため、volume 固有の編集欄として表示しない。
             if (usingProfile) {
                 ImGui::Spacing();
-                ImGui::TextDisabled(LOCT("Edit the look by selecting the .fzdata in the Project window."));
+                widgets::NoteText(LOCT("Edit the look by selecting the .fzdata in the Project window."));
             }
         });
 

@@ -116,7 +116,7 @@ std::string BuildCompositionTooltip(const std::vector<maskaudit::LayerInfo>& lay
                                     const maskaudit::BoneContribution& contribution)
 {
     char line[128];
-    std::snprintf(line, sizeof(line), "Base  %.0f%%", contribution.baseShare * 100.0f);
+    std::snprintf(line, sizeof(line), LOCT("Base  %.0f%%"), contribution.baseShare * 100.0f);
     std::string tooltip = line;
     for (std::size_t i = 0; i < layers.size(); ++i) {
         if (layers[i].additive) {
@@ -186,12 +186,12 @@ void AnimationGraphPanel::DrawLayerSelector(
         resetSelection();
     }
 
-    ImGui::TextDisabled("Layer");
+    ImGui::TextDisabled("%s", LOCT("Layer"));
     ImGui::SameLine();
     ImGui::SetNextItemWidth(200.0f);
     const char* preview = m_editingLayer.empty() ? "Base Layer" : m_editingLayer.c_str();
     if (ImGui::BeginCombo("##graph_layer", preview)) {
-        if (ImGui::Selectable("Base Layer", m_editingLayer.empty())) {
+        if (ImGui::Selectable(LOC("Base Layer"), m_editingLayer.empty())) {
             if (!m_editingLayer.empty()) {
                 m_editingLayer.clear();
                 resetSelection();
@@ -219,7 +219,7 @@ void AnimationGraphPanel::DrawLayerSelector(
 
     ImGui::SameLine();
     ImGui::BeginDisabled(!allowEditing);
-    if (ImGui::SmallButton("+ Layer")) {
+    if (ImGui::SmallButton(LOC("+ Layer"))) {
         scene::AnimationLayer layer;
         // 名前引き API (SetLayerWeight / PlaySlot / MCP) が壊れるため同名は避ける。
         layer.name = "Layer " + std::to_string(animator.layers.size() + 1);
@@ -268,7 +268,7 @@ void AnimationGraphPanel::DrawLayerSelector(
     }
     if (!m_editingLayer.empty()) {
         ImGui::SameLine();
-        if (ImGui::SmallButton("- Layer")) {
+        if (ImGui::SmallButton(LOC("- Layer"))) {
             const std::string target = m_editingLayer;
             animator.layers.erase(
                 std::remove_if(animator.layers.begin(), animator.layers.end(),
@@ -288,7 +288,7 @@ void AnimationGraphPanel::DrawLayerSelector(
         ImGui::SameLine();
         ImGui::BeginDisabled(!allowEditing);
         if (!m_layerRenameActive) {
-            if (ImGui::SmallButton("Rename Layer")) {
+            if (ImGui::SmallButton(LOC("Rename Layer"))) {
                 if (const scene::AnimationLayer* layer = animator.FindLayer(m_editingLayer)) {
                     std::snprintf(m_layerRenameBuffer,
                                   sizeof(m_layerRenameBuffer),
@@ -312,9 +312,9 @@ void AnimationGraphPanel::DrawLayerSelector(
                 ImGuiInputTextFlags_EnterReturnsTrue);
             ImGui::SameLine();
             const bool applyRename =
-                enterRename || ImGui::SmallButton("Apply##graph_layer_rename_apply");
+                enterRename || ImGui::SmallButton(LOC("Apply##graph_layer_rename_apply"));
             ImGui::SameLine();
-            const bool cancelRename = ImGui::SmallButton("Cancel##graph_layer_rename_cancel");
+            const bool cancelRename = ImGui::SmallButton(LOC("Cancel##graph_layer_rename_cancel"));
             if (applyRename) {
                 const std::string oldName = m_editingLayer;
                 RenameLayer(ctx, animator, oldName, m_layerRenameBuffer);
@@ -349,7 +349,7 @@ void AnimationGraphPanel::DrawLayerSelector(
         ImGui::SetNextItemWidth(110.0f);
         static constexpr const char* kModeNames[] = { "Override", "Additive" };
         int modeIndex = static_cast<int>(layer->mode);
-        if (ImGui::Combo("##layer_mode", &modeIndex, kModeNames, 2)) {
+        if (widgets::ItemCombo("##layer_mode", &modeIndex, kModeNames, 2)) {
             layer->mode = static_cast<scene::AnimationLayerMode>(modeIndex);
             if (layer->mode == scene::AnimationLayerMode::Override) {
                 layer->weight = std::min(layer->weight, 1.0f);
@@ -368,7 +368,7 @@ void AnimationGraphPanel::DrawLayerSelector(
     }
 
     ImGui::SameLine();
-    if (ImGui::SmallButton(m_showComposition ? "Composition v" : "Composition >")) {
+    if (ImGui::SmallButton(m_showComposition ? LOC("Composition v") : LOC("Composition >"))) {
         m_showComposition = !m_showComposition;
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
@@ -434,7 +434,7 @@ void AnimationGraphPanel::DrawLayerComposition(
                            LOCT("No layer composition problems found."));
     } else {
         char header[96];
-        std::snprintf(header, sizeof(header), "Issues  %d warning / %d info###mask_issues",
+        std::snprintf(header, sizeof(header), LOCT("Issues  %d warning / %d info###mask_issues"),
                       warningCount, static_cast<int>(issues.size()) - warningCount);
         if (ImGui::CollapsingHeader(header, ImGuiTreeNodeFlags_DefaultOpen)) {
             for (const auto& issue : issues) {
@@ -443,7 +443,7 @@ void AnimationGraphPanel::DrawLayerComposition(
                     EditorTheme::Color(warning ? ThemeColor::Warning : ThemeColor::TextMuted),
                     "%s", warning ? "[!]" : "[i]");
                 ImGui::SameLine();
-                ImGui::TextWrapped("%s : %s", issue.layerName.c_str(), issue.message.c_str());
+                widgets::TextWrapped("%s : %s", issue.layerName.c_str(), issue.message.c_str());
             }
         }
     }
@@ -485,7 +485,7 @@ void AnimationGraphPanel::DrawLayerComposition(
     ImGui::NewLine();
 
     ImGui::SetNextItemWidth(160.0f);
-    ImGui::InputTextWithHint("##composition_filter", "Filter bones",
+    ImGui::InputTextWithHint("##composition_filter", LOCT("Filter bones"),
                              m_compositionFilter, sizeof(m_compositionFilter));
     ImGui::SameLine();
     ImGui::Checkbox(LOC("Only bones Base keeps"), &m_compositionIssuesOnly);
@@ -501,9 +501,9 @@ void AnimationGraphPanel::DrawLayerComposition(
             ImVec2(0.0f, 220.0f))) {
         ImGui::TableSetupScrollFreeze(0, 1);
         ImGui::TableSetupColumn("Bone", ImGuiTableColumnFlags_WidthFixed, 190.0f);
-        ImGui::TableSetupColumn("Composition", ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableSetupColumn("Base", ImGuiTableColumnFlags_WidthFixed, 52.0f);
-        ImGui::TableSetupColumn("Owner", ImGuiTableColumnFlags_WidthFixed, 110.0f);
+        ImGui::TableSetupColumn(LOC("Composition"), ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn(LOC("Base"), ImGuiTableColumnFlags_WidthFixed, 52.0f);
+        ImGui::TableSetupColumn(LOC("Owner"), ImGuiTableColumnFlags_WidthFixed, 110.0f);
         ImGui::TableHeadersRow();
 
         for (int i = 0; i < static_cast<int>(skeleton->nodes.size()); ++i) {
@@ -563,7 +563,7 @@ void AnimationGraphPanel::DrawLayerComposition(
 
             ImGui::TableNextColumn();
             if (contribution.owner < 0) {
-                ImGui::TextDisabled("(base)");
+                ImGui::TextDisabled("%s", LOCT("(base)"));
             } else {
                 ImGui::TextUnformatted(layers[static_cast<std::size_t>(contribution.owner)].name.c_str());
             }

@@ -244,7 +244,10 @@ private:
     /// @brief 4 面が共有する実行文脈を組み立てる (生成箇所を 1 つに保つ)。
     [[nodiscard]] OpContext MakeOpContext();
     [[nodiscard]] bool      CanInvokeOperator(std::string_view id, const OpArgs& args = {});
-    OpResult                InvokeOperator(std::string_view id, const OpArgs& args = {});
+    [[nodiscard]] OpResult  InvokeOperator(std::string_view id, const OpArgs& args = {});
+    /// @brief メニューやツールバーから操作を実行する。失敗したら理由を通知に出す。
+    /// @see Editor/UI/OperatorFeedback.hpp
+    OpResult                RunOperator(std::string_view id, const OpArgs& args = {});
     /// @brief Viewport パネルのサイズが変わっていれば、描画先の RT を作り直す。
     void ResizeViewportRTsIfNeeded();
     /// @brief シェーダーのコンパイルを進め、有効ならシーンファイルの更新も監視する。

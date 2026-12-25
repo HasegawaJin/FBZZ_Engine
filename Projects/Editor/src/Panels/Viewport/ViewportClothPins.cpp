@@ -6,6 +6,7 @@
 #include <Editor/Tools/ClothPinBrush.hpp>
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Scene/Components/Physics/ClothComponent.hpp>
 #include <cmath>
@@ -23,13 +24,13 @@ bool DrawClothPinBrush(EditorContext& ctx, ClothPinBrush& brush, const ImVec2& m
     const ImVec2 savedCursor = ImGui::GetCursorScreenPos();
     ImGui::SetCursorScreenPos({min.x + 8, min.y + size.y - 64});
     ImGui::BeginGroup();
-    if (ImGui::SmallButton(ctx.clothPinPainting ? "Finish Cloth Pins" : "Paint Cloth Pins")) {
-        InvokeOperator(ctx, "cloth.paint_mode");
+    if (ImGui::SmallButton(ctx.clothPinPainting ? LOC("Finish Cloth Pins") : LOC("Paint Cloth Pins"))) {
+        RunOperator(ctx, "cloth.paint_mode");
     }
     ImGui::SameLine();
-    if (ImGui::SmallButton("Edit Cloth Anchors")) {
+    if (ImGui::SmallButton(LOC("Edit Cloth Anchors"))) {
         if (!ctx.clothPinPainting) {
-            InvokeOperator(ctx, "cloth.paint_mode");
+            RunOperator(ctx, "cloth.paint_mode");
         }
         brush.anchorMode = true;
         brush.distanceMode = false;
@@ -48,19 +49,19 @@ bool DrawClothPinBrush(EditorContext& ctx, ClothPinBrush& brush, const ImVec2& m
         if (!brush.anchorMode) {
             ImGui::SameLine();
             ImGui::SetNextItemWidth(140);
-            ImGui::SliderFloat("Radius (px)", &brush.radius, 4.0f, 100.0f, "%.0f");
+            ImGui::SliderFloat(LOC("Radius (px)"), &brush.radius, 4.0f, 100.0f, "%.0f");
         }
         if (brush.anchorMode) {
             ImGui::TextUnformatted(LOCT("Click a point: create a pin target / select a connected pin target → move with the Gizmo"));
         } else if (brush.distanceMode) {
             ImGui::SameLine();
             ImGui::SetNextItemWidth(120);
-            if (ImGui::DragFloat("Distance (m)", &brush.distance, 0.01f, 0.0f, 100.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp)) {
+            if (ImGui::DragFloat(LOC("Distance (m)"), &brush.distance, 0.01f, 0.0f, 100.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp)) {
                 brush.dragging = false;
             }
-            ImGui::TextUnformatted("Through selection | Drag: set distance | Shift+drag: inherit | Blue: 0, gold: brush value");
+            ImGui::TextUnformatted(LOCT("Through selection | Drag: set distance | Shift+drag: inherit | Blue: 0, gold: brush value"));
         } else {
-            ImGui::TextUnformatted("Through selection | Drag: pin | Shift+drag: release | Gold: pinned");
+            ImGui::TextUnformatted(LOCT("Through selection | Drag: pin | Shift+drag: release | Gold: pinned"));
         }
     }
     ImGui::EndGroup();
@@ -241,9 +242,8 @@ bool DrawClothPinBrush(EditorContext& ctx, ClothPinBrush& brush, const ImVec2& m
             args.Set("markerPosition", state.restLocal[nearestParticle]);
             args.Set("localPosition", math::Vector3::ZERO);
             args.Set("maxDistance", 0.0f);
-            const auto result = InvokeOperator(ctx, "control_points.create_cloth_anchor", args);
+            const auto result = RunOperator(ctx, "control_points.create_cloth_anchor", args);
             if (!result.ok) {
-                FBZZ_LOG_WARN("Cloth anchor: %s", result.message.c_str());
                 return true;
             }
             if (const auto* target = result.data.Find("target"); target && target->IsString()) {
@@ -253,13 +253,10 @@ bool DrawClothPinBrush(EditorContext& ctx, ClothPinBrush& brush, const ImVec2& m
         if (!targetGuid.empty()) {
             OpArgs edit;
             edit.Set("owner", ownerGuid);
-            static_cast<void>(InvokeOperator(ctx, "control_points.edit", edit));
+            RunOperator(ctx, "control_points.edit", edit);
             OpArgs select;
             select.Set("target", targetGuid);
-            const auto result = InvokeOperator(ctx, "control_points.select", select);
-            if (!result.ok) {
-                FBZZ_LOG_WARN("Cloth anchor: %s", result.message.c_str());
-            } else {
+            if (RunOperator(ctx, "control_points.select", select).ok) {
                 ctx.clothPinPainting = false;
             }
         }
@@ -278,10 +275,7 @@ bool DrawClothPinBrush(EditorContext& ctx, ClothPinBrush& brush, const ImVec2& m
                 args.Set("pin", !brush.remove);
                 args.Set("distance", brush.strokeDistance);
                 args.Set("inherit", brush.remove);
-                const auto result = InvokeOperator(ctx, brush.strokeDistanceMode ? "cloth.paint_max_distance" : "cloth.paint_pins", args);
-                if (!result.ok) {
-                    FBZZ_LOG_WARN("Cloth brush: %s", result.message.c_str());
-                }
+                RunOperator(ctx, brush.strokeDistanceMode ? "cloth.paint_max_distance" : "cloth.paint_pins", args);
             }
             brush.dragging = false;
         } else if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {

@@ -55,7 +55,7 @@ bool CurveAssetMenuItems(const char* label, renderer::ParticleCurve* curve,
 
     bool replaced = false;
 
-    if (ImGui::MenuItem(isGradient ? "Save As .gradient" : "Save As .curve")) {
+    if (ImGui::MenuItem(isGradient ? LOC("Save As .gradient") : LOC("Save As .curve"))) {
         asset::ParticleCurveAsset out;
         if (isGradient) {
             out.gradient = *gradient;
@@ -76,7 +76,7 @@ bool CurveAssetMenuItems(const char* label, renderer::ParticleCurve* curve,
             FBZZ_LOG_INFO("Curve: saved %s", path.c_str());
     }
 
-    if (ImGui::BeginMenu("Load")) {
+    if (ImGui::BeginMenu(LOC("Load"))) {
         // 走査は «メニューを開いている間だけ»。数十ファイルの列挙なので毎フレームでも軽い。
         const std::vector<std::string> files = util::dir_util::ListFiles(dir, extension);
         if (files.empty()) {
@@ -141,14 +141,14 @@ bool CurveEditor(const char* label, renderer::ParticleCurve& curve, float maxVal
     curve.keyCount = std::clamp<uint32_t>(curve.keyCount, 2u, static_cast<uint32_t>(curve.keys.size()));
 
     ImGui::PushID(label);
-    ImGui::TextUnformatted(label);
+    ImGui::TextUnformatted(LOCT(label));
 
     // 補間モード。キー単位ではなくカーブ単位 (GPU パッキングの都合、詳細は ParticleEmitter.hpp)。
     {
-        static const char* kModes[] = { "Linear", "Step", "Smooth" };
+        static const char* kModes[] = { "Linear", "Stepped", "Smooth" };
         int mode = static_cast<int>(curve.interpolation);
         ImGui::SetNextItemWidth(110.0f);
-        if (ImGui::Combo("##curve_interp", &mode, kModes, IM_ARRAYSIZE(kModes))) {
+        if (widgets::ItemCombo("##curve_interp", &mode, kModes, IM_ARRAYSIZE(kModes))) {
             curve.interpolation = static_cast<renderer::ParticleCurveInterpolation>(mode);
             changed = true;
         }
@@ -156,7 +156,7 @@ bool CurveEditor(const char* label, renderer::ParticleCurve& curve, float maxVal
             ImGui::SetTooltip(LOCT("Linear: straight line / Step: hold until the next key (blinking, stepped switching)\n"
                               "Smooth: smoothstep (zero speed at start and end, so it does not look like a polyline)"));
         ImGui::SameLine();
-        ImGui::TextDisabled("%u/%u keys", curve.keyCount,
+        ImGui::TextDisabled(LOCT("%u/%u keys"), curve.keyCount,
                             static_cast<unsigned>(curve.keys.size()));
         ImGui::SameLine();
         if (ImGui::SmallButton("...")) {
@@ -167,10 +167,10 @@ bool CurveEditor(const char* label, renderer::ParticleCurve& curve, float maxVal
         }
 
         if (ImGui::BeginPopup("##curve_menu")) {
-            if (ImGui::BeginMenu("Preset")) {
+            if (ImGui::BeginMenu(LOC("Preset"))) {
                 for (const asset::ParticleCurvePreset& preset : asset::ParticleCurvePresets()) {
                     // string_view は null 終端を保証しないが、この表はリテラル由来なので安全。
-                    if (!ImGui::MenuItem(preset.name.data())) {
+                    if (!ImGui::MenuItem(LOC(preset.name.data()))) {
                         continue;
                     }
                     asset::ApplyParticleCurvePreset(curve, preset, maxValue);
@@ -182,11 +182,11 @@ bool CurveEditor(const char* label, renderer::ParticleCurve& curve, float maxVal
                 ImGui::EndMenu();
             }
             ImGui::Separator();
-            if (ImGui::MenuItem("Copy Curve")) {
+            if (ImGui::MenuItem(LOC("Copy Curve"))) {
                 s_curveClipboard = curve;
                 s_hasCurveClipboard = true;
             }
-            if (ImGui::MenuItem("Paste Curve", nullptr, false, s_hasCurveClipboard)) {
+            if (ImGui::MenuItem(LOC("Paste Curve"), nullptr, false, s_hasCurveClipboard)) {
                 curve = s_curveClipboard;
                 changed = true;
             }
@@ -203,7 +203,7 @@ bool CurveEditor(const char* label, renderer::ParticleCurve& curve, float maxVal
             ImGui::Separator();
             // 数値入力。ドラッグでは 0.5 や 1.0 をちょうど掴めないため、
             // 「ここは厳密に 0 にしたい」類の指定はこちらで行う。
-            ImGui::TextDisabled("Keys");
+            ImGui::TextDisabled("%s", LOCT("Keys"));
             for (uint32_t i = 0; i < curve.keyCount; ++i) {
                 ImGui::PushID(static_cast<int>(i));
                 ImGui::SetNextItemWidth(70.0f);
@@ -230,7 +230,7 @@ bool CurveEditor(const char* label, renderer::ParticleCurve& curve, float maxVal
                 }
                 ImGui::PopID();
             }
-            if (curve.keyCount < curve.keys.size() && ImGui::SmallButton("+ Add Key")) {
+            if (curve.keyCount < curve.keys.size() && ImGui::SmallButton(LOC("+ Add Key"))) {
                 // 末尾の 1 つ手前へ、時間・値とも中点を挿す (末尾を動かさないので形が壊れない)。
                 const auto& last = curve.keys[curve.keyCount - 1];
                 const auto& previous = curve.keys[curve.keyCount - 2];
@@ -361,7 +361,7 @@ bool CurveEditor(const char* label, renderer::ParticleCurve& curve, float maxVal
     }
 
     if (hovered && hoveredKey < 0 && dragIndex < 0) {
-        ImGui::SetTooltip("Drag key: move / Double-click: add / Right-click key: remove");
+        ImGui::SetTooltip("%s", LOCT("Drag key: move / Double-click: add / Right-click key: remove"));
     }
 
     ImGui::PopID();
@@ -376,13 +376,13 @@ bool GradientEditor(const char* label, renderer::ParticleGradient& gradient,
                                              static_cast<uint32_t>(gradient.keys.size()));
 
     ImGui::PushID(label);
-    ImGui::TextUnformatted(label);
+    ImGui::TextUnformatted(LOCT(label));
 
     {
-        static const char* kModes[] = { "Linear", "Step", "Smooth" };
+        static const char* kModes[] = { "Linear", "Stepped", "Smooth" };
         int mode = static_cast<int>(gradient.interpolation);
         ImGui::SetNextItemWidth(110.0f);
-        if (ImGui::Combo("##gradient_interp", &mode, kModes, IM_ARRAYSIZE(kModes))) {
+        if (widgets::ItemCombo("##gradient_interp", &mode, kModes, IM_ARRAYSIZE(kModes))) {
             gradient.interpolation = static_cast<renderer::ParticleCurveInterpolation>(mode);
             changed = true;
         }
@@ -394,7 +394,7 @@ bool GradientEditor(const char* label, renderer::ParticleGradient& gradient,
             static const char* kSpaces[] = { "Gamma", "Linear", "OkLab" };
             int space = static_cast<int>(gradient.colorSpace);
             ImGui::SetNextItemWidth(90.0f);
-            if (ImGui::Combo("##gradient_space", &space, kSpaces, IM_ARRAYSIZE(kSpaces))) {
+            if (widgets::ItemCombo("##gradient_space", &space, kSpaces, IM_ARRAYSIZE(kSpaces))) {
                 gradient.colorSpace = static_cast<scene::ParticleColorSpace>(space);
                 changed = true;
             }
@@ -407,18 +407,18 @@ bool GradientEditor(const char* label, renderer::ParticleGradient& gradient,
             }
         }
         ImGui::SameLine();
-        ImGui::TextDisabled("%u/%u keys", gradient.keyCount,
+        ImGui::TextDisabled(LOCT("%u/%u keys"), gradient.keyCount,
                             static_cast<unsigned>(gradient.keys.size()));
         ImGui::SameLine();
         if (ImGui::SmallButton("...")) {
             ImGui::OpenPopup("##gradient_menu");
         }
         if (ImGui::BeginPopup("##gradient_menu")) {
-            if (ImGui::MenuItem("Copy Gradient")) {
+            if (ImGui::MenuItem(LOC("Copy Gradient"))) {
                 s_gradientClipboard = gradient;
                 s_hasGradientClipboard = true;
             }
-            if (ImGui::MenuItem("Paste Gradient", nullptr, false, s_hasGradientClipboard)) {
+            if (ImGui::MenuItem(LOC("Paste Gradient"), nullptr, false, s_hasGradientClipboard)) {
                 gradient = s_gradientClipboard;
                 changed = true;
             }
@@ -434,7 +434,7 @@ bool GradientEditor(const char* label, renderer::ParticleGradient& gradient,
             ImGui::Separator();
             // 「終端のアルファを厳密に 0 にする」はグラデーション調整で最頻出の要求で、
             // マーカーのドラッグでは正確に 0 を掴めない。数値で入れられるようにする。
-            ImGui::TextDisabled("Keys");
+            ImGui::TextDisabled("%s", LOCT("Keys"));
             for (uint32_t i = 0; i < gradient.keyCount; ++i) {
                 ImGui::PushID(static_cast<int>(i));
                 ImGui::SetNextItemWidth(80.0f);
@@ -463,7 +463,7 @@ bool GradientEditor(const char* label, renderer::ParticleGradient& gradient,
                 }
                 ImGui::PopID();
             }
-            if (gradient.keyCount < gradient.keys.size() && ImGui::SmallButton("+ Add Key")) {
+            if (gradient.keyCount < gradient.keys.size() && ImGui::SmallButton(LOC("+ Add Key"))) {
                 const auto last = gradient.keys[gradient.keyCount - 1];
                 const auto previous = gradient.keys[gradient.keyCount - 2];
                 gradient.keys[gradient.keyCount] = last;
@@ -607,7 +607,7 @@ bool GradientEditor(const char* label, renderer::ParticleGradient& gradient,
         auto& key = gradient.keys[static_cast<uint32_t>(selectedKey)];
         float color[4] = { key.color.x, key.color.y, key.color.z, key.color.w };
         char  colorLabel[64];
-        std::snprintf(colorLabel, sizeof(colorLabel), "Key %d (t=%.2f)", selectedKey + 1, key.time);
+        std::snprintf(colorLabel, sizeof(colorLabel), LOCT("Key %d (t=%.2f)"), selectedKey + 1, key.time);
         if (ImGui::ColorEdit4(colorLabel, color)) {
             key.color = { color[0], color[1], color[2], color[3] };
             changed = true;
@@ -615,7 +615,7 @@ bool GradientEditor(const char* label, renderer::ParticleGradient& gradient,
     }
 
     if (hovered && hoveredMarker < 0 && dragKey < 0) {
-        ImGui::SetTooltip("Drag marker: move / Click: select / Double-click bar: add / Right-click marker: remove");
+        ImGui::SetTooltip("%s", LOCT("Drag marker: move / Click: select / Double-click bar: add / Right-click marker: remove"));
     }
 
     ImGui::PopID();

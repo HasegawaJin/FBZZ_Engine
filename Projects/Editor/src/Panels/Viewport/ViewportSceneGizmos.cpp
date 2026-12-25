@@ -13,6 +13,8 @@
 #include <Editor/Tools/ControlPointEditing.hpp>
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/Panels/Authoring/WorldAuthoringPanel.hpp>
+#include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
 #include <Engine/Scene/Components/Audio/AudioListenerComponent.hpp>
 #include <Engine/Scene/Components/Audio/AudioSourceComponent.hpp>
 #include <Engine/Scene/Components/Audio/AudioSpatialComponents.hpp>
@@ -907,7 +909,7 @@ void WorldAuthoringPanel::DrawSceneDebug(EditorContext& context, const ImVec2& o
                 color = activeVolume ? IM_COL32(96, 211, 255, 230) : IM_COL32(160, 166, 175, 130);
             }
             DrawPcgFootprint(context, draw, minimum->AsVec3(), maximum->AsVec3(), y, origin, size, color,
-                draftPreview ? "Draft PCG bounds" : "PCG volume");
+                draftPreview ? LOCT("Draft PCG bounds") : "PCG volume");
         }
         // 更新範囲を優先する。範囲を編集したドラフトは、既存のプレビューに現れない変更だけ別枠で描く。
         const bool inspectDraftBounds = !m_partialUpdate && !draftPreview && m_volumeDraft && m_overrideBounds;
@@ -918,7 +920,7 @@ void WorldAuthoringPanel::DrawSceneDebug(EditorContext& context, const ImVec2& o
             const auto& low = m_partialUpdate ? m_updateBoundsMin : m_boundsMin;
             const auto& high = m_partialUpdate ? m_updateBoundsMax : m_boundsMax;
             DrawPcgFootprint(context, draw, {low[0],y,low[2]}, {high[0],y,high[2]},
-                y, origin, size, IM_COL32(255, 205, 105, 240), m_partialUpdate ? "Update region" : "Draft PCG bounds");
+                y, origin, size, IM_COL32(255, 205, 105, 240), m_partialUpdate ? LOCT("Update region") : LOCT("Draft PCG bounds"));
         }
         if (const auto* boxes = snapshot.Find("exclusions"); current && boxes && boxes->IsArray()) {
             for (const auto& box : boxes->AsArray()) {
@@ -981,8 +983,8 @@ void WorldAuthoringPanel::DrawSceneDebug(EditorContext& context, const ImVec2& o
     if (hovered) {
         const auto* reason = hovered->Find("reason");
         const auto p = hovered->Find("position")->AsVec3();
-        ImGui::SetTooltip("%s  |  %s\nX %.2f  Y %.2f  Z %.2f", hovered->Find("rule")->AsString().c_str(),
-            reason ? reason->AsString().c_str() : "Accepted", p.x, p.y, p.z);
+        ImGui::SetTooltip(LOCT("%s  |  %s\nX %.2f  Y %.2f  Z %.2f"), hovered->Find("rule")->AsString().c_str(),
+            reason ? reason->AsString().c_str() : LOCT("Accepted"), p.x, p.y, p.z);
     }
     draw->PopClipRect();
 }
@@ -1249,7 +1251,7 @@ bool DrawWaterHeadingEditor(EditorContext& ctx, WaterHeadingDrag& drag, const Im
         dl->AddCircleFilled(screen, hovered || active ? 6.0f : 4.0f, IM_COL32(255, 211, 91, 245));
         if (hovered) {
             ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-            ImGui::SetTooltip("Main Swell %.1f deg\nDrag to set the travel direction", heading);
+            ImGui::SetTooltip(LOCT("Main Swell %.1f deg\nDrag to set the travel direction"), heading);
             if (!active && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
                 drag = {owner, generation, lifetime, heading, false};
             }
@@ -1259,7 +1261,7 @@ bool DrawWaterHeadingEditor(EditorContext& ctx, WaterHeadingDrag& drag, const Im
         if (drag.moved && ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
             OpArgs args;
             args.Set("heading", drag.candidate);
-            static_cast<void>(InvokeOperator(ctx, "water.set_wave_heading", args));
+            RunOperator(ctx, "water.set_wave_heading", args);
         }
         drag = {};
     }

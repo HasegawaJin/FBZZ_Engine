@@ -22,7 +22,7 @@ bool AnimationMaskPreview::DrawPreview(EditorContext& ctx,
     const std::string resolvedPath = asset::AssetManager::ResolveAssetPath(normalizedPath);
     if (!asset::LoadAvatarMaskAsset(
             resolvedPath.empty() ? normalizedPath : resolvedPath, mask)) {
-        ImGui::TextDisabled("Unable to load Avatar Mask.");
+        ImGui::TextDisabled("%s", LOCT("Unable to load Avatar Mask."));
         return false;
     }
     return DrawPreview(ctx, normalizedPath, mask, previewHeight);

@@ -11,6 +11,7 @@
 #include <Editor/Tools/ControlPointEditing.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
 #include <Engine/Scene/Components/Navigation/NavMeshOffMeshLinkComponent.hpp>
 #include <Engine/Scene/Components/Navigation/NavMeshPatrolComponent.hpp>
 #include <Engine/Scene/Components/Gameplay/PresentationComponents.hpp>
@@ -42,7 +43,7 @@ struct PanelState {
 bool Invoke(EditorContext& ctx, PanelState& state, const char* opId, const OpArgs& args)
 {
     const auto result = InvokeOperator(ctx, opId, args);
-    state.message = result.ok ? std::string{} : result.message;
+    state.message = result.ok ? std::string{} : OperatorFailureReason(result);
     return true;
 }
 
@@ -175,22 +176,22 @@ bool DrawSourceControls(EditorContext& ctx, scene::GameObject& owner,
             component.space == scene::LineSpace::World ? "World" : LOCT("Invalid");
         ImGui::TextDisabled(LOCT("Runtime mode: %s | Coordinate space: %s"), RuntimeModeLabel(component.pointRuntimeMode), space);
         if (component.space == scene::LineSpace::Local) {
-            ImGui::TextWrapped(LOCT("TargetPoints of a Local Line are created and connected as children of the owner and move together with it."));
+            widgets::TextWrapped(LOCT("TargetPoints of a Local Line are created and connected as children of the owner and move together with it."));
         } else {
-            ImGui::TextWrapped(LOCT("TargetPoints of a World Line are created and connected as independent GameObjects at the Scene root."));
+            widgets::TextWrapped(LOCT("TargetPoints of a World Line are created and connected as independent GameObjects at the Scene root."));
         }
     } else if constexpr (std::is_same_v<Component, scene::NavMeshPatrolComponent>) {
         ImGui::TextDisabled(LOCT("Runtime mode: %s"), RuntimeModeLabel(component.pointRuntimeMode));
-        ImGui::TextWrapped(LOCT("TargetPoints of a Patrol are created and connected as independent GameObjects at the Scene root."));
+        widgets::TextWrapped(LOCT("TargetPoints of a Patrol are created and connected as independent GameObjects at the Scene root."));
     } else {
-        ImGui::TextDisabled(LOCT("Runtime mode: endpoints are captured at NavMesh Bake (no individual LIVE/BAKED_STATIC setting)."));
-        ImGui::TextWrapped(LOCT("TargetPoints of an Off-Mesh Link are created and connected as independent GameObjects at the Scene root."));
+        widgets::NoteText(LOCT("Runtime mode: endpoints are captured at NavMesh Bake (no individual LIVE/BAKED_STATIC setting)."));
+        widgets::TextWrapped(LOCT("TargetPoints of an Off-Mesh Link are created and connected as independent GameObjects at the Scene root."));
     }
 
     if (!objectSource) {
-        ImGui::TextWrapped(LOCT("Numeric points are in use. Converting to TargetPoint creates point GameObjects from the current positions and connects them as ordered references. Gizmo editing can start after the conversion."));
+        widgets::TextWrapped(LOCT("Numeric points are in use. Converting to TargetPoint creates point GameObjects from the current positions and connects them as ordered references. Gizmo editing can start after the conversion."));
     } else {
-        ImGui::TextWrapped(LOCT("Select a reference and press \"Select Point\" to select it in the Hierarchy. Start point editing to move it with the Viewport Gizmo."));
+        widgets::TextWrapped(LOCT("Select a reference and press \"Select Point\" to select it in the Hierarchy. Start point editing to move it with the Viewport Gizmo."));
     }
 
     if constexpr (std::is_same_v<Component, scene::NavMeshPatrolComponent>
@@ -209,7 +210,7 @@ bool DrawSourceControls(EditorContext& ctx, scene::GameObject& owner,
             return true;
         }
         if (baked) {
-            ImGui::TextDisabled(LOCT("At runtime the numeric snapshot saved last is used."));
+            widgets::NoteText(LOCT("At runtime the numeric snapshot saved last is used."));
         }
     }
     return false;
@@ -296,7 +297,7 @@ bool DrawNavLink(EditorContext& ctx, scene::GameObject& owner,
             return true;
         }
     }
-    ImGui::TextWrapped(LOCT("Select the start and the end, then use \"Select Point\" to jump to the Hierarchy and edit with the Viewport Gizmo."));
+    widgets::TextWrapped(LOCT("Select the start and the end, then use \"Select Point\" to jump to the Hierarchy and edit with the Viewport Gizmo."));
     return false;
 }
 
@@ -324,7 +325,7 @@ bool DrawAdditionalControlPointInspector(EditorContext& ctx, scene::GameObject& 
     scene::FlushWorldTransforms(*ctx.activeScene);
     ImGui::SeparatorText(LOC("Control Points"));
     if (!state.message.empty()) {
-        ImGui::TextWrapped("%s", LOCT(state.message.c_str()));
+        widgets::TextWrapped("%s", loc::RuntimeText(state.message.c_str()));
     }
     const char* unavailableReason = AuthoringUnavailableReason(ctx);
     if (unavailableReason) {
@@ -337,10 +338,10 @@ bool DrawAdditionalControlPointInspector(EditorContext& ctx, scene::GameObject& 
         const auto snapshot = scene::ResolveLineControlPoints(*ctx.activeScene, object.GetID(), *line,
             scene::ControlPointReadContext::AUTHORING);
         if (snapshot.bakeStale) {
-            ImGui::TextColored({1.0f, 0.7f, 0.25f, 1.0f}, LOCT("Points have changed. Update the bake before running."));
+            widgets::NoteText(LOCT("Points have changed. Update the bake before running."), {1.0f, 0.7f, 0.25f, 1.0f});
         }
         if (!snapshot.valid) {
-            ImGui::TextWrapped(LOCT("Check the number of points, the references or the coordinates of the Line."));
+            widgets::TextWrapped(LOCT("Check the number of points, the references or the coordinates of the Line."));
         }
         handled = DrawSourceControls(ctx, object, *line, "line", snapshot.points.size(), snapshot.valid, state);
         if (!handled && scene::ControlPointTraitsOf(*line).targetObjects) {
@@ -359,10 +360,10 @@ bool DrawAdditionalControlPointInspector(EditorContext& ctx, scene::GameObject& 
         const auto snapshot = scene::ResolveNavMeshPatrolPoints(*ctx.activeScene,
             object.GetID(), *patrol, scene::ControlPointReadContext::AUTHORING);
         if (snapshot.bakeStale) {
-            ImGui::TextColored({1.0f, 0.7f, 0.25f, 1.0f}, LOCT("Points have changed. Update the bake before running."));
+            widgets::NoteText(LOCT("Points have changed. Update the bake before running."), {1.0f, 0.7f, 0.25f, 1.0f});
         }
         if (!snapshot.valid) {
-            ImGui::TextWrapped(LOCT("Check the references, coordinates or attributes of the patrol points."));
+            widgets::TextWrapped(LOCT("Check the references, coordinates or attributes of the patrol points."));
         }
         handled = DrawSourceControls(ctx, object, *patrol, "patrol", snapshot.points.size(), snapshot.valid, state);
         if (!handled && scene::ControlPointTraitsOf(*patrol).targetObjects) {
@@ -381,7 +382,7 @@ bool DrawAdditionalControlPointInspector(EditorContext& ctx, scene::GameObject& 
         ImGui::SeparatorText("NavMesh Off-Mesh Link");
         const auto snapshot = scene::ResolveNavMeshOffMeshLinkEndpoints(*ctx.activeScene, object.GetID(), *link);
         if (!snapshot.valid) {
-            ImGui::TextWrapped(LOCT("Check the references or coordinates of the start and end."));
+            widgets::TextWrapped(LOCT("Check the references or coordinates of the start and end."));
         }
         handled = DrawSourceControls(ctx, object, *link, "nav_link", snapshot.valid ? 2u : 0u, snapshot.valid, state);
         if (!handled && scene::ControlPointTraitsOf(*link).targetObjects) {

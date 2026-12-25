@@ -24,7 +24,7 @@ bool DrawParticleMaterialInspector(FlipbookInspectorState& flipbook, asset::Mate
 
     ImGui::PushID("particle_material");
 
-    ImGui::SeparatorText("Particle / Alpha");
+    ImGui::SeparatorText(LOC("Particle / Alpha"));
     {
         // テクスチャの作りの違いを吸収する。素材を画像編集ソフトで加工させないための設定。
         // 並びは Rendering/Mask.hlsli の FBZZ_MASK_* と一致させること。
@@ -51,7 +51,7 @@ bool DrawParticleMaterialInspector(FlipbookInspectorState& flipbook, asset::Mate
                 "These options are shared vocabulary across all materials (Rendering/Mask.hlsli)."));
         if (particle.alphaSource == scene::ParticleAlphaSource::TextureAlpha
             && !renderer::GetBlendModeTraits(material.blendMode).accumulates) {
-            ImGui::TextDisabled(LOCT("A black rectangle means the material has no alpha. Try Luminance."));
+            widgets::NoteText(LOCT("A black rectangle means the material has no alpha. Try Luminance."));
         }
 
         changed |= property::DragFloat("HDR Emissive", &particle.emissiveScale, 0.01f, 0.0f, 100.0f);
@@ -69,7 +69,7 @@ bool DrawParticleMaterialInspector(FlipbookInspectorState& flipbook, asset::Mate
         changed |= property::DragFloat("Camera Fade Far##pm_camera_fade_far", &particle.cameraFadeFar,
                                     0.01f, 0.0f, 100.0f);
         if (particle.cameraFadeNear >= particle.cameraFadeFar) {
-            ImGui::TextDisabled(LOCT("Disabled while Near >= Far (no fade by camera distance)."));
+            widgets::NoteText(LOCT("Disabled while Near >= Far (no fade by camera distance)."));
         } else if (ImGui::IsItemHovered()) {
             ImGui::SetTooltip(LOCT("Fades particles closer than Near. Prevents the screen from being filled when the camera pushes into smoke."));
         }
@@ -77,7 +77,7 @@ bool DrawParticleMaterialInspector(FlipbookInspectorState& flipbook, asset::Mate
 
     changed |= DrawFlipbookInspector(flipbook, material, projectRoot, resources, imguiRenderer);
 
-    ImGui::SeparatorText("Distortion");
+    ImGui::SeparatorText(LOC("Distortion"));
     {
         changed |= property::Checkbox("Distortion / Heat Haze", &particle.distortion);
         if (particle.distortion) {
@@ -98,7 +98,7 @@ bool DrawParticleMaterialInspector(FlipbookInspectorState& flipbook, asset::Mate
         }
     }
 
-    ImGui::SeparatorText("Smoke Lighting");
+    ImGui::SeparatorText(LOC("Smoke Lighting"));
     {
         if (property::Checkbox("Six-way Lit Smoke", &particle.sixWayLighting)) {
             // 役割が重複するため排他にする (両方掛けると二重に陰影が付いて濁る)。
@@ -137,7 +137,7 @@ bool DrawParticleMaterialInspector(FlipbookInspectorState& flipbook, asset::Mate
         if (particle.sixWayMaps) {
             const auto negative = material.textures.find("emissive");
             if (negative == material.textures.end() || negative->second.empty()) {
-                ImGui::TextColored({ 1.0f, 0.65f, 0.3f, 1.0f }, LOCT("Assign _6wayN to the emissive slot"));
+                widgets::NoteText(LOCT("Assign _6wayN to the emissive slot"), { 1.0f, 0.65f, 0.3f, 1.0f });
             }
             changed |= property::ColorEdit3("Six-way Emission", &particle.sixWayEmissionColor.x,
                                          ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float);
@@ -172,12 +172,12 @@ bool DrawParticleMaterialInspector(FlipbookInspectorState& flipbook, asset::Mate
             }
             changed |= property::DragFloat("Noise Scale", &particle.volumetricNoiseScale, 0.05f, 0.0f, 32.0f);
             if (renderer::GetBlendModeTraits(material.blendMode).accumulates) {
-                ImGui::TextDisabled(LOCT("The output is premultiplied alpha. Premultiplied blending is recommended."));
+                widgets::NoteText(LOCT("The output is premultiplied alpha. Premultiplied blending is recommended."));
             }
         }
     }
 
-    ImGui::SeparatorText("Shadows");
+    ImGui::SeparatorText(LOC("Shadows"));
     {
         changed |= property::Checkbox("Receive Shadows", &particle.receiveShadows);
         if (ImGui::IsItemHovered())
@@ -187,7 +187,7 @@ bool DrawParticleMaterialInspector(FlipbookInspectorState& flipbook, asset::Mate
         if (particle.receiveShadows) {
             changed |= property::SliderFloat("Shadow Strength", &particle.shadowStrength, 0.0f, 1.0f);
             if (renderer::GetBlendModeTraits(material.blendMode).accumulates)
-                ImGui::TextDisabled(LOCT("With additive blending, shadow darkening is hard to see. Alpha / Premultiplied is recommended for smoke."));
+                widgets::NoteText(LOCT("With additive blending, shadow darkening is hard to see. Alpha / Premultiplied is recommended for smoke."));
         }
         // 自己影。受け影とは別の現象なので、別のスライダーとして並べる。
         changed |= property::DragFloat("Self Shadow", &particle.selfShadowStrength,
@@ -199,7 +199,7 @@ bool DrawParticleMaterialInspector(FlipbookInspectorState& flipbook, asset::Mate
                 "the lighting stays uniform however many particles overlap, and thick smoke or clouds look flat.\n"
                 "When enabled, an extra pass accumulating density as seen from the light runs, and GPU simulation cannot be used."));
         if (particle.selfShadowStrength > 0.0f)
-            ImGui::TextDisabled(LOCT("An approximation that attenuates by the Beer-Lambert law from the density on the light side. It aims to express thickness, not physical accuracy."));
+            widgets::NoteText(LOCT("An approximation that attenuates by the Beer-Lambert law from the density on the light side. It aims to express thickness, not physical accuracy."));
     }
 
     ImGui::PopID();

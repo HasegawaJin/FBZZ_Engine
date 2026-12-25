@@ -15,6 +15,7 @@
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Editor/Asset/Browser/AssetSearch.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Hierarchy/Transform.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
@@ -62,15 +63,15 @@ std::string TerrainHoleMode::StatusLabel() const
 
 void TerrainHoleMode::DrawContent(scene::Scene& scene)
 {
-    ImGui::TextDisabled("Hole Brush");
-    if (ImGui::RadioButton("Cut", !m_fill)) {
+    ImGui::TextDisabled("%s", LOCT("Hole Brush"));
+    if (ImGui::RadioButton(LOC("Cut"), !m_fill)) {
         m_fill = false;
     }
     ImGui::SameLine();
-    if (ImGui::RadioButton("Fill", m_fill)) {
+    if (ImGui::RadioButton(LOC("Fill"), m_fill)) {
         m_fill = true;
     }
-    ImGui::TextDisabled("Ctrl+drag: invert. Cells whose centre is inside the brush change.");
+    ImGui::TextDisabled("%s", LOCT("Ctrl+drag: invert. Cells whose centre is inside the brush change."));
 
     const scene::TerrainComponent* referenceTerrain = nullptr;
     if (m_state.hitTerrain) {
@@ -80,7 +81,7 @@ void TerrainHoleMode::DrawContent(scene::Scene& scene)
         referenceTerrain = TerrainToolFirstTerrain(scene, nullptr);
     }
     if (referenceTerrain) {
-        ImGui::Text("Hole cells: %zu / %zu", referenceTerrain->CountHoles(), referenceTerrain->CellCount());
+        ImGui::Text(LOCT("Hole cells: %zu / %zu"), referenceTerrain->CountHoles(), referenceTerrain->CellCount());
     }
 }
 

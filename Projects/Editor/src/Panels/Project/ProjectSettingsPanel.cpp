@@ -161,10 +161,10 @@ bool EnumCombo(E& value, const char* const (&labels)[N])
 {
     const int current = std::clamp(static_cast<int>(value), 0, static_cast<int>(N) - 1);
     bool changed = false;
-    if (ImGui::BeginCombo("##v", labels[current])) {
+    if (ImGui::BeginCombo("##v", LOCT(labels[current]))) {
         for (int i = 0; i < static_cast<int>(N); ++i) {
             const bool selected = i == current;
-            if (ImGui::Selectable(labels[i], selected) && !selected) {
+            if (ImGui::Selectable(LOC(labels[i]), selected) && !selected) {
                 value = static_cast<E>(i);
                 changed = true;
             }
@@ -520,7 +520,7 @@ void ProjectSettingsPanel::DrawSaveStatus(EditorContext& ctx)
         case InputSaveState::Saved:
             StatusDot(ThemeColor::Success);
             if (m_inputSavedClock.empty()) {
-                ImGui::TextDisabled("%s", LOCT("Input bindings are saved"));
+                widgets::NoteText(LOCT("Input bindings are saved"));
             } else {
                 ImGui::TextDisabled("%s %s", LOCT("Input bindings saved at"), m_inputSavedClock.c_str());
             }
@@ -528,7 +528,7 @@ void ProjectSettingsPanel::DrawSaveStatus(EditorContext& ctx)
         case InputSaveState::Pending:
             StatusDot(ThemeColor::Warning);
             ImGui::TextUnformatted(LOCT(input::InputActionMap::IsRebinding()
-                ? "Waiting for the rebind to finish before saving..." : "Saving..."));
+                ? LOCT("Waiting for the rebind to finish before saving...") : LOCT("Saving...")));
             break;
         case InputSaveState::Failed:
             StatusDot(ThemeColor::Danger);
@@ -976,7 +976,7 @@ void ProjectSettingsPanel::DrawCursor(EditorContext& ctx, CursorAppearance& curs
 
     // 編集中に反映しない。Editor ではウィンドウ全体のカーソルが変わり、パネルの上でもゲームの絵が出る。
     if (!Searching()) {
-        ImGui::TextDisabled("%s", LOCT("Images are loaded when Play starts."));
+        widgets::NoteText(LOCT("Images are loaded when Play starts."));
     }
 }
 
@@ -1021,7 +1021,7 @@ void ProjectSettingsPanel::DrawPipelineAsset(EditorContext& ctx)
                 const bool insideAssets = !relative.empty() && !relative.is_absolute()
                     && *relative.begin() != ".." && relative.extension() == ".fzdata";
                 if (!insideAssets) {
-                    m_pipelineAssetError = "Destination must be inside this project's Assets directory.";
+                    m_pipelineAssetError = LOCT("Destination must be inside this project's Assets directory.");
                 } else {
                     const std::string assetPath = "Assets/" + util::path_util::ToUtf8(relative);
                     if (asset::CreateRenderPipelineAsset(assetPath, resolved)) {
@@ -1035,7 +1035,7 @@ void ProjectSettingsPanel::DrawPipelineAsset(EditorContext& ctx)
                         m_pipelineAssetError.clear();
                         MarkStructuralEdit();
                     } else {
-                        m_pipelineAssetError = "Asset creation failed. Existing files are not replaced.";
+                        m_pipelineAssetError = LOCT("Asset creation failed. Existing files are not replaced.");
                     }
                 }
             }
@@ -1060,7 +1060,7 @@ void ProjectSettingsPanel::DrawPipelineAsset(EditorContext& ctx)
     ImGui::EndDisabled();
     if (!Searching()) {
         if (!m_pipelineAssetError.empty()) {
-            ImGui::TextWrapped("%s", m_pipelineAssetError.c_str());
+            widgets::TextWrapped("%s", m_pipelineAssetError.c_str());
         } else if (!settings.renderPipelineAssetPath.empty() && !valid) {
             ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning), "%s", LOCT("Invalid pipeline asset: inline fallback active"));
         } else {
@@ -1108,7 +1108,7 @@ void ProjectSettingsPanel::DrawGraphics(EditorContext& ctx, ProjectSettings& set
         }
         ImGui::EndDisabled();
         if (!developerMode && !Searching()) {
-            ImGui::TextWrapped(LOCT("RT is an experimental feature limited to DeveloperMode. Launch with --developer. The saved request is kept, and Raster is used on normal launch."));
+            widgets::TextWrapped(LOCT("RT is an experimental feature limited to DeveloperMode. Launch with --developer. The saved request is kept, and Raster is used on normal launch."));
         }
         if (!Searching() && ctx.resources) {
             for (const auto target : { scene::UIRenderTargetView::GameViewport,
@@ -1123,14 +1123,14 @@ void ProjectSettingsPanel::DrawGraphics(EditorContext& ctx, ProjectSettings& set
                     return index < 3u ? kRenderModes[index] : "Invalid";
                 };
                 ImGui::TextDisabled(LOCT("%s Final render: %s -> %s (%u x %u)"),
-                    target == scene::UIRenderTargetView::GameViewport ? "Game View" : "Scene View",
+                    target == scene::UIRenderTargetView::GameViewport ? LOCT("Game View") : LOCT("Scene View"),
                     modeLabel(plan.requestedMode), plan.IsValid() ? modeLabel(plan.effectiveMode) : LOCT("Not renderable"),
                     view->width, view->height);
                 if (plan.fallbackReason != renderer::RenderPlanReason::NONE) {
-                    ImGui::TextWrapped("%s", LOCT(renderer::DescribeRenderPlanReason(plan.fallbackReason)));
+                    widgets::TextWrapped("%s", LOCT(renderer::DescribeRenderPlanReason(plan.fallbackReason)));
                 }
                 if (!plan.IsValid()) {
-                    ImGui::TextWrapped("%s", LOCT(renderer::DescribeRenderPlanReason(plan.failureReason)));
+                    widgets::TextWrapped("%s", LOCT(renderer::DescribeRenderPlanReason(plan.failureReason)));
                 }
             }
         }
@@ -1213,7 +1213,7 @@ void ProjectSettingsPanel::DrawGraphics(EditorContext& ctx, ProjectSettings& set
     // Bloom / SSR / TAA などの «ルック» は場所ごとに変わるので、所有者は Post Process Volume に一本化してある。
     if (!Searching()) {
         ImGui::Spacing();
-        ImGui::TextDisabled("%s", LOCT("Post processing is configured per area with a Post Process Volume and a Post Process Profile (.fzdata)."));
+        widgets::NoteText(LOCT("Post processing is configured per area with a Post Process Volume and a Post Process Profile (.fzdata)."));
     }
 }
 
@@ -1287,7 +1287,7 @@ void ProjectSettingsPanel::DrawShadows(renderer::RenderSettings& render)
             const float uniform  = nearZ + (distance - nearZ) * ratio;
             const float sliceFar = (i == count - 1) ? distance : (lambda * logSplit + (1.0f - lambda) * uniform);
             const float texelCm  = (sliceFar * kSphereFactor * 2.0f) / static_cast<float>(tileSize) * 100.0f;
-            ImGui::TextDisabled("#%d  %.1f-%.1f m   1 texel = %.1f cm", i, sliceNear, sliceFar, texelCm);
+            ImGui::TextDisabled(LOCT("#%d  %.1f-%.1f m   1 texel = %.1f cm"), i, sliceNear, sliceFar, texelCm);
             sliceNear = sliceFar;
         }
         ImGui::EndGroup();
@@ -1318,7 +1318,7 @@ void ProjectSettingsPanel::DrawPlayerOptionsPreview(EditorContext& ctx, renderer
 {
     // 保存されない値を出すのは、効きを Play + スクリプト無しで目で確かめるため。
     if (!Searching()) {
-        ImGui::TextDisabled("%s", LOCT("Values owned by the in-game Options screen. Changes here are not saved."));
+        widgets::NoteText(LOCT("Values owned by the in-game Options screen. Changes here are not saved."));
     }
 
     Field("Brightness", render.display.brightness, static_cast<const float*>(nullptr),
@@ -1397,8 +1397,8 @@ void ProjectSettingsPanel::DrawDebugOverlays(ProjectSettings& settings)
 
     // Script Gizmos / Skeleton / IK などはエディター設定が正本で毎フレーム上書きされるので、置き場所だけ案内する。
     if (!Searching()) {
-        ImGui::TextDisabled("%s", LOCT("Scene View only overlays (Script Gizmos, Skeleton, IK, ...): Viewport > Overlays"));
-        ImGui::TextDisabled("%s", LOCT("Render Pass Viewer: Debug > Render Pass Viewer"));
+        widgets::NoteText(LOCT("Scene View only overlays (Script Gizmos, Skeleton, IK, ...): Viewport > Overlays"));
+        widgets::NoteText(LOCT("Render Pass Viewer: Debug > Render Pass Viewer"));
     }
 }
 
@@ -1436,10 +1436,10 @@ void ProjectSettingsPanel::DrawCollisionMatrix(ProjectSettings& settings)
         }
 
     if (used.size() < 2) {
-        ImGui::TextDisabled("%s", LOCT("Name at least two layers in Tags & Layers to edit the matrix."));
+        widgets::NoteText(LOCT("Name at least two layers in Tags & Layers to edit the matrix."));
         return;
     }
-    ImGui::TextDisabled("%s", LOCT("Unchecked pairs never collide. Triggers are filtered too."));
+    widgets::NoteText(LOCT("Unchecked pairs never collide. Triggers are filtered too."));
 
     // 対称行列なので上三角だけ出す。全面だと同じ組が 2 回現れ、どちらを触ったのか分からない。
     if (ImGui::BeginTable("##collisionMatrix", static_cast<int>(used.size()) + 1,
@@ -1546,15 +1546,15 @@ void ProjectSettingsPanel::DrawInput(EditorContext& ctx)
                 }
                 anyConnected = true;
                 ImGui::PushID(pad);
-                ImGui::Text("Pad %d", pad);
+                ImGui::Text(LOCT("Pad %d"), pad);
                 ImGui::Indent();
-                ImGui::Text("Left Stick : %+.3f, %+.3f",
+                ImGui::Text(LOCT("Left Stick : %+.3f, %+.3f"),
                             input::Gamepad::Axis(input::GamepadAxis::LEFT_STICK_X, pad),
                             input::Gamepad::Axis(input::GamepadAxis::LEFT_STICK_Y, pad));
-                ImGui::Text("Right Stick: %+.3f, %+.3f",
+                ImGui::Text(LOCT("Right Stick: %+.3f, %+.3f"),
                             input::Gamepad::Axis(input::GamepadAxis::RIGHT_STICK_X, pad),
                             input::Gamepad::Axis(input::GamepadAxis::RIGHT_STICK_Y, pad));
-                ImGui::Text("Triggers   : L %.3f  R %.3f",
+                ImGui::Text(LOCT("Triggers   : L %.3f  R %.3f"),
                             input::Gamepad::Axis(input::GamepadAxis::LEFT_TRIGGER, pad),
                             input::Gamepad::Axis(input::GamepadAxis::RIGHT_TRIGGER, pad));
                 std::string pressed;
@@ -1568,7 +1568,7 @@ void ProjectSettingsPanel::DrawInput(EditorContext& ctx)
                     }
                     pressed += input::ToString(button);
                 }
-                ImGui::Text("Buttons    : %s", pressed.empty() ? "-" : pressed.c_str());
+                ImGui::Text(LOCT("Buttons    : %s"), pressed.empty() ? "-" : pressed.c_str());
                 if (ImGui::SmallButton(LOC("Test Vibration"))) {
                     input::Gamepad::SetVibration(0.5f, 0.5f, 0.3f, pad);
                 }
@@ -1576,7 +1576,7 @@ void ProjectSettingsPanel::DrawInput(EditorContext& ctx)
                 ImGui::PopID();
             }
             if (!anyConnected) {
-                ImGui::TextDisabled("%s", LOCT("No gamepads are connected."));
+                widgets::NoteText(LOCT("No gamepads are connected."));
             }
         }
     }
@@ -1769,7 +1769,7 @@ void ProjectSettingsPanel::DrawAudio(ProjectSettings& settings)
     const std::string busKeywords = JoinNames(busNames) + "bus mixer reverb low-pass バス ミキサー 残響";
 
     if (BeginGroup("Mixer Buses", true, busKeywords.c_str()) && Matches("Mixer Buses", busKeywords.c_str())) {
-        ImGui::TextDisabled("%s", LOCT("AudioSource Bus Name and audio.SetBusVolume() refer to these names."));
+        widgets::NoteText(LOCT("AudioSource Bus Name and audio.SetBusVolume() refer to these names."));
 
         int removeIndex = -1;
         if (ImGui::BeginTable("##buses", 6, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_RowBg
@@ -1987,7 +1987,7 @@ void ProjectSettingsPanel::DrawLayers(ProjectSettings& settings)
             ImGui::TextDisabled("%2d", i);
             ImGui::TableNextColumn();
             char hint[32];
-            std::snprintf(hint, sizeof(hint), "User Layer %d", i);
+            std::snprintf(hint, sizeof(hint), LOCT("User Layer %d"), i);
             char buffer[64];
             std::snprintf(buffer, sizeof(buffer), "%s", settings.game.layerNames[static_cast<std::size_t>(i)].c_str());
             ImGui::SetNextItemWidth(-FLT_MIN);
@@ -2063,8 +2063,8 @@ void ProjectSettingsPanel::DrawImport(EditorContext& ctx)
         }
 
         if (m_importPresets.empty()) {
-            ImGui::TextDisabled("%s", LOCT("No presets in Assets/.import_presets/."));
-            ImGui::TextDisabled("%s", LOCT("Create one from the Import Settings dialog (right-click an FBX > Import with Settings...)."));
+            widgets::NoteText(LOCT("No presets in Assets/.import_presets/."));
+            widgets::NoteText(LOCT("Create one from the Import Settings dialog (right-click an FBX > Import with Settings...)."));
         } else if (ImGui::BeginTable("##presets", 3, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_RowBg
                                                    | ImGuiTableFlags_SizingStretchProp)) {
             ImGui::TableSetupColumn(LOCT("Name"),     ImGuiTableColumnFlags_WidthStretch, 1.0f);
@@ -2083,9 +2083,9 @@ void ProjectSettingsPanel::DrawImport(EditorContext& ctx)
                 ImGui::TableNextColumn();
                 ImGui::TextDisabled("%s / %s / x%.2f / %s",
                     p.options.sourceDcc == FbxSourceDcc::Blender ? "Blender" :
-                    p.options.sourceDcc == FbxSourceDcc::Maya ? "Maya" : "Auto",
-                    p.options.upAxis == FbxUpAxis::ZUp ? "Z Up" :
-                    p.options.upAxis == FbxUpAxis::YUp ? "Y Up" : "Auto",
+                    p.options.sourceDcc == FbxSourceDcc::Maya ? "Maya" : LOCT("Auto"),
+                    p.options.upAxis == FbxUpAxis::ZUp ? LOCT("Z Up") :
+                    p.options.upAxis == FbxUpAxis::YUp ? LOCT("Y Up") : LOCT("Auto"),
                     p.options.unitScaleMultiplier,
                     p.options.normalMapConvention == NormalMapConvention::OpenGL ? "OpenGL" : "DirectX");
                 ImGui::TableNextColumn();
@@ -2122,7 +2122,7 @@ void ProjectSettingsPanel::DrawImport(EditorContext& ctx)
     EndGroup();
 
     if (BeginGroup("Exclude Patterns", false, "exclude suffix backup 除外") && Matches("Exclude Patterns", "exclude suffix backup 除外")) {
-        ImGui::TextDisabled("%s", LOCT("Files whose name ends with these suffixes are skipped (built in):"));
+        widgets::NoteText(LOCT("Files whose name ends with these suffixes are skipped (built in):"));
         static constexpr const char* kExcluded[] = { "_backup", "_old", "_wip", "_ref", "_tmp", "_test", "_unused", "_bak" };
         std::string joined;
         for (const char* suffix : kExcluded) {
@@ -2176,7 +2176,7 @@ void ProjectSettingsPanel::DrawEditorPreferences(EditorContext& ctx)
             InfoRow("Untranslated (seen this session)", missingText);
 
             if (!missing.empty() && ImGui::TreeNode(LOC("Untranslated strings"))) {
-                ImGui::TextDisabled("%s", LOCT("Open the panels you want translated, then add these to Localization_ja.inl."));
+                widgets::NoteText(LOCT("Open the panels you want translated, then add these to Localization_ja.inl."));
                 if (ImGui::SmallButton(LOC("Copy to Clipboard"))) {
                     std::string text;
                     for (const std::string& key : missing) {

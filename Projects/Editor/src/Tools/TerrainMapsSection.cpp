@@ -16,6 +16,7 @@
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Editor/Asset/Browser/AssetSearch.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Hierarchy/Transform.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
@@ -77,7 +78,7 @@ bool TerrainMapsSection::ShowDensityMask(const std::string& projectRoot, const c
 
 bool TerrainMapsSection::DrawHabitat(scene::GameObject* target)
 {
-    if (!ImGui::TreeNode("Vegetation Patches & Edges")) {
+    if (!ImGui::TreeNode(LOC("Vegetation Patches & Edges"))) {
         return false;
     }
     bool changed = false;
@@ -93,37 +94,37 @@ bool TerrainMapsSection::DrawHabitat(scene::GameObject* target)
         m_mapSettings.preferences = preferences;
         changed = true;
     };
-    if (ImGui::Button("Tall Trees")) {
+    if (ImGui::Button(LOC("Tall Trees"))) {
         preset(0.48f, 1.0f, {6, 0, 10}, 7, {-0.15f, -0.8f, 0.4f, -0.4f, -0.4f});
     }
     ImGui::SameLine();
-    if (ImGui::Button("Shrubs")) {
+    if (ImGui::Button(LOC("Shrubs"))) {
         preset(0.28f, 0.72f, {2, 0, 7}, 3, {0, -0.6f, 0.35f, -0.2f, -0.25f});
     }
     ImGui::SameLine();
-    if (ImGui::Button("Ferns")) {
+    if (ImGui::Button(LOC("Ferns"))) {
         preset(0.33f, 0.86f, {1, 55, 8}, 1, {-0.35f, -0.7f, 0.9f, 0.25f, -0.45f});
     }
-    changed |= ImGui::DragFloat("Patch size [m]", &m_habitat.patchScale, 1.0f, 0.0f, 2048.0f, "%.0f", ImGuiSliderFlags_AlwaysClamp);
-    changed |= ImGui::DragInt("Patch seed", &m_habitat.seed, 1.0f, 0, (std::numeric_limits<int>::max)(), "%d", ImGuiSliderFlags_AlwaysClamp);
-    changed |= ImGui::DragFloatRange2("Patch range", &m_habitat.patchMin, &m_habitat.patchMax, 0.01f, 0.0f, 1.0f, "%.2f", "%.2f", ImGuiSliderFlags_AlwaysClamp);
-    changed |= ImGui::Checkbox("Avoid submerged ground", &m_habitat.avoidWater);
-    ImGui::TextDisabled("Distance maximum 0 means unlimited.");
+    changed |= ImGui::DragFloat(LOC("Patch size [m]"), &m_habitat.patchScale, 1.0f, 0.0f, 2048.0f, "%.0f", ImGuiSliderFlags_AlwaysClamp);
+    changed |= ImGui::DragInt(LOC("Patch seed"), &m_habitat.seed, 1.0f, 0, (std::numeric_limits<int>::max)(), "%d", ImGuiSliderFlags_AlwaysClamp);
+    changed |= ImGui::DragFloatRange2(LOC("Patch range"), &m_habitat.patchMin, &m_habitat.patchMax, 0.01f, 0.0f, 1.0f, "%.2f", "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    changed |= ImGui::Checkbox(LOC("Avoid submerged ground"), &m_habitat.avoidWater);
+    ImGui::TextDisabled("%s", LOCT("Distance maximum 0 means unlimited."));
     const auto drawBand = [&](const char* id, TerrainHabitatBand& band) {
         ImGui::PushID(id);
         ImGui::SeparatorText(id);
-        changed |= ImGui::DragFloat("Min [m]", &band.minimum, 0.5f, 0.0f, 1000.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
-        changed |= ImGui::DragFloat("Max [m]", &band.maximum, 0.5f, 0.0f, 1000.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
-        changed |= ImGui::DragFloat("Edge fade [m]", &band.fade, 0.25f, 0.0f, 500.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+        changed |= ImGui::DragFloat(LOC("Min [m]"), &band.minimum, 0.5f, 0.0f, 1000.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+        changed |= ImGui::DragFloat(LOC("Max [m]"), &band.maximum, 0.5f, 0.0f, 1000.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+        changed |= ImGui::DragFloat(LOC("Edge fade [m]"), &band.fade, 0.25f, 0.0f, 500.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
         ImGui::PopID();
     };
-    drawBand("Water distance", m_habitat.water);
+    drawBand(LOCT("Water distance"), m_habitat.water);
     const int oldPath = m_habitat.pathLayer;
     TerrainToolLayerCombo("Path layer", target ? target->GetComponent<scene::TerrainComponent>() : nullptr,
         m_habitat.pathLayer, true, "Disabled");
     changed |= oldPath != m_habitat.pathLayer;
     if (m_habitat.pathLayer >= 0) {
-        drawBand("Path distance", m_habitat.path);
+        drawBand(LOCT("Path distance"), m_habitat.path);
     }
     ImGui::TreePop();
     return changed;
@@ -131,7 +132,7 @@ bool TerrainMapsSection::DrawHabitat(scene::GameObject* target)
 
 void TerrainMapsSection::Draw(EditorContext& context, scene::GameObject* target, TerrainRecipeSection& recipe, TerrainFlowSection& flow)
 {
-    if (!ImGui::CollapsingHeader("Shape & Density Maps")) {
+    if (!ImGui::CollapsingHeader(LOC("Shape & Density Maps"))) {
         return;
     }
     ImGui::PushID("TerrainMaps");
@@ -140,31 +141,31 @@ void TerrainMapsSection::Draw(EditorContext& context, scene::GameObject* target,
     const auto* terrain = target ? target->GetComponent<scene::TerrainComponent>() : nullptr;
     const char* const overlays[]{"Off", "Generated map", "Saved terrain layer", "Placement density mask"};
     int overlay = static_cast<int>(m_mapOverlay);
-    if (ImGui::Combo("Scene overlay", &overlay, overlays, 4)) {
+    if (widgets::ItemCombo(LOC("Scene overlay"), &overlay, overlays, 4)) {
         m_mapOverlay = static_cast<MapOverlay>(overlay);
     }
     if (m_mapOverlay == MapOverlay::SAVED_LAYER) {
         TerrainToolLayerCombo("Displayed layer", terrain, m_mapOverlayLayer);
     }
     if (m_mapOverlay != MapOverlay::OFF) {
-        ImGui::TextColored({0.27f, 0.57f, 1.0f, 1.0f}, "0   Low");
+        ImGui::TextColored({0.27f, 0.57f, 1.0f, 1.0f}, "%s", LOCT("0   Low"));
         ImGui::SameLine();
-        ImGui::TextColored({1.0f, 0.86f, 0.27f, 1.0f}, "High   1");
+        ImGui::TextColored({1.0f, 0.86f, 0.27f, 1.0f}, "%s", LOCT("High   1"));
     }
     // 2) マップの種類と解析の設定。変更があればプレビューを捨てる。
-    ImGui::TextWrapped("Preview how terrain shape controls ground materials and placement density.");
-    bool changed = ImGui::Combo("Map", &m_mapChannel, TERRAIN_MAP_NAMES.data(), static_cast<int>(TERRAIN_MAP_NAMES.size()));
-    changed |= ImGui::Checkbox("Include connected terrain tiles", &m_mapIncludeNeighbors);
-    changed |= ImGui::SliderInt("Max samples per axis", &m_mapSettings.resolution, 2, 513);
-    changed |= ImGui::DragFloat("Relief radius [m]", &m_mapSettings.radius, 0.5f, 0.25f, 1000.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-    changed |= ImGui::DragFloat("Flow white area [m2]", &m_mapSettings.flowFullArea, 100.0f, 1.0f, 1.0e12f, "%.0f", ImGuiSliderFlags_AlwaysClamp);
-    changed |= ImGui::DragFloat("Flow detail region [m]", &m_mapSettings.flowRegion.size, 8.0f, 0.0f, 100000.0f, "%.0f", ImGuiSliderFlags_AlwaysClamp);
-    ImGui::SetItemTooltip("0 uses the regional grid. Enter a smaller square to resolve local streams.");
+    widgets::TextWrapped("%s", LOCT("Preview how terrain shape controls ground materials and placement density."));
+    bool changed = widgets::ItemCombo(LOC("Map"), &m_mapChannel, TERRAIN_MAP_NAMES.data(), static_cast<int>(TERRAIN_MAP_NAMES.size()));
+    changed |= ImGui::Checkbox(LOC("Include connected terrain tiles"), &m_mapIncludeNeighbors);
+    changed |= ImGui::SliderInt(LOC("Max samples per axis"), &m_mapSettings.resolution, 2, 513);
+    changed |= ImGui::DragFloat(LOC("Relief radius [m]"), &m_mapSettings.radius, 0.5f, 0.25f, 1000.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    changed |= ImGui::DragFloat(LOC("Flow white area [m2]"), &m_mapSettings.flowFullArea, 100.0f, 1.0f, 1.0e12f, "%.0f", ImGuiSliderFlags_AlwaysClamp);
+    changed |= ImGui::DragFloat(LOC("Flow detail region [m]"), &m_mapSettings.flowRegion.size, 8.0f, 0.0f, 100000.0f, "%.0f", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SetItemTooltip("%s", LOCT("0 uses the regional grid. Enter a smaller square to resolve local streams."));
     if (m_mapSettings.flowRegion.size > 0.0f) {
-        changed |= ImGui::Checkbox("Set world X/Z center", &m_flowCustomCenter);
+        changed |= ImGui::Checkbox(LOC("Set world X/Z center"), &m_flowCustomCenter);
         if (m_flowCustomCenter) {
             float xz[]{m_mapSettings.flowRegion.center.x, m_mapSettings.flowRegion.center.z};
-            if (ImGui::DragFloat2("Center X/Z [m]", xz, 1.0f)) {
+            if (ImGui::DragFloat2(LOC("Center X/Z [m]"), xz, 1.0f)) {
                 m_mapSettings.flowRegion.center = {xz[0], 0.0f, xz[1]};
                 changed = true;
             }
@@ -172,25 +173,25 @@ void TerrainMapsSection::Draw(EditorContext& context, scene::GameObject* target,
     }
     // 3) 密度マップのときだけ、プリセットと各チャンネルの好み・生息域の設定を出す。
     if (m_mapChannel == static_cast<int>(TerrainMapChannel::DENSITY)) {
-        if (ImGui::Button("Grass")) {
+        if (ImGui::Button(LOC("Grass"))) {
             m_mapSettings.preferences = TerrainMapSettings{}.preferences;
             changed = true;
         }
         ImGui::SameLine();
-        if (ImGui::Button("Forest")) {
+        if (ImGui::Button(LOC("Forest"))) {
             m_mapSettings.preferences = {-0.25f, -0.8f, 0.65f, 0.15f, -0.5f};
             changed = true;
         }
         ImGui::SameLine();
-        if (ImGui::Button("Rock")) {
+        if (ImGui::Button(LOC("Rock"))) {
             m_mapSettings.preferences = {0.15f, 1.0f, -0.65f, 0.0f, 0.7f};
             changed = true;
         }
-        ImGui::TextWrapped("Negative favors black. Positive favors white. Zero ignores the map.");
+        widgets::TextWrapped("%s", LOCT("Negative favors black. Positive favors white. Zero ignores the map."));
         for (std::size_t i = 0; i < m_mapSettings.preferences.size(); ++i) {
             changed |= ImGui::SliderFloat(TERRAIN_MAP_NAMES[i], &m_mapSettings.preferences[i], -1.0f, 1.0f, "%.2f");
         }
-        changed |= ImGui::SliderFloat("Max density", &m_mapSettings.density, 0.0f, 1.0f);
+        changed |= ImGui::SliderFloat(LOC("Max density"), &m_mapSettings.density, 0.0f, 1.0f);
         changed |= DrawHabitat(target);
     }
     // 4) 設定が変わった、または対象が無ければ、プレビューと流路のプレビューを捨てる。
@@ -231,7 +232,7 @@ void TerrainMapsSection::Draw(EditorContext& context, scene::GameObject* target,
 
     // 6) プレビューを生成し、結果の濃淡画像と、そのときの地形の版を控える。
     ImGui::BeginDisabled(!target || !CanInvokeOperator(context, "terrain.maps.preview", args));
-    if (ImGui::Button("Generate Preview")) {
+    if (ImGui::Button(LOC("Generate Preview"))) {
         const auto result = InvokeOperator(context, "terrain.maps.preview", args);
         m_mapStatus = TerrainToolOpStatus(result);
         const auto* pixels = result.data.Find("previewGray8Hex");
@@ -269,23 +270,23 @@ void TerrainMapsSection::Draw(EditorContext& context, scene::GameObject* target,
         }
     }
     // 8) マップを 16 bit PNG として書き出す。
-    ImGui::TextDisabled("PNG path under Assets (optional)");
+    ImGui::TextDisabled("%s", LOCT("PNG path under Assets (optional)"));
     ImGui::InputText("##MapExportPath", m_mapExportPath, sizeof(m_mapExportPath));
     auto exportArgs = args;
     exportArgs.Set("path", std::string(m_mapExportPath));
     ImGui::BeginDisabled(!target || !CanInvokeOperator(context, "terrain.maps.export", exportArgs));
-    if (ImGui::Button("Export 16-bit PNG")) {
+    if (ImGui::Button(LOC("Export 16-bit PNG"))) {
         m_mapStatus = TerrainToolOpStatus(InvokeOperator(context, "terrain.maps.export", exportArgs));
     }
     ImGui::EndDisabled();
 
     // 9) マップを指定した層へ焼き込む。
     TerrainToolLayerCombo("Bake layer", terrain, m_mapLayer);
-    ImGui::SliderFloat("Blend strength", &m_mapStrength, 0.0f, 1.0f);
+    ImGui::SliderFloat(LOC("Blend strength"), &m_mapStrength, 0.0f, 1.0f);
     args.Set("layer", m_mapLayer);
     args.Set("strength", m_mapStrength);
     ImGui::BeginDisabled(!terrain || m_mapLayer >= terrain->LayerCount() || !CanInvokeOperator(context, "terrain.maps.bake", args));
-    if (ImGui::Button("Bake Map into Layer")) {
+    if (ImGui::Button(LOC("Bake Map into Layer"))) {
         m_mapStatus = TerrainToolOpStatus(InvokeOperator(context, "terrain.maps.bake", args));
     }
     ImGui::EndDisabled();
@@ -334,7 +335,7 @@ void TerrainMapsSection::DrawOverlay(EditorContext& context, const renderer::Cam
             || m_mapPreviewVegetation != terrain->vegetationRevision
             || (context.undoStack && m_mapPreviewUndo != context.undoStack->GetRevision())) {
             m_mapPreview.clear();
-            m_mapStatus = "Generate Preview again after changing the terrain.";
+            m_mapStatus = LOCT("Generate Preview again after changing the terrain.");
             return;
         }
     } else if (densityMask) {
@@ -418,7 +419,7 @@ void TerrainMapsSection::DrawOverlay(EditorContext& context, const renderer::Cam
     if (hovered) {
         const auto point = world * math::Vector4{hovered->local, 1.0f};
         const char* label = generated ? TERRAIN_MAP_NAMES[m_mapChannel] : densityMask ? "Density mask" : "Layer weight";
-        ImGui::SetTooltip("%s  %.3f\nX %.2f  Y %.2f  Z %.2f", label,
+        ImGui::SetTooltip(LOCT("%s  %.3f\nX %.2f  Y %.2f  Z %.2f"), label,
             hovered->value, point.x, point.y, point.z);
     }
     draw->PopClipRect();

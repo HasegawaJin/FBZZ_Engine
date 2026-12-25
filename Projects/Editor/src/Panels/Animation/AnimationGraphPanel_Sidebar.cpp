@@ -299,14 +299,14 @@ bool HasParameter(const scene::AnimatorComponent& animator, const std::string& n
 void AnimationGraphPanel::DrawToolbar(EditorContext& ctx, scene::AnimatorComponent& animator)
 {
     scene::GameObject* go = ctx.GetSelectedGO();
-    ImGui::TextUnformatted(go ? go->name.c_str() : "Animation Graph");
+    ImGui::TextUnformatted(go ? go->name.c_str() : LOCT("Animation Graph"));
     ImGui::SameLine();
 
-    if (m_openBlendTreeState < 0 && ImGui::Button("+ Node")) {
+    if (m_openBlendTreeState < 0 && ImGui::Button(LOC("+ Node"))) {
         AddState(ctx, animator, "NewNode");
     }
     ImGui::SameLine();
-    if (ImGui::Button("+ Param")) {
+    if (ImGui::Button(LOC("+ Param"))) {
         scene::AnimatorParameter param;
         param.name = "NewParam";
         param.type = scene::ParamType::Float;
@@ -314,14 +314,14 @@ void AnimationGraphPanel::DrawToolbar(EditorContext& ctx, scene::AnimatorCompone
         MarkDirty(ctx);
     }
     ImGui::SameLine();
-    if (ImGui::Button(animator.playing ? "Pause" : "Play")) {
+    if (ImGui::Button(animator.playing ? LOC("Pause") : LOC("Play"))) {
         animator.playing = !animator.playing;
         MarkDirty(ctx);
     }
 
     if (!animator.currentStateName.empty()) {
         ImGui::SameLine();
-        ImGui::TextDisabled("Current: %s", animator.currentStateName.c_str());
+        ImGui::TextDisabled(LOCT("Current: %s"), animator.currentStateName.c_str());
     }
     if (!animator.blendToState.empty()) {
         ImGui::SameLine();
@@ -354,7 +354,7 @@ void AnimationGraphPanel::DrawSearchBox(EditorContext& ctx, const scene::Animato
     }
     ImGui::SetNextItemWidth(160.0f);
     const bool submitted = ImGui::InputTextWithHint(
-        "##graph_search", "Find state (Ctrl+F)", m_searchBuffer, sizeof(m_searchBuffer),
+        "##graph_search", LOCT("Find state (Ctrl+F)"), m_searchBuffer, sizeof(m_searchBuffer),
         ImGuiInputTextFlags_EnterReturnsTrue);
 
     // ヒットは毎フレーム作り直す。ノードのタイトル帯を染めるのに使うため、
@@ -386,9 +386,9 @@ void AnimationGraphPanel::DrawSearchBox(EditorContext& ctx, const scene::Animato
     if (!needle.empty()) {
         ImGui::SameLine();
         if (m_searchHits.empty()) {
-            ImGui::TextColored(EditorTheme::Color(ThemeColor::Danger), "0 hits");
+            ImGui::TextColored(EditorTheme::Color(ThemeColor::Danger), "%s", LOCT("0 hits"));
         } else
-            ImGui::TextDisabled("%d hit%s", static_cast<int>(m_searchHits.size()),
+            ImGui::TextDisabled(LOCT("%d hit%s"), static_cast<int>(m_searchHits.size()),
                                 m_searchHits.size() == 1 ? "" : "s");
     }
     (void)ctx;
@@ -436,13 +436,13 @@ void AnimationGraphPanel::DrawGraphIssues(EditorContext& ctx, scene::AnimatorCom
         ImGui::PushID(i);
         switch (issue.level) {
         case IssueLevel::Error:
-            ImGui::TextColored(EditorTheme::Color(ThemeColor::Danger), "ERROR");
+            ImGui::TextColored(EditorTheme::Color(ThemeColor::Danger), "%s", LOCT("ERROR"));
             break;
         case IssueLevel::Warning:
-            ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning), "WARN ");
+            ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning), "%s", LOCT("WARN "));
             break;
         case IssueLevel::Info:
-            ImGui::TextDisabled("INFO ");
+            ImGui::TextDisabled("%s", LOCT("INFO "));
             break;
         }
         ImGui::SameLine();
@@ -483,13 +483,13 @@ void AnimationGraphPanel::DrawZoomControls()
     ImGui::TextDisabled("%d%%", static_cast<int>(std::round(m_canvasZoom * 100.0f)));
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(
-            "Wheel: Zoom | Shift + Wheel: Horizontal pan | Alt + Wheel: Vertical pan");
+            "%s", LOCT("Wheel: Zoom | Shift + Wheel: Horizontal pan | Alt + Wheel: Vertical pan"));
 }
 
 void AnimationGraphPanel::DrawParameterSidebar(EditorContext& ctx, scene::AnimatorComponent& animator)
 {
     ImGui::BeginChild("##AnimationGraphParameters", ImVec2(SIDEBAR_WIDTH, 0.0f), true);
-    ImGui::TextUnformatted("Parameters");
+    ImGui::TextUnformatted(LOCT("Parameters"));
     ImGui::Separator();
 
     static constexpr const char* PARAM_TYPES[] = { "Float", "Int", "Bool", "Trigger" };
@@ -501,7 +501,7 @@ void AnimationGraphPanel::DrawParameterSidebar(EditorContext& ctx, scene::Animat
 
         int typeIndex = static_cast<int>(param.type);
         ImGui::SetNextItemWidth(86.0f);
-        if (ImGui::Combo("##Type", &typeIndex, PARAM_TYPES, 4)) {
+        if (widgets::ItemCombo("##Type", &typeIndex, PARAM_TYPES, 4)) {
             param.type = static_cast<scene::ParamType>(typeIndex);
             MarkDirty(ctx);
         }
@@ -519,9 +519,9 @@ void AnimationGraphPanel::DrawParameterSidebar(EditorContext& ctx, scene::Animat
             const std::string requested = nameBuffer;
             const std::string previous  = param.name;
             if (requested.empty()) {
-                Toast::Warning("Parameter name cannot be empty.");
+                Toast::Warning(LOCT("Parameter name cannot be empty."));
             } else if (requested != previous && HasParameter(animator, requested)) {
-                Toast::Warning("A parameter named '" + requested + "' already exists.");
+                Toast::Warning(LOCT("A parameter named '") + requested + "' already exists.");
             } else if (requested != previous) {
                 param.name = requested;
                 RenameParameterEverywhere(animator, previous, requested);
@@ -550,14 +550,14 @@ void AnimationGraphPanel::DrawParameterSidebar(EditorContext& ctx, scene::Animat
             }
             break;
         case scene::ParamType::Bool:
-            if (ImGui::Checkbox("Value", &param.boolValue)) {
+            if (ImGui::Checkbox(LOC("Value"), &param.boolValue)) {
                 MarkDirty(ctx);
             }
             break;
         case scene::ParamType::Trigger:
             // Trigger は実行時入力からのみ発火させる。ここで true にすると Controller へ
             // 保存され、起動直後から遷移する非決定的な状態になる。
-            ImGui::TextDisabled("Runtime Trigger");
+            ImGui::TextDisabled("%s", LOCT("Runtime Trigger"));
             break;
         }
 
@@ -586,13 +586,13 @@ void AnimationGraphPanel::DrawParameterSidebar(EditorContext& ctx, scene::Animat
     if (ImGui::BeginPopupModal("##AnimationParamDeleteConfirm", nullptr,
                                ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning),
-                           "'%s' is used by %d condition%s.",
+                           LOCT("'%s' is used by %d condition%s."),
                            m_paramPendingDelete.c_str(),
                            m_paramPendingDeleteRefs,
                            m_paramPendingDeleteRefs == 1 ? "" : "s");
         ImGui::TextDisabled(LOCT("After deletion, those conditions are no longer evaluated and the transitions never fire."));
         ImGui::Separator();
-        if (ImGui::Button("Delete anyway")) {
+        if (ImGui::Button(LOC("Delete anyway"))) {
             const std::string target = m_paramPendingDelete;
             animator.parameters.erase(
                 std::remove_if(animator.parameters.begin(), animator.parameters.end(),
@@ -604,7 +604,7 @@ void AnimationGraphPanel::DrawParameterSidebar(EditorContext& ctx, scene::Animat
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
-        if (ImGui::Button("Cancel")) {
+        if (ImGui::Button(LOC("Cancel"))) {
             m_paramPendingDelete.clear();
             m_paramPendingDeleteRefs = 0;
             ImGui::CloseCurrentPopup();
@@ -612,7 +612,7 @@ void AnimationGraphPanel::DrawParameterSidebar(EditorContext& ctx, scene::Animat
         ImGui::EndPopup();
     }
 
-    if (ImGui::Button("+ Add Parameter", ImVec2(-1.0f, 0.0f))) {
+    if (ImGui::Button(LOC("+ Add Parameter"), ImVec2(-1.0f, 0.0f))) {
         scene::AnimatorParameter param;
         param.name = "NewParam";
         animator.parameters.push_back(std::move(param));

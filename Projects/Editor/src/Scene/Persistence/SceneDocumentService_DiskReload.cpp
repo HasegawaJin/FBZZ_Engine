@@ -7,6 +7,7 @@
 #include <Editor/UI/Appearance/EditorTheme.hpp>
 #include <Editor/UI/Widgets/ModalDialog.hpp>
 #include <Editor/UI/Widgets/Toast.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/FileIO.hpp>
@@ -59,7 +60,7 @@ bool SceneDocumentService::ReloadFromDisk()
     // OpenScenePath が lastScenePath / Recent / クリーン状態まで面倒を見る。
     // 「開き直す」と「外部変更に追従する」で経路を分けると、片方だけ手当てが漏れる。
     if (!OpenScenePath(path)) {
-        Toast::Error("Reload failed: " + util::path_util::GetFilename(path));
+        Toast::Error(LOCT("Reload failed: ") + util::path_util::GetFilename(path));
         return false;
     }
     CaptureDiskStamp();
@@ -137,7 +138,7 @@ void SceneDocumentService::ProcessDiskReload()
         m_staleSaveConfirmPending = false;
         const std::string name = util::path_util::GetFilename(Ctx().currentScenePath);
         ModalDialog::OpenUnsavedChanges(
-            "Scene changed on disk",
+            LOCT("Scene changed on disk"),
             name + " was modified outside the editor after you opened it.\n\n"
                    "Save    - overwrite the file with the version in the editor\n"
                    "Discard - throw away the changes here and load the file from disk",
@@ -210,26 +211,26 @@ void SceneDocumentService::DrawReloadBar()
 
     ImGui::AlignTextToFramePadding();
     ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning),
-                       "  %s changed on disk  \xE2\x80\x94  you have unsaved changes here",
+                       LOCT("  %s changed on disk  \xE2\x80\x94  you have unsaved changes here"),
                        name.c_str());
 
     const float btnW = 190.0f;
     ImGui::SameLine(ImGui::GetWindowWidth() - btnW);
-    if (ImGui::SmallButton("Reload")) {
+    if (ImGui::SmallButton(LOC("Reload"))) {
         m_sceneDiskChanged = false;
         (void)ReloadFromDisk();
     }
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Discard the unsaved changes here and load the file from disk");
+        ImGui::SetTooltip("%s", LOCT("Discard the unsaved changes here and load the file from disk"));
     }
 
     ImGui::SameLine();
-    if (ImGui::SmallButton("Keep Mine")) {
+    if (ImGui::SmallButton(LOC("Keep Mine"))) {
         // 見送るだけ。実際の上書きは保存時にもう一度確認する。
         m_sceneDiskChanged = false;
     }
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Keep the version in the editor (saving will ask before overwriting)");
+        ImGui::SetTooltip("%s", LOCT("Keep the version in the editor (saving will ask before overwriting)"));
     }
 
     ImGui::EndChild();

@@ -393,7 +393,7 @@ void EditorApp::InvokePanelFocus(IPanel* panel)
     }
     OpArgs args;
     args.Set("panel", std::string(panel->GetWindowName()));
-    InvokeOperator("panel.focus", args);
+    RunOperator("panel.focus", args);
 }
 
 void EditorApp::RegisterPanelOperators()

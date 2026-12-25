@@ -7,6 +7,7 @@
 
 #include <Editor/EditorContext.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
@@ -214,7 +215,7 @@ bool FluidDocument::Open(const std::string& absPath, std::string& outError)
     fluid::FluidRecipe recipe;
     if (!asset::LoadFluidRecipe(absPath, recipe, &outError)) {
         if (outError.empty()) {
-            outError = "Failed to load: " + absPath;
+            outError = LOCT("Failed to load: ") + absPath;
         }
         return false;
     }
@@ -385,11 +386,11 @@ bool FluidDocument::Save(EditorContext& ctx, std::string& outError)
     // 自動保存もここを通るので、«3 秒の無操作» が他人の書き込みを飲み込むことはない。
     if (const std::int64_t stamp = DiskStamp(m_path); stamp != 0 && m_diskStamp != 0 && stamp != m_diskStamp) {
         m_conflict = true;
-        outError = "It was modified externally. Choose whether to reload or keep your local copy: " + m_path;
+        outError = LOCT("It was modified externally. Choose whether to reload or keep your local copy: ") + m_path;
         return false;
     }
     if (!asset::SaveFluidRecipe(m_path, m_recipe)) {
-        outError = "Failed to save: " + m_path;
+        outError = LOCT("Failed to save: ") + m_path;
         return false;
     }
     m_dirty = false;

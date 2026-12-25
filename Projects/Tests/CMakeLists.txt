@@ -552,6 +552,9 @@ fbzz_add_test_suite(EditorAuto
     Editor/Auto/Op/ObjectPresetMenuTests.cpp
     Editor/Auto/Op/EditableResolveTests.cpp
     Editor/Auto/App/EditorIdleWorkTests.cpp
+    Editor/Auto/UI/LineBreakingTests.cpp
+    Editor/Auto/UI/LocalizationTests.cpp
+    Editor/Auto/UI/OperatorFeedbackTests.cpp
     Editor/Auto/Asset/Browser/EditorQueryCacheTests.cpp
     Editor/Auto/Inspector/Editing/InspectorValueSnapshotTests.cpp
     Editor/Auto/Inspector/Editing/ReflectedInspectorParityTests.cpp

@@ -1288,12 +1288,12 @@ bool DrawManagedDataAssetInspector(EditorContext& context, const std::string& in
         return true;
     }
     if (!view.m_document.m_documentId || view.m_loadedRevision.empty()) {
-        ImGui::TextWrapped("%s", view.m_diagnostic.c_str());
+        widgets::TextWrapped("%s", view.m_diagnostic.c_str());
         return true;
     }
     const bool currentGeneration = view.m_document.m_generation == Runtime::Instance().GetAppliedGeneration();
     if (!currentGeneration) {
-        ImGui::TextWrapped(LOCT("C# was reloaded. Unsaved changes are kept. Review the changes before reloading."));
+        widgets::TextWrapped(LOCT("C# was reloaded. Unsaved changes are kept. Review the changes before reloading."));
     }
     ImGui::BeginDisabled(!Editable(context) || !currentGeneration);
     if (const auto* fields = view.m_schema.Find("fields"); fields && fields->IsArray()) for (const auto& field : fields->AsArray()) {
@@ -1326,7 +1326,7 @@ bool DrawManagedDataAssetInspector(EditorContext& context, const std::string& in
     }
     ImGui::EndDisabled();
     if (!view.m_diagnostic.empty()) {
-        ImGui::TextWrapped("%s", view.m_diagnostic.c_str());
+        widgets::TextWrapped("%s", view.m_diagnostic.c_str());
     }
     return true;
 }

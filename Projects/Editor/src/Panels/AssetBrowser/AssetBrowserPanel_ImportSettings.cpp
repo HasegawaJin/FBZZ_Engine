@@ -3,12 +3,14 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-07
 #include "AssetBrowserCommon.hpp"
+#include "../../UI/PanelToolbar.hpp"
 #include <Editor/Import/Fbx/FbxImportPresetOptions.hpp>
 #include <Editor/Import/Fbx/FbxMetaSerializer.hpp>
 #include <Editor/Import/Settings/ImportSettingsSchema.hpp>
 #include <Editor/Import/Queue/AssetImportQueue.hpp>
 #include <Editor/UI/Widgets/Toast.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
@@ -198,7 +200,7 @@ void AssetBrowserPanel::DrawImportSettingsModal(EditorContext& ctx)
     }
 
     if (m_textureImportSettings.visible) {
-        DrawTextureImportWindow();
+        DrawTextureImportWindow(ctx);
     }
 
     if (!m_importSettings.visible) {
@@ -207,7 +209,7 @@ void AssetBrowserPanel::DrawImportSettingsModal(EditorContext& ctx)
     DrawModelImportWindow(ctx);
 }
 
-void AssetBrowserPanel::DrawTextureImportWindow()
+void AssetBrowserPanel::DrawTextureImportWindow(EditorContext& ctx)
 {
     AssetImportQueue::ConfirmList& textureConfirm = m_importQueue.TextureConfirmation();
     if (m_textureImportSettings.open) {
@@ -240,17 +242,17 @@ void AssetBrowserPanel::DrawTextureImportWindow()
             int checkedCount = 0;
             for (bool b : textureConfirm.includes) if (b) ++checkedCount;
             ImGui::TextColored({ 0.95f, 0.75f, 0.25f, 1.0f },
-                               "%d texture(s) detected", total);
+                               LOCT("%d texture(s) detected"), total);
             ImGui::SameLine();
-            ImGui::TextDisabled("(%d selected)", checkedCount);
+            ImGui::TextDisabled(LOCT("(%d selected)"), checkedCount);
 
             const float btnW = 38.0f;
             ImGui::SameLine(ImGui::GetContentRegionAvail().x - btnW * 2.0f - ImGui::GetStyle().ItemSpacing.x);
-            if (ImGui::SmallButton("All##tex_chk"))
+            if (ImGui::SmallButton(LOC("All##tex_chk")))
                 std::fill(textureConfirm.includes.begin(),
                           textureConfirm.includes.end(), true);
             ImGui::SameLine();
-            if (ImGui::SmallButton("None##tex_chk"))
+            if (ImGui::SmallButton(LOC("None##tex_chk")))
                 std::fill(textureConfirm.includes.begin(),
                           textureConfirm.includes.end(), false);
 
@@ -276,7 +278,7 @@ void AssetBrowserPanel::DrawTextureImportWindow()
                 ImGui::PopID();
             }
             ImGui::EndChild();
-            ImGui::TextDisabled("Settings below apply to all checked textures.");
+            ImGui::TextDisabled("%s", LOCT("Settings below apply to all checked textures."));
         } else {
             const std::string displayPath = m_textureImportSettings.fromWatcher
                 ? textureConfirm.paths.front()
@@ -303,7 +305,7 @@ void AssetBrowserPanel::DrawTextureImportWindow()
         }
         const TextureFieldMask mask = TextureFieldsFor(category, s);
 
-        ImGui::SeparatorText("Type");
+        ImGui::SeparatorText(LOC("Type"));
         ImGui::SetNextItemWidth(160.0f);
         if (DrawTextureTypeCombo("Type##tex_batch", category, s.type)) {
             // 型が変わると適切な既定値一式も変わるため作り直す。
@@ -311,7 +313,7 @@ void AssetBrowserPanel::DrawTextureImportWindow()
             SanitizeTextureSettings(category, s);
         }
         ImGui::SameLine();
-        if (ImGui::SmallButton("Reset Defaults##tex_batch")) {
+        if (ImGui::SmallButton(LOC("Reset Defaults##tex_batch"))) {
             s = asset::DefaultSettingsForType(s.type);
             SanitizeTextureSettings(category, s);
         }
@@ -319,7 +321,7 @@ void AssetBrowserPanel::DrawTextureImportWindow()
         ImGui::TextDisabled("(%s)", ImportCategoryLabel(category));
 
         if (mask.srgb || mask.mipmaps || mask.flipGreen || mask.normalizeMips) {
-            ImGui::SeparatorText("Encoding");
+            ImGui::SeparatorText(LOC("Encoding"));
             // 表示される項目だけを 2 列へ詰める。項目を条件で消すと、固定で書いた SameLine が空振りして次の項目が思わぬ位置に流れるため、描いた個数で列を決めて回避する。
             int drawnInRow = 0;
             const auto beginField = [&drawnInRow]() {
@@ -335,11 +337,11 @@ void AssetBrowserPanel::DrawTextureImportWindow()
             }
             if (mask.mipmaps) {
                 beginField();
-                ImGui::Checkbox("Mipmaps##tex_batch", &s.mipmaps);
+                ImGui::Checkbox(LOC("Mipmaps##tex_batch"), &s.mipmaps);
             }
             if (mask.flipGreen) {
                 beginField();
-                ImGui::Checkbox("Flip Green Channel##tex_batch", &s.flipGreen);
+                ImGui::Checkbox(LOC("Flip Green Channel##tex_batch"), &s.flipGreen);
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
                     ImGui::SetTooltip(
                         LOCT("Flips the Y component of the normal map.\n"
@@ -347,29 +349,29 @@ void AssetBrowserPanel::DrawTextureImportWindow()
             }
             if (mask.normalizeMips) {
                 beginField();
-                ImGui::Checkbox("Normalize Mipmaps##tex_batch", &s.normalizeMipmaps);
+                ImGui::Checkbox(LOC("Normalize Mipmaps##tex_batch"), &s.normalizeMipmaps);
             }
         }
 
         if (mask.compression) {
-            ImGui::SeparatorText("Compression");
+            ImGui::SeparatorText(LOC("Compression"));
             ImGui::SetNextItemWidth(200.0f);
             DrawCompressionCombo("Format##tex_batch_comp", category, s.type, s.compression);
-            static constexpr const char* kQualNames[] = { "Fast", "Normal", "High" };
+            static constexpr const char* kQualNames[] = { "Fast", "Standard", "High" };
             int qualIdx = static_cast<int>(s.compressionQuality);
             ImGui::SameLine();
             ImGui::SetNextItemWidth(80.0f);
-            if (ImGui::Combo("##tex_batch_compq", &qualIdx, kQualNames, 3)) {
+            if (widgets::ItemCombo("##tex_batch_compq", &qualIdx, kQualNames, 3)) {
                 s.compressionQuality = static_cast<asset::CompQuality>(qualIdx);
             }
         }
 
         if (mask.maxSize || mask.sampling) {
-            ImGui::SeparatorText("Sampling");
+            ImGui::SeparatorText(LOC("Sampling"));
             if (mask.maxSize) {
                 int maxSize = static_cast<int>(s.maxSize);
                 ImGui::SetNextItemWidth(100.0f);
-                if (ImGui::InputInt("Max Size##tex_batch", &maxSize)) {
+                if (ImGui::InputInt(LOC("Max Size##tex_batch"), &maxSize)) {
                     s.maxSize = static_cast<uint32_t>(std::max(1, maxSize));
                 }
             }
@@ -378,16 +380,16 @@ void AssetBrowserPanel::DrawTextureImportWindow()
                 int wrapU = static_cast<int>(s.wrapU);
                 int wrapV = static_cast<int>(s.wrapV);
                 ImGui::SetNextItemWidth(100.0f);
-                if (ImGui::Combo("Wrap U##tex_batch", &wrapU, kWrapNames, 4)) {
+                if (widgets::ItemCombo(LOC("Wrap U##tex_batch"), &wrapU, kWrapNames, 4)) {
                     s.wrapU = static_cast<asset::TextureWrap>(wrapU);
                 }
                 ImGui::SameLine();
                 ImGui::SetNextItemWidth(100.0f);
-                if (ImGui::Combo("Wrap V##tex_batch", &wrapV, kWrapNames, 4)) {
+                if (widgets::ItemCombo(LOC("Wrap V##tex_batch"), &wrapV, kWrapNames, 4)) {
                     s.wrapV = static_cast<asset::TextureWrap>(wrapV);
                 }
                 int anisoLv = static_cast<int>(s.anisoLevel);
-                if (ImGui::SliderInt("Aniso Level##tex_batch", &anisoLv, 1, 16)) {
+                if (ImGui::SliderInt(LOC("Aniso Level##tex_batch"), &anisoLv, 1, 16)) {
                     s.anisoLevel = static_cast<uint32_t>(anisoLv);
                 }
             }
@@ -395,8 +397,8 @@ void AssetBrowserPanel::DrawTextureImportWindow()
 
         if (mask.sprite) {
             // Sprite の矩形編集は Sprite Editor / Inspector の担当。 ここは「Sprite として取り込む」ことだけ確定させる。
-            ImGui::SeparatorText("Sprite");
-            ImGui::TextDisabled("Sprite rects can be edited in the Sprite Editor after import.");
+            ImGui::SeparatorText(LOC("Sprite"));
+            ImGui::TextDisabled("%s", LOCT("Sprite rects can be edited in the Sprite Editor after import."));
         }
 
         ImGui::Separator();
@@ -409,15 +411,18 @@ void AssetBrowserPanel::DrawTextureImportWindow()
             m_textureImportSettings.needsInit = false;
         };
         // 保存前に、その 1 枚の拡張子に照らして設定を正す。一括適用では .png と .hdr が同じチェックリストに混在しうる。画面上の値をそのまま全ファイルへ書くと、.hdr の .meta に sRGB=true のような「その拡張子ではありえない設定」が残る。
-        auto saveSanitized = [](const std::string& path, asset::TextureImportSettings settings) {
+        auto saveSanitized = [&ctx](const std::string& path, asset::TextureImportSettings settings) {
             const ImportCategory perFile = CategoryForExtension(
                 util::StringUtils::ToLower(util::path_util::GetExtension(path)));
             SanitizeTextureSettings(perFile, settings);
             if (SaveTexMeta(path, settings)) {
+                if (ctx.resources) {
+                    ctx.resources->Textures().ReloadLoaded(path);
+                }
                 return true;
             }
             FBZZ_LOG_ERROR("AssetBrowser: texture import settings could not be saved [%s]", path.c_str());
-            Toast::Error("Texture import settings could not be saved: " + util::path_util::GetFilename(path));
+            Toast::Error(LOCT("Texture import settings could not be saved: ") + util::path_util::GetFilename(path));
             return false;
         };
         auto applyTextureSettings = [&]() {
@@ -445,7 +450,7 @@ void AssetBrowserPanel::DrawTextureImportWindow()
             for (bool b : textureConfirm.includes) if (b) ++checkedCount;
         }
         char applyLabel[48];
-        std::snprintf(applyLabel, sizeof(applyLabel), "Apply (%d)", checkedCount);
+        std::snprintf(applyLabel, sizeof(applyLabel), LOCT("Apply (%d)"), checkedCount);
         if (checkedCount == 0) {
             ImGui::BeginDisabled();
         }
@@ -456,7 +461,7 @@ void AssetBrowserPanel::DrawTextureImportWindow()
             ImGui::EndDisabled();
         }
         ImGui::SameLine();
-        if (ImGui::Button("Cancel", { 90.0f, 0.0f })) {
+        if (ImGui::Button(LOC("Cancel"), { 90.0f, 0.0f })) {
             closeTextureWindow();
         }
     }
@@ -535,7 +540,7 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
                            LOCT("This asset has no model import settings."));
         ImGui::TextDisabled(LOCT("Model Import Settings are only for .fbx / .obj / .gltf / .glb."));
         ImGui::Spacing();
-        if (ImGui::Button("Close", { 90.0f, 0.0f })) {
+        if (ImGui::Button(LOC("Close"), { 90.0f, 0.0f })) {
             advanceConfirmQueue();
         }
         ImGui::End();
@@ -590,18 +595,18 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
         for (bool b : modelConfirm.includes) if (b) ++checkedCount;
 
         ImGui::TextColored({ 0.95f, 0.75f, 0.25f, 1.0f },
-            "%d file(s) detected", total);
+            LOCT("%d file(s) detected"), total);
         ImGui::SameLine();
-        ImGui::TextDisabled("(%d selected)", checkedCount);
+        ImGui::TextDisabled(LOCT("(%d selected)"), checkedCount);
 
         // All / None ボタンを右端に配置
         const float btnW = 38.0f;
         ImGui::SameLine(ImGui::GetContentRegionAvail().x - btnW * 2.0f - ImGui::GetStyle().ItemSpacing.x);
-        if (ImGui::SmallButton("All##chk")) {
+        if (ImGui::SmallButton(LOC("All##chk"))) {
             std::fill(modelConfirm.includes.begin(), modelConfirm.includes.end(), true);
         }
         ImGui::SameLine();
-        if (ImGui::SmallButton("None##chk")) {
+        if (ImGui::SmallButton(LOC("None##chk"))) {
             std::fill(modelConfirm.includes.begin(), modelConfirm.includes.end(), false);
         }
 
@@ -644,7 +649,7 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
         ImGui::EndChild();
 
         ImGui::Spacing();
-        ImGui::TextDisabled("Settings below apply to all checked files.");
+        ImGui::TextDisabled("%s", LOCT("Settings below apply to all checked files."));
     } else {
         // 単一ファイルヘッダー
         ImGui::TextUnformatted(util::path_util::GetFilename(m_importSettings.path).c_str());
@@ -658,7 +663,7 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
 
     // プリセット
     if (!m_importPresets.empty()) {
-        ImGui::TextDisabled("Preset");
+        ImGui::TextDisabled("%s", LOCT("Preset"));
         ImGui::SameLine();
         ImGui::SetNextItemWidth(160.0f);
         const char* previewName = (m_importPresetSel >= 0 && m_importPresetSel < (int)m_importPresets.size())
@@ -680,14 +685,14 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
         if (!canLoad) {
             ImGui::BeginDisabled();
         }
-            if (ImGui::SmallButton("Load")) {
+            if (ImGui::SmallButton(LOC("Load"))) {
                 m_importSettings.options = m_importPresets[m_importPresetSel].options;
             }
         if (!canLoad) {
             ImGui::EndDisabled();
         }
         ImGui::SameLine();
-        if (canLoad && ImGui::SmallButton("Delete")) {
+        if (canLoad && ImGui::SmallButton(LOC("Delete"))) {
             const std::string delPath = util::path_util::ToUtf8(
                 util::path_util::FromUtf8(presetsDir)
                 / (m_importPresets[m_importPresetSel].name + ".toml"));
@@ -699,14 +704,14 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
     }
 
     // テクスチャ生成オプション
-    ImGui::SeparatorText("Source");
+    ImGui::SeparatorText(LOC("Source"));
     {
         static constexpr const char* kSourceDccNames[] = {
             "Auto Detect", "Maya / FBX SDK", "Blender"
         };
         int sourceDccIdx = static_cast<int>(m_importSettings.options.sourceDcc);
         ImGui::SetNextItemWidth(180.0f);
-        if (ImGui::Combo("Source DCC", &sourceDccIdx, kSourceDccNames, 3)) {
+        if (widgets::ItemCombo(LOC("Source DCC"), &sourceDccIdx, kSourceDccNames, 3)) {
             m_importSettings.options.sourceDcc = static_cast<FbxSourceDcc>(sourceDccIdx);
         }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
@@ -717,19 +722,19 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
         if (!isMulti) {
             if (m_scanPending) {
                 ImGui::SameLine();
-                ImGui::TextDisabled("Detecting...");
+                ImGui::TextDisabled("%s", LOCT("Detecting..."));
             } else if (m_scanResult.valid) {
                 const FbxSourceDcc resolvedDcc =
                     m_importSettings.options.sourceDcc == FbxSourceDcc::Auto
                         ? m_scanResult.detectedSourceDcc
                         : m_importSettings.options.sourceDcc;
                 ImGui::SameLine();
-                ImGui::TextDisabled("Detected: %s", FBX_SOURCE_DCC_TABLE.ToDisplayCString(m_scanResult.detectedSourceDcc, "Auto"));
+                ImGui::TextDisabled(LOCT("Detected: %s"), FBX_SOURCE_DCC_TABLE.ToDisplayCString(m_scanResult.detectedSourceDcc, "Auto"));
                 ImGui::TextDisabled(
-                    "Preview correction: %s",
+                    LOCT("Preview correction: %s"),
                     resolvedDcc == FbxSourceDcc::Blender
-                        ? "Blender axis/scale fix"
-                        : "Maya / FBX SDK transform");
+                        ? LOCT("Blender axis/scale fix")
+                        : LOCT("Maya / FBX SDK transform"));
             }
         }
     }
@@ -738,19 +743,19 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
         static constexpr const char* kAxisNames[] = { "Auto", "Y Up", "Z Up" };
         int axisIdx = static_cast<int>(m_importSettings.options.upAxis);
         ImGui::SetNextItemWidth(180.0f);
-        if (ImGui::Combo("Source Up Axis", &axisIdx, kAxisNames, 3)) {
+        if (widgets::ItemCombo(LOC("Source Up Axis"), &axisIdx, kAxisNames, 3)) {
             m_importSettings.options.upAxis = static_cast<FbxUpAxis>(axisIdx);
         }
     }
     ImGui::SetNextItemWidth(180.0f);
-    ImGui::DragFloat("Unit Scale", &m_importSettings.options.unitScaleMultiplier,
+    ImGui::DragFloat(LOC("Unit Scale"), &m_importSettings.options.unitScaleMultiplier,
                      0.01f, 0.001f, 100.0f, "%.3fx");
-    ImGui::Checkbox("Generate Normals", &m_importSettings.options.generateNormals);
+    ImGui::Checkbox(LOC("Generate Normals"), &m_importSettings.options.generateNormals);
     ImGui::SameLine();
-    ImGui::Checkbox("Generate Tangents", &m_importSettings.options.generateTangents);
+    ImGui::Checkbox(LOC("Generate Tangents"), &m_importSettings.options.generateTangents);
 
-    ImGui::SeparatorText("Texture Generation");
-    ImGui::Checkbox("Auto-generate .meta sidecars",
+    ImGui::SeparatorText(LOC("Texture Generation"));
+    ImGui::Checkbox(LOC("Auto-generate .meta sidecars"),
                     &m_importSettings.options.generateTexDescriptors);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
         ImGui::SetTooltip(
@@ -764,7 +769,7 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
         };
         int convIdx = static_cast<int>(m_importSettings.options.normalMapConvention);
         ImGui::SetNextItemWidth(180.0f);
-        if (ImGui::Combo("Normal Map Convention", &convIdx, kConvNames, 2))
+        if (widgets::ItemCombo(LOC("Normal Map Convention"), &convIdx, kConvNames, 2))
             m_importSettings.options.normalMapConvention =
                 static_cast<NormalMapConvention>(convIdx);
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
@@ -779,7 +784,7 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
         };
         int compIdx = static_cast<int>(m_importSettings.options.defaultCompression);
         ImGui::SetNextItemWidth(180.0f);
-        if (ImGui::Combo("Default Compression", &compIdx, kCompNames, 8))
+        if (widgets::ItemCombo(LOC("Default Compression"), &compIdx, kCompNames, 8))
             m_importSettings.options.defaultCompression =
                 static_cast<asset::TextureCompression>(compIdx);
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
@@ -792,12 +797,12 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
     if (!isMulti) {
         if (m_scanPending) {
             ImGui::Spacing();
-            ImGui::SeparatorText("Contents");
-            ImGui::TextDisabled("Scanning...");
+            ImGui::SeparatorText(LOC("Contents"));
+            ImGui::TextDisabled("%s", LOCT("Scanning..."));
         } else if (m_scanResult.valid &&
                    (!m_scanResult.meshNames.empty() || !m_scanResult.animNames.empty())) {
             ImGui::Spacing();
-            ImGui::SeparatorText("Contents");
+            ImGui::SeparatorText(LOC("Contents"));
 
             auto drawSelectList = [](const char* label,
                                      const std::vector<std::string>& all,
@@ -808,11 +813,11 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
                 }
                 ImGui::TextDisabled("%s", label);
                 ImGui::SameLine();
-                if (ImGui::SmallButton("All##sel_all")) {
+                if (ImGui::SmallButton(LOC("All##sel_all"))) {
                     selected = all;
                 }
                 ImGui::SameLine();
-                if (ImGui::SmallButton("None##sel_none")) {
+                if (ImGui::SmallButton(LOC("None##sel_none"))) {
                     selected.clear();
                 }
                 ImGui::Spacing();
@@ -849,20 +854,20 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
         }
     } else {
         ImGui::Spacing();
-        ImGui::TextDisabled("(Contents selection is available in single-file import)");
+        ImGui::TextDisabled("%s", LOCT("(Contents selection is available in single-file import)"));
     }
 
     ImGui::Spacing();
 
     // プリセット保存
     ImGui::SetNextItemWidth(160.0f);
-    ImGui::InputTextWithHint("##preset_name", "Preset name...", m_importPresetNameBuf, sizeof(m_importPresetNameBuf));
+    ImGui::InputTextWithHint("##preset_name", LOCT("Preset name..."), m_importPresetNameBuf, sizeof(m_importPresetNameBuf));
     ImGui::SameLine();
     const bool hasName = (m_importPresetNameBuf[0] != '\0');
     if (!hasName) {
         ImGui::BeginDisabled();
     }
-    if (ImGui::SmallButton("Save Preset")) {
+    if (ImGui::SmallButton(LOC("Save Preset"))) {
         if (SavePreset(presetsDir, m_importPresetNameBuf, m_importSettings.options)) {
             m_importPresets = LoadPresetsFromDir(presetsDir);
             m_importPresetNameBuf[0] = '\0';
@@ -884,7 +889,7 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
 
         // "Import (N)" ボタン
         char importBtnLabel[40];
-        std::snprintf(importBtnLabel, sizeof(importBtnLabel), "Import (%d)", checkedCount);
+        std::snprintf(importBtnLabel, sizeof(importBtnLabel), LOCT("Import (%d)"), checkedCount);
         if (checkedCount == 0) {
             ImGui::BeginDisabled();
         }
@@ -908,7 +913,7 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
         }
 
         ImGui::SameLine();
-        if (ImGui::Button("Import All", { 95.0f, 0.0f })) {
+        if (ImGui::Button(LOC("Import All"), { 110.0f, 0.0f })) {
             for (const auto& p : modelConfirm.paths) {
                 m_importQueue.Enqueue(p, m_importSettings.options);
             }
@@ -922,7 +927,7 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
         }
 
         ImGui::SameLine();
-        if (ImGui::Button("Cancel", { 75.0f, 0.0f })) {
+        if (ImGui::Button(LOC("Cancel"), { toolbar::ButtonWidth(LOCT("Cancel")), 0.0f })) {
             modelConfirm.paths.clear();
             m_importSettings.fromWatcher = false;
             m_importSettings.visible = false;
@@ -935,7 +940,7 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
         auto enqueueCurrentFile = [&]() {
             m_importQueue.EnqueueOrUpdate(m_importSettings.path, m_importSettings.options);
         };
-        if (ImGui::Button("Import", { 90.0f, 0.0f })) {
+        if (ImGui::Button(LOC("Import"), { 90.0f, 0.0f })) {
             enqueueCurrentFile();
             m_importQueue.RequestStart();
             advanceConfirmQueue();
@@ -945,7 +950,7 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
         }
 
         ImGui::SameLine();
-        if (ImGui::Button("Cancel", { 90.0f, 0.0f })) {
+        if (ImGui::Button(LOC("Cancel"), { 90.0f, 0.0f })) {
             advanceConfirmQueue();
         }
         if (ImGui::IsItemHovered()) {

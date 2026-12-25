@@ -32,6 +32,7 @@
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Editor/UI/Widgets/Toast.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
@@ -166,9 +167,9 @@ bool AnimationGraphPanel::LoadControllerDocument(EditorContext& ctx, const std::
 
     asset::AnimatorControllerAsset controller;
     if (!asset::LoadAnimatorControllerAsset(docPath, controller)) {
-        ImGui::TextDisabled("Failed to load Animator Controller.");
+        ImGui::TextDisabled("%s", LOCT("Failed to load Animator Controller."));
         ImGui::TextDisabled("%s", docPath.c_str());
-        if (ImGui::Button("Close")) {
+        if (ImGui::Button(LOC("Close"))) {
             ctx.animationControllerEditorPath.clear();
             ctx.animationControllerDirty = false;
         }
@@ -228,7 +229,7 @@ void AnimationGraphPanel::DrawControllerDocument(
     ImGui::TextUnformatted(
         util::path_util::GetFilename(docPath).c_str());
     ImGui::SameLine();
-    if (m_openBlendTreeState < 0 && ImGui::Button("+ Node")) {
+    if (m_openBlendTreeState < 0 && ImGui::Button(LOC("+ Node"))) {
         AddState(ctx, animator, "NewNode");
     }
     DrawBlendTreeBreadcrumb(animator);
@@ -236,7 +237,7 @@ void AnimationGraphPanel::DrawControllerDocument(
     const bool controllerDirty =
         ctx.animationControllerDirty || AssetDirtyRegistry::IsDirty(docPath);
     ImGui::SameLine();
-    const bool savePressed = ImGui::Button("Save Controller");
+    const bool savePressed = ImGui::Button(LOC("Save Controller"));
     const bool saveShortcut =
         allowEditing && controllerDirty &&
         ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_S);
@@ -271,31 +272,31 @@ void AnimationGraphPanel::DrawControllerDocument(
             // 失敗を必ず言う: 以前は else が無く、書き込みに失敗してもログもトーストも出なかった。
             // ユーザーからは「押しても保存できない」としか見えず、原因を絞る手がかりが残らない。
             FBZZ_LOG_ERROR("Animator Controller save failed: %s", docPath.c_str());
-            Toast::Error("Failed to save " +
+            Toast::Error(LOCT("Failed to save ") +
                          util::path_util::GetFilename(docPath));
         }
     }
     // 未保存であることを常に見せる。Material の "Modified" / "Saved" 表示と同じ規約。
     ImGui::SameLine();
     if (controllerDirty) {
-        ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning), "Modified");
+        ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning), "%s", LOCT("Modified"));
     } else {
-        ImGui::TextDisabled("Saved");
+        ImGui::TextDisabled("%s", LOCT("Saved"));
     }
 
     // 掴んでいるノード数。Delete の対象と一致する。
     if (m_selectedStateNames.size() > 1) {
         ImGui::SameLine();
-        ImGui::TextDisabled("| %zu selected", m_selectedStateNames.size());
+        ImGui::TextDisabled(LOCT("| %zu selected"), m_selectedStateNames.size());
     }
 
     // ドキュメントを閉じてシーン内 Animator の編集モードへ戻る。
     // 「開く」を明示にした以上、「閉じる」も明示の操作として要る。
     ImGui::SameLine();
-    if (ImGui::SmallButton("Close")) {
+    if (ImGui::SmallButton(LOC("Close"))) {
         if (controllerDirty) {
             // 破棄はしない。閉じる前に保存を促す (誤操作で作業を失わせない)。
-            Toast::Warning("Save the controller before closing.");
+            Toast::Warning(LOCT("Save the controller before closing."));
         } else {
             ctx.animationControllerEditorPath.clear();
             ctx.animationControllerEditor.reset();
@@ -409,7 +410,7 @@ void AnimationGraphPanel::DrawBlendTreeBreadcrumb(const scene::AnimatorComponent
         const std::string breadcrumbName =
             animator.states[static_cast<size_t>(m_openBlendTreeState)].name;
         ImGui::SameLine();
-        if (ImGui::SmallButton("Base Layer")) {
+        if (ImGui::SmallButton(LOC("Base Layer"))) {
             m_openBlendTreeStateName.clear();
             m_openBlendTreeState = -1;
             m_selectedMotion = -1;

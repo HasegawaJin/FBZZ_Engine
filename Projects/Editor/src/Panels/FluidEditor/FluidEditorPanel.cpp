@@ -19,6 +19,7 @@
 #include <Editor/UI/Widgets/ModalDialog.hpp>
 #include <Editor/UI/Widgets/Toast.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
 #include <Engine/Fluid/Baking/FluidBakeBudget.hpp>
 #include <Engine/Fluid/Baking/FluidVolumeBake.hpp>
@@ -48,7 +49,7 @@ constexpr float kSplitterThickness = 5.0f;
 constexpr ImU32 kErrorColor = IM_COL32(255, 96, 80, 255);
 constexpr ImU32 kOkColor = IM_COL32(150, 210, 150, 255);
 constexpr ImU32 kWarningColor = IM_COL32(255, 200, 80, 255);
-constexpr const char* kQualityNames[] = { "Draft", "Normal", "Final" };
+constexpr const char* kQualityNames[] = { "Draft", "Standard", "Final" };
 constexpr const char* kQualityTips[] = { "Draft - 2D: grid 48 / 96px, 3D: grid 48 / tile 128px. Default while editing",
                                          "Normal - 2D: grid 96 / 128px, 3D: grid 96 / tile 256px",
                                          "Final - same grid and frame resolution as the bake (heavy)" };
@@ -63,7 +64,7 @@ void SameLineIfFits(float width)
 
 void NextToolbarItem(const char* label)
 {
-    SameLineIfFits(ImGui::CalcTextSize(label).x + ImGui::GetStyle().FramePadding.x * 2.0f);
+    SameLineIfFits(ImGui::CalcTextSize(LOCT(label)).x + ImGui::GetStyle().FramePadding.x * 2.0f);
 }
 
 std::string DisplayPath(const EditorContext& ctx, const std::string& path)
@@ -254,7 +255,7 @@ void FluidEditorPanel::RequestOpen(EditorContext& ctx, const std::string& absPat
         EditorContext* context = &ctx;
         const std::string target = absPath;
         ModalDialog::OpenUnsavedChanges(
-            "Fluid Editor - Unsaved Changes",
+            LOCT("Fluid Editor - Unsaved Changes"),
             "\"" + util::path_util::GetFilename(document.Path()) + LOCT("\" has unsaved changes.\n") + util::path_util::GetFilename(target) + LOCT(" will be opened. Save first?"),
             [this, context, target]() {
                 if (!SaveDocument(*context)) {
@@ -392,7 +393,7 @@ bool FluidEditorPanel::WriteDocumentToDisk(EditorContext& ctx)
     AssetDirtyRegistry::MarkClean(document.Path());
     m_registeredDirtyPath.clear();
     SetStatus(state, LOCT("Saved: ") + DisplayPath(ctx, document.Path()), false);
-    Toast::Success("Saved " + util::path_util::GetFilename(document.Path()));
+    Toast::Success(LOCT("Saved ") + util::path_util::GetFilename(document.Path()));
     return true;
 }
 
@@ -427,7 +428,7 @@ void FluidEditorPanel::FinishSaveAs(EditorContext& ctx, const fluideditor::Fluid
     // 書いた先へ持ち替える。ここから先はただの .fluid なので、Save も自動保存もそのまま通る。
     OpenNow(ctx, result.path);
     SetStatus(state, LOCT("Saved as: ") + DisplayPath(ctx, result.path), false);
-    Toast::Success("Saved " + util::path_util::GetFilename(result.path));
+    Toast::Success(LOCT("Saved ") + util::path_util::GetFilename(result.path));
 }
 
 void FluidEditorPanel::SyncDirtyRegistry(EditorContext& ctx)
@@ -454,7 +455,7 @@ void FluidEditorPanel::BeginNewFromPreset(EditorContext& ctx)
     const auto preset = static_cast<asset::FluidPreset>(m_newPresetIndex);
     EditorContext* context = &ctx;
     ModalDialog::OpenInput(
-        "New Fluid", "New Fluid",
+        LOCT("New Fluid"), "New Fluid",
         [this, context](const std::string& name) { CreateFromPreset(*context, name); },
         "Preset: " + std::string(asset::FluidPresetName(preset)) + "   Folder: " + DisplayPath(ctx, folder));
 }
@@ -574,7 +575,7 @@ void FluidEditorPanel::PollBakeJob(EditorContext& ctx)
             if (result.ok) {
                 SetStatus(state, LOCT("Baked and created the .vfx: ") + DisplayPath(ctx, vfxPath), false);
             } else {
-                SetStatus(state, LOCT("Baked, but cannot open the .vfx: ") + result.message, true);
+                SetStatus(state, LOCT("Baked, but cannot open the .vfx: ") + OperatorFailureReason(result), true);
             }
         } else {
             SetStatus(state, !draftFluidPath.empty() ? std::string(LOCT("Draft bake finished (showing the result in Library)"))
@@ -582,12 +583,12 @@ void FluidEditorPanel::PollBakeJob(EditorContext& ctx)
                                                    : LOCT("Baked -> ") + DisplayPath(ctx, materialPath),
                       false);
         }
-        Toast::Success("Fluid baked: " + util::path_util::GetFilename(state.document.Path()));
+        Toast::Success(LOCT("Fluid baked: ") + util::path_util::GetFilename(state.document.Path()));
         break;
     }
     case FluidJobState::Failed:
         SetStatus(state, LOCT("Bake failed: ") + message, true);
-        Toast::Error("Fluid bake failed: " + message);
+        Toast::Error(LOCT("Fluid bake failed: ") + message);
         break;
     case FluidJobState::Cancelled:
         SetStatus(state, LOCT("Bake stopped"), false);
@@ -774,7 +775,7 @@ void FluidEditorPanel::DrawOpenMenu(EditorContext& ctx)
     FluidDocument& document = state.document;
     const bool open = document.IsOpen();
 
-    if (ImGui::Button("Open \xe2\x96\xbc##fe_open")) {
+    if (ImGui::Button(LOC("Open \xe2\x96\xbc##fe_open"))) {
         ImGui::OpenPopup("##fe_open_popup");
     }
     ImGui::SetItemTooltip(LOCT("Recent .fluid files (up to %d, newest first), create new from a template, replace the recipe with a preset"),
@@ -787,17 +788,17 @@ void FluidEditorPanel::DrawOpenMenu(EditorContext& ctx)
     int appliedPreset = -1;
 
     if (ImGui::BeginPopup("##fe_open_popup")) {
-        ImGui::SeparatorText("Recent");
+        ImGui::SeparatorText(LOC("Recent"));
         DrawRecentEntries(ctx, picked);
 
-        ImGui::SeparatorText("New");
-        if (ImGui::MenuItem("New...##fe_new")) {
+        ImGui::SeparatorText(LOC("New"));
+        if (ImGui::MenuItem(LOC("New...##fe_new"))) {
             openGallery = true;
         }
         ImGui::SetItemTooltip(LOCT("Create and open a new .fluid from the template list"));
 
         // BeginDisabled でなく enabled 引数を使う: 子メニューの窓を挟む間に無効スタックを跨がせない。
-        const bool presetMenu = ImGui::BeginMenu("Preset...##fe_preset", open);
+        const bool presetMenu = ImGui::BeginMenu(LOC("Preset...##fe_preset"), open);
         // 畳んでいるときだけ説明を出す: 開いていれば «最後の項目» が子メニューへ移り、一覧そのものが見える。
         if (!presetMenu) {
             ImGui::SetItemTooltip(LOCT("Replace the whole recipe with a preset (undoable)"));
@@ -842,24 +843,24 @@ void FluidEditorPanel::DrawSettingsMenu(EditorContext& ctx)
     ImGui::SetItemTooltip(LOCT("Autosave, selection following, preview quality"));
 
     if (ImGui::BeginPopup("##fe_settings_popup")) {
-        ImGui::SeparatorText("Preview Quality");
+        ImGui::SeparatorText(LOC("Preview Quality"));
         const int quality = static_cast<int>(state.preview.Quality());
         for (int i = 0; i < 3; ++i) {
             ImGui::PushID(i);
-            if (ImGui::RadioButton(kQualityNames[i], quality == i)) {
+            if (ImGui::RadioButton(LOC(kQualityNames[i]), quality == i)) {
                 state.preview.SetQuality(static_cast<FluidPreviewQuality>(i));
             }
             ImGui::SetItemTooltip("%s", LOCT(kQualityTips[i]));
             ImGui::PopID();
         }
 
-        ImGui::SeparatorText("Behaviour");
+        ImGui::SeparatorText(LOC("Behaviour"));
         bool autoSave = fluideditor::FluidAutoSaveEnabled(ctx);
-        if (ImGui::Checkbox("Auto Save##fe_autosave", &autoSave)) {
+        if (ImGui::Checkbox(LOC("Auto Save##fe_autosave"), &autoSave)) {
             fluideditor::SetFluidAutoSaveEnabled(ctx, autoSave);
         }
         ImGui::SetItemTooltip(LOCT("Automatically save the open .fluid after editing has paused for a while (excluding Assets/Templates)"));
-        ImGui::Checkbox("Follow Selection##fe_follow", &m_followSelection);
+        ImGui::Checkbox(LOC("Follow Selection##fe_follow"), &m_followSelection);
         ImGui::SetItemTooltip(LOCT("Move the edit target when a .fluid is selected in the Asset Browser. Does not move while there are unsaved changes (so nothing is silently discarded)"));
         ImGui::EndPopup();
     }
@@ -867,12 +868,12 @@ void FluidEditorPanel::DrawSettingsMenu(EditorContext& ctx)
 
     // 品質だけ外に出す: 開かずに切り分けられないと Draft のまま詰めてしまう。
     ImGui::SameLine();
-    ImGui::TextDisabled("%s", kQualityNames[static_cast<int>(state.preview.Quality())]);
+    ImGui::TextDisabled("%s", LOCT(kQualityNames[static_cast<int>(state.preview.Quality())]));
 }
 
 void FluidEditorPanel::DrawEffectTemplates(EditorContext& ctx)
 {
-    if (ImGui::Button("Effect Templates...")) {
+    if (ImGui::Button(LOC("Effect Templates..."))) {
         m_effectDirectory = DefaultNewFolder(ctx) + "/NewEffect";
         m_effectError.clear();
         ImGui::OpenPopup("##fe_effect_templates");
@@ -881,21 +882,21 @@ void FluidEditorPanel::DrawEffectTemplates(EditorContext& ctx)
     if (ImGui::BeginPopupModal("##fe_effect_templates", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         constexpr const char* names[] = { "Landing", "Charge Release", "Magic Eruption" };
         constexpr const char* ids[] = { "landing", "charge_release", "magic_eruption" };
-        ImGui::Combo("Effect", &m_effectPreset, names, IM_ARRAYSIZE(names));
+        widgets::ItemCombo(LOC("Effect"), &m_effectPreset, names, IM_ARRAYSIZE(names));
         const auto layers = MakeFluidEffectLayers(static_cast<FluidEffectTemplate>(m_effectPreset));
         for (const auto& layer : layers)
             ImGui::Text("%5.2fs  %s  (%s)", layer.startDelay, layer.name.c_str(),
-                        layer.recipe.render.shading == fluid::FluidShading::Glow ? "Glow" : "Smoke");
-        ImGui::TextWrapped(LOCT("Creates a .fluid and .mat for each element, then builds a multi-layer .vfx after the 2D bake."));
+                        layer.recipe.render.shading == fluid::FluidShading::Glow ? LOCT("Glow") : LOCT("Smoke"));
+        widgets::TextWrapped(LOCT("Creates a .fluid and .mat for each element, then builds a multi-layer .vfx after the 2D bake."));
         ImGui::SetNextItemWidth(390.0f);
         widgets::InputString("New Folder", m_effectDirectory, 512);
         ImGui::TextDisabled(LOCT("Existing folders are not overwritten."));
         if (!m_effectError.empty()) {
-            ImGui::TextWrapped("%s", m_effectError.c_str());
+            widgets::TextWrapped("%s", m_effectError.c_str());
         }
         const auto* running = ctx.fluidBake != nullptr ? ctx.fluidBake->Find(m_effectJob) : nullptr;
         ImGui::BeginDisabled(ctx.fluidBake == nullptr || (running != nullptr && !running->Finished()));
-        if (ImGui::Button("Create & Bake")) {
+        if (ImGui::Button(LOC("Create & Bake"))) {
             OpArgs args;
             args.Set("preset", std::string(ids[m_effectPreset]));
             args.Set("path", m_effectDirectory);
@@ -906,12 +907,12 @@ void FluidEditorPanel::DrawEffectTemplates(EditorContext& ctx)
                 }
                 ImGui::CloseCurrentPopup();
             } else {
-                m_effectError = result.message;
+                m_effectError = OperatorFailureReason(result);
             }
         }
         ImGui::EndDisabled();
         ImGui::SameLine();
-        if (ImGui::Button("Cancel")) {
+        if (ImGui::Button(LOC("Cancel"))) {
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
@@ -929,10 +930,10 @@ void FluidEditorPanel::DrawToolbar(EditorContext& ctx)
     if (open) {
         const std::string name =
             util::path_util::GetFilename(document.Path()) + (document.IsDirty() ? " *" : "");
-        ImGui::TextWrapped("%s", name.c_str());
+        widgets::TextWrapped("%s", name.c_str());
         ImGui::SetItemTooltip("%s", DisplayPath(ctx, document.Path()).c_str());
     } else {
-        ImGui::TextDisabled("(no .fluid open)");
+        ImGui::TextDisabled("%s", LOCT("(no .fluid open)"));
     }
     if (open && fluideditor::IsFluidTemplatePath(ctx, document.Path())) {
         ImGui::SameLine();
@@ -943,21 +944,21 @@ void FluidEditorPanel::DrawToolbar(EditorContext& ctx)
     }
 
     ImGui::BeginDisabled(!open);
-    if (ImGui::Button("Save##fe_save")) {
+    if (ImGui::Button(LOC("Save##fe_save"))) {
         (void)SaveDocument(ctx);
     }
     ImGui::SetItemTooltip("Ctrl+S");
     ImGui::EndDisabled();
 
     const bool busy = open && ctx.fluidBake != nullptr && ctx.fluidBake->IsBusy(document.Path());
-    SameLineIfFits(ImGui::CalcTextSize("Bake Mode").x + ImGui::GetStyle().ItemSpacing.x + 72.0f);
+    SameLineIfFits(ImGui::CalcTextSize(LOCT("Bake Mode")).x + ImGui::GetStyle().ItemSpacing.x + 72.0f);
     ImGui::BeginDisabled(!open || busy);
     ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("Bake Mode");
+    ImGui::TextUnformatted(LOCT("Bake Mode"));
     ImGui::SameLine();
     ImGui::SetNextItemWidth(72.0f);
     int bakeMode = open ? static_cast<int>(document.Recipe().bake.mode) : 0;
-    if (ImGui::Combo("##fe_bake_mode", &bakeMode, "2D\0" "3D\0")) {
+    if (widgets::ItemCombo("##fe_bake_mode", &bakeMode, "2D\0" "3D\0")) {
         (void)document.Edit(ctx, "Set Fluid Bake Mode", [bakeMode](fluid::FluidRecipe& recipe) {
             recipe.bake.mode = static_cast<fluid::FluidBakeMode>(bakeMode);
         });
@@ -968,18 +969,18 @@ void FluidEditorPanel::DrawToolbar(EditorContext& ctx)
     const bool volumeBake = open && document.Recipe().bake.mode == fluid::FluidBakeMode::Volume3D;
     NextToolbarItem(volumeBake ? "Bake 3D + .mat" : "Bake 2D + .mat");
     ImGui::BeginDisabled(!open || ctx.fluidBake == nullptr || busy);
-    if (ImGui::Button(volumeBake ? "Bake 3D + .mat##fe_bake" : "Bake 2D + .mat##fe_bake")) {
+    if (ImGui::Button(volumeBake ? LOC("Bake 3D + .mat##fe_bake") : LOC("Bake 2D + .mat##fe_bake"))) {
         StartBake(ctx, {});
     }
     ImGui::SetItemTooltip(LOCT("Create / update the flipbook and the adjacent .mat (saves first if unsaved)"));
     NextToolbarItem(volumeBake ? "Bake 3D & Make VFX" : "Bake 2D & Make VFX");
-    if (ImGui::Button(volumeBake ? "Bake 3D & Make VFX##fe_bake_vfx"
-                                 : "Bake 2D & Make VFX##fe_bake_vfx")) {
+    if (ImGui::Button(volumeBake ? LOC("Bake 3D & Make VFX##fe_bake_vfx")
+                                 : LOC("Bake 2D & Make VFX##fe_bake_vfx"))) {
         StartBake(ctx, {.makeVfx = true});
     }
     ImGui::SetItemTooltip(LOCT("Bake, then create a 1-layer .vfx with the .mat applied next to the .fluid and open it in Prefab edit mode"));
     NextToolbarItem(volumeBake ? "Draft Bake 3D" : "Draft Bake 2D");
-    if (ImGui::Button(volumeBake ? "Draft Bake 3D##fe_draft" : "Draft Bake 2D##fe_draft")) {
+    if (ImGui::Button(volumeBake ? LOC("Draft Bake 3D##fe_draft") : LOC("Draft Bake 2D##fe_draft"))) {
         StartBake(ctx, {.draft = true});
     }
     ImGui::SetItemTooltip(LOCT("Try at low resolution with fewer frames. Uses unsaved edits and isolates the result in Library"));
@@ -991,7 +992,7 @@ void FluidEditorPanel::DrawToolbar(EditorContext& ctx)
             ? asset::EstimateVolumeBakeBudget(asset::MakeVolumeBakeSettings(recipe, document.Path()))
             : asset::EstimateFluidBakeBudget(recipe);
         constexpr std::uint64_t mib = 1024ull * 1024ull;
-        ImGui::TextDisabled("Bake estimate: RAM %llu MiB | GPU %llu MiB | disk %llu MiB | atlas %.1f MP",
+        ImGui::TextDisabled(LOCT("Bake estimate: RAM %llu MiB | GPU %llu MiB | disk %llu MiB | atlas %.1f MP"),
             static_cast<unsigned long long>((budget.cpuBytes + mib - 1) / mib),
             static_cast<unsigned long long>((budget.gpuBytes + mib - 1) / mib),
             static_cast<unsigned long long>((budget.diskBytes + mib - 1) / mib),
@@ -1004,29 +1005,29 @@ void FluidEditorPanel::DrawToolbar(EditorContext& ctx)
             SameLineIfFits(140.0f);
             ImGui::ProgressBar(job->progress, { 140.0f, 0.0f }, FLUID_JOB_STATE_TABLE.ToDisplayCString(job->state, ""));
             NextToolbarItem("Cancel");
-            if (ImGui::SmallButton("Cancel##fe_bake_cancel")) {
+            if (ImGui::SmallButton(LOC("Cancel##fe_bake_cancel"))) {
                 (void)ctx.fluidBake->Cancel(m_bakeJob);
             }
             const char* stage = job->stage == 2 ? "Output" : job->stage == 1 ? "Render" : "Simulation";
-            ImGui::TextDisabled("%s | simulation %.1f s | render %.1f s | output %.1f s | elapsed %.1f s",
+            ImGui::TextDisabled(LOCT("%s | simulation %.1f s | render %.1f s | output %.1f s | elapsed %.1f s"),
                                 stage, job->simulationSeconds, job->renderSeconds, job->outputSeconds,
                                 job->elapsedSeconds);
             if (job->remainingSeconds >= 0.0f) {
-                ImGui::TextDisabled("Remaining ~%.1f s", job->remainingSeconds);
+                ImGui::TextDisabled(LOCT("Remaining ~%.1f s"), job->remainingSeconds);
             } else {
-                ImGui::TextDisabled("Remaining: estimating...");
+                ImGui::TextDisabled("%s", LOCT("Remaining: estimating..."));
             }
             if (volumeBake && ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("3D simulation and GPU rendering can overlap; shown times are wall-clock estimates.");
+                ImGui::SetTooltip("%s", LOCT("3D simulation and GPU rendering can overlap; shown times are wall-clock estimates."));
             }
             if (!volumeBake && job->slowestRenderFrame >= 0) {
                 const char* phase = job->slowestSimulationFrame < 0 ? "warmup" : "sim";
-                ImGui::TextDisabled("Slowest 2D: %s frame %d %.3f s | render frame %d %.3f s",
+                ImGui::TextDisabled(LOCT("Slowest 2D: %s frame %d %.3f s | render frame %d %.3f s"),
                     phase, job->slowestSimulationFrame, job->slowestSimulationFrameSeconds,
                     job->slowestRenderFrame, job->slowestRenderFrameSeconds);
             }
             if (volumeBake && job->slowestRenderFrame >= 0)
-                ImGui::TextDisabled("Slowest 3D frame %d: %.3f s wall clock",
+                ImGui::TextDisabled(LOCT("Slowest 3D frame %d: %.3f s wall clock"),
                     job->slowestRenderFrame, job->slowestRenderFrameSeconds);
         }
     }
@@ -1042,15 +1043,15 @@ void FluidEditorPanel::DrawToolbar(EditorContext& ctx)
         if (const auto* job = ctx.fluidBake->Find(m_effectJob)) {
             if (!job->Finished()) {
                 ImGui::ProgressBar(job->progress, { -1.0f, 0.0f }, job->message.c_str());
-                if (ImGui::SmallButton("Cancel Template Bake")) {
+                if (ImGui::SmallButton(LOC("Cancel Template Bake"))) {
                     (void)ctx.fluidBake->Cancel(m_effectJob);
                 }
             } else {
-                ImGui::TextWrapped("%s", job->message.c_str());
-                if (!job->vfxPath.empty() && ImGui::SmallButton("Open Effect VFX")) {
+                widgets::TextWrapped("%s", job->message.c_str());
+                if (!job->vfxPath.empty() && ImGui::SmallButton(LOC("Open Effect VFX"))) {
                     OpArgs args;
                     args.Set("path", job->vfxPath);
-                    (void)InvokeOperator(ctx, "asset.open", args);
+                    RunOperator(ctx, "asset.open", args);
                 }
             }
         }
@@ -1087,7 +1088,7 @@ void FluidEditorPanel::DrawStatusRow(EditorContext& ctx)
         divider();
         const float duration = fluideditor::TimelineDuration(recipe);
         const float solved = ClampF(state.preview.SolvedUntil(), 0.0f, duration);
-        ImGui::TextDisabled("solved");
+        ImGui::TextDisabled("%s", LOCT("solved"));
         ImGui::SameLine();
         ImGui::ProgressBar(duration > 0.0f ? solved / duration : 0.0f,
                            { 90.0f, ImGui::GetTextLineHeight() }, "");
@@ -1098,7 +1099,7 @@ void FluidEditorPanel::DrawStatusRow(EditorContext& ctx)
 
         divider();
         const bool volume = recipe.bake.mode == fluid::FluidBakeMode::Volume3D;
-        ImGui::TextDisabled("Bake %s", volume ? "3D" : "2D");
+        ImGui::TextDisabled(LOCT("Bake %s"), volume ? "3D" : "2D");
         ImGui::SetItemTooltip(LOCT("The shape this .fluid bakes ([bake] Mode; change it in the Outliner's Bake).\n"
                                    "The viewport's 2D / 3D is only the view; if it differs from the bake shape, the viewport tells you"));
     }
@@ -1117,7 +1118,7 @@ void FluidEditorPanel::DrawStatusRow(EditorContext& ctx)
         ImGui::SetItemTooltip("%s", DisplayPath(ctx, m_followBlockedPath).c_str());
         ImGui::SameLine();
         // 追従が止まったことは分かっても «行く手段» が無いと結局 Asset Browser へ戻ることになる。
-        if (ImGui::SmallButton("Switch##fe_follow_switch")) {
+        if (ImGui::SmallButton(LOC("Switch##fe_follow_switch"))) {
             RequestOpen(ctx, m_followBlockedPath);
         }
         ImGui::SetItemTooltip(LOCT("Switch to the selected .fluid (asks whether to save or discard)"));
@@ -1126,7 +1127,7 @@ void FluidEditorPanel::DrawStatusRow(EditorContext& ctx)
     if (!state.status.empty()) {
         divider();
         ImGui::PushStyleColor(ImGuiCol_Text, state.statusIsError ? kErrorColor : kOkColor);
-        ImGui::TextWrapped("%s", LOCT(state.status.c_str()));
+        widgets::TextWrapped("%s", loc::RuntimeText(state.status.c_str()));
         ImGui::PopStyleColor();
     }
 }
@@ -1139,14 +1140,14 @@ void FluidEditorPanel::DrawConflictBar()
     ImGui::TextUnformatted(LOCT("This .fluid was rewritten externally (AI / Baker) and conflicts with unsaved changes."));
     ImGui::PopStyleColor();
     ImGui::SameLine();
-    if (ImGui::SmallButton("Reload##fe_conflict_reload")) {
+    if (ImGui::SmallButton(LOC("Reload##fe_conflict_reload"))) {
         document.ReloadFromDisk();
         fluideditor::ClampSelection(state);
         SetStatus(state, LOCT("Reloaded from disk"), false);
     }
     ImGui::SetItemTooltip(LOCT("Discard local changes and use the disk contents"));
     ImGui::SameLine();
-    if (ImGui::SmallButton("Keep mine##fe_conflict_keep")) {
+    if (ImGui::SmallButton(LOC("Keep mine##fe_conflict_keep"))) {
         document.KeepLocal();
         SetStatus(state, LOCT("Kept local changes (the next Save overwrites the disk)"), false);
     }
@@ -1159,12 +1160,12 @@ void FluidEditorPanel::DrawEmptyState(EditorContext& ctx)
     const float blockHeight = ImGui::GetTextLineHeightWithSpacing() * 2.0f + ImGui::GetFrameHeightWithSpacing() * 2.0f;
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (std::max)(0.0f, (avail.y - blockHeight) * 0.5f));
 
-    CenteredText("Open a .fluid (double-click in Asset Browser)", false);
+    CenteredText(LOCT("Open a .fluid (double-click in Asset Browser)"), false);
     CenteredText("or start from a preset", true);
     ImGui::Spacing();
 
     const float comboWidth = 180.0f;
-    const char* buttonLabel = "New from preset...";
+    const char* buttonLabel = LOCT("New from preset...");
     const float buttonWidth = ImGui::CalcTextSize(buttonLabel).x + ImGui::GetStyle().FramePadding.x * 2.0f;
     const float total = comboWidth + ImGui::GetStyle().ItemSpacing.x + buttonWidth;
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (std::max)(0.0f, (ImGui::GetContentRegionAvail().x - total) * 0.5f));
@@ -1187,7 +1188,7 @@ void FluidEditorPanel::DrawEmptyState(EditorContext& ctx)
     ImGui::SetItemTooltip(LOCT("Create in: %s"), DisplayPath(ctx, DefaultNewFolder(ctx)).c_str());
 
     ImGui::Spacing();
-    const char* galleryLabel = "Browse templates...";
+    const char* galleryLabel = LOCT("Browse templates...");
     const float galleryWidth = ImGui::CalcTextSize(galleryLabel).x + ImGui::GetStyle().FramePadding.x * 2.0f;
     ImGui::SetCursorPosX(ImGui::GetCursorPosX()
                          + (std::max)(0.0f, (ImGui::GetContentRegionAvail().x - galleryWidth) * 0.5f));
@@ -1215,19 +1216,19 @@ void FluidEditorPanel::DrawProperties(EditorContext& ctx)
     const FluidSelection selection = document.selection;
     switch (selection.kind) {
     case FluidSelectionKind::Simulation:
-        ImGui::SeparatorText("Simulation");
+        ImGui::SeparatorText(LOC("Simulation"));
         changed = fluidui::EditSimulation(widgetContext, working);
         label = "Edit Fluid Simulation";
         break;
     case FluidSelectionKind::Look:
-        ImGui::SeparatorText("Look");
+        ImGui::SeparatorText(LOC("Look"));
         changed = fluidui::EditLook(widgetContext, working);
         label = "Edit Fluid Look";
         break;
     case FluidSelectionKind::Output:
-        ImGui::SeparatorText("Output");
+        ImGui::SeparatorText(LOC("Output"));
         changed = fluidui::EditOutput(widgetContext, working);
-        ImGui::TextDisabled("Playhead: %.2f s (simulation %.2f s)", state.playhead,
+        ImGui::TextDisabled(LOCT("Playhead: %.2f s (simulation %.2f s)"), state.playhead,
                             working.output.warmup + state.playhead);
         {
             const int frameCount = std::clamp(working.output.columns, 1, 32)
@@ -1237,7 +1238,7 @@ void FluidEditorPanel::DrawProperties(EditorContext& ctx)
                                                  0, frameCount);
             const float playhead = static_cast<float>(playheadFrame) * frameDt;
             ImGui::BeginDisabled(playhead <= 0.0f || working.output.warmup + playhead > 30.0f);
-            if (ImGui::Button("Start at Playhead")) {
+            if (ImGui::Button(LOC("Start at Playhead"))) {
                 working.output.warmup += playhead;
                 state.playing = false;
                 changed = true;
@@ -1246,7 +1247,7 @@ void FluidEditorPanel::DrawProperties(EditorContext& ctx)
             ImGui::EndDisabled();
             ImGui::SameLine();
             ImGui::BeginDisabled(playhead < 0.05f || playhead >= working.output.duration);
-            if (ImGui::Button("End at Playhead")) {
+            if (ImGui::Button(LOC("End at Playhead"))) {
                 working.output.duration = playhead;
                 state.playing = false;
                 changed = true;
@@ -1257,7 +1258,7 @@ void FluidEditorPanel::DrawProperties(EditorContext& ctx)
         label = "Edit Fluid Output";
         break;
     case FluidSelectionKind::Bake:
-        ImGui::SeparatorText("Bake");
+        ImGui::SeparatorText(LOC("Bake"));
         changed = fluidui::EditBake(widgetContext, working);
         label = "Edit Fluid Bake Settings";
         break;
@@ -1272,7 +1273,7 @@ void FluidEditorPanel::DrawProperties(EditorContext& ctx)
         ImGui::SeparatorText(title.c_str());
         ImGui::PushID("fe_part_header");
         if (bool* enabled = fluidui::PartEnabled(working, selection.kind, selection.index)) {
-            changed |= ImGui::Checkbox("Enabled", enabled);
+            changed |= ImGui::Checkbox(LOC("Enabled"), enabled);
         }
         ImGui::PopID();
         ImGui::Spacing();
@@ -1425,14 +1426,14 @@ void FluidEditorPanel::OnRenderContent(EditorContext& ctx)
                               ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse
                                   | ImGuiWindowFlags_NoMove);
             if (ImGui::BeginTabBar("##fe_view_tabs")) {
-                if (ImGui::BeginTabItem("Viewport###fe_tab_view")) {
+                if (ImGui::BeginTabItem(LOC("Viewport###fe_tab_view"))) {
                     fluideditor::DrawViewport(ctx, state);
                     ImGui::EndTabItem();
                 }
                 if (fluideditor::HasFluidBakedResult(ctx)) {
                     const ImGuiTabItemFlags flags = m_selectBakedTab ? ImGuiTabItemFlags_SetSelected : 0;
                     m_selectBakedTab = false;
-                    if (ImGui::BeginTabItem("Baked###fe_tab_baked", nullptr, flags)) {
+                    if (ImGui::BeginTabItem(LOC("Baked###fe_tab_baked"), nullptr, flags)) {
                         fluideditor::DrawFluidBakedTab(ctx, state);
                         ImGui::EndTabItem();
                     }
@@ -1455,17 +1456,17 @@ void FluidEditorPanel::OnRenderContent(EditorContext& ctx)
 
     if (compact) {
         if (ImGui::BeginTabBar("##fe_layout_tabs")) {
-            if (ImGui::BeginTabItem("Preview")) {
+            if (ImGui::BeginTabItem(LOC("Preview"))) {
                 drawCenter();
                 ImGui::EndTabItem();
             }
-            if (ImGui::BeginTabItem("Outliner")) {
+            if (ImGui::BeginTabItem(LOC("Outliner"))) {
                 ImGui::BeginChild("##fe_outliner", { 0.0f, 0.0f }, ImGuiChildFlags_Borders);
                 fluideditor::DrawOutliner(ctx, state);
                 ImGui::EndChild();
                 ImGui::EndTabItem();
             }
-            if (ImGui::BeginTabItem("Properties")) {
+            if (ImGui::BeginTabItem(LOC("Properties"))) {
                 ImGui::BeginChild("##fe_properties", { 0.0f, 0.0f }, ImGuiChildFlags_Borders);
                 DrawProperties(ctx);
                 ImGui::EndChild();

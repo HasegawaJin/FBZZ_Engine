@@ -15,15 +15,6 @@ namespace fbzz::editor {
 
 namespace {
 
-/// @note 名前なしレイヤーは既定で 26 個あり、空文字のままウィジェットへ渡すと
-/// @note ImGui の ID が全部同じになる (空ラベル = 親と同じ ID)。表示名を必ず埋める。
-std::string LayerDisplayName(const ProjectSettings& settings, int layer)
-{
-    const std::string& name = settings.game.layerNames[layer];
-    return name.empty() ? ("User Layer " + std::to_string(layer)) : name;
-}
-
-
 /// @brief Camera の Clear・Background・Culling の見出しと Culling Mask を描く。Far の行の直後に差し込む。
 /// @param[in,out] cc  対象のカメラ。
 /// @param[in]     c   レイヤー名を引くためのプロジェクト設定の取得元。
@@ -36,12 +27,12 @@ void DrawCameraClearAndCullingMask(scene::CameraComponent& cc, EditorContext& c)
     }
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip(
-            "Solid Color: fill with Background, reset depth.\n"
+            "%s", LOCT("Solid Color: fill with Background, reset depth.\n"
             "Depth Only: keep whatever color is already there, reset depth only.\n"
             "  For drawing ON TOP of an earlier camera (e.g. a first-person weapon\n"
             "  that must never clip into walls).\n"
             "  WARNING: this engine renders one camera per view, so a lone camera\n"
-            "  set to Depth Only will show last frame's image smeared.");
+            "  set to Depth Only will show last frame's image smeared."));
     }
 
     ImGui::BeginDisabled(cc.clearMode != renderer::CameraClearMode::SolidColor);
@@ -49,13 +40,13 @@ void DrawCameraClearAndCullingMask(scene::CameraComponent& cc, EditorContext& c)
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip(
-            "Color left where nothing is drawn (the HDR target clear value).\n"
+            "%s", LOCT("Color left where nothing is drawn (the HDR target clear value).\n"
             "Hidden by the sky in scenes that render one.\n"
             "HDR: values above 1 are allowed and will feed bloom.\n"
-            "Unused when Clear is Depth Only.");
+            "Unused when Clear is Depth Only."));
     }
 
-    ImGui::SeparatorText("Culling");
+    ImGui::SeparatorText(LOC("Culling"));
 
     const char* maskLabel = cc.cullingMask == fbzz::Layer::Everything ? "Everything"
                           : cc.cullingMask == fbzz::Layer::Nothing    ? "Nothing"
@@ -84,7 +75,7 @@ void DrawCameraClearAndCullingMask(scene::CameraComponent& cc, EditorContext& c)
         ImGui::EndCombo();
     }
     if (maskHovered) {
-        ImGui::SetTooltip("Which layers this camera renders.");
+        ImGui::SetTooltip("%s", LOCT("Which layers this camera renders."));
     }
 }
 
@@ -95,26 +86,26 @@ void DrawCameraDistanceCulling(scene::CameraComponent& cc, EditorContext& c)
 {
     if (cc.maxDrawDistance > cc.farZ) {
         ImGui::TextColored({ 1.0f, 0.75f, 0.35f, 1.0f },
-                           "Beyond Far (%.0f m) - the frustum culls first.", cc.farZ);
+                           LOCT("Beyond Far (%.0f m) - the frustum culls first."), cc.farZ);
     }
 
     int distanceMode = cc.cullDistanceSpherical ? 0 : 1;
-    if (property::Combo("Distance Mode", &distanceMode, "Spherical\0Planar (depth)\0")) {
+    if (property::Combo("Distance Mode", &distanceMode, LOCT("Spherical\0Planar (depth)\0"))) {
         cc.cullDistanceSpherical = (distanceMode == 0);
     }
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip(
-            "Spherical: distance from the camera position. Turning the camera never\n"
+            "%s", LOCT("Spherical: distance from the camera position. Turning the camera never\n"
             "changes which objects are inside the range.\n"
             "Planar: distance along the view direction. Objects near the screen edge\n"
-            "survive further out, but panning the camera can pop them in and out.");
+            "survive further out, but panning the camera can pop them in and out."));
     }
 
     // 既定で畳む (32 行分)。距離カリングはレイヤー単位 (小物 30m・建物 500m 等) が
     // 実用的な粒度で、オブジェクトごとの設定は運用に耐えない。
-    if (ImGui::TreeNode("Layer Cull Distances")) {
-        ImGui::TextDisabled("0 = use Max Draw Distance");
-        if (ImGui::SmallButton("Clear All")) {
+    if (ImGui::TreeNode(LOC("Layer Cull Distances"))) {
+        widgets::NoteText(LOCT("0 = use Max Draw Distance"));
+        if (ImGui::SmallButton(LOC("Clear All"))) {
             for (int i = 0; i < scene::kCullLayerCount; ++i) {
                 cc.layerCullDistances[i] = 0.0f;
             }
@@ -125,7 +116,7 @@ void DrawCameraDistanceCulling(scene::CameraComponent& cc, EditorContext& c)
             ImGui::DragFloat(LayerDisplayName(c.projectSettings, i).c_str(),
                              &cc.layerCullDistances[i],
                              1.0f, 0.0f, 100000.0f,
-                             cc.layerCullDistances[i] > 0.0f ? "%.0f m" : "default");
+                             cc.layerCullDistances[i] > 0.0f ? "%.0f m" : LOCT("default"));
             if (cc.layerCullDistances[i] < 0.0f) {
                 cc.layerCullDistances[i] = 0.0f;
             }
@@ -148,14 +139,13 @@ void DrawLightIntensityUnitNote(const scene::LightComponent& lc)
 {
     switch (lc.type) {
     case LightType::Directional:
-        ImGui::TextWrapped(LOCT("Irradiance (1.0 = albedo as is)"));
+        widgets::TextWrapped(LOCT("Irradiance (1.0 = albedo as is)"));
         break;
     case LightType::Area:
-        ImGui::TextColored({ 1.0f, 0.80f, 0.40f, 1.0f },
-                           LOCT("Surface luminance. 1/d^2 is not applied — 100 to 200 for ceiling lights"));
+        widgets::NoteText(LOCT("Surface luminance. 1/d^2 is not applied — 100 to 200 for ceiling lights"), { 1.0f, 0.80f, 0.40f, 1.0f });
         break;
     default:
-        ImGui::TextWrapped(LOCT("Brightness at 1 m (1/d^2 falloff). 15 to 30 for bright outdoors"));
+        widgets::TextWrapped(LOCT("Brightness at 1 m (1/d^2 falloff). 15 to 30 for bright outdoors"));
         break;
     }
 }
@@ -197,9 +187,9 @@ void DrawLightSourceRows(scene::LightComponent& lc, EditorContext& c)
     DrawReflectedRow(lc, c, "sourceRadius");
     if (lc.type == LightType::Tube) {
         DrawReflectedRow(lc, c, "sourceLength");
-        ImGui::TextDisabled(LOCT("The tube axis is the Transform's Right"));
+        widgets::NoteText(LOCT("The tube axis is the Transform's Right"));
     } else if (lc.sourceRadius <= 0.0f) {
-        ImGui::TextDisabled(LOCT("0 = strict point light. Raising it softens highlights and shadow edges"));
+        widgets::NoteText(LOCT("0 = strict point light. Raising it softens highlights and shadow edges"));
     }
 }
 
@@ -231,17 +221,17 @@ void DrawDirectionalShadowMode(scene::GameObject& go, scene::LightComponent& lc)
         const auto drawBakeDirection = [&go](const char* label, math::Vector3& direction) {
             ImGui::PushID(label);
             widgets::DragAxes(label, direction, 0.01f, -1.0f, 1.0f);
-            if (ImGui::SmallButton("Use Current")) {
+            if (ImGui::SmallButton(LOC("Use Current"))) {
                 direction = go.transform.Forward();
             }
             ImGui::PopID();
         };
         drawBakeDirection("Day Direction", lc.shadowBakeDayDirection);
         drawBakeDirection("Evening Direction", lc.shadowBakeEveningDirection);
-        ImGui::TextDisabled("Play prepares static far shadows for both directions.");
+        widgets::NoteText(LOCT("Play prepares static far shadows for both directions."));
     }
     if (lc.shadowMode == scene::LightComponent::ShadowMode::CACHED_FAR_CASCADE) {
-        ImGui::TextDisabled("Play updates middle/far cascades every 4/8 frames with four cascades.");
+        widgets::NoteText(LOCT("Play updates middle/far cascades every 4/8 frames with four cascades."));
     }
 }
 
@@ -254,7 +244,7 @@ void DrawPointStencilShadowToggle(scene::LightComponent& lc)
         lc.shadowMode = stencil ? scene::LightComponent::ShadowMode::STENCIL_VOLUME : scene::LightComponent::ShadowMode::REALTIME;
     }
     if (stencil) {
-        ImGui::TextDisabled("Deferred / Deferred+ : rigid opaque mesh casters");
+        widgets::NoteText(LOCT("Deferred / Deferred+ : rigid opaque mesh casters"));
     }
 }
 
@@ -287,8 +277,7 @@ void DrawLightInspector(scene::GameObject& go, scene::LightComponent& lc, Editor
             DrawLightIntensityUnitNote(lc);
             ImGui::EndDisabled();
             if (drivenBySky) {
-                ImGui::TextColored({ 1.0f, 0.75f, 0.35f, 1.0f },
-                                   LOCT("Overridden by the Day Night of Sky Renderer (direction stays as this light's)"));
+                widgets::NoteText(LOCT("Overridden by the Day Night of Sky Renderer (direction stays as this light's)"), { 1.0f, 0.75f, 0.35f, 1.0f });
             }
             if (lc.type != LightType::Directional) {
                 DrawLightPosition(go);
@@ -347,7 +336,7 @@ void DrawLightingInspectors(scene::GameObject* go, EditorContext& ctx, std::any&
                     DrawCameraClearAndCullingMask(cc, c);
                 } else if (std::strcmp(key, "cullingBoundsPadding") == 0) {
                     if (cc.cullingBoundsPadding <= 0.0f) {
-                        ImGui::TextDisabled("0 = use raw bounds");
+                        ImGui::TextDisabled("%s", LOCT("0 = use raw bounds"));
                     }
                     ImGui::Spacing();
                 } else if (std::strcmp(key, "maxDrawDistance") == 0) {
@@ -357,10 +346,10 @@ void DrawLightingInspectors(scene::GameObject* go, EditorContext& ctx, std::any&
             DrawReflectedFields(cc, c, hooks);
 
             if (cc.smallObjectScreenHeight > 0.0f) {
-                ImGui::TextDisabled("= %.2f%% of screen height",
+                ImGui::TextDisabled(LOCT("= %.2f%% of screen height"),
                                     cc.smallObjectScreenHeight * 100.0f);
             } else {
-                ImGui::TextDisabled("0 = disabled");
+                ImGui::TextDisabled("%s", LOCT("0 = disabled"));
             }
         });
 

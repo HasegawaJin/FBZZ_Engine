@@ -79,7 +79,7 @@ void RegisterScriptRequirementOperators(OperatorRegistry& registry)
         if (args.GetBool("showPanel", true)) {
             OpArgs panel;
             panel.Set("panel", std::string("Script Requirements"));
-            InvokeOperator(c.ctx, "panel.focus", panel);
+            (void)InvokeOperator(c.ctx, "panel.focus", panel);
             review.focusPanel = true;
         }
         OpData result = OpData::MakeObject();
@@ -141,7 +141,7 @@ void RegisterScriptRequirementOperators(OperatorRegistry& registry)
             scene::FormatScriptRequirementIssue(row.issue), true, true};
         OpArgs panel;
         panel.Set("panel", std::string("Inspector"));
-        InvokeOperator(c.ctx, "panel.focus", panel);
+        (void)InvokeOperator(c.ctx, "panel.focus", panel);
         return OpResult::Ok();
     };
     registry.Register(std::move(reveal));

@@ -11,6 +11,7 @@
 #include <Editor/Asset/Browser/AssetSearch.hpp>
 #include <Editor/UI/Appearance/EditorTheme.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/UI/Widgets/LineBreaking.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/Registry/AssetKind.hpp>
@@ -29,6 +30,7 @@
 #include <bit>
 #include <cfloat>
 #include <cmath>
+#include <cstdarg>
 #include <cstdint>
 #include <cstring>
 #include <cstdio>
@@ -203,7 +205,7 @@ ComponentHeaderResult ComponentHeader(const char* label, ImU32 accent,
 
         if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID)) {
             ImGui::SetDragDropPayload(payloadType, dragKey, std::strlen(dragKey) + 1);
-            ImGui::Text("Move %s", label);
+            ImGui::Text(LOCT("Move %s"), label);
             ImGui::EndDragDropSource();
         }
         if (ImGui::BeginDragDropTarget()) {
@@ -321,7 +323,9 @@ ComponentHeaderResult ComponentHeader(const char* label, ImU32 accent,
     ImGui::SameLine();
     ImGui::SetCursorScreenPos({ contentRight - btn, centerY - btn * 0.5f });
     ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(0, 0, 0, 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
     const bool menuButtonClicked = ImGui::Button("##opt", { btn, btn });
+    ImGui::PopStyleVar();
     ImGui::PopStyleColor();
     const bool menuHovered = ImGui::IsItemHovered();
 
@@ -336,7 +340,7 @@ ComponentHeaderResult ComponentHeader(const char* label, ImU32 accent,
         drawList->AddCircleFilled({ dotCenter.x + dotStep * static_cast<float>(i), dotCenter.y },
                                   dotRadius, dotColor, 8);
     if (menuHovered) {
-        ImGui::SetTooltip("Component options (right-click the header works too)");
+        ImGui::SetTooltip("%s", LOCT("Component options (right-click the header works too)"));
     }
 
     result.menuClicked = menuButtonClicked || headerRightClicked;
@@ -431,9 +435,7 @@ bool EmptyState(const char* icon, const char* title, const char* hint, const cha
         // 一言は折り返す。窓が細いパネル (Inspector) では 1 行に収まらない。
         const float wrapWidth = (std::min)(available.x, ImGui::GetFontSize() * 24.0f);
         centerFor((std::min)(wrapWidth, ImGui::CalcTextSize(hint).x));
-        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wrapWidth);
-        ImGui::TextUnformatted(hint);
-        ImGui::PopTextWrapPos();
+        WrappedText(hint, wrapWidth);
         ImGui::PopStyleColor();
     }
 
@@ -514,6 +516,42 @@ void SectionHeader(const char* label)
 void ColoredText(const char* text, ImVec4 color)
 {
     ImGui::TextColored(color, "%s", text);
+}
+
+void NoteText(const char* text)
+{
+    NoteText(text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+}
+
+void NoteText(const char* text, const ImVec4& color)
+{
+    ImGui::PushStyleColor(ImGuiCol_Text, color);
+    WrappedText(text);
+    ImGui::PopStyleColor();
+}
+
+void WrappedText(const char* text, float width)
+{
+    if (width <= 0.0f) {
+        // 中身に合わせて伸びるウィンドウ (ツールチップなど) は «右端» が中身で決まる。そこで折り返すと幅が縮み続けるので、文字数で決めた幅を使う。
+        constexpr float AUTO_SIZED_WIDTH_IN_FONTS = 32.0f;
+        const bool autoSized = (ImGui::GetCurrentWindow()->Flags & ImGuiWindowFlags_AlwaysAutoResize) != 0;
+        width = autoSized ? ImGui::GetFontSize() * AUTO_SIZED_WIDTH_IN_FONTS : ImGui::GetContentRegionAvail().x;
+    }
+    ImFontBaked* font = ImGui::GetFontBaked();
+    const std::string lines = BreakLines(text, width, [font](unsigned int code) { return font->GetCharAdvance(static_cast<ImWchar>(code)); });
+    ImGui::TextUnformatted(lines.c_str(), lines.c_str() + lines.size());
+}
+
+void TextWrapped(const char* format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    const char* begin = nullptr;
+    const char* end = nullptr;
+    ImFormatStringToTempBufferV(&begin, &end, format, args);
+    va_end(args);
+    WrappedText(std::string(begin, end).c_str());
 }
 
 void ReadOnlyText(const char* label, const char* text)

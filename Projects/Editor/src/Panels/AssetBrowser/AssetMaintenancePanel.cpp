@@ -7,6 +7,8 @@
 #include <Editor/Import/Settings/ImportCacheStore.hpp>
 #include <Editor/UI/Appearance/EditorTheme.hpp>
 #include <Editor/UI/Widgets/Toast.hpp>
+#include <Editor/UI/Localization.hpp>
+#include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Logger/Logger.hpp>
@@ -132,42 +134,42 @@ void AssetMaintenancePanel::OnRenderContent(EditorContext& /*ctx*/)
         Rescan();
     }
 
-    ImGui::TextWrapped(
-        "Assets that share a guid resolve to one side only: every \"guid:\" reference "
+    widgets::TextWrapped(
+        "%s", LOCT("Assets that share a guid resolve to one side only: every \"guid:\" reference "
         "silently points at the first one the index accepted. Fixing keeps the asset with "
         "the OLDEST .meta and issues a fresh guid to the ones added later, so no existing "
         "reference changes where it resolves. Import output (Library/Baked) and the "
-        "reimport fingerprint move along with the new guid.");
+        "reimport fingerprint move along with the new guid."));
     ImGui::Spacing();
 
-    if (ImGui::Button("Rescan")) {
+    if (ImGui::Button(LOC("Rescan"))) {
         Rescan();
         m_lastResult.clear();
     }
     ImGui::SameLine();
 
     ImGui::BeginDisabled(m_groups.empty());
-    if (ImGui::Button("Fix All")) {
-        ImGui::OpenPopup("Reassign guids?");
+    if (ImGui::Button(LOC("Fix All"))) {
+        ImGui::OpenPopup(LOC("Reassign guids?"));
     }
     ImGui::EndDisabled();
 
     // 確認を挟む: guid の振り直しは «参照キーを書き換える» 操作で取り消せないため、
     // 押す前に «何件が新しい guid になるのか» が分かる形にしておく。
-    if (ImGui::BeginPopupModal("Reassign guids?", nullptr,
+    if (ImGui::BeginPopupModal(LOC("Reassign guids?"), nullptr,
                                ImGuiWindowFlags_AlwaysAutoResize)) {
         int affected = 0;
         for (const ConflictGroup& group : m_groups) {
             affected += static_cast<int>(group.entries.size()) - 1;
         }
 
-        ImGui::Text("%d asset(s) in %d group(s) will get a new guid.",
+        ImGui::Text(LOCT("%d asset(s) in %d group(s) will get a new guid."),
                     affected, static_cast<int>(m_groups.size()));
-        ImGui::TextDisabled("The oldest .meta in each group keeps its guid.");
-        ImGui::TextDisabled("Import output and fingerprints move with it. Not undoable.");
+        ImGui::TextDisabled("%s", LOCT("The oldest .meta in each group keeps its guid."));
+        ImGui::TextDisabled("%s", LOCT("Import output and fingerprints move with it. Not undoable."));
         ImGui::Spacing();
 
-        if (ImGui::Button("Reassign")) {
+        if (ImGui::Button(LOC("Reassign"))) {
             int fixed = 0;
             const int groups = static_cast<int>(m_groups.size());
             for (const ConflictGroup& group : m_groups) {
@@ -180,7 +182,7 @@ void AssetMaintenancePanel::OnRenderContent(EditorContext& /*ctx*/)
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
-        if (ImGui::Button("Cancel")) {
+        if (ImGui::Button(LOC("Cancel"))) {
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
@@ -194,7 +196,7 @@ void AssetMaintenancePanel::OnRenderContent(EditorContext& /*ctx*/)
     ImGui::Separator();
 
     if (m_groups.empty()) {
-        ImGui::TextDisabled("No duplicate guids.");
+        ImGui::TextDisabled("%s", LOCT("No duplicate guids."));
         return;
     }
 
@@ -203,7 +205,7 @@ void AssetMaintenancePanel::OnRenderContent(EditorContext& /*ctx*/)
         ImGui::PushID(static_cast<int>(g));
 
         ImGui::SeparatorText(group.guid.c_str());
-        if (ImGui::SmallButton("Fix This")) {
+        if (ImGui::SmallButton(LOC("Fix This"))) {
             const int fixed = FixGroup(group);
             m_lastResult = "Reassigned " + std::to_string(fixed) + " asset(s).";
             Toast::Info(m_lastResult);
@@ -217,9 +219,9 @@ void AssetMaintenancePanel::OnRenderContent(EditorContext& /*ctx*/)
                                          | ImGuiTableFlags_RowBg
                                          | ImGuiTableFlags_SizingStretchProp;
         if (ImGui::BeginTable("##conflict", 3, kFlags)) {
-            ImGui::TableSetupColumn("Action", ImGuiTableColumnFlags_WidthFixed, 90.0f);
-            ImGui::TableSetupColumn("Asset");
-            ImGui::TableSetupColumn(".meta modified", ImGuiTableColumnFlags_WidthFixed, 130.0f);
+            ImGui::TableSetupColumn(LOC("Action"), ImGuiTableColumnFlags_WidthFixed, 90.0f);
+            ImGui::TableSetupColumn(LOC("Asset"));
+            ImGui::TableSetupColumn(LOC(".meta modified"), ImGuiTableColumnFlags_WidthFixed, 130.0f);
             ImGui::TableHeadersRow();
 
             for (std::size_t i = 0; i < group.entries.size(); ++i) {
@@ -228,16 +230,16 @@ void AssetMaintenancePanel::OnRenderContent(EditorContext& /*ctx*/)
 
                 ImGui::TableSetColumnIndex(0);
                 if (i == 0) {
-                    ImGui::TextColored(EditorTheme::Color(ThemeColor::Success), "keep");
+                    ImGui::TextColored(EditorTheme::Color(ThemeColor::Success), "%s", LOCT("keep"));
                 } else {
-                    ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning), "new guid");
+                    ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning), "%s", LOCT("new guid"));
                 }
 
                 ImGui::TableSetColumnIndex(1);
                 if (entry.exists) {
                     ImGui::TextUnformatted(entry.relative.c_str());
                 } else {
-                    ImGui::TextDisabled("%s (missing)", entry.relative.c_str());
+                    ImGui::TextDisabled(LOCT("%s (missing)"), entry.relative.c_str());
                 }
                 // 表示は相対形 (プロジェクトルートを落とす) なので、«同じ実体を別表記で
                 // 二重登録している» 類の衝突だと 2 行が同じ文字に見え区別できない。

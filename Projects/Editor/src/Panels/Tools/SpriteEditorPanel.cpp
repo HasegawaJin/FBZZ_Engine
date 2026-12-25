@@ -119,11 +119,11 @@ void SpriteEditorPanel::Open(const std::string& metaPath)
 bool SpriteEditorPanel::OpenWorkingCopy(const std::string& metaPath)
 {
     if (m_dirty && !m_metaPath.empty() && m_metaPath != metaPath) {
-        m_status = "Apply or Revert the current Sprite before opening another Texture.";
+        m_status = LOCT("Apply or Revert the current Sprite before opening another Texture.");
         return false;
     }
     if (m_metaPath != metaPath && AssetDirtyRegistry::IsDirty(metaPath)) {
-        m_status = "Apply or Revert the Inspector Import Settings before opening this Texture.";
+        m_status = LOCT("Apply or Revert the Inspector Import Settings before opening this Texture.");
         return false;
     }
     if (m_metaPath == metaPath) {
@@ -149,7 +149,7 @@ bool SpriteEditorPanel::LoadWorkingCopy()
     std::string loadedMeta;
     asset::TexDescSerializer serializer;
     if (!util::file_io::ReadText(m_metaPath, loadedMeta) || !serializer.Load(m_metaPath, working)) {
-        m_status = "Failed to load Texture .meta.";
+        m_status = LOCT("Failed to load Texture .meta.");
         return false;
     }
     m_working = std::move(working);
@@ -177,7 +177,7 @@ bool SpriteEditorPanel::LoadWorkingCopy()
         m_pendingUndoSettings.erase(pendingUndo);
         m_selected = m_working.settings.sprites.empty() ? -1 : 0;
         m_dirty = true;
-        m_status = "Restored pending Undo/Redo changes.";
+        m_status = LOCT("Restored pending Undo/Redo changes.");
     } else {
         m_dirty = false;
         m_status.clear();
@@ -189,12 +189,12 @@ bool SpriteEditorPanel::LoadWorkingCopy()
 bool SpriteEditorPanel::Apply(EditorContext& ctx)
 {
     if (AssetDirtyRegistry::IsDirty(m_metaPath)) {
-        m_status = "Apply or Revert the Inspector Import Settings before saving.";
+        m_status = LOCT("Apply or Revert the Inspector Import Settings before saving.");
         return false;
     }
     std::string current;
     if (!util::file_io::ReadText(m_metaPath, current) || current != m_loadedMeta) {
-        m_status = "Texture .meta changed. Revert and reopen before saving.";
+        m_status = LOCT("Texture .meta changed. Revert and reopen before saving.");
         return false;
     }
     asset::TextureAsset persisted = m_working;
@@ -210,7 +210,7 @@ bool SpriteEditorPanel::Apply(EditorContext& ctx)
     }
     asset::TexDescSerializer serializer;
     if (!serializer.Save(persisted, m_metaPath)) {
-        m_status = "Apply failed.";
+        m_status = LOCT("Apply failed.");
         return false;
     }
     util::file_io::ReadText(m_metaPath, m_loadedMeta);
@@ -272,8 +272,8 @@ bool SpriteEditorPanel::LoadTextureDimensions(EditorContext& ctx)
     if (!texture) {
         return false;
     }
-    m_textureWidth = texture->GetWidth();
-    m_textureHeight = texture->GetHeight();
+    m_textureWidth = texture->GetSourceWidth();
+    m_textureHeight = texture->GetSourceHeight();
     return m_textureWidth > 0 && m_textureHeight > 0;
 }
 
@@ -312,14 +312,14 @@ void SpriteEditorPanel::PushUndoSnapshot(
             m_selected = std::min(
                 m_selected, static_cast<int>(m_working.settings.sprites.size()) - 1);
             m_dirty = true;
-            m_status = "Modified by Undo/Redo.";
+            m_status = LOCT("Modified by Undo/Redo.");
             return;
         }
 
         // 別 Texture の履歴も失わず保持し、次に対象を開いた時に未適用作業コピーとして復元する。
         // ディスクへ即時保存すると Inspector の未適用値を上書きするため、Apply までは分離する。
         m_pendingUndoSettings[targetMetaPath] = settings;
-        m_status = "Undo/Redo changes queued for another Sprite asset.";
+        m_status = LOCT("Undo/Redo changes queued for another Sprite asset.");
     };
     ctx.undoStack->Push(std::make_unique<LambdaCommand>(
         description,
@@ -359,8 +359,8 @@ void SpriteEditorPanel::SliceGrid(uint32_t textureWidth, uint32_t textureHeight)
     m_selected = m_working.settings.sprites.empty() ? -1 : 0;
     m_undoDescription = "Slice Sprite Sheet";
     m_dirty = true;
-    m_status = "Slice created " + std::to_string(m_working.settings.sprites.size())
-        + " Sprite rects.";
+    m_status = LOCT("Slice created ") + std::to_string(m_working.settings.sprites.size())
+        + LOCT(" sprites");
 }
 
 /// @note Automatic Slice として、alpha が連結した島ごとに外接矩形を生成する。
@@ -385,8 +385,8 @@ void SpriteEditorPanel::AutoTrim(uint32_t textureWidth, uint32_t textureHeight)
     m_selected = m_working.settings.sprites.empty() ? -1 : 0;
     m_undoDescription = "Auto Slice Sprite Sheet";
     m_dirty = true;
-    m_status = "Automatic Slice created "
-        + std::to_string(m_working.settings.sprites.size()) + " SpriteRects.";
+    m_status = LOCT("Automatic Slice created ")
+        + std::to_string(m_working.settings.sprites.size()) + LOCT(" sprites");
     (void)textureWidth;
     (void)textureHeight;
 }
@@ -396,7 +396,7 @@ void SpriteEditorPanel::TrimSelected(uint32_t textureWidth, uint32_t textureHeig
 {
     if (m_selected < 0
         || m_selected >= static_cast<int>(m_working.settings.sprites.size())) {
-        m_status = "Select a SpriteRect to Trim.";
+        m_status = LOCT("Select a SpriteRect to Trim.");
         return;
     }
 
@@ -406,7 +406,7 @@ void SpriteEditorPanel::TrimSelected(uint32_t textureWidth, uint32_t textureHeig
     }
     m_undoDescription = "Trim SpriteRect";
     m_dirty = true;
-    m_status = "Trimmed selected SpriteRect.";
+    m_status = LOCT("Trimmed selected SpriteRect.");
 }
 
 /// @note 名前・矩形範囲・9-slice Borderの保存可能性を検証する。
@@ -417,7 +417,7 @@ SpriteEditorPanel::ValidationResult SpriteEditorPanel::Validate(
     result.duplicateNames.resize(m_working.settings.sprites.size(), false);
     if (m_working.settings.sprites.empty()) {
         result.valid = false;
-        result.message = "At least one Sprite is required.";
+        result.message = LOCT("At least one Sprite is required.");
         return result;
     }
     std::unordered_map<std::string, int> names;
@@ -425,19 +425,19 @@ SpriteEditorPanel::ValidationResult SpriteEditorPanel::Validate(
         const asset::SpriteRect& sprite = m_working.settings.sprites[index];
         if (sprite.name.empty()) {
             result.valid = false;
-            result.message = "Sprite names cannot be empty.";
+            result.message = LOCT("Sprite names cannot be empty.");
         } else if (const auto [it, inserted] = names.emplace(sprite.name, static_cast<int>(index)); !inserted) {
             result.valid = false;
             result.duplicateNames[index] = true;
             result.duplicateNames[static_cast<size_t>(it->second)] = true;
-            result.message = "Sprite names must be unique.";
+            result.message = LOCT("Sprite names must be unique.");
         }
         if (sprite.width == 0 || sprite.height == 0
             || sprite.x >= textureWidth || sprite.y >= textureHeight
             || sprite.width > textureWidth - sprite.x
             || sprite.height > textureHeight - sprite.y) {
             result.valid = false;
-            result.message = "Sprite rectangles must stay inside the Texture.";
+            result.message = LOCT("Sprite rectangles must stay inside the Texture.");
         }
         if (sprite.borderLeft + sprite.borderRight > static_cast<float>(sprite.width)
             || sprite.borderTop + sprite.borderBottom > static_cast<float>(sprite.height)) {
@@ -574,7 +574,7 @@ void SpriteEditorPanel::DrawSpriteRectInspector(
     int position[2] = { static_cast<int>(sprite.x), static_cast<int>(sprite.y) };
     int size[2] = { static_cast<int>(sprite.width), static_cast<int>(sprite.height) };
     ImGui::SetNextItemWidth(180.0f);
-    if (ImGui::InputInt2("Position", position)) {
+    if (ImGui::InputInt2(LOC("Position"), position)) {
         sprite.x = static_cast<uint32_t>(
             std::clamp(position[0], 0, static_cast<int>(textureWidth - 1)));
         sprite.y = static_cast<uint32_t>(
@@ -585,7 +585,7 @@ void SpriteEditorPanel::DrawSpriteRectInspector(
         m_dirty = true;
     }
     ImGui::SetNextItemWidth(180.0f);
-    if (ImGui::InputInt2("Size", size)) {
+    if (ImGui::InputInt2(LOC("Size"), size)) {
         sprite.width = static_cast<uint32_t>(
             std::clamp(size[0], 1, static_cast<int>(textureWidth - sprite.x)));
         sprite.height = static_cast<uint32_t>(
@@ -598,7 +598,7 @@ void SpriteEditorPanel::DrawSpriteRectInspector(
         sprite.borderLeft, sprite.borderTop, sprite.borderRight, sprite.borderBottom
     };
     ImGui::SetNextItemWidth(180.0f);
-    if (ImGui::DragFloat4("Border", border, 1.0f, 0.0f, 16384.0f, "%.0f")) {
+    if (ImGui::DragFloat4(LOC("Border"), border, 1.0f, 0.0f, 16384.0f, "%.0f")) {
         sprite.borderLeft = std::clamp(border[0], 0.0f, static_cast<float>(sprite.width));
         sprite.borderRight = std::clamp(
             border[2], 0.0f, static_cast<float>(sprite.width) - sprite.borderLeft);
@@ -610,7 +610,7 @@ void SpriteEditorPanel::DrawSpriteRectInspector(
     }
 
     ImGui::SetNextItemWidth(180.0f);
-    if (ImGui::Combo("Pivot", &pivotPreset, PIVOT_NAMES, 10) && pivotPreset < 9) {
+    if (widgets::ItemCombo(LOC("Pivot"), &pivotPreset, PIVOT_NAMES, 10) && pivotPreset < 9) {
         sprite.pivotX = PIVOTS[pivotPreset][0];
         sprite.pivotY = PIVOTS[pivotPreset][1];
         m_undoDescription = "Edit Sprite Pivot";
@@ -619,7 +619,7 @@ void SpriteEditorPanel::DrawSpriteRectInspector(
     if (pivotPreset == 9) {
         float pivot[2] = { sprite.pivotX, sprite.pivotY };
         ImGui::SetNextItemWidth(180.0f);
-        if (ImGui::DragFloat2("Custom Pivot", pivot, 0.01f, 0.0f, 1.0f)) {
+        if (ImGui::DragFloat2(LOC("Custom Pivot"), pivot, 0.01f, 0.0f, 1.0f)) {
             sprite.pivotX = std::clamp(pivot[0], 0.0f, 1.0f);
             sprite.pivotY = std::clamp(pivot[1], 0.0f, 1.0f);
             m_undoDescription = "Edit Sprite Pivot";
@@ -628,7 +628,7 @@ void SpriteEditorPanel::DrawSpriteRectInspector(
     }
     if (!validation.valid) {
         ImGui::TextColored(
-            { 1.0f, 0.35f, 0.25f, 1.0f }, "%s", LOCT(validation.message.c_str()));
+            { 1.0f, 0.35f, 0.25f, 1.0f }, "%s", loc::RuntimeText(validation.message.c_str()));
     }
     ImGui::PopID();
     ImGui::EndChild();
@@ -1093,11 +1093,11 @@ void SpriteEditorPanel::OnRenderContent(EditorContext& ctx)
         m_requestFocus = false;
     }
     if (m_metaPath.empty()) {
-        ImGui::TextDisabled("Open a Sprite Texture from its Inspector.");
+        ImGui::TextDisabled("%s", LOCT("Open a Sprite Texture from its Inspector."));
         return;
     }
     if (ctx.resources == nullptr || ctx.imguiRenderer == nullptr) {
-        ImGui::TextDisabled("Renderer is unavailable.");
+        ImGui::TextDisabled("%s", LOCT("Renderer is unavailable."));
         return;
     }
 
@@ -1105,7 +1105,7 @@ void SpriteEditorPanel::OnRenderContent(EditorContext& ctx)
     void* textureId = m_texture.IsValid()
         ? ctx.imguiRenderer->GetImTextureID(m_texture, *ctx.resources) : nullptr;
     if (!hasDimensions || textureId == nullptr) {
-        ImGui::TextColored({ 1.0f, 0.3f, 0.25f, 1.0f }, "Texture preview could not be loaded.");
+        ImGui::TextColored({ 1.0f, 0.3f, 0.25f, 1.0f }, "%s", LOCT("Texture preview could not be loaded."));
         return;
     }
     const uint32_t textureWidth = m_textureWidth;
@@ -1124,15 +1124,15 @@ void SpriteEditorPanel::OnRenderContent(EditorContext& ctx)
         "##sprite_toolbar", { 0.0f, 38.0f }, false,
         ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("Sprite Rect");
+    ImGui::TextUnformatted(LOCT("Sprite Rect"));
     ImGui::SameLine();
-    if (ImGui::Button("Slice")) {
+    if (ImGui::Button(LOC("Slice"))) {
         openSlicePopup = true;
         m_slicePopupOpen = true;
         RefreshReferrerCount(ctx);
     }
     ImGui::SameLine();
-    const bool openRenamePopup = ImGui::Button("Rename");
+    const bool openRenamePopup = ImGui::Button(LOC("Rename"));
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(LOCT("Renames all Sprites as \"prefix + serial number\".\n"
                                "The name doubles as a reference key, so using names that humans and AI can call\n"
@@ -1143,21 +1143,21 @@ void SpriteEditorPanel::OnRenderContent(EditorContext& ctx)
     if (!hasSelection) {
         ImGui::BeginDisabled();
     }
-    if (ImGui::Button("Trim")) {
+    if (ImGui::Button(LOC("Trim"))) {
         TrimSelected(textureWidth, textureHeight);
     }
     if (!hasSelection) {
         ImGui::EndDisabled();
     }
     ImGui::SameLine();
-    if (ImGui::Button("Frame All")) {
+    if (ImGui::Button(LOC("Frame All"))) {
         FrameAll();
     }
     ImGui::SameLine();
-    ImGui::TextDisabled("%zu SpriteRects", m_working.settings.sprites.size());
+    ImGui::TextDisabled(LOCT("%zu SpriteRects"), m_working.settings.sprites.size());
     if (m_dirty) {
         ImGui::SameLine();
-        ImGui::TextColored({ 1.0f, 0.72f, 0.2f, 1.0f }, "Modified");
+        ImGui::TextColored({ 1.0f, 0.72f, 0.2f, 1.0f }, "%s", LOCT("Modified"));
     }
 
     const float rightControlsWidth = 330.0f;
@@ -1171,13 +1171,13 @@ void SpriteEditorPanel::OnRenderContent(EditorContext& ctx)
     ImGui::SliderFloat("##Zoom", &m_zoom, 0.1f, 16.0f, "%.2fx",
                        ImGuiSliderFlags_Logarithmic);
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Zoom");
+        ImGui::SetTooltip("%s", LOCT("Zoom"));
     }
     ImGui::SameLine();
     if (!m_dirty) {
         ImGui::BeginDisabled();
     }
-    if (ImGui::Button("Revert")) {
+    if (ImGui::Button(LOC("Revert"))) {
         Revert();
         revertedThisFrame = true;
     }
@@ -1188,7 +1188,7 @@ void SpriteEditorPanel::OnRenderContent(EditorContext& ctx)
     if (!validation.valid || !m_dirty) {
         ImGui::BeginDisabled();
     }
-    const bool applyClicked = ImGui::Button("Apply");
+    const bool applyClicked = ImGui::Button(LOC("Apply"));
     if (!validation.valid || !m_dirty) {
         ImGui::EndDisabled();
     }
@@ -1207,19 +1207,19 @@ void SpriteEditorPanel::OnRenderContent(EditorContext& ctx)
     }
     ImGui::SetNextWindowSize({ 340.0f, 0.0f }, ImGuiCond_Appearing);
     if (ImGui::BeginPopup("##sprite_rename_popup")) {
-        ImGui::TextUnformatted("Rename All");
+        ImGui::TextUnformatted(LOCT("Rename All"));
         ImGui::Separator();
         ImGui::SetNextItemWidth(200.0f);
-        ImGui::InputText("Prefix", m_renamePrefix, sizeof(m_renamePrefix));
+        ImGui::InputText(LOC("Prefix"), m_renamePrefix, sizeof(m_renamePrefix));
         ImGui::SetNextItemWidth(200.0f);
-        ImGui::InputInt("Start", &m_renameStartIndex);
+        ImGui::InputInt(LOC("Start"), &m_renameStartIndex);
         ImGui::TextDisabled("%s%d, %s%d, …",
                             m_renamePrefix, m_renameStartIndex,
                             m_renamePrefix, m_renameStartIndex + 1);
         // ID は変えないので、既存の参照は名前を付け直しても切れない。
         ImGui::TextDisabled(LOCT("IDs do not change (existing references stay as they are)"));
         ImGui::Separator();
-        if (ImGui::Button("Rename", { 100.0f, 0.0f })) {
+        if (ImGui::Button(LOC("Rename"), { 100.0f, 0.0f })) {
             RenameAll(m_renamePrefix, m_renameStartIndex);
             ImGui::CloseCurrentPopup();
         }
@@ -1232,14 +1232,14 @@ void SpriteEditorPanel::OnRenderContent(EditorContext& ctx)
     ImGui::SetNextWindowSize({ 370.0f, 0.0f }, ImGuiCond_Appearing);
     if (ImGui::BeginPopup("##slice_popup")) {
         m_slicePopupOpen = true;
-        ImGui::TextUnformatted("Slice");
+        ImGui::TextUnformatted(LOCT("Slice"));
         ImGui::Separator();
         static constexpr const char* kSliceTypeNames[] = {
             "Automatic", "Grid by Cell Size", "Grid by Cell Count"
         };
         int sliceType = static_cast<int>(m_sliceType);
         ImGui::SetNextItemWidth(210.0f);
-        if (ImGui::Combo("Type", &sliceType, kSliceTypeNames, 3)) {
+        if (widgets::ItemCombo(LOC("Type"), &sliceType, kSliceTypeNames, 3)) {
             m_sliceType = static_cast<SliceType>(sliceType);
         }
 
@@ -1248,7 +1248,7 @@ void SpriteEditorPanel::OnRenderContent(EditorContext& ctx)
         };
         int existingMode = static_cast<int>(m_sliceExistingMode);
         ImGui::SetNextItemWidth(210.0f);
-        if (ImGui::Combo("Method", &existingMode, kExistingModeNames, 3)) {
+        if (widgets::ItemCombo(LOC("Method"), &existingMode, kExistingModeNames, 3)) {
             m_sliceExistingMode = static_cast<SliceExistingMode>(existingMode);
         }
 
@@ -1268,42 +1268,42 @@ void SpriteEditorPanel::OnRenderContent(EditorContext& ctx)
 
         if (m_sliceType == SliceType::CellCount) {
             ImGui::SetNextItemWidth(210.0f);
-            if (ImGui::InputInt("Column", &m_gridColumns, 1, 10)) {
+            if (ImGui::InputInt(LOC("Column"), &m_gridColumns, 1, 10)) {
                 m_gridColumns = std::clamp(m_gridColumns, 1, 256);
             }
             ImGui::SetNextItemWidth(210.0f);
-            if (ImGui::InputInt("Row", &m_gridRows, 1, 10)) {
+            if (ImGui::InputInt(LOC("Row"), &m_gridRows, 1, 10)) {
                 m_gridRows = std::clamp(m_gridRows, 1, 256);
             }
         } else if (m_sliceType == SliceType::CellSize) {
             ImGui::SetNextItemWidth(210.0f);
-            if (ImGui::InputInt("Pixel Size X", &m_cellWidth, 1, 16))
+            if (ImGui::InputInt(LOC("Pixel Size X"), &m_cellWidth, 1, 16))
                 m_cellWidth = std::clamp(
                     m_cellWidth, 1, static_cast<int>(textureWidth));
             ImGui::SetNextItemWidth(210.0f);
-            if (ImGui::InputInt("Pixel Size Y", &m_cellHeight, 1, 16))
+            if (ImGui::InputInt(LOC("Pixel Size Y"), &m_cellHeight, 1, 16))
                 m_cellHeight = std::clamp(
                     m_cellHeight, 1, static_cast<int>(textureHeight));
         }
 
         if (m_sliceType != SliceType::Automatic) {
             ImGui::SetNextItemWidth(210.0f);
-            if (ImGui::InputInt("Offset X", &m_sliceOffsetX, 1, 10)) {
+            if (ImGui::InputInt(LOC("Offset X"), &m_sliceOffsetX, 1, 10)) {
                 m_sliceOffsetX = std::max(0, m_sliceOffsetX);
             }
             ImGui::SetNextItemWidth(210.0f);
-            if (ImGui::InputInt("Offset Y", &m_sliceOffsetY, 1, 10)) {
+            if (ImGui::InputInt(LOC("Offset Y"), &m_sliceOffsetY, 1, 10)) {
                 m_sliceOffsetY = std::max(0, m_sliceOffsetY);
             }
             ImGui::SetNextItemWidth(210.0f);
-            if (ImGui::InputInt("Padding X", &m_slicePaddingX, 1, 10)) {
+            if (ImGui::InputInt(LOC("Padding X"), &m_slicePaddingX, 1, 10)) {
                 m_slicePaddingX = std::max(0, m_slicePaddingX);
             }
             ImGui::SetNextItemWidth(210.0f);
-            if (ImGui::InputInt("Padding Y", &m_slicePaddingY, 1, 10)) {
+            if (ImGui::InputInt(LOC("Padding Y"), &m_slicePaddingY, 1, 10)) {
                 m_slicePaddingY = std::max(0, m_slicePaddingY);
             }
-            ImGui::Checkbox("Keep Empty Rects", &m_keepEmptyRects);
+            ImGui::Checkbox(LOC("Keep Empty Rects"), &m_keepEmptyRects);
         }
 
         static constexpr const char* kPivotNames[] = {
@@ -1311,7 +1311,7 @@ void SpriteEditorPanel::OnRenderContent(EditorContext& ctx)
             "Right", "Bottom Left", "Bottom", "Bottom Right", "Custom"
         };
         ImGui::SetNextItemWidth(210.0f);
-        if (ImGui::Combo("Pivot", &m_slicePivotPreset, kPivotNames, 10)
+        if (widgets::ItemCombo(LOC("Pivot"), &m_slicePivotPreset, kPivotNames, 10)
             && m_slicePivotPreset < 9) {
             static constexpr float kPivotValues[9][2] = {
                 {0.0f, 0.0f}, {0.5f, 0.0f}, {1.0f, 0.0f},
@@ -1324,13 +1324,13 @@ void SpriteEditorPanel::OnRenderContent(EditorContext& ctx)
         if (m_slicePivotPreset == 9) {
             float pivot[2] = { m_slicePivotX, m_slicePivotY };
             ImGui::SetNextItemWidth(210.0f);
-            if (ImGui::DragFloat2("Custom Pivot", pivot, 0.01f, 0.0f, 1.0f)) {
+            if (ImGui::DragFloat2(LOC("Custom Pivot"), pivot, 0.01f, 0.0f, 1.0f)) {
                 m_slicePivotX = std::clamp(pivot[0], 0.0f, 1.0f);
                 m_slicePivotY = std::clamp(pivot[1], 0.0f, 1.0f);
             }
         }
         ImGui::Separator();
-        if (ImGui::Button("Slice", { 100.0f, 0.0f })) {
+        if (ImGui::Button(LOC("Slice"), { 100.0f, 0.0f })) {
             if (m_sliceType == SliceType::Automatic) {
                 AutoTrim(textureWidth, textureHeight);
             } else {

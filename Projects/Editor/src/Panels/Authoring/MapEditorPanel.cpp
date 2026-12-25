@@ -21,6 +21,8 @@
 #include <Editor/Asset/Storage/AssetPath.hpp>
 #include <Editor/Scene/Editing/Selection.hpp>
 #include <Editor/Inspector/Authoring/TerrainWaterDefaults.hpp>
+#include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
 #include <imgui.h>
 #include <algorithm>
 #include <cctype>
@@ -276,19 +278,17 @@ void MapEditorPanel::DetachGridCell(EditorContext& ctx, scene::EntityID gridId, 
 
 void MapEditorPanel::OnRenderContent(EditorContext& ctx)
 {
-    DrawEditorToolbar(ctx, "World / Terrain");
-    ImGui::Separator();
     if (!ctx.mapEditingMode || !ctx.activeScene) {
         // その場で入れるボタンを置き、モードへの導線をパネル内で完結させる (別メニュー不要)。
-        ImGui::TextDisabled("Map Editing Mode is not active.");
+        ImGui::TextDisabled("%s", LOCT("Map Editing Mode is not active."));
         ImGui::Spacing();
         // 実行可否と実体は operator が持つ。ここでフラグを直に立てると、 メニュー / ツールバーが従っている条件 (Play 中は不可) を素通りする。
         if (CanInvokeOperator(ctx, "tools.map_editing_mode")
-            && ImGui::Button("Enter Map Editing Mode", { -1.0f, 0.0f })) {
-            InvokeOperator(ctx, "tools.map_editing_mode");
+            && ImGui::Button(LOC("Enter Map Editing Mode"), { -1.0f, 0.0f })) {
+            RunOperator(ctx, "tools.map_editing_mode");
         }
         if (!ctx.activeScene) {
-            ImGui::TextDisabled("Open a scene first.");
+            ImGui::TextDisabled("%s", LOCT("Open a scene first."));
         }
         return;
     }
@@ -297,13 +297,13 @@ void MapEditorPanel::OnRenderContent(EditorContext& ctx)
     ActivateMapTool(ctx, ctx.mapActiveTool);
 
     // ヘッダー: モード表示 + Exit ボタン
-    ImGui::TextColored({ 0.35f, 0.88f, 0.48f, 1.0f }, "MAP EDITING MODE");
+    ImGui::TextColored({ 0.35f, 0.88f, 0.48f, 1.0f }, "%s", LOCT("MAP EDITING MODE"));
     ImGui::SameLine(ImGui::GetContentRegionMax().x - 68.0f);
-    if (ImGui::SmallButton("Exit Mode")) {
-        InvokeOperator(ctx, "tools.map_editing_mode");
+    if (ImGui::SmallButton(LOC("Exit Mode"))) {
+        RunOperator(ctx, "tools.map_editing_mode");
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-        ImGui::SetTooltip("Return to normal editor layout");
+        ImGui::SetTooltip("%s", LOCT("Return to normal editor layout"));
     }
     ImGui::Separator();
 
@@ -318,7 +318,7 @@ void MapEditorPanel::OnRenderContent(EditorContext& ctx)
         if (ctx.terrainTool && IsTerrainMapTool(ctx.mapActiveTool)) {
             status += "  -  " + ctx.terrainTool->StatusLabel();
         }
-        ImGui::TextDisabled("Active:");
+        ImGui::TextDisabled("%s", LOCT("Active:"));
         ImGui::SameLine();
         ImGui::TextColored({ 0.95f, 0.85f, 0.4f, 1.0f }, "%s", status.c_str());
     }
@@ -345,7 +345,7 @@ void MapEditorPanel::OnRenderContent(EditorContext& ctx)
                 ActivateMapTool(ctx, def.tool);
             }
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-                ImGui::SetTooltip("%s\nShortcut: %s (Scene View)", def.tooltip, def.shortcut);
+                ImGui::SetTooltip(LOCT("%s\nShortcut: %s (Scene View)"), LOCT(def.tooltip), def.shortcut);
             }
             if (active) {
                 ImGui::PopStyleColor();
@@ -353,7 +353,7 @@ void MapEditorPanel::OnRenderContent(EditorContext& ctx)
             column = (column + 1) % kColumns;
         }
     }
-    ImGui::TextDisabled("Keys 1-%d switch tools while the Scene View is focused",
+    ImGui::TextDisabled(LOCT("Keys 1-%d switch tools while the Scene View is focused"),
                         static_cast<int>(std::size(kMapToolDefs)));
 
     ImGui::Separator();
@@ -403,8 +403,8 @@ void MapEditorPanel::DrawGridContent(EditorContext& ctx)
         : nullptr;
 
     if (!grid) {
-        ImGui::TextDisabled("No Terrain Grid in scene.");
-        if (ImGui::Button("Create Grid Object")) {
+        ImGui::TextDisabled("%s", LOCT("No Terrain Grid in scene."));
+        if (ImGui::Button(LOC("Create Grid Object"))) {
             auto* created = scene.TryCreateGameObject("TerrainGrid");
             if (!created) {
                 return;
@@ -426,11 +426,11 @@ void MapEditorPanel::DrawGridContent(EditorContext& ctx)
     }
 
     // グリッドサイズ設定
-    ImGui::TextDisabled("Grid Size");
+    ImGui::TextDisabled("%s", LOCT("Grid Size"));
     int cx = grid->cellCountX;
     int cz = grid->cellCountZ;
     ImGui::SetNextItemWidth(80.0f);
-    if (ImGui::InputInt("Cols (X)", &cx)) {
+    if (ImGui::InputInt(LOC("Cols (X)"), &cx)) {
         cx = std::max(1, std::min(cx, 16));
         grid->cellCountX = cx;
         grid->EnsureSize();
@@ -439,7 +439,7 @@ void MapEditorPanel::DrawGridContent(EditorContext& ctx)
     }
     ImGui::SameLine();
     ImGui::SetNextItemWidth(80.0f);
-    if (ImGui::InputInt("Rows (Z)", &cz)) {
+    if (ImGui::InputInt(LOC("Rows (Z)"), &cz)) {
         cz = std::max(1, std::min(cz, 16));
         grid->cellCountZ = cz;
         grid->EnsureSize();
@@ -448,7 +448,7 @@ void MapEditorPanel::DrawGridContent(EditorContext& ctx)
     }
 
     // 空セルを一括で埋める。1セルずつ "Add New Terrain Here" するのは大きな Grid で手数が 多いため、空セルへまとめてフラット Terrain を生成する。
-    if (ImGui::Button("Fill All Empty Cells", { -1.0f, 0.0f })) {
+    if (ImGui::Button(LOC("Fill All Empty Cells"), { -1.0f, 0.0f })) {
         std::size_t emptyCells = 0;
         for (int z = 0; z < grid->cellCountZ; ++z)
             for (int x = 0; x < grid->cellCountX; ++x)
@@ -473,7 +473,7 @@ void MapEditorPanel::DrawGridContent(EditorContext& ctx)
         }
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-        ImGui::SetTooltip("Create a flat Terrain in every empty grid cell");
+        ImGui::SetTooltip("%s", LOCT("Create a flat Terrain in every empty grid cell"));
     }
 
     ImGui::Separator();
@@ -483,7 +483,7 @@ void MapEditorPanel::DrawGridContent(EditorContext& ctx)
     // セル表示サイズ [px]
     const float cellPx  = 64.0f;
     const float spacing = 3.0f;
-    ImGui::TextDisabled("Click: select  /  Double-click: focus camera  /  Right-click: actions");
+    ImGui::TextDisabled("%s", LOCT("Click: select  /  Double-click: focus camera  /  Right-click: actions"));
 
     // セル1枚のワールドサイズ (CreateTerrainInGridCell と同じ推定方法)
     float cellWorldSize = static_cast<float>(grid->defaultColumns - 1) * grid->defaultCellSize;
@@ -554,14 +554,14 @@ void MapEditorPanel::DrawGridContent(EditorContext& ctx)
 
             if (hovered && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
                 ImGui::BeginTooltip();
-                ImGui::Text("Cell (%d, %d)", gx, gz);
+                ImGui::Text(LOCT("Cell (%d, %d)"), gx, gz);
                 if (hasCell) {
                     if (const auto* go = scene.GetGameObject(cellId)) {
                         ImGui::Text("GO: %s", go->name.c_str());
                     }
-                    ImGui::TextDisabled("Double-click: focus / Right-click: actions");
+                    ImGui::TextDisabled("%s", LOCT("Double-click: focus / Right-click: actions"));
                 } else {
-                    ImGui::TextDisabled("Click to select, then assign below");
+                    ImGui::TextDisabled("%s", LOCT("Click to select, then assign below"));
                 }
                 ImGui::EndTooltip();
             }
@@ -574,18 +574,18 @@ void MapEditorPanel::DrawGridContent(EditorContext& ctx)
                     ImGui::TextDisabled("%s", go->name.c_str());
                 }
                 ImGui::Separator();
-                if (ImGui::MenuItem("Focus Camera")) {
+                if (ImGui::MenuItem(LOC("Focus Camera"))) {
                     if (const auto* go = scene.GetGameObject(cellId)) {
                         ctx.focusTargetPosition    = go->transform.worldPosition;
                         ctx.focusTargetRadius      = cellWorldSize * 0.6f;
                         ctx.requests.Post(request::FocusOnSelected{});
                     }
                 }
-                if (ImGui::MenuItem("Select in Hierarchy")) {
+                if (ImGui::MenuItem(LOC("Select in Hierarchy"))) {
                     SelectEntity(ctx, cellId);
                 }
                 ImGui::Separator();
-                if (ImGui::MenuItem("Remove from Grid")) {
+                if (ImGui::MenuItem(LOC("Remove from Grid"))) {
                     MarkTerrainDirty(scene, cellId);
                     grid->ClearCell(gx, gz);
                     MarkTerrainGridDirty(scene, *grid);
@@ -635,11 +635,11 @@ void MapEditorPanel::DrawGridContent(EditorContext& ctx)
     // 選択セルの操作
     if (m_gridSelectedX < 0 || m_gridSelectedX >= grid->cellCountX ||
         m_gridSelectedZ < 0 || m_gridSelectedZ >= grid->cellCountZ) {
-        ImGui::TextDisabled("No cell selected.");
+        ImGui::TextDisabled("%s", LOCT("No cell selected."));
         return;
     }
 
-    ImGui::Text("Selected: (%d, %d)", m_gridSelectedX, m_gridSelectedZ);
+    ImGui::Text(LOCT("Selected: (%d, %d)"), m_gridSelectedX, m_gridSelectedZ);
     const scene::EntityID selId = grid->GetCell(m_gridSelectedX, m_gridSelectedZ);
 
     if (scene.IsValid(selId)) {
@@ -647,14 +647,14 @@ void MapEditorPanel::DrawGridContent(EditorContext& ctx)
         if (const auto* go = scene.GetGameObject(selId)) {
             ImGui::Text("GO: %s", go->name.c_str());
             if (const auto* tc = scene.GetComponent<scene::TerrainComponent>(selId)) {
-                ImGui::Text("Size: %d x %d  cellSize: %.2f",
+                ImGui::Text(LOCT("Size: %d x %d  cellSize: %.2f"),
                     tc->columns, tc->rows, tc->cellSize);
                 const bool hasLayer0 = tc->LayerCount() > 0 && !tc->layerMaterials[0].empty();
-                ImGui::Text("Layers: %d  Layer 0: %s", tc->LayerCount(),
-                    hasLayer0 ? tc->layerMaterials[0].c_str() : "(none)");
+                ImGui::Text(LOCT("Layers: %d  Layer 0: %s"), tc->LayerCount(),
+                    hasLayer0 ? tc->layerMaterials[0].c_str() : LOCT("(none)"));
             }
             const auto& p = go->transform.worldPosition;
-            ImGui::Text("World: %.1f, %.1f, %.1f", p.x, p.y, p.z);
+            ImGui::Text(LOCT("World: %.1f, %.1f, %.1f"), p.x, p.y, p.z);
         }
         // 4 近傍のうち割り当て済みのセル数。継ぎ目処理の対象がどれだけ揃っているかの目安。
         int neighborCount = 0;
@@ -663,9 +663,9 @@ void MapEditorPanel::DrawGridContent(EditorContext& ctx)
             if (scene.IsValid(grid->GetCell(m_gridSelectedX + d[0], m_gridSelectedZ + d[1]))) {
                 ++neighborCount;
             }
-        ImGui::Text("Assigned neighbors: %d / 4", neighborCount);
+        ImGui::Text(LOCT("Assigned neighbors: %d / 4"), neighborCount);
 
-        if (ImGui::Button("Remove from Grid")) {
+        if (ImGui::Button(LOC("Remove from Grid"))) {
             MarkTerrainDirty(scene, selId);
             grid->ClearCell(m_gridSelectedX, m_gridSelectedZ);
             MarkTerrainGridDirty(scene, *grid);
@@ -673,7 +673,7 @@ void MapEditorPanel::DrawGridContent(EditorContext& ctx)
         }
     } else {
         // 空セル: 新規 Terrain 生成 または 既存 GO から選択
-        if (ImGui::Button("Add New Terrain Here", { -1.0f, 0.0f })) {
+        if (ImGui::Button(LOC("Add New Terrain Here"), { -1.0f, 0.0f })) {
             CreateTerrainInGridCell(ctx, scene, gridEntity, m_gridSelectedX, m_gridSelectedZ);
             MarkTerrainGridDirty(scene, *grid);
             ctx.markSceneDirty();

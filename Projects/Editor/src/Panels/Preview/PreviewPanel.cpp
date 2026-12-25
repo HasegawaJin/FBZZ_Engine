@@ -10,6 +10,7 @@
 #include <Editor/UI/Appearance/EditorIcons.hpp>
 #include <Editor/Project/IcoImage.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Registry/AssetKind.hpp>
 #include <Graphics/RHI/UI/IImGuiRenderer.hpp>
@@ -74,7 +75,7 @@ bool PreviewPanel::DrawIconPreview(EditorContext& ctx, std::string_view assetPat
 
     if (!m_iconPreview.texture.IsValid()) {
         ImGui::TextDisabled("%s", m_iconPreview.error.empty()
-            ? "Cannot read this .ico" : m_iconPreview.error.c_str());
+            ? LOCT("Cannot read this .ico") : m_iconPreview.error.c_str());
         return false;
     }
 
@@ -83,7 +84,7 @@ bool PreviewPanel::DrawIconPreview(EditorContext& ctx, std::string_view assetPat
         return false;
     }
 
-    ImGui::TextDisabled("%d x %d  |  %d size%s in file",
+    ImGui::TextDisabled(LOCT("%d x %d  |  %d size%s in file"),
                         m_iconPreview.width, m_iconPreview.height,
                         m_iconPreview.frameCount, m_iconPreview.frameCount == 1 ? "" : "s");
 

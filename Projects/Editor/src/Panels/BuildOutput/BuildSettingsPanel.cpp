@@ -12,6 +12,8 @@
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Editor/Project/StandaloneLauncher.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
+#include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
 #include <Graphics/RHI/UI/IImGuiRenderer.hpp>
 #include <Graphics/RHI/Platform/RendererBackend.hpp>
 #include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
@@ -260,8 +262,8 @@ void BuildSettingsPanel::DrawScenesInBuild(EditorContext& ctx)
     ImGui::BeginChild("##SceneList", { 0.0f, listHeight }, true);
 
     if (count == 0) {
-        ImGui::TextDisabled("No scenes listed.");
-        ImGui::TextDisabled("Scenes under Assets/ ship anyway; list only what lives elsewhere.");
+        ImGui::TextDisabled("%s", LOCT("No scenes listed."));
+        ImGui::TextDisabled("%s", LOCT("Scenes under Assets/ ship anyway; list only what lives elsewhere."));
     }
 
     const std::string startScene = ResolveStartScene(ctx);
@@ -272,7 +274,7 @@ void BuildSettingsPanel::DrawScenesInBuild(EditorContext& ctx)
 
         ImGui::Checkbox("##enabled", &entry.enabled);
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-            ImGui::SetTooltip("Include this scene in the build");
+            ImGui::SetTooltip("%s", LOCT("Include this scene in the build"));
         }
 
         ImGui::SameLine();
@@ -296,10 +298,10 @@ void BuildSettingsPanel::DrawScenesInBuild(EditorContext& ctx)
                            : !entry.enabled ? ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]
                                             : ImGui::GetStyle().Colors[ImGuiCol_Text];
         ImGui::PushStyleColor(ImGuiCol_Text, color);
-        ImGui::Text("%d  %s%s", i, entry.path.c_str(), isStart ? "   [START]" : "");
+        ImGui::Text("%d  %s%s", i, entry.path.c_str(), isStart ? LOCT("   [START]") : "");
         ImGui::PopStyleColor();
         if (missing && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-            ImGui::SetTooltip("File not found under the project root");
+            ImGui::SetTooltip("%s", LOCT("File not found under the project root"));
         }
 
         ImGui::SameLine();
@@ -334,14 +336,14 @@ void BuildSettingsPanel::DrawScenesInBuild(EditorContext& ctx)
 
     const bool hasCurrentScene = !ctx.currentScenePath.empty() && !ctx.projectRoot.empty();
     ImGui::BeginDisabled(!hasCurrentScene);
-    if (ImGui::Button("Add Open Scene")) {
+    if (ImGui::Button(LOC("Add Open Scene"))) {
         AddScene(ctx, ctx.currentScenePath);
     }
     ImGui::EndDisabled();
 
     ImGui::SameLine();
     ImGui::BeginDisabled(ctx.projectRoot.empty());
-    if (ImGui::Button("Add All Scenes")) {
+    if (ImGui::Button(LOC("Add All Scenes"))) {
         const std::filesystem::path scenesDir =
             asset::ProjectAssetsDirPath(util::path_util::FromUtf8(ctx.projectRoot));
         for (const std::filesystem::path& file : util::dir_util::ListFilesRecursive(scenesDir)) {
@@ -354,15 +356,15 @@ void BuildSettingsPanel::DrawScenesInBuild(EditorContext& ctx)
 
     ImGui::SameLine();
     ImGui::BeginDisabled(m_settings.scenes.empty());
-    if (ImGui::Button("Clear")) {
+    if (ImGui::Button(LOC("Clear"))) {
         m_settings.scenes.clear();
         m_selectedSceneIdx = -1;
     }
     ImGui::EndDisabled();
 
-    ImGui::TextDisabled("Start scene: %s (set in Project Settings)",
-                        startScene.empty() ? "not set" : startScene.c_str());
-    ImGui::TextDisabled("This list only decides which scenes outside Assets/ get copied.");
+    ImGui::TextDisabled(LOCT("Start scene: %s (set in Project Settings)"),
+                        startScene.empty() ? LOCT("not set") : startScene.c_str());
+    ImGui::TextDisabled("%s", LOCT("This list only decides which scenes outside Assets/ get copied."));
 }
 
 bool BuildSettingsPanel::AddScene(const EditorContext& ctx, const std::string& absolutePath)
@@ -402,7 +404,7 @@ void BuildSettingsPanel::DrawOutputSettings(EditorContext& ctx)
         m_checksValid = false;
     }
     ImGui::SameLine();
-    if (ImGui::Button("Browse...")) {
+    if (ImGui::Button(LOC("Browse..."))) {
         std::string chosen;
         if (BrowseForFolder(GetForegroundWindow(), chosen)) {
             m_settings.outputDirectory = chosen;
@@ -433,16 +435,16 @@ void BuildSettingsPanel::DrawOutputSettings(EditorContext& ctx)
     } else if (m_settings.packageLayout == "structured") {
         layoutIndex = 1;
     }
-    if (ImGui::Combo("Package Layout", &layoutIndex, "Flat\0Structured\0")) {
+    if (widgets::ItemCombo(LOC("Package Layout"), &layoutIndex, "One folder\0Separate folders\0")) {
         m_settings.packageLayout = layoutIndex == 1 ? "structured" : "flat";
     }
     const bool structured = m_settings.packageLayout == "structured";
     if (layoutIndex < 0) {
-        ImGui::TextColored(kErrorColor, "Select a package layout.");
+        ImGui::TextColored(kErrorColor, "%s", LOCT("Select a package layout."));
     } else {
-        ImGui::TextDisabled("%s", structured ? "Runtime files in Data/" : "Runtime files next to the executable");
+        ImGui::TextDisabled("%s", structured ? LOCT("Runtime files in Data/") : LOCT("Runtime files next to the executable"));
     }
-    ImGui::Checkbox("Generate Build Report", &m_settings.generateBuildReport);
+    ImGui::Checkbox(LOC("Generate Build Report"), &m_settings.generateBuildReport);
     if (layoutIndex >= 0 && m_settings.generateBuildReport) {
         ImGui::TextDisabled("%s", structured ? "Data/Manifest/build-report.json" : "build-report.json");
     }
@@ -450,21 +452,21 @@ void BuildSettingsPanel::DrawOutputSettings(EditorContext& ctx)
     DrawIconSetting(ctx);
 
     ImGui::Spacing();
-    ImGui::Checkbox("Development Build", &m_settings.developmentBuild);
+    ImGui::Checkbox(LOC("Development Build"), &m_settings.developmentBuild);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-        ImGui::SetTooltip("Builds the Development configuration and writes development = true "
-                          "to game.manifest.toml.\nUncheck to build Release.");
+        ImGui::SetTooltip("%s", LOCT("Builds the Development configuration and writes development = true "
+                          "to game.manifest.toml.\nUncheck to build Release."));
 
     ImGui::SameLine();
-    ImGui::Checkbox("Strip editor & source files", &m_settings.stripEditorAssets);
+    ImGui::Checkbox(LOC("Strip editor & source files"), &m_settings.stripEditorAssets);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-        ImGui::SetTooltip("Excludes script sources (.hpp/.cpp), EditorConfig, docs, "
+        ImGui::SetTooltip("%s", LOCT("Excludes script sources (.hpp/.cpp), EditorConfig, docs, "
                           "DCC originals (.blend/.psd) and anything under a folder "
                           "whose name starts with '_'.\n"
                           "Shaders (.hlsl) and .meta always ship: the runtime needs them "
-                          "to accept the precompiled .cso and to resolve guid references.");
+                          "to accept the precompiled .cso and to resolve guid references."));
 
-    ImGui::TextDisabled("Platform: Windows x64   |   Configuration: %s",
+    ImGui::TextDisabled(LOCT("Platform: Windows x64   |   Configuration: %s"),
                         m_settings.developmentBuild ? "Development" : "Release");
 }
 
@@ -499,11 +501,11 @@ void BuildSettingsPanel::DrawIconSetting(EditorContext& ctx)
         m_checksValid = false;
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-        ImGui::SetTooltip("Burned into %s.exe as its Windows icon (Explorer, taskbar, "
+        ImGui::SetTooltip(LOCT("Burned into %s.exe as its Windows icon (Explorer, taskbar, "
                           "title bar and Alt+Tab).\n"
                           "Give it a square 256x256 or larger image; the 16 / 32 / 48 / 64 / "
                           "128 / 256 sizes are generated on build.\n"
-                          "Leave it empty to ship the default Windows icon.",
+                          "Leave it empty to ship the default Windows icon."),
                           m_settings.productName.c_str());
 
     const bool isIco =
@@ -556,7 +558,7 @@ void BuildSettingsPanel::DrawIconSetting(EditorContext& ctx)
         ? ctx.imguiRenderer->GetImTextureID(m_iconPreviewTexture, *ctx.resources)
         : nullptr;
 
-    const char* emptyLabel = m_settings.iconPath.empty() ? "No icon" : "Cannot read";
+    const char* emptyLabel = m_settings.iconPath.empty() ? LOCT("No icon") : LOCT("Cannot read");
     IconPreviewBox(texId, 96.0f, emptyLabel);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort) && !m_settings.iconPath.empty()) {
         ImGui::SetTooltip("%s", m_settings.iconPath.c_str());
@@ -580,9 +582,9 @@ void BuildSettingsPanel::DrawIconSetting(EditorContext& ctx)
     }
 
     ImGui::TextDisabled("%s", m_settings.iconPath.empty()
-        ? "The exe ships with the default Windows icon."
-        : isIco ? "Every size inside the .ico is embedded as-is."
-                : "Sizes 16-256 are generated from this image on build.");
+        ? LOCT("The exe ships with the default Windows icon.")
+        : isIco ? LOCT("Every size inside the .ico is embedded as-is.")
+                : LOCT("Sizes 16-256 are generated from this image on build."));
     ImGui::EndGroup();
 }
 
@@ -608,11 +610,11 @@ void BuildSettingsPanel::DrawPackageChecks(EditorContext& ctx)
 {
     widgets::SectionHeader("Package");
 
-    if (ImGui::SmallButton("Refresh")) {
+    if (ImGui::SmallButton(LOC("Refresh"))) {
         RefreshChecks(ctx);
     }
     ImGui::SameLine();
-    ImGui::TextDisabled("Assets / Library/Baked / EngineAssets / runtime DLLs");
+    ImGui::TextDisabled("%s", LOCT("Assets / Library/Baked / EngineAssets / runtime DLLs"));
 
     for (const Check& check : m_checks) {
         const ImVec4 color = check.level == Check::Level::FAILED ? kErrorColor
@@ -626,9 +628,7 @@ void BuildSettingsPanel::DrawPackageChecks(EditorContext& ctx)
             continue;
         }
         ImGui::SameLine();
-        ImGui::PushTextWrapPos(0.0f);
-        ImGui::TextDisabled("%s", check.detail.c_str());
-        ImGui::PopTextWrapPos();
+        widgets::NoteText(check.detail.c_str());
     }
 }
 
@@ -638,7 +638,7 @@ void BuildSettingsPanel::StartBuild(EditorContext& ctx, bool runAfterBuild)
 {
     OpArgs args;
     args.Set("runAfterBuild", runAfterBuild);
-    static_cast<void>(InvokeOperator(ctx, "build.package", args));
+    RunOperator(ctx, "build.package", args);
     m_checksValid = false;
 }
 
@@ -652,35 +652,35 @@ void BuildSettingsPanel::DrawProgressAndActions(EditorContext& ctx)
         [](const Check& c) { return c.level == Check::Level::FAILED; });
 
     if (isPlaying) {
-        ImGui::TextColored(kWarnColor, "Cannot build while playing");
+        ImGui::TextColored(kWarnColor, "%s", LOCT("Cannot build while playing"));
     }
 
 #ifndef NDEBUG
     // Debug / Development エディターでは配布向けでないランタイムが混ざる可能性があるため、
     // 公開用パッケージは Release プリセットで作る。
     ImGui::TextColored(kWarnColor,
-        "[DEV/DEBUG EDITOR] For distribution, switch to the Release preset.");
+        "%s", LOCT("[DEV/DEBUG EDITOR] For distribution, switch to the Release preset."));
 #endif
 
     ImGui::BeginDisabled(isPlaying || isBuilding || hasError || !CanInvokeOperator(ctx, "build.package"));
-    if (ImGui::Button("Build", { 120.0f, 0.0f })) {
+    if (ImGui::Button(LOC("Build"), { 120.0f, 0.0f })) {
         StartBuild(ctx, false);
     }
     ImGui::SameLine();
-    if (ImGui::Button("Build and Run", { 140.0f, 0.0f })) {
+    if (ImGui::Button(LOC("Build and Run"), { 140.0f, 0.0f })) {
         StartBuild(ctx, true);
     }
     ImGui::EndDisabled();
 
     if (hasError && !isBuilding) {
         ImGui::SameLine();
-        ImGui::TextColored(kErrorColor, "Fix the errors above first");
+        ImGui::TextColored(kErrorColor, "%s", LOCT("Fix the errors above first"));
     }
 
     if (!m_lastOutputDir.empty()) {
         ImGui::SameLine();
         ImGui::BeginDisabled(!util::file_io::Exists(m_lastOutputDir));
-        if (ImGui::Button("Open Output Folder")) {
+        if (ImGui::Button(LOC("Open Output Folder"))) {
             RevealInExplorer(m_lastOutputDir);
         }
         ImGui::EndDisabled();
@@ -691,8 +691,8 @@ void BuildSettingsPanel::DrawProgressAndActions(EditorContext& ctx)
 
     if (isStillBuilding) {
         ImGui::ProgressBar(m_pipeline.GetProgress(), { -1.0f, 0.0f }, m_pipeline.GetStatus());
-        if (ImGui::Button("Cancel")) {
-            static_cast<void>(InvokeOperator(ctx, "build.package_cancel"));
+        if (ImGui::Button(LOC("Cancel"))) {
+            RunOperator(ctx, "build.package_cancel");
         }
     }
 
@@ -713,23 +713,23 @@ void BuildSettingsPanel::DrawProgressAndActions(EditorContext& ctx)
 
     if (m_pipeline.GetState() == BuildPipeline::State::Failed) {
         ImGui::PushTextWrapPos(0.0f);
-        ImGui::TextColored(kErrorColor, "Error: %s", m_pipeline.GetError());
+        ImGui::TextColored(kErrorColor, LOCT("Error: %s"), m_pipeline.GetError());
         ImGui::PopTextWrapPos();
-        if (ImGui::Button("Reset")) {
+        if (ImGui::Button(LOC("Reset"))) {
             m_build.Reset();
             m_checksValid = false;
         }
     }
 
     if (m_pipeline.GetState() == BuildPipeline::State::Done) {
-        ImGui::TextColored(kOkColor, "Build complete (%s)",
+        ImGui::TextColored(kOkColor, LOCT("Build complete (%s)"),
                            m_pipeline.GetRuntimeConfiguration().c_str());
         ImGui::SameLine();
-        if (ImGui::Button("Run")) {
+        if (ImGui::Button(LOC("Run"))) {
             StandaloneLauncher::LaunchExe(m_pipeline.GetOutputExePath(), "");
         }
         ImGui::SameLine();
-        if (ImGui::Button("Reset##done")) {
+        if (ImGui::Button(LOC("Reset##done"))) {
             m_build.Reset();
             m_checksValid = false;
         }

@@ -529,35 +529,35 @@ void FluidViewportDrawBakedPane(EditorContext& ctx, State& state)
     // 見出し
     // 食い違いはここで言う。絵だけ見て «別のコマを並べている» とは気付けない。
     if (hasImage) {
-        ImGui::TextDisabled("Baked  frame %d / %d", match.frame + 1, match.bakedFrames);
+        ImGui::TextDisabled(LOCT("Baked  frame %d / %d"), match.frame + 1, match.bakedFrames);
         if (baked.premultiplied)
             ImGui::SetItemTooltip(LOCT("This Atlas was baked premultiplied. It is overlaid here with ImGui's straight alpha, so only thin edges look denser than the edited picture (shape and motion are the same)"));
     } else {
-        ImGui::TextDisabled("Baked");
+        ImGui::TextDisabled("%s", LOCT("Baked"));
     }
     ImGui::SameLine();
     if (mismatched) {
-        ImGui::TextColored(kFluidCompareWarnColor, "(not aligned)");
+        ImGui::TextColored(kFluidCompareWarnColor, "%s", LOCT("(not aligned)"));
         if (ImGui::BeginItemTooltip()) {
             if (match.ratio)
-                ImGui::Text("Baked %d frames, editing %d: the playhead is matched by ratio.",
+                ImGui::Text(LOCT("Baked %d frames, editing %d: the playhead is matched by ratio."),
                             match.bakedFrames, match.liveFrames);
             if (durationDiffers) {
-                ImGui::Text("Baked %.2f s, editing %.2f s.", baked.duration, liveDuration);
+                ImGui::Text(LOCT("Baked %.2f s, editing %.2f s."), baked.duration, liveDuration);
             }
             if (grid.guessed)
-                ImGui::Text("The %d x %d frame grid was worked out from the atlas: no baked .mat to read it"
-                            " from, and the .fluid was edited since.", grid.columns, grid.rows);
+                ImGui::Text(LOCT("The %d x %d frame grid was worked out from the atlas: no baked .mat to read it"
+                            " from, and the .fluid was edited since."), grid.columns, grid.rows);
             if (!grid.fitsAtlas)
-                ImGui::Text("A %d x %d grid does not divide the %u x %u atlas, so the whole sheet is shown.",
+                ImGui::Text(LOCT("A %d x %d grid does not divide the %u x %u atlas, so the whole sheet is shown."),
                             grid.columns, grid.rows, static_cast<unsigned>(atlasWidth),
                             static_cast<unsigned>(atlasHeight));
-            ImGui::Text("Bake again to compare frame by frame.");
+            ImGui::Text("%s", LOCT("Bake again to compare frame by frame."));
             ImGui::EndTooltip();
         }
         ImGui::SameLine();
     }
-    if (ImGui::SmallButton("Reload##fe_cmp_reload")) {
+    if (ImGui::SmallButton(LOC("Reload##fe_cmp_reload"))) {
         FluidViewportRefreshBakedAtlas(ctx, state, true);
     }
     ImGui::SetItemTooltip("%s", baked.found ? baked.atlasAssetPath.c_str()
@@ -594,13 +594,13 @@ void FluidViewportDrawBakedPane(EditorContext& ctx, State& state)
         }
         drawList->AddImage(ImTextureRef(texture), square.min, squareMax, uv0, uv1);
     } else if (!baked.found) {
-        FluidViewportCenteredHint(drawList, square.min, square.side, "Not baked yet",
+        FluidViewportCenteredHint(drawList, square.min, square.side, LOCT("Not baked yet"),
                                   baked.fluidPath.empty()
-                                      ? "Save this .fluid, then bake it."
-                                      : "The bake writes the atlas next to the .fluid.");
+                                      ? LOCT("Save this .fluid, then bake it.")
+                                      : LOCT("The bake writes the atlas next to the .fluid."));
     } else {
-        FluidViewportCenteredHint(drawList, square.min, square.side, "Cannot show the baked atlas",
-                                  "Press Reload, or open the Baked tab.");
+        FluidViewportCenteredHint(drawList, square.min, square.side, LOCT("Cannot show the baked atlas"),
+                                  LOCT("Press Reload, or open the Baked tab."));
     }
     drawList->AddRect(square.min, squareMax, kDomainBorder);
     drawList->PopClipRect();
@@ -633,7 +633,7 @@ void FluidViewportDrawEditCanvas2D(State& state)
     mapping.size = square.side;
 
     DrawFluidPreviewSquare(drawList, state, square.min, square.side,
-                           state.preview.IsSolving() ? "Solving..." : "No preview frame yet");
+                           state.preview.IsSolving() ? "Solving..." : LOCT("No preview frame yet"));
 
     const FluidPartVisibility visible = [&document](FluidSelectionKind list, int index) {
         return PartShownInPreview(document, list, index);
@@ -783,7 +783,7 @@ void DrawViewport(EditorContext& ctx, State& state)
                                                                            : ViewportMode::Flat2D;
         state.viewModeChosen = true;
     }
-    ImGui::TextDisabled("Preview:");
+    ImGui::TextDisabled("%s", LOCT("Preview:"));
     ImGui::SameLine();
     if (ImGui::RadioButton("2D##fe_view2d", state.viewMode == ViewportMode::Flat2D)) {
         state.viewMode = ViewportMode::Flat2D;
@@ -798,34 +798,34 @@ void DrawViewport(EditorContext& ctx, State& state)
     // 2D と 3D は «同じものの別の見せ方» ではない。解く次元もレンダラーも別なので絵は必ず違う。
     const bool bakes3D = recipe.bake.mode == fluid::FluidBakeMode::Volume3D;
     const bool viewing3D = state.viewMode == ViewportMode::Volume3D;
-    ImGui::TextDisabled("Bake output: %s", bakes3D ? "3D single-view billboard flipbook" : "2D flipbook");
+    ImGui::TextDisabled(LOCT("Bake output: %s"), bakes3D ? LOCT("3D single-view billboard flipbook") : LOCT("2D flipbook"));
     ImGui::SetItemTooltip(bakes3D
-        ? "Bake > Mode selects this output. The volume bake renders a single fixed view into a flipbook shown on camera-facing billboards; it is not view-dependent 3D. Orbit changes only the live 3D preview."
-        : "Bake > Mode selects this output. The 2D bake writes a flat flipbook; the 3D preview is a separate volume raymarch view.");
+        ? LOCT("Bake > Mode selects this output. The volume bake renders a single fixed view into a flipbook shown on camera-facing billboards; it is not view-dependent 3D. Orbit changes only the live 3D preview.")
+        : LOCT("Bake > Mode selects this output. The 2D bake writes a flat flipbook; the 3D preview is a separate volume raymarch view."));
     if (bakes3D != viewing3D) {
-        ImGui::TextColored(kFluidCompareWarnColor, "Preview differs from Bake");
-        ImGui::SetItemTooltip("Preview and Bake use different simulation dimensions. Change Bake > Mode to change the output, or switch Preview to inspect the bake mode.");
+        ImGui::TextColored(kFluidCompareWarnColor, "%s", LOCT("Preview differs from Bake"));
+        ImGui::SetItemTooltip("%s", LOCT("Preview and Bake use different simulation dimensions. Change Bake > Mode to change the output, or switch Preview to inspect the bake mode."));
         ImGui::SameLine();
-        if (ImGui::SmallButton("Match##fe_view_match"))
+        if (ImGui::SmallButton(LOC("Match##fe_view_match")))
             state.viewMode = bakes3D ? ViewportMode::Volume3D : ViewportMode::Flat2D;
-        ImGui::SetItemTooltip("Switch the live preview to the Bake Mode");
+        ImGui::SetItemTooltip("%s", LOCT("Switch the live preview to the Bake Mode"));
     }
 
-    ImGui::Checkbox("Checker", &state.checkerBackground);
+    ImGui::Checkbox(LOC("Checker"), &state.checkerBackground);
     ImGui::SetItemTooltip(LOCT("Show a checkerboard background (to judge transparency). Off gives a plain dark background"));
     ImGui::SameLine();
-    ImGui::Checkbox("Overlays", &state.showOverlays);
+    ImGui::Checkbox(LOC("Overlays"), &state.showOverlays);
     ImGui::SetItemTooltip(LOCT("Overlay part shapes, orientations, motion paths and handles"));
     ImGui::SameLine();
-    ImGui::Checkbox("Compare##fe_compare", &state.compareBaked);
+    ImGui::Checkbox(LOC("Compare##fe_compare"), &state.compareBaked);
     ImGui::SetItemTooltip(LOCT("Place the baked result (the Atlas next to the .fluid) beside the edit preview. The playhead follows the edit side"));
     if (state.compareBaked && placement == FluidComparePlacement::Single) {
         ImGui::SameLine();
-        ImGui::TextColored(kFluidCompareWarnColor, "(too small)");
+        ImGui::TextColored(kFluidCompareWarnColor, "%s", LOCT("(too small)"));
         ImGui::SetItemTooltip(LOCT("The viewport is narrow, so it is back to single view (widen or heighten it)"));
     }
     ImGui::SameLine();
-    if (ImGui::SmallButton("Fit")) {
+    if (ImGui::SmallButton(LOC("Fit"))) {
         state.zoom = 1.0f;
         state.pan = { 0.0f, 0.0f };
     }
@@ -833,9 +833,9 @@ void DrawViewport(EditorContext& ctx, State& state)
     ImGui::SameLine();
     {
         const int frames = FluidViewportLiveFrameCount(state, recipe);
-        ImGui::TextDisabled("t %.3f s | frame %d / %d | zoom %.0f%%%s", state.playhead,
+        ImGui::TextDisabled(LOCT("t %.3f s | frame %d / %d | zoom %.0f%%%s"), state.playhead,
                             FluidViewportLiveFrame(state, recipe, frames) + 1, frames,
-                            state.zoom * 100.0f, state.preview.IsSolving() ? " | solving..." : "");
+                            state.zoom * 100.0f, state.preview.IsSolving() ? LOCT(" | solving...") : "");
     }
 
     if (placement == FluidComparePlacement::Single) {
@@ -853,7 +853,7 @@ void DrawViewport(EditorContext& ctx, State& state)
 
     if (ImGui::BeginChild("##fe_pane_editing", paneSize, ImGuiChildFlags_None, paneFlags)) {
         const int frames = FluidViewportLiveFrameCount(state, recipe);
-        ImGui::TextDisabled("Editing  frame %d / %d", FluidViewportLiveFrame(state, recipe, frames) + 1,
+        ImGui::TextDisabled(LOCT("Editing  frame %d / %d"), FluidViewportLiveFrame(state, recipe, frames) + 1,
                             frames);
         FluidViewportDrawEditPane(ctx, state);
     }

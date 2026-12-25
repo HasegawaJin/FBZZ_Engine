@@ -8,6 +8,7 @@
 #include <Editor/EditorContext.hpp>
 #include <Editor/Op/HotkeyManager.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include "../../UI/PanelToolbar.hpp"
 #include <Core/Util/StringUtils.hpp>
 #include <imgui.h>
@@ -106,7 +107,7 @@ void HotkeyEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
 void HotkeyEditorPanel::OnRenderContent(EditorContext& ctx)
 {
     if (!ctx.hotkeyManager) {
-        ImGui::TextDisabled("HotkeyManager not available.");
+        ImGui::TextDisabled("%s", LOCT("HotkeyManager not available."));
         return;
     }
 
@@ -114,12 +115,12 @@ void HotkeyEditorPanel::OnRenderContent(EditorContext& ctx)
     const bool capturing = !m_rebindTarget.empty();
     if (capturing) {
         ImGui::TextColored({ 0.4f, 0.9f, 1.0f, 1.0f },
-            "Press any key to rebind \"%s\"  (Esc = cancel)",
+            LOCT("Press any key to rebind \"%s\"  (Esc = cancel)"),
             m_rebindTarget.c_str());
         ImGui::Separator();
 
         if (!ctx.PanelScopeFocused(HotkeyScope::HotkeyEditor)) {
-            ImGui::TextDisabled("Focus this panel to enter the new shortcut.");
+            ImGui::TextDisabled("%s", LOCT("Focus this panel to enter the new shortcut."));
         } else if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
             m_rebindTarget.clear();
             m_conflictNote.clear();
@@ -151,7 +152,7 @@ void HotkeyEditorPanel::OnRenderContent(EditorContext& ctx)
                 const std::string conflict =
                     ctx.hotkeyManager->FindConflict(m_rebindTarget, k, ctrl, shift, alt);
                 if (!conflict.empty()) {
-                    m_conflictNote = "This shortcut is already used by \"" + conflict + "\".";
+                    m_conflictNote = LOCT("This shortcut is already used by: ") + std::string(loc::RuntimeText(conflict.c_str()));
                     break;
                 }
                 ctx.hotkeyManager->Rebind(m_rebindTarget, k, ctrl, shift, alt);
@@ -173,7 +174,7 @@ void HotkeyEditorPanel::OnRenderContent(EditorContext& ctx)
 
     const auto& hotkeys = ctx.hotkeyManager->GetHotkeys();
     if (hotkeys.empty()) {
-        ImGui::TextDisabled("No hotkeys registered.");
+        ImGui::TextDisabled("%s", LOCT("No hotkeys registered."));
         return;
     }
 
@@ -194,7 +195,7 @@ void HotkeyEditorPanel::OnRenderContent(EditorContext& ctx)
         for (const auto& hk : hotkeys) {
             const char* action = LOCT(hk.name.c_str());
             const std::string scopeText = ScopeLabel(hk.scope);
-            const std::string binding = HotkeyManager::FormatBinding(hk);
+            const std::string binding = loc::RuntimeText(HotkeyManager::FormatBinding(hk).c_str());
             if (m_search[0] && hk.name != m_rebindTarget
                 && !util::StringUtils::ContainsCI(action, m_search)
                 && !util::StringUtils::ContainsCI(hk.name, m_search)
@@ -239,9 +240,7 @@ void HotkeyEditorPanel::OnRenderContent(EditorContext& ctx)
     }
 
     ImGui::Spacing();
-    ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextDisabled("%s", LOCT("Shortcut changes are saved when the editor exits."));
-    ImGui::PopTextWrapPos();
+    widgets::NoteText(LOCT("Shortcut changes are saved when the editor exits."));
 }
 
 } // namespace fbzz::editor

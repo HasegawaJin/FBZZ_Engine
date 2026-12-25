@@ -161,7 +161,7 @@ void EditorApp::DrawCommandPalette(EditorContext& ctx)
                         [this, id, paramName, value] {
                             OpArgs invokeArgs;
                             invokeArgs.Set(paramName, value);
-                            InvokeOperator(id, invokeArgs);
+                            RunOperator(id, invokeArgs);
                         },
                         enabled);
                 }
@@ -176,7 +176,7 @@ void EditorApp::DrawCommandPalette(EditorContext& ctx)
 
             const std::string id = op.id;
             add(op.category.c_str(), op.label,
-                [this, id] { InvokeOperator(id); },
+                [this, id] { RunOperator(id); },
                 !op.poll || op.poll(opContext, noArgs));
         }
     }
@@ -191,14 +191,14 @@ void EditorApp::DrawCommandPalette(EditorContext& ctx)
                 [this, panelName] {
                     OpArgs args;
                     args.Set("panel", panelName);
-                    InvokeOperator("panel.focus", args);
+                    RunOperator("panel.focus", args);
                 });
             if (panel->visible) {
                 add(category.c_str(), std::string("Hide: ") + panel->GetViewMenuName(), [this, panelName] {
                     OpArgs args;
                     args.Set("panel", panelName);
                     args.Set("visible", false);
-                    InvokeOperator("panel.set_visible", args);
+                    RunOperator("panel.set_visible", args);
                 });
             }
         }
@@ -240,7 +240,7 @@ void EditorApp::DrawCommandPalette(EditorContext& ctx)
             add("Asset", name, [this, path] {
                 OpArgs args;
                 args.Set("path", path);
-                InvokeOperator("asset.open", args);
+                RunOperator("asset.open", args);
             }, true, util::path_util::GetDirectory(path));
         }
         // GameObject (名前の部分一致)。選択してビューをフォーカスする。
@@ -283,7 +283,7 @@ void EditorApp::DrawCommandPalette(EditorContext& ctx)
         // パレットは «知っている名前で呼ぶ» 道具でなくなる。
         if (query.empty()
             || util::StringUtils::ContainsCI(cmds[i].label, query)
-            || util::StringUtils::ContainsCI(LOCT(cmds[i].label.c_str()), query)
+            || util::StringUtils::ContainsCI(loc::RuntimeText(cmds[i].label.c_str()), query)
             || util::StringUtils::ContainsCI(cmds[i].category, query)
             || util::StringUtils::ContainsCI(cmds[i].context + "/" + cmds[i].label, query)
             || util::StringUtils::ContainsCI(LOCT(cmds[i].category.c_str()), query)) {
@@ -370,8 +370,8 @@ void EditorApp::DrawCommandPalette(EditorContext& ctx)
         ImDrawList* drawList = ImGui::GetWindowDrawList();
         drawList->AddText(rowPos, catColor,
                           widgets::ElideToWidth(LOCT(c.category.c_str()), catWidth).c_str());
-        const std::string label = c.context.empty() ? LOCT(c.label.c_str())
-            : std::string(LOCT(c.label.c_str())) + "  ·  " + c.context;
+        const std::string label = c.context.empty() ? loc::RuntimeText(c.label.c_str())
+            : std::string(loc::RuntimeText(c.label.c_str())) + "  ·  " + c.context;
         const auto displayLabel = widgets::ElideToWidth(label.c_str(), labelWidth);
         drawList->AddText({ rowPos.x + catWidth + gap, rowPos.y }, labelColor, displayLabel.c_str());
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && (!c.enabled || displayLabel != label)) {

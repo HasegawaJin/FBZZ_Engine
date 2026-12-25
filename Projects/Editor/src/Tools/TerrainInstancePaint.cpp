@@ -15,6 +15,7 @@
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Editor/Asset/Browser/AssetSearch.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Hierarchy/Transform.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
@@ -266,7 +267,7 @@ void TerrainInstancePaint::UpdateStroke(EditorContext& context, bool pressed, bo
             const float spacing = m_scatterStrokeRadius * 0.5f;
             const float steps = m_scatterStrokeContinuous ? std::floor(distance / spacing) : 1.0f;
             if (steps > static_cast<float>(TERRAIN_SCATTER_STROKE_LIMIT - m_scatterStroke.size())) {
-                m_scatter.Status() = "Error: Stroke is too long. Use a shorter drag or a larger brush.";
+                m_scatter.Status() = LOCT("Error: Stroke is too long. Use a shorter drag or a larger brush.");
                 m_scatterStroke.clear();
                 return;
             }
@@ -396,7 +397,7 @@ void TerrainInstancePaint::UpdateArea(EditorContext& context,const renderer::Cam
     }
     if(keyboard&&ImGui::IsKeyPressed(ImGuiKey_Enter)&&m_paintArea.size()>=3&&!m_paintPalette.empty()){
         const auto result=InvokeOperator(context,"terrain.paint_instances",StrokeArguments(m_state.targetTerrainId,m_paintArea,m_state.brush.radius,m_scatterErase!=ImGui::GetIO().KeyCtrl));
-        m_scatter.Status()=result.message;
+        m_scatter.Status() = TerrainToolOpStatus(result);
         m_nextPaintPreviewTime=0;
     }
     auto* draw = ImGui::GetForegroundDrawList();
@@ -436,7 +437,7 @@ void TerrainInstancePaint::DrawDiagnosticSummary() const
 void TerrainInstancePaint::DrawWorkspace(EditorContext& context)
 {
     const char* names[]{"Paint","Select object","Outline area"};
-    for(int i=0;i<3;++i){if(i)ImGui::SameLine();if(ImGui::RadioButton(names[i],m_instanceMode==i)){
+    for(int i=0;i<3;++i){if(i)ImGui::SameLine();if(ImGui::RadioButton(LOC(names[i]),m_instanceMode==i)){
         m_instanceMode=i;
         m_scatterStroke.clear();
         m_paintPreviewInputs.clear();
@@ -450,18 +451,18 @@ void TerrainInstancePaint::DrawWorkspace(EditorContext& context)
         }
     }}
     if(m_instanceMode==2){
-        ImGui::TextWrapped("Click corners on the terrain. Enter fills the outline. Backspace removes a corner; Esc clears it.");
-        ImGui::Text("Area corners: %zu",m_paintArea.size());
+        widgets::TextWrapped("%s", LOCT("Click corners on the terrain. Enter fills the outline. Backspace removes a corner; Esc clears it."));
+        ImGui::Text(LOCT("Area corners: %zu"),m_paintArea.size());
         ImGui::BeginDisabled(m_paintArea.size()<3||m_paintPalette.empty());
-        if(ImGui::Button("Fill Area")){
+        if(ImGui::Button(LOC("Fill Area"))){
             auto args=StrokeArguments(m_state.targetTerrainId,m_paintArea,m_state.brush.radius,m_scatterErase!=ImGui::GetIO().KeyCtrl);
             const auto result=InvokeOperator(context,"terrain.paint_instances",args);
-            m_scatter.Status()=result.message;
+            m_scatter.Status() = TerrainToolOpStatus(result);
             m_nextPaintPreviewTime=0;
         }
         ImGui::EndDisabled();
         ImGui::SameLine();
-        if (ImGui::Button("Clear Area")) {
+        if (ImGui::Button(LOC("Clear Area"))) {
             m_paintArea.clear();
             m_nextPaintPreviewTime = 0;
         }
@@ -479,15 +480,15 @@ void TerrainInstancePaint::DrawContent(EditorContext& context, scene::GameObject
     for (const auto& source : m_paintPalette) {
         selected.push_back(source.reference);
     }
-    if(ImGui::CollapsingHeader("Add / change assets",m_paintPalette.empty()?ImGuiTreeNodeFlags_DefaultOpen:0))
+    if(ImGui::CollapsingHeader(LOC("Add / change assets"),m_paintPalette.empty()?ImGuiTreeNodeFlags_DefaultOpen:0))
         if (m_paintLibrary.Draw(context, selected, next)) {
             SetPalette(std::move(next), false);
         }
     // 2) 保存済みの Mix を一覧から読み込む。選んだ Mix は Operator で適用する。
-    ImGui::SeparatorText("Saved Mixes");
+    ImGui::SeparatorText(LOC("Saved Mixes"));
     AssetSearch::SetProjectRoot(context.projectRoot);
     std::string useMix;
-    if (ImGui::BeginCombo("Load Mix", m_paintMixName.c_str())) {
+    if (ImGui::BeginCombo(LOC("Load Mix"), m_paintMixName.c_str())) {
         for (const auto& entry : AssetSearch::Entries()) {
             if (asset::ClassifyAssetExtension(entry.extension) != asset::AssetKind::TerrainMix) {
                 continue;
@@ -528,7 +529,7 @@ void TerrainInstancePaint::DrawContent(EditorContext& context, scene::GameObject
     // 3) 現在のパレットを Mix として保存する。ファイル名に使えない文字は置き換える。
     widgets::InputString("Mix Name", m_paintMixName);
     ImGui::BeginDisabled(m_paintPalette.empty() || m_paintMixName.empty());
-    if (ImGui::Button("Save Mix")) {
+    if (ImGui::Button(LOC("Save Mix"))) {
         std::string filename = m_paintMixName;
         for (char& c : filename) if (static_cast<unsigned char>(c) < 32 || std::string_view("<>:\"/\\|?*").find(c) != std::string_view::npos) c = '_';
         m_paintMixPath = "Assets/Terrain/Paint/Mixes/" + filename + ".terrainmix";
@@ -539,9 +540,9 @@ void TerrainInstancePaint::DrawContent(EditorContext& context, scene::GameObject
     }
     ImGui::EndDisabled();
     // 4) パレットの各アセットの重みを調整する。パレットが空ならここで終わる。
-    ImGui::SeparatorText("Placement Palette");
+    ImGui::SeparatorText(LOC("Placement Palette"));
     if (m_paintPalette.empty()) {
-        ImGui::TextWrapped("Choose a thumbnail above, or create a Paint asset from a mesh and material.");
+        widgets::TextWrapped("%s", LOCT("Choose a thumbnail above, or create a Paint asset from a mesh and material."));
         return;
     }
     float totalWeight=0;
@@ -549,7 +550,7 @@ void TerrainInstancePaint::DrawContent(EditorContext& context, scene::GameObject
         totalWeight+=source.weight;
     }
     size_t removeIndex=m_paintPalette.size();
-    ImGui::TextDisabled("Weight controls the mix. Counts also depend on each asset's spacing.");
+    ImGui::TextDisabled("%s", LOCT("Weight controls the mix. Counts also depend on each asset's spacing."));
     if(ImGui::BeginChild("##ActivePaintAssets",{0,std::min(260.0f,static_cast<float>(m_paintPalette.size())*88.0f)},true)) {
         for(size_t index=0;index<m_paintPalette.size();++index){
             auto& source=m_paintPalette[index];
@@ -558,8 +559,8 @@ void TerrainInstancePaint::DrawContent(EditorContext& context, scene::GameObject
             const std::string name=paint?paint->name:util::path_util::ToUtf8(util::path_util::FromUtf8(path).stem());
             ImGui::PushID(static_cast<int>(index));
             if(ImGui::BeginTable("##SourceCard",2,ImGuiTableFlags_SizingStretchProp)){
-                ImGui::TableSetupColumn("Preview", ImGuiTableColumnFlags_WidthFixed, 64);
-                ImGui::TableSetupColumn("Settings");
+                ImGui::TableSetupColumn(LOC("Preview"), ImGuiTableColumnFlags_WidthFixed, 64);
+                ImGui::TableSetupColumn(LOC("Settings"));
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn();
                 if(void* image=m_paintLibrary.Thumbnail(context,source.reference)) {
@@ -574,10 +575,10 @@ void TerrainInstancePaint::DrawContent(EditorContext& context, scene::GameObject
                     removeIndex = index;
                 }
                 ImGui::SetNextItemWidth(-1);
-                if(ImGui::SliderFloat("##weight",&source.weight,0,100,"Weight %.0f",ImGuiSliderFlags_AlwaysClamp)) {
+                if(ImGui::SliderFloat("##weight",&source.weight,0,100,LOCT("Weight %.0f"),ImGuiSliderFlags_AlwaysClamp)) {
                     m_nextPaintPreviewTime=0;
                 }
-                ImGui::TextDisabled("Mix %.0f%%    Preview %zu",totalWeight>0?source.weight/totalWeight*100:0,m_paintDiagnostics.sources[index]);
+                ImGui::TextDisabled(LOCT("Mix %.0f%%    Preview %zu"),totalWeight>0?source.weight/totalWeight*100:0,m_paintDiagnostics.sources[index]);
                 ImGui::EndTable();
             }
             ImGui::PopID();
@@ -594,11 +595,11 @@ void TerrainInstancePaint::DrawContent(EditorContext& context, scene::GameObject
         m_nextPaintPreviewTime = 0.0;
     }
     // 6) ライブプレビューの切り替えと、重みのリセット。
-    if (ImGui::Checkbox("Live Preview", &m_showPaintPreview)) {
+    if (ImGui::Checkbox(LOC("Live Preview"), &m_showPaintPreview)) {
         m_nextPaintPreviewTime = 0.0;
     }
     ImGui::SameLine();
-    if (ImGui::SmallButton("Equal Weights")) {
+    if (ImGui::SmallButton(LOC("Equal Weights"))) {
         for (auto& source : m_paintPalette) {
             source.weight = 100.0f;
         }
@@ -608,42 +609,44 @@ void TerrainInstancePaint::DrawContent(EditorContext& context, scene::GameObject
         if (!m_paintPreviewError.empty()) {
             TerrainToolStatus("Error: " + m_paintPreviewError);
         } else if (m_paintPreviewTotal > m_paintPreview.size()) {
-            ImGui::TextDisabled("Preview: %zu placements (%zu models shown)", m_paintPreviewTotal, m_paintPreview.size());
+            ImGui::TextDisabled(LOCT("Preview: %zu placements (%zu models shown)"), m_paintPreviewTotal, m_paintPreview.size());
         } else {
-            ImGui::TextDisabled("Preview: %zu placements", m_paintPreviewTotal);
+            ImGui::TextDisabled(LOCT("Preview: %zu placements"), m_paintPreviewTotal);
         }
     }
     // 7) 配置・消去の切り替えと、間隔・密度の設定。
     ImGui::Spacing();
-    if (ImGui::RadioButton("Add", !m_scatterErase)) {
+    if (ImGui::RadioButton(LOC("Add"), !m_scatterErase)) {
         m_scatterErase = false;
     }
     ImGui::SameLine();
-    if (ImGui::RadioButton("Erase", m_scatterErase)) {
+    if (ImGui::RadioButton(LOC("Erase"), m_scatterErase)) {
         m_scatterErase = true;
     }
-    if(m_instanceMode==0)ImGui::TextWrapped(terrain ? "Drag on the terrain. Ctrl+drag switches Add / Erase."
-                               : "Choose a terrain to begin painting.");
+    if (m_instanceMode == 0) {
+        widgets::TextWrapped("%s", LOCT(terrain ? "Drag on the terrain. Ctrl+drag switches Add / Erase."
+                                              : "Choose a terrain to begin painting."));
+    }
     const bool native = std::any_of(m_paintPalette.begin(), m_paintPalette.end(), [](const PaintSource& source) {
         return IsTerrainPaintReference(source.reference);
     });
     if (!native) {
-        ImGui::DragFloat("Spacing [m]", &m_scatter.Params().spacing, 0.1f, 0.25f, 10000.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::DragFloat(LOC("Spacing [m]"), &m_scatter.Params().spacing, 0.1f, 0.25f, 10000.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
     }
-    ImGui::SliderFloat(native ? "Density Multiplier" : "Density", &m_scatter.Params().density, 0.0f, 1.0f);
+    ImGui::SliderFloat(native ? LOC("Density Multiplier") : LOC("Density"), &m_scatter.Params().density, 0.0f, 1.0f);
     // 8) 配置の境界 (水・道・避ける地面マテリアル) の設定。
-    if(ImGui::CollapsingHeader("Placement boundaries")) {
-        ImGui::Checkbox("Avoid Water", &m_paintAvoidWater);
-        ImGui::Checkbox("Avoid Paths", &m_paintAvoidPaths);
-        ImGui::SetItemTooltip("Named Path / Road / Trail layers are detected. Choose any additional ground materials below.");
-        ImGui::DragFloat("Minimum Separation [m]", &m_paintMinimumDistance, 0.1f, 0.0f, 1000.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-        ImGui::SliderFloat("Soft edge",&m_paintFeather,0,1,"%.2f");
+    if(ImGui::CollapsingHeader(LOC("Placement boundaries"))) {
+        ImGui::Checkbox(LOC("Avoid Water"), &m_paintAvoidWater);
+        ImGui::Checkbox(LOC("Avoid Paths"), &m_paintAvoidPaths);
+        ImGui::SetItemTooltip("%s", LOCT("Named Path / Road / Trail layers are detected. Choose any additional ground materials below."));
+        ImGui::DragFloat(LOC("Minimum Separation [m]"), &m_paintMinimumDistance, 0.1f, 0.0f, 1000.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SliderFloat(LOC("Soft edge"),&m_paintFeather,0,1,"%.2f");
         const auto* ground=terrain?terrain->GetComponent<scene::TerrainComponent>():nullptr;
         if(ground&&m_paintExcludedLayer>=0&&m_paintExcludedLayer<ground->LayerCount()){
             m_paintExcludedMaterials.push_back(ground->layerMaterials[m_paintExcludedLayer]);
             m_paintExcludedLayer=-1;
         }
-        ImGui::TextDisabled("Avoid these ground materials:");
+        ImGui::TextDisabled("%s", LOCT("Avoid these ground materials:"));
         for(int i=0;ground&&i<ground->LayerCount();++i){
             const auto& reference=ground->layerMaterials[i];
             if(reference.empty()) {
@@ -668,19 +671,19 @@ void TerrainInstancePaint::DrawContent(EditorContext& context, scene::GameObject
             }
             ImGui::PopID();
         }
-        ImGui::TextWrapped("Water / path clearance is set per asset in Edit Paint Asset.");
+        widgets::TextWrapped("%s", LOCT("Water / path clearance is set per asset in Edit Paint Asset."));
     }
     // 9) 配置理由の診断と、配置ルール・範囲の絞り込み。
-    ImGui::Checkbox("Show placement reasons",&m_paintShowDiagnostics);
+    ImGui::Checkbox(LOC("Show placement reasons"),&m_paintShowDiagnostics);
     DrawDiagnosticSummary();
     if (native) {
-        ImGui::TextWrapped("Each Paint asset supplies its spacing, scale, orientation and slope rules.");
-        if (ImGui::CollapsingHeader("Area Filters")) {
-            ImGui::DragInt("Instance Limit",&m_scatter.Params().maxInstances,100,1,1000000,"%d",ImGuiSliderFlags_AlwaysClamp);
-            ImGui::DragFloatRange2("Height [world m]", &m_scatter.Params().minHeight, &m_scatter.Params().maxHeight, 1.0f, -100000.0f, 100000.0f);
-            ImGui::DragInt("Seed", &m_scatter.Params().seed, 1.0f, 0, (std::numeric_limits<int>::max)(), "%d", ImGuiSliderFlags_AlwaysClamp);
+        widgets::TextWrapped("%s", LOCT("Each Paint asset supplies its spacing, scale, orientation and slope rules."));
+        if (ImGui::CollapsingHeader(LOC("Area Filters"))) {
+            ImGui::DragInt(LOC("Instance Limit"),&m_scatter.Params().maxInstances,100,1,1000000,"%d",ImGuiSliderFlags_AlwaysClamp);
+            ImGui::DragFloatRange2(LOC("Height [world m]"), &m_scatter.Params().minHeight, &m_scatter.Params().maxHeight, 1.0f, -100000.0f, 100000.0f);
+            ImGui::DragInt(LOC("Seed"), &m_scatter.Params().seed, 1.0f, 0, (std::numeric_limits<int>::max)(), "%d", ImGuiSliderFlags_AlwaysClamp);
         }
-    } else if (ImGui::CollapsingHeader("Placement Rules")) {
+    } else if (ImGui::CollapsingHeader(LOC("Placement Rules"))) {
         m_scatter.DrawSettings(terrain);
     }
     // 10) 既存の個体の調整と、結果の表示。

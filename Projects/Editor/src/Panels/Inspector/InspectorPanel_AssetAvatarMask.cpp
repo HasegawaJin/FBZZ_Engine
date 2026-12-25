@@ -88,7 +88,7 @@ void InspectorPanel::DrawAvatarMaskAssetInspector(EditorContext& ctx, const std:
     // Avatar Mask (.mask) の設定欄
     // 上半身だけ / 下半身だけの制御はこのアセットが入口。ボーンパスを手書きさせず、
     // Humanoid プリセットで一括生成し、必要なら個別に weight と blendDepth を詰める。
-    ImGui::TextDisabled("Type: Avatar Mask");
+    ImGui::TextDisabled("%s", LOCT("Type: Avatar Mask"));
     ImGui::Spacing();
 
     auto& maskDraft = inspectorState.mask.draft;
@@ -135,19 +135,19 @@ void InspectorPanel::DrawAvatarMaskAssetInspector(EditorContext& ctx, const std:
     // .mask 選択時は Inspector の最下部で、現在の編集状態をそのまま可視化する。
     // 別 Preview ウィンドウへ切り替えずに、木構造の変更結果とメッシュの色を同じ視線で
     // 確認できるようにする。保存前の draft を渡すため即時反映される。
-    ImGui::SeparatorText("Animation Mask Preview");
-    ImGui::TextDisabled("FBX mesh is colored by effective mask weight.");
-    ImGui::TextColored(ImVec4(0.90f, 0.20f, 0.20f, 1.0f), "0.0 Excluded");
+    ImGui::SeparatorText(LOC("Animation Mask Preview"));
+    widgets::NoteText(LOCT("FBX mesh is colored by effective mask weight."));
+    ImGui::TextColored(ImVec4(0.90f, 0.20f, 0.20f, 1.0f), "%s", LOCT("0.0 Excluded"));
     ImGui::SameLine();
-    ImGui::TextColored(ImVec4(0.90f, 0.85f, 0.20f, 1.0f), "0.5 Blended");
+    ImGui::TextColored(ImVec4(0.90f, 0.85f, 0.20f, 1.0f), "%s", LOCT("0.5 Blended"));
     ImGui::SameLine();
-    ImGui::TextColored(ImVec4(0.20f, 0.90f, 0.35f, 1.0f), "1.0 Included");
+    ImGui::TextColored(ImVec4(0.20f, 0.90f, 0.35f, 1.0f), "%s", LOCT("1.0 Included"));
 
     auto& s_animationMaskPreview = inspectorState.mask.preview;
     const float previewHeight =
         (std::max)(ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing(), 180.0f);
     if (!s_animationMaskPreview.DrawPreview(ctx, absPath, *inspectorState.mask.draft, previewHeight)) {
-        ImGui::TextDisabled(LOCT("Specify an FBX and a .mask to preview."));
+        widgets::NoteText(LOCT("Specify an FBX and a .mask to preview."));
     }
 }
 

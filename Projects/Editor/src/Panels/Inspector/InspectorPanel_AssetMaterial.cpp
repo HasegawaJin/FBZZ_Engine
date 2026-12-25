@@ -37,6 +37,7 @@
 #include <Engine/Asset/Data/DataAsset.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Editor/Script/Managed/ManagedDataAssetEditor.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Tools/TerrainPaintLibrary.hpp>
 #include <Engine/Asset/Terrain/FzTerrainSerializer.hpp>
 #include <Engine/Scene/Terrain/TerrainAssetSerializer.hpp>
@@ -89,14 +90,14 @@ void InspectorPanel::DrawMaterialAssetInspector(EditorContext& ctx, const std::s
     }
 
     if (!m_inspectedMat.IsValid()) {
-        ImGui::TextColored({1.0f, 0.3f, 0.3f, 1.0f}, "Failed to load .mat");
+        ImGui::TextColored({1.0f, 0.3f, 0.3f, 1.0f}, "%s", LOCT("Failed to load .mat"));
         return;
     }
 
     const auto materialHandle = m_inspectedMat;
     auto materialEdit = material_edit_detail::BeginAssetEdit(materialHandle);
     if (!materialEdit) {
-        ImGui::TextColored({1.0f, 0.3f, 0.3f, 1.0f}, "Failed to load .mat");
+        ImGui::TextColored({1.0f, 0.3f, 0.3f, 1.0f}, "%s", LOCT("Failed to load .mat"));
         return;
     }
     auto& mat = materialEdit->Draft();
@@ -220,15 +221,15 @@ void InspectorPanel::DrawMaterialAssetInspector(EditorContext& ctx, const std::s
     ImGui::Separator();
     const bool isMaterialDirtyNow = AssetDirtyRegistry::IsDirty(absPath);
     if (isMaterialDirtyNow) {
-        ImGui::TextColored({1.0f, 0.8f, 0.2f, 1.0f}, "Modified");
+        ImGui::TextColored({1.0f, 0.8f, 0.2f, 1.0f}, "%s", LOCT("Modified"));
     } else {
-        ImGui::TextDisabled("Saved");
+        ImGui::TextDisabled("%s", LOCT("Saved"));
     }
 
     // AnimationPreview と同じく、編集項目を確認した後の Inspector 最下部へ置く。
     // 先頭固定だと Shader / Params / Textures が長い材質ほどプレビューが画面を占有し、
     // 編集対象へ到達しにくくなる。
-    ImGui::SeparatorText("Preview");
+    ImGui::SeparatorText(LOC("Preview"));
     if (const auto published = asset::ReadMaterialAuthoring(materialHandle)) {
         m_materialPreview.Draw(ctx, published->Data(), 240.0f);
     }

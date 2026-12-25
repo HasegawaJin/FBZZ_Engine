@@ -8,6 +8,9 @@
 #include <Editor/Tools/FiberPaintTool.hpp>
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/Asset/Storage/AssetDirtyRegistry.hpp>
+#include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
+#include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Engine/Scene/Components/VFX/FiberComponent.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <bit>
@@ -125,24 +128,24 @@ bool DrawFiberPaintTool(EditorContext& ctx, FiberPaintTool& tool, const ImVec2& 
     ImGui::BeginGroup();
     ImGui::BeginDisabled(tool.dragging);
     ImGui::SetNextItemWidth(115);
-    ImGui::Combo("##preset",&tool.preset,"Short lawn\0Meadow\0Tall grass\0");
+    widgets::ItemCombo("##preset",&tool.preset,"Short lawn\0Meadow\0Tall grass\0");
     ImGui::SameLine();
     ImGui::BeginDisabled(available.empty() || ctx.projectRoot.empty());
-    if (ImGui::SmallButton("Add Grass")) {
+    if (ImGui::SmallButton(LOC("Add Grass"))) {
         OpArgs args;
         args.Set("preset",tool.preset);
         args.Set("painted",tool.startEmpty);
         const auto result = InvokeOperator(ctx,"fiber.add",args);
-        tool.diagnostic = result.message;
+        tool.diagnostic = OperatorStatusText(result);
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
-    ImGui::Checkbox("Start empty", &tool.startEmpty);
+    ImGui::Checkbox(LOC("Start empty"), &tool.startEmpty);
     ImGui::SameLine();
     ImGui::BeginDisabled(!ctx.fiberPainting && FiberPaintTargets(ctx).empty());
-    if (ImGui::SmallButton(ctx.fiberPainting ? "Finish" : "Paint Grass")) {
+    if (ImGui::SmallButton(ctx.fiberPainting ? LOC("Finish") : LOC("Paint Grass"))) {
         const auto result = InvokeOperator(ctx,"fiber.paint_mode");
-        tool.diagnostic = result.message;
+        tool.diagnostic = OperatorStatusText(result);
         if (ctx.fiberPainting && ctx.terrainTool) {
             ctx.terrainTool->SetActive(false);
         }
@@ -150,31 +153,31 @@ bool DrawFiberPaintTool(EditorContext& ctx, FiberPaintTool& tool, const ImVec2& 
     ImGui::EndDisabled();
     if (ctx.fiberPainting) {
         ImGui::SetNextItemWidth(120);
-        ImGui::Combo("Brush",&tool.mode,"Density\0Height\0Smooth\0");
+        widgets::ItemCombo(LOC("Brush"),&tool.mode,"Density\0Height\0Smooth\0");
         ImGui::SameLine();
         ImGui::SetNextItemWidth(100);
-        ImGui::DragFloat("Size (m)",&tool.radius,0.05f,0.1f,32,"%.2f",ImGuiSliderFlags_AlwaysClamp);
+        ImGui::DragFloat(LOC("Size (m)"),&tool.radius,0.05f,0.1f,32,"%.2f",ImGuiSliderFlags_AlwaysClamp);
         if (tool.mode != 2) {
             ImGui::SetNextItemWidth(150);
-            ImGui::SliderFloat(tool.mode == 1 ? "Height" : "Density",tool.mode == 1 ? &tool.length : &tool.density,0,1,"%.2f");
+            ImGui::SliderFloat(tool.mode == 1 ? LOC("Height") : LOC("Density"),tool.mode == 1 ? &tool.length : &tool.density,0,1,"%.2f");
             ImGui::SameLine();
         }
         ImGui::SetNextItemWidth(100);
-        ImGui::SliderFloat("Softness", &tool.softness, 0, 1, "%.2f");
-        ImGui::Checkbox("All registered meshes",&tool.allRegistered);
+        ImGui::SliderFloat(LOC("Softness"), &tool.softness, 0, 1, "%.2f");
+        ImGui::Checkbox(LOC("All registered meshes"),&tool.allRegistered);
         ImGui::SameLine();
-        ImGui::Checkbox("Visible surface only", &tool.visibleOnly);
+        ImGui::Checkbox(LOC("Visible surface only"), &tool.visibleOnly);
         for (const auto& entry : {std::pair<const char*,float>{"Fill",1.0f},{"Clear",0.0f}}) {
             if (ImGui::SmallButton(entry.first)) {
                 OpArgs args;
                 args.Set("density",entry.second);
                 args.Set("all",tool.allRegistered);
                 const auto result = InvokeOperator(ctx,"fiber.fill",args);
-                tool.diagnostic = result.message;
+                tool.diagnostic = OperatorStatusText(result);
             }
             ImGui::SameLine();
         }
-        ImGui::TextUnformatted("Drag: paint | Shift: erase | [ ]: size | Esc: cancel | Release to apply");
+        ImGui::TextUnformatted(LOCT("Drag: paint | Shift: erase | [ ]: size | Esc: cancel | Release to apply"));
     }
     ImGui::EndDisabled();
     uint64_t roots = 0, chunks = 0;
@@ -185,10 +188,10 @@ bool DrawFiberPaintTool(EditorContext& ctx, FiberPaintTool& tool, const ImVec2& 
         chunks += fiber->m_placementChunkCount;
         failed = failed || fiber->m_placementFailed;
     }
-    ImGui::Text("Grass: %llu blades / %llu chunks / %.1f MiB GPU",static_cast<unsigned long long>(roots),
+    ImGui::Text(LOCT("Grass: %llu blades / %llu chunks / %.1f MiB GPU"),static_cast<unsigned long long>(roots),
         static_cast<unsigned long long>(chunks),static_cast<double>(roots*64)/1048576.0);
     if (failed) {
-        ImGui::TextColored({1,0.65f,0.25f,1},"Check mesh shape, paint asset or blade budget in Fiber settings.");
+        ImGui::TextColored({1,0.65f,0.25f,1},"%s", LOCT("Check mesh shape, paint asset or blade budget in Fiber settings."));
     }
     if (!tool.diagnostic.empty()) {
         ImGui::TextUnformatted(tool.diagnostic.c_str());
@@ -243,7 +246,7 @@ bool DrawFiberPaintTool(EditorContext& ctx, FiberPaintTool& tool, const ImVec2& 
         tool.lastMouseY = mouse.y;
         if (tool.strokes.size() > 4096) {
             ClearStroke(tool);
-            tool.diagnostic = "Stroke is too long; paint in shorter strokes.";
+            tool.diagnostic = LOCT("Stroke is too long; paint in shorter strokes.");
         }
     } else if (tool.dragging && !canPaint) {
         tool.hasLastHit = false;
@@ -293,7 +296,7 @@ bool DrawFiberPaintTool(EditorContext& ctx, FiberPaintTool& tool, const ImVec2& 
                 ctx.fiberPaintPending = nullptr;
                 if (!result.ok) {
                     CancelFiberPaintPreview(ctx,tool.transaction);
-                    tool.diagnostic = result.message;
+                    tool.diagnostic = OperatorStatusText(result);
                 }
             } else {
                 tool.diagnostic = reason;

@@ -410,14 +410,12 @@ void ConsolePanel::DrawDetailPane(EditorContext& ctx)
     const auto& entries = m_sink.GetEntries();
     const int detailRow = RowIndexOf(m_detailSequence);
     if (detailRow < 0) {
-        ImGui::PushTextWrapPos(0.0f);
-        ImGui::TextDisabled("%s", LOCT("Select a log line to see the full message."));
-        ImGui::PopTextWrapPos();
+        widgets::NoteText(LOCT("Select a log line to see the full message."));
         return;
     }
     const std::size_t entryIndex = m_rows[static_cast<std::size_t>(detailRow)].entryIndex;
     if (entryIndex >= entries.size()) {
-        ImGui::TextDisabled("This entry has been discarded from the ring buffer.");
+        ImGui::TextDisabled("%s", LOCT("This entry has been discarded from the ring buffer."));
         return;
     }
 
@@ -467,10 +465,10 @@ void ConsolePanel::DrawDetailPane(EditorContext& ctx)
             JumpToSource(ctx, entry.message);
         }
     } else {
-        ImGui::TextDisabled("(no source location)");
+        ImGui::TextDisabled("%s", LOCT("(no source location)"));
     }
     ImGui::SameLine();
-    if (ImGui::SmallButton("Copy##detail")) {
+    if (ImGui::SmallButton(LOC("Copy##detail"))) {
         ImGui::SetClipboardText(entry.message.c_str());
     }
 
@@ -489,11 +487,14 @@ void ConsolePanel::DrawDetailPane(EditorContext& ctx)
         m_detailTextWidth    = avail;
     }
 
+    // 読むだけの本文なので、入力欄に見えないよう地色と縁を消す。
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
     ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
     ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Color(ThemeColor::Text));
     ImGui::InputTextMultiline("##detail_body", m_detailText.data(), m_detailText.size() + 1,
                               ImVec2(-FLT_MIN, -FLT_MIN), ImGuiInputTextFlags_ReadOnly);
     ImGui::PopStyleColor(2);
+    ImGui::PopStyleVar();
 }
 
 void ConsolePanel::DrawDetailSplitter()
@@ -640,26 +641,26 @@ void ConsolePanel::DrawLogRow(EditorContext& ctx, int row, const core::LogEntry&
     if (ImGui::BeginPopupContextItem("##log_ctx")) {
         char copySelectedLabel[64];
         std::snprintf(copySelectedLabel, sizeof(copySelectedLabel),
-                      "Copy Selected (%d)###ctx_copy_selected",
+                      LOCT("Copy Selected (%d)###ctx_copy_selected"),
                       static_cast<int>(m_selection.size()));
         if (ImGui::MenuItem(copySelectedLabel, "Ctrl+C", false, !m_selection.empty())) {
             CopySelection();
         }
-        if (ImGui::MenuItem("Copy This Line")) {
+        if (ImGui::MenuItem(LOC("Copy This Line"))) {
             ImGui::SetClipboardText(entry.message.c_str());
         }
-        if (ImGui::MenuItem("Copy All Visible")) {
+        if (ImGui::MenuItem(LOC("Copy All Visible"))) {
             ImGui::SetClipboardText(m_visibleLogText.c_str());
         }
         ImGui::Separator();
-        if (ImGui::MenuItem("Select All", "Ctrl+A", false, !m_rows.empty())) {
+        if (ImGui::MenuItem(LOC("Select All"), "Ctrl+A", false, !m_rows.empty())) {
             SelectRange(0, static_cast<int>(m_rows.size()) - 1, false);
         }
-        if (ImGui::MenuItem("Deselect All", nullptr, false, !m_selection.empty())) {
+        if (ImGui::MenuItem(LOC("Deselect All"), nullptr, false, !m_selection.empty())) {
             m_selection.clear();
         }
         ImGui::Separator();
-        if (ImGui::MenuItem("Open Source", nullptr, false, hasLocation)) {
+        if (ImGui::MenuItem(LOC("Open Source"), nullptr, false, hasLocation)) {
             JumpToSource(ctx, entry.message);
         }
         ImGui::EndPopup();
@@ -808,11 +809,9 @@ void ConsolePanel::OnRenderContent(EditorContext& ctx)
 
     if (m_rows.empty()) {
         const bool hasAny = !m_sink.GetEntries().empty();
-        ImGui::PushTextWrapPos(0.0f);
-        ImGui::TextDisabled("%s", hasAny
+        widgets::NoteText(hasAny
             ? LOCT("No logs match the current filters (level toggles / filter text).")
             : LOCT("No logs yet. Engine and script messages will appear here."));
-        ImGui::PopTextWrapPos();
     } else {
         const auto& entries = m_sink.GetEntries();
 

@@ -7,6 +7,8 @@
 #include <Editor/EditorContext.hpp>
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/Play/PlayModeController.hpp>
+#include <Editor/UI/Localization.hpp>
+#include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Animation/Sequences/SequenceAsset.hpp>
 #include <Engine/Core/Platform/DeveloperMode.hpp>
@@ -453,33 +455,33 @@ void SequenceMoviePanel::OnShutdown()
 void SequenceMoviePanel::OnRenderContent(EditorContext& ctx)
 {
     ImGui::BeginDisabled(m_job != nullptr);
-    ImGui::InputText("Scene", m_scenePath.data(), m_scenePath.size());
-    ImGui::InputText("Sequence", m_sequencePath.data(), m_sequencePath.size());
-    ImGui::InputTextWithHint("Camera", "Main camera / Sequence cuts", m_camera.data(), m_camera.size());
-    ImGui::InputText("Output name", m_name.data(), m_name.size());
-    ImGui::InputInt("Width", &m_width);
-    ImGui::InputInt("Height", &m_height);
+    ImGui::InputText(LOC("Scene"), m_scenePath.data(), m_scenePath.size());
+    ImGui::InputText(LOC("Sequence"), m_sequencePath.data(), m_sequencePath.size());
+    ImGui::InputTextWithHint("Camera", LOCT("Main camera / Sequence cuts"), m_camera.data(), m_camera.size());
+    ImGui::InputText(LOC("Output name"), m_name.data(), m_name.size());
+    ImGui::InputInt(LOC("Width"), &m_width);
+    ImGui::InputInt(LOC("Height"), &m_height);
     ImGui::InputInt("FPS", &m_fps);
-    ImGui::InputInt("First frame", &m_firstFrame);
-    ImGui::InputInt("Frame count", &m_frameCount);
-    ImGui::InputInt("Samples per pixel", &m_samples);
-    if (ImGui::Button("Preview (up to 2 s)")) {
+    ImGui::InputInt(LOC("First frame"), &m_firstFrame);
+    ImGui::InputInt(LOC("Frame count"), &m_frameCount);
+    ImGui::InputInt(LOC("Samples per pixel"), &m_samples);
+    if (ImGui::Button(LOC("Preview (up to 2 s)"))) {
         Start(ctx, true);
     }
     ImGui::SameLine();
-    if (ImGui::Button("Export")) {
+    if (ImGui::Button(LOC("Export"))) {
         Start(ctx, false);
     }
     ImGui::EndDisabled();
-    if (m_job && ImGui::Button("Cancel")) {
+    if (m_job && ImGui::Button(LOC("Cancel"))) {
         Finish("cancelled", "Export cancelled.");
     }
     if (m_total) {
         ImGui::ProgressBar(static_cast<float>(m_saved) / m_total);
-        ImGui::Text("%u / %u frames, %u samples, %.1f s", m_saved, m_total, m_committed, m_seconds);
+        ImGui::Text(LOCT("%u / %u frames, %u samples, %.1f s"), m_saved, m_total, m_committed, m_seconds);
     }
-    ImGui::TextWrapped("%s", m_message.c_str());
-    ImGui::TextWrapped("%s", m_output.c_str());
+    widgets::TextWrapped("%s", loc::RuntimeText(m_message.c_str()));
+    widgets::TextWrapped("%s", m_output.c_str());
 }
 
 void SequenceMoviePanel::OnRegisterOperators(OperatorRegistry& registry)

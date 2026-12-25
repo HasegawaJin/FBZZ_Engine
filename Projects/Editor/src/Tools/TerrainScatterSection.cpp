@@ -15,6 +15,7 @@
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Editor/Asset/Browser/AssetSearch.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Hierarchy/Transform.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
@@ -101,14 +102,14 @@ void TerrainScatterSection::ImportFrom(const TerrainScatterSettings& settings)
 
 void TerrainScatterSection::DrawBakeSection(EditorContext& context, scene::GameObject* terrainObject, TerrainMapsSection& maps)
 {
-    if (!ImGui::CollapsingHeader("3. Trees / Rocks Placement")) {
+    if (!ImGui::CollapsingHeader(LOC("3. Trees / Rocks Placement"))) {
         return;
     }
     ImGui::PushID("Scatter");
     auto& scene = *context.activeScene;
     scene::GameObject* targetObject = scene.FindByGuid(m_scatterTargetId);
-    const std::string preview = targetObject ? TerrainToolObjectLabel(*targetObject) : "Select placement object...";
-    if (ImGui::BeginCombo("Placement Object", preview.c_str())) {
+    const std::string preview = targetObject ? TerrainToolObjectLabel(*targetObject) : LOCT("Select placement object...");
+    if (ImGui::BeginCombo(LOC("Placement Object"), preview.c_str())) {
         for (auto& object : scene.GameObjects()) {
             ImGui::PushID(object.instanceId.c_str());
             if (ImGui::Selectable(TerrainToolObjectLabel(object).c_str(), object.instanceId == m_scatterTargetId)) {
@@ -122,45 +123,45 @@ void TerrainScatterSection::DrawBakeSection(EditorContext& context, scene::GameO
     }
     auto* selected = context.GetSelectedGO();
     ImGui::BeginDisabled(selected == nullptr);
-    if (ImGui::SmallButton("Use Selected Object")) {
+    if (ImGui::SmallButton(LOC("Use Selected Object"))) {
         targetObject = selected;
         m_scatterTargetId = selected->instanceId;
         m_scatterStatus.clear();
     }
     ImGui::EndDisabled();
-    ImGui::TextDisabled("Model template (.terrainpaint / .meshinstances)");
+    ImGui::TextDisabled("%s", LOCT("Model template (.terrainpaint / .meshinstances)"));
     TerrainToolPathField("##scatterSource", m_scatterSource, sizeof(m_scatterSource));
     if (targetObject) {
         const auto* instances = targetObject->GetComponent<scene::InstancedMeshComponent>();
         if (instances && !instances->m_instanceSetRef.path.empty()) {
-            ImGui::TextWrapped("Current template: %s", instances->m_instanceSetRef.path.c_str());
+            widgets::TextWrapped(LOCT("Current template: %s"), instances->m_instanceSetRef.path.c_str());
         }
     }
-    ImGui::TextWrapped("Choose a model template, or leave it blank to reuse this object's current template. Baking replaces this object's placements and supports Undo.");
-    ImGui::DragFloat("Spacing [world m]", &m_params.spacing, 0.1f, 0.25f, 10000.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-    ImGui::SliderFloat("Density", &m_params.density, 0.0f, 1.0f);
-    ImGui::TextDisabled("Placement density map (optional)");
+    widgets::TextWrapped("%s", LOCT("Choose a model template, or leave it blank to reuse this object's current template. Baking replaces this object's placements and supports Undo."));
+    ImGui::DragFloat(LOC("Spacing [world m]"), &m_params.spacing, 0.1f, 0.25f, 10000.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SliderFloat(LOC("Density"), &m_params.density, 0.0f, 1.0f);
+    ImGui::TextDisabled("%s", LOCT("Placement density map (optional)"));
     TerrainToolPathField("##ScatterDensityMap", m_scatterDensityMap, sizeof(m_scatterDensityMap));
     ImGui::BeginDisabled(!terrainObject || !m_scatterDensityMap[0]);
-    if (ImGui::Button("Preview density mask")) {
+    if (ImGui::Button(LOC("Preview density mask"))) {
         const auto* terrain = terrainObject->GetComponent<scene::TerrainComponent>();
         if (maps.ShowDensityMask(context.projectRoot, m_scatterDensityMap, terrain)) {
-            m_scatterStatus = "OK: Density mask shown in Scene View";
+            m_scatterStatus = LOCT("OK: Density mask shown in Scene View");
         } else {
-            m_scatterStatus = "Error: Could not read the placement density map";
+            m_scatterStatus = LOCT("Error: Could not read the placement density map");
         }
     }
     ImGui::EndDisabled();
     DrawSettings(terrainObject);
-    ImGui::DragInt("Placements per 128 m Cell", &m_params.maxPlacementsPerCell, 1.0f, 0, 1000000,
+    ImGui::DragInt(LOC("Placements per 128 m Cell"), &m_params.maxPlacementsPerCell, 1.0f, 0, 1000000,
         "%d", ImGuiSliderFlags_AlwaysClamp);
-    ImGui::SetItemTooltip("0 leaves the number of placements per cell unlimited.");
+    ImGui::SetItemTooltip("%s", LOCT("0 leaves the number of placements per cell unlimited."));
     auto args = MakeArguments(terrainObject ? terrainObject->instanceId : std::string{},
         targetObject ? targetObject->instanceId : std::string{});
     args.Set("maxPlacementsPerCell", m_params.maxPlacementsPerCell);
     args.Set("densityMap", std::string(m_scatterDensityMap));
     ImGui::BeginDisabled(!terrainObject || !targetObject || !CanInvokeOperator(context, "terrain.scatter", args));
-    if (ImGui::Button("Bake Placements", {-1.0f, 0.0f})) {
+    if (ImGui::Button(LOC("Bake Placements"), {-1.0f, 0.0f})) {
         m_scatterStatus = TerrainToolOpStatus(InvokeOperator(context, "terrain.scatter", args));
     }
     ImGui::EndDisabled();
@@ -170,26 +171,26 @@ void TerrainScatterSection::DrawBakeSection(EditorContext& context, scene::GameO
 
 void TerrainScatterSection::DrawSettings(scene::GameObject* terrainObject)
 {
-    ImGui::DragInt("Seed", &m_params.seed, 1.0f, 0, (std::numeric_limits<int>::max)(), "%d", ImGuiSliderFlags_AlwaysClamp);
-    ImGui::DragFloatRange2("Height [world m]", &m_params.minHeight, &m_params.maxHeight, 1.0f, -100000.0f, 100000.0f);
-    ImGui::DragFloatRange2("Slope [deg]", &m_params.minSlope, &m_params.maxSlope, 0.5f, 0.0f, 90.0f);
+    ImGui::DragInt(LOC("Seed"), &m_params.seed, 1.0f, 0, (std::numeric_limits<int>::max)(), "%d", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::DragFloatRange2(LOC("Height [world m]"), &m_params.minHeight, &m_params.maxHeight, 1.0f, -100000.0f, 100000.0f);
+    ImGui::DragFloatRange2(LOC("Slope [deg]"), &m_params.minSlope, &m_params.maxSlope, 0.5f, 0.0f, 90.0f);
     const auto* terrain = terrainObject ? terrainObject->GetComponent<scene::TerrainComponent>() : nullptr;
     TerrainToolLayerCombo("Placement Layer", terrain, m_params.layer, true);
     if (m_params.layer >= 0) {
-        ImGui::SliderFloat("Layer Threshold", &m_params.layerThreshold, 0.0f, 1.0f);
+        ImGui::SliderFloat(LOC("Layer Threshold"), &m_params.layerThreshold, 0.0f, 1.0f);
     }
-    ImGui::DragFloatRange2("Scale", &m_params.minScale, &m_params.maxScale, 0.01f, 0.01f, 100.0f);
+    ImGui::DragFloatRange2(LOC("Scale"), &m_params.minScale, &m_params.maxScale, 0.01f, 0.01f, 100.0f);
     static constexpr const char* ORIENTATIONS[] = {"Upright", "Surface Normal", "Downslope"};
-    ImGui::Combo("Orientation", &m_params.orientation, ORIENTATIONS, IM_ARRAYSIZE(ORIENTATIONS));
+    widgets::ItemCombo(LOC("Orientation"), &m_params.orientation, ORIENTATIONS, IM_ARRAYSIZE(ORIENTATIONS));
     if (m_params.orientation == 2) {
-        ImGui::DragFloat("Downslope Jitter [deg]", &m_params.downslopeJitter, 0.5f, 0.0f, 180.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::DragFloat(LOC("Downslope Jitter [deg]"), &m_params.downslopeJitter, 0.5f, 0.0f, 180.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
     }
-    ImGui::DragFloatRange2("Yaw [deg]", &m_params.minYaw, &m_params.maxYaw, 1.0f, -360.0f, 360.0f);
+    ImGui::DragFloatRange2(LOC("Yaw [deg]"), &m_params.minYaw, &m_params.maxYaw, 1.0f, -360.0f, 360.0f);
     if (m_params.orientation == 2) {
-        ImGui::SetItemTooltip("Yaw is used on nearly flat ground.");
+        ImGui::SetItemTooltip("%s", LOCT("Yaw is used on nearly flat ground."));
     }
-    ImGui::DragFloat("Embed Depth [world m]", &m_params.embedDepth, 0.01f, 0.0f, 100.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-    ImGui::DragInt("Instance Limit", &m_params.maxInstances, 100.0f, 1, 1000000, "%d", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::DragFloat(LOC("Embed Depth [world m]"), &m_params.embedDepth, 0.01f, 0.0f, 100.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::DragInt(LOC("Instance Limit"), &m_params.maxInstances, 100.0f, 1, 1000000, "%d", ImGuiSliderFlags_AlwaysClamp);
 
 }
 

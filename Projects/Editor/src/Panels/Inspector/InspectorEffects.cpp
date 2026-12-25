@@ -13,6 +13,7 @@
 #include <Editor/VFX/ParticleEditWidgets.hpp>
 #include <Editor/VFX/ParticleEmitterModules.hpp>
 #include <Editor/VFX/VFXLineInspector.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Scene/Components/VFX/VFXLineComponent.hpp>
 #include <algorithm>
 #include <iterator>
@@ -49,7 +50,7 @@ void DrawEffectsInspectors(scene::GameObject* go, EditorContext& ctx, std::any& 
                         force.channels = mask;
                     }
                 if (ImGui::IsItemHovered()) {
-                    ImGui::SetTooltip("Only emitters sharing a bit with this mask receive these flows.");
+                    ImGui::SetTooltip("%s", LOCT("Only emitters sharing a bit with this mask receive these flows."));
                 }
             }
         });
@@ -77,7 +78,7 @@ void DrawEffectsInspectors(scene::GameObject* go, EditorContext& ctx, std::any& 
             // 瞬間移動の切断。0 は «切らない» で、既存シーンの見た目を保つ既定。
             property::DragFloat("Break Distance", &trail.breakDistance, 0.01f, 0.0f, 500.0f);
             if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("Cut the trail when it jumps farther than this in one frame. 0 = never cut.");
+                ImGui::SetTooltip("%s", LOCT("Cut the trail when it jumps farther than this in one frame. 0 = never cut."));
             }
 
             // 幅は «2 点 + イージング» と «多キーカーブ» の二択で、有効な側だけを見せる。

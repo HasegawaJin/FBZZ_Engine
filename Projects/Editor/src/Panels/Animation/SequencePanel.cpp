@@ -758,27 +758,27 @@ void SequencePanel::DrawToolbar(EditorContext& ctx)
     }
 
     ImGui::BeginDisabled(m_path.empty());
-    if (ImGui::Button("Save")) {
+    if (ImGui::Button(LOC("Save"))) {
         (void)Save();
     }
     ImGui::SameLine();
-    if (ImGui::Button("Reload")) {
+    if (ImGui::Button(LOC("Reload"))) {
         RequestDocumentAction(ctx, "reload");
     }
     ImGui::SameLine();
-    if (ImGui::Button("Close")) {
+    if (ImGui::Button(LOC("Close"))) {
         RequestDocumentAction(ctx, "close");
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
     ImGui::BeginDisabled(m_undoStack.empty());
-    if (ImGui::Button("Undo")) {
+    if (ImGui::Button(LOC("Undo"))) {
         Undo();
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
     ImGui::BeginDisabled(m_redoStack.empty());
-    if (ImGui::Button("Redo")) {
+    if (ImGui::Button(LOC("Redo"))) {
         Redo();
     }
     ImGui::EndDisabled();
@@ -795,7 +795,7 @@ void SequencePanel::DrawToolbar(EditorContext& ctx)
     // 演出そのものの設定
     float duration = static_cast<float>(m_asset.duration);
     ImGui::SetNextItemWidth(90.0f);
-    if (ImGui::DragFloat("Duration", &duration, 0.05f, 0.0f, 600.0f, "%.2fs")) {
+    if (ImGui::DragFloat(LOC("Duration"), &duration, 0.05f, 0.0f, 600.0f, "%.2fs")) {
         PushUndo();
         m_asset.duration = (std::max)(static_cast<double>(duration), 0.0);
         MarkEdited();
@@ -805,7 +805,7 @@ void SequencePanel::DrawToolbar(EditorContext& ctx)
     ImGui::SameLine();
     int wrap = static_cast<int>(m_asset.wrapMode);
     ImGui::SetNextItemWidth(110.0f);
-    if (ImGui::Combo("Wrap", &wrap, "Once\0Loop\0HoldEnd\0")) {
+    if (widgets::ItemCombo(LOC("Wrap"), &wrap, "Once\0Loop\0HoldEnd\0")) {
         PushUndo();
         m_asset.wrapMode = static_cast<asset::SequenceWrapMode>(wrap);
         MarkEdited();
@@ -814,14 +814,14 @@ void SequencePanel::DrawToolbar(EditorContext& ctx)
     ImGui::SameLine();
     int timeMode = static_cast<int>(m_asset.timeMode);
     ImGui::SetNextItemWidth(110.0f);
-    if (ImGui::Combo("Time", &timeMode, "Scaled\0Unscaled\0")) {
+    if (widgets::ItemCombo(LOC("Time"), &timeMode, "Scaled\0Unscaled\0")) {
         PushUndo();
         m_asset.timeMode = static_cast<asset::SequenceTimeMode>(timeMode);
         MarkEdited();
     }
 
     ImGui::SameLine();
-    if (ImGui::Button("+ Track")) {
+    if (ImGui::Button(LOC("+ Track"))) {
         ImGui::OpenPopup("##SequenceAddTrack");
     }
     if (ImGui::BeginPopup("##SequenceAddTrack")) {
@@ -839,7 +839,7 @@ void SequencePanel::DrawTransport(EditorContext& ctx)
 {
     const bool inPlay = ctx.playMode && !ctx.playMode->IsInEditor();
 
-    if (ImGui::Checkbox("Preview", &m_previewing)) {
+    if (ImGui::Checkbox(LOC("Preview"), &m_previewing)) {
         if (!m_previewing) {
             ReleasePreview(ctx);
         }
@@ -872,10 +872,10 @@ void SequencePanel::DrawTransport(EditorContext& ctx)
 
     ImGui::SameLine();
     ImGui::SetNextItemWidth(80.0f);
-    ImGui::DragFloat("Speed", &m_playSpeed, 0.05f, 0.05f, 4.0f, "x%.2f");
+    ImGui::DragFloat(LOC("Speed"), &m_playSpeed, 0.05f, 0.05f, 4.0f, "x%.2f");
 
     ImGui::SameLine();
-    ImGui::Checkbox("Snap", &m_snap);
+    ImGui::Checkbox(LOC("Snap"), &m_snap);
     ImGui::SameLine();
     ImGui::SetNextItemWidth(90.0f);
     ImGui::DragFloat("##SnapStep", &m_snapStep, 0.005f, 1.0f / 240.0f, 1.0f, "%.3fs");
@@ -1073,7 +1073,7 @@ void SequencePanel::DrawTimeline(EditorContext& ctx)
                 ? SpanOf(track, m_drag.channel,
                          static_cast<std::size_t>(m_drag.index), span).start
                 : next;
-            ImGui::SetTooltip(m_dragKind == 1 ? "End %.2fs" : "Start %.2fs", next);
+            ImGui::SetTooltip(m_dragKind == 1 ? LOCT("End %.2fs") : LOCT("Start %.2fs"), next);
         }
     }
 
@@ -1106,16 +1106,16 @@ void SequencePanel::DrawTrackContextMenu(EditorContext& ctx)
     const int channels = ChannelCount(track.type);
     for (int c = 0; c < channels; ++c) {
         char label[64];
-        std::snprintf(label, sizeof(label), "Add %s Key",
+        std::snprintf(label, sizeof(label), LOCT("Add %s Key"),
                       channels > 1 ? ChannelName(track.type, c) : "");
-        if (ImGui::MenuItem(channels > 1 ? label : "Add Item")) {
+        if (ImGui::MenuItem(channels > 1 ? label : LOC("Add Item"))) {
             AddItemAt(track, c, m_contextTime);
         }
     }
 
     if (m_selection.HasItem() && m_selection.track == m_contextTrack) {
         ImGui::Separator();
-        if (ImGui::MenuItem("Delete Item")) {
+        if (ImGui::MenuItem(LOC("Delete Item"))) {
             PushUndo();
             EraseItem(track, m_selection.channel, static_cast<std::size_t>(m_selection.index));
             m_selection.index = -1;
@@ -1124,12 +1124,12 @@ void SequencePanel::DrawTrackContextMenu(EditorContext& ctx)
     }
 
     ImGui::Separator();
-    if (ImGui::MenuItem(track.muted ? "Unmute Track" : "Mute Track")) {
+    if (ImGui::MenuItem(track.muted ? LOC("Unmute Track") : LOC("Mute Track"))) {
         PushUndo();
         track.muted = !track.muted;
         MarkEdited();
     }
-    if (ImGui::MenuItem("Duplicate Track")) {
+    if (ImGui::MenuItem(LOC("Duplicate Track"))) {
         PushUndo();
         SequenceTrack copy = track;
         copy.name += " Copy";
@@ -1138,7 +1138,7 @@ void SequencePanel::DrawTrackContextMenu(EditorContext& ctx)
             std::move(copy));
         MarkEdited();
     }
-    if (ImGui::MenuItem("Delete Track")) {
+    if (ImGui::MenuItem(LOC("Delete Track"))) {
         DeleteTrack(m_contextTrack);
     }
     ImGui::EndPopup();
@@ -1171,12 +1171,12 @@ void SequencePanel::DrawTrackHeaderFields(SequenceTrack& track)
                                "$self = the GameObject that owns the Player.\n"
                                "Only Event tracks may leave it empty (it becomes a cue for the whole scene)"));
 
-    if (ImGui::Checkbox("Muted", &track.muted)) {
+    if (ImGui::Checkbox(LOC("Muted"), &track.muted)) {
         PushUndo();
         MarkEdited();
     }
     ImGui::SameLine();
-    if (ImGui::Checkbox("Restore On Stop", &track.restoreOnStop)) {
+    if (ImGui::Checkbox(LOC("Restore On Stop"), &track.restoreOnStop)) {
         PushUndo();
         MarkEdited();
     }
@@ -1201,7 +1201,7 @@ void SequencePanel::DrawTrackHeaderFields(SequenceTrack& track)
         editString("Property", track.property.propertyName);
         ImGui::SetItemTooltip(LOCT("Save key of Reflect(). For a Material, the shader parameter name"));
         int slot = track.property.materialSlot;
-        const bool slotChanged = ImGui::InputInt("Material Slot", &slot);
+        const bool slotChanged = ImGui::InputInt(LOC("Material Slot"), &slot);
         SnapshotOnActivate();
         if (slotChanged) {
             track.property.materialSlot = static_cast<std::int32_t>((std::max)(slot, 0));
@@ -1259,14 +1259,14 @@ void SequencePanel::DrawSelectedItemFields(SequenceTrack& track)
             MarkEdited();
         }
         editString("Clip", clip.clipName);
-        edited(ImGui::DragFloat("Speed", &clip.speed, 0.01f, -4.0f, 4.0f, "%.2f"));
-        if (ImGui::Checkbox("Loop", &clip.loop)) {
+        edited(ImGui::DragFloat(LOC("Speed"), &clip.speed, 0.01f, -4.0f, 4.0f, "%.2f"));
+        if (ImGui::Checkbox(LOC("Loop"), &clip.loop)) {
             PushUndo();
             MarkEdited();
         }
-        editTime("Clip In", clip.clipIn);
-        edited(ImGui::DragFloat("Blend In", &clip.blendIn, 0.005f, 0.0f, 2.0f, "%.3fs"));
-        edited(ImGui::DragFloat("Blend Out", &clip.blendOut, 0.005f, 0.0f, 2.0f, "%.3fs"));
+        editTime(LOCT("Clip In"), clip.clipIn);
+        edited(ImGui::DragFloat(LOC("Blend In"), &clip.blendIn, 0.005f, 0.0f, 2.0f, "%.3fs"));
+        edited(ImGui::DragFloat(LOC("Blend Out"), &clip.blendOut, 0.005f, 0.0f, 2.0f, "%.3fs"));
         break;
     }
     case SequenceTrackType::Transform: {
@@ -1277,7 +1277,7 @@ void SequencePanel::DrawSelectedItemFields(SequenceTrack& track)
             auto& key = track.rotations[index];
             editTime("Time", key.time);
             math::Vector3 euler = widgets::QuatToEulerDeg(key.value);
-            if (edited(ImGui::DragFloat3("Euler", &euler.x, 0.5f))) {
+            if (edited(ImGui::DragFloat3(LOC("Euler"), &euler.x, 0.5f))) {
                 key.value = widgets::EulerDegToQuat(euler);
             }
             break;
@@ -1287,7 +1287,7 @@ void SequencePanel::DrawSelectedItemFields(SequenceTrack& track)
             break;
         }
         editTime("Time", keys[index].time);
-        edited(ImGui::DragFloat3("Value", &keys[index].value.x, 0.01f));
+        edited(ImGui::DragFloat3(LOC("Value"), &keys[index].value.x, 0.01f));
         break;
     }
     case SequenceTrackType::Property: {
@@ -1299,25 +1299,25 @@ void SequencePanel::DrawSelectedItemFields(SequenceTrack& track)
             editTime("Time", track.property.floatKeys[index].time);
             auto& key = track.property.floatKeys[index];
             float value = key.value;
-            if (edited(ImGui::DragFloat("Value", &value, 0.01f)) && std::isfinite(value)) {
+            if (edited(ImGui::DragFloat(LOC("Value"), &value, 0.01f)) && std::isfinite(value)) {
                 key.value = value;
             }
             if (track.property.interp == asset::AnimInterp::Cubic) {
                 float in = key.inTangent;
                 float out = key.outTangent;
-                if (edited(ImGui::DragFloat("In slope / s", &in, 0.01f)) && std::isfinite(in)) {
+                if (edited(ImGui::DragFloat(LOC("In slope / s"), &in, 0.01f)) && std::isfinite(in)) {
                     key.inTangent = in;
                 }
-                if (edited(ImGui::DragFloat("Out slope / s", &out, 0.01f)) && std::isfinite(out)) {
+                if (edited(ImGui::DragFloat(LOC("Out slope / s"), &out, 0.01f)) && std::isfinite(out)) {
                     key.outTangent = out;
                 }
-                if (ImGui::Button("Flat tangents")) {
+                if (ImGui::Button(LOC("Flat tangents"))) {
                     PushUndo();
                     key.inTangent = key.outTangent = 0.0f;
                     MarkEdited();
                 }
                 ImGui::SameLine();
-                if (ImGui::Button("Linear tangents")) {
+                if (ImGui::Button(LOC("Linear tangents"))) {
                     PushUndo();
                     detail::SetFloatCurveLinearTangents(track.property.floatKeys, m_selection.index);
                     MarkEdited();
@@ -1330,14 +1330,14 @@ void SequencePanel::DrawSelectedItemFields(SequenceTrack& track)
                 break;
             }
             editTime("Time", track.property.vector2Keys[index].time);
-            edited(ImGui::DragFloat2("Value", &track.property.vector2Keys[index].value.x, 0.01f));
+            edited(ImGui::DragFloat2(LOC("Value"), &track.property.vector2Keys[index].value.x, 0.01f));
             break;
         case 2:
             if (index >= track.property.vector3Keys.size()) {
                 break;
             }
             editTime("Time", track.property.vector3Keys[index].time);
-            edited(ImGui::DragFloat3("Value", &track.property.vector3Keys[index].value.x, 0.01f));
+            edited(ImGui::DragFloat3(LOC("Value"), &track.property.vector3Keys[index].value.x, 0.01f));
             break;
         case 3: {
             if (index >= track.property.vector4Keys.size()) {
@@ -1346,8 +1346,8 @@ void SequencePanel::DrawSelectedItemFields(SequenceTrack& track)
             editTime("Time", track.property.vector4Keys[index].time);
             auto& value = track.property.vector4Keys[index].value;
             const bool isColor = track.property.valueType == asset::AnimValueType::Color;
-            edited(isColor ? ImGui::ColorEdit4("Value", &value.x)
-                           : ImGui::DragFloat4("Value", &value.x, 0.01f));
+            edited(isColor ? ImGui::ColorEdit4(LOC("Value"), &value.x)
+                           : ImGui::DragFloat4(LOC("Value"), &value.x, 0.01f));
             break;
         }
         case 4: {
@@ -1356,7 +1356,7 @@ void SequencePanel::DrawSelectedItemFields(SequenceTrack& track)
             }
             editTime("Time", track.property.intKeys[index].time);
             int value = track.property.intKeys[index].value;
-            if (edited(ImGui::InputInt("Value", &value))) {
+            if (edited(ImGui::InputInt(LOC("Value"), &value))) {
                 track.property.intKeys[index].value = static_cast<std::int32_t>(value);
             }
             break;
@@ -1366,7 +1366,7 @@ void SequencePanel::DrawSelectedItemFields(SequenceTrack& track)
                 break;
             }
             editTime("Time", track.property.boolKeys[index].time);
-            if (ImGui::Checkbox("Value", &track.property.boolKeys[index].value)) {
+            if (ImGui::Checkbox(LOC("Value"), &track.property.boolKeys[index].value)) {
                 PushUndo();
                 MarkEdited();
             }
@@ -1396,7 +1396,7 @@ void SequencePanel::DrawSelectedItemFields(SequenceTrack& track)
         editString("Bus", clip.bus);
         ImGui::SetItemTooltip(LOCT("Mixer bus name defined in Project Settings > Audio"));
         edited(ImGui::DragFloat("Volume", &clip.volume, 0.01f, 0.0f, 1.0f, "%.2f"));
-        if (ImGui::Checkbox("Loop", &clip.loop)) {
+        if (ImGui::Checkbox(LOC("Loop"), &clip.loop)) {
             PushUndo();
             MarkEdited();
         }
@@ -1412,7 +1412,7 @@ void SequencePanel::DrawSelectedItemFields(SequenceTrack& track)
         editTime("Start", track.vfxClips[index].start);
         editTime("End", track.vfxClips[index].end);
         ImGui::SetItemTooltip(LOCT("If 0, follows the length of the graph"));
-        if (ImGui::Checkbox("Restart", &track.vfxClips[index].restart)) {
+        if (ImGui::Checkbox(LOC("Restart"), &track.vfxClips[index].restart)) {
             PushUndo();
             MarkEdited();
         }
@@ -1427,10 +1427,10 @@ void SequencePanel::DrawSelectedItemFields(SequenceTrack& track)
         editString("Name", key.name);
         ImGui::SetItemTooltip(LOCT("Name received by OnSequenceEvent. A dotted name such as \"boss.entry.impact\""));
         int intParam = key.intParam;
-        if (edited(ImGui::InputInt("Int", &intParam))) {
+        if (edited(ImGui::InputInt(LOC("Int"), &intParam))) {
             key.intParam = static_cast<std::int32_t>(intParam);
         }
-        edited(ImGui::DragFloat("Float", &key.floatParam, 0.01f));
+        edited(ImGui::DragFloat(LOC("Float"), &key.floatParam, 0.01f));
         break;
     }
     }
@@ -1467,10 +1467,10 @@ void SequencePanel::DrawFloatCurve(SequenceTrack& track)
     auto sampledKeys = keys;
     (void)detail::SortFloatCurve(sampledKeys, -1);
     ImGui::Separator();
-    ImGui::TextUnformatted("Float curve: drag keys or tangent handles; double-click to add");
-    const bool fit = ImGui::Button("Fit curve") || m_curveTrack != m_selection.track;
+    ImGui::TextUnformatted(LOCT("Float curve: drag keys or tangent handles; double-click to add"));
+    const bool fit = ImGui::Button(LOC("Fit curve")) || m_curveTrack != m_selection.track;
     ImGui::SameLine();
-    if (ImGui::Button("Add at playhead")) {
+    if (ImGui::Button(LOC("Add at playhead"))) {
         PushUndo();
         const float value = asset::SampleFloatKeys(sampledKeys, m_playhead, track.property.interp);
         m_selection.channel = 0;
@@ -1478,7 +1478,7 @@ void SequencePanel::DrawFloatCurve(SequenceTrack& track)
         MarkEdited();
     }
     ImGui::SameLine();
-    if (ImGui::Button("Delete key") && m_selection.channel == 0 && m_selection.HasItem()) {
+    if (ImGui::Button(LOC("Delete key")) && m_selection.channel == 0 && m_selection.HasItem()) {
         PushUndo();
         EraseItem(track, 0, static_cast<std::size_t>(m_selection.index));
         m_selection.index = -1;
@@ -1637,7 +1637,7 @@ void SequencePanel::DrawFloatCurve(SequenceTrack& track)
     }
     draw->PopClipRect();
     draw->AddRect(origin, end, IM_COL32(90, 100, 115, 255));
-    ImGui::TextDisabled("0 .. %.3fs | %.4g .. %.4g | t=%.3fs value=%.5g",
+    ImGui::TextDisabled(LOCT("0 .. %.3fs | %.4g .. %.4g | t=%.3fs value=%.5g"),
         m_curveEnd, m_curveMin, m_curveMax, m_playhead,
         asset::SampleFloatKeys(sampledKeys, m_playhead, track.property.interp));
 }
@@ -1652,7 +1652,7 @@ void SequencePanel::DrawInspector(EditorContext& ctx)
     }
 
     SequenceTrack& track = m_asset.tracks[static_cast<std::size_t>(m_selection.track)];
-    ImGui::TextColored(ImVec4(0.85f, 0.80f, 0.55f, 1.0f), "%s Track",
+    ImGui::TextColored(ImVec4(0.85f, 0.80f, 0.55f, 1.0f), LOCT("%s Track"),
                        asset::SequenceTrackTypeName(track.type));
     ImGui::Separator();
     DrawTrackHeaderFields(track);
@@ -1670,7 +1670,7 @@ void SequencePanel::DrawInspector(EditorContext& ctx)
         ImGui::TextDisabled("%s #%d", ChannelName(track.type, m_selection.channel),
                             m_selection.index);
     else {
-        ImGui::TextDisabled("Item #%d", m_selection.index);
+        ImGui::TextDisabled(LOCT("Item #%d"), m_selection.index);
     }
     DrawSelectedItemFields(track);
 
@@ -1679,7 +1679,7 @@ void SequencePanel::DrawInspector(EditorContext& ctx)
     ImGui::Separator();
     if (m_previewEntity.IsValid() && ctx.activeScene) {
         if (auto* go = ctx.activeScene->GetGameObject(m_previewEntity)) {
-            ImGui::TextDisabled("Preview: %s", go->name.c_str());
+            ImGui::TextDisabled(LOCT("Preview: %s"), go->name.c_str());
         }
     } else if (m_previewing) {
         ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.4f, 1.0f),

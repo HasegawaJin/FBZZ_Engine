@@ -37,6 +37,7 @@
 #include <Engine/Asset/Data/DataAsset.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Editor/Script/Managed/ManagedDataAssetEditor.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Tools/TerrainPaintLibrary.hpp>
 #include <Engine/Asset/Terrain/FzTerrainSerializer.hpp>
 #include <Engine/Scene/Terrain/TerrainAssetSerializer.hpp>
@@ -87,7 +88,7 @@ void InspectorPanel::DrawTerrainAssetInspector(EditorContext& ctx, const std::st
     // オンディスク形式は scene::TerrainAssetSerializer が読み書きする TOML。SceneSerializer /
     // ランタイムも同じ経路でロードするため Inspector もこれを使う。旧 asset::FzTerrainSerializer は
     // バイナリ "FZTN" 形式で、TOML を読めず保存するとファイルを破壊する。
-    ImGui::TextDisabled("Type: Terrain Asset");
+    ImGui::TextDisabled("%s", LOCT("Type: Terrain Asset"));
     ImGui::Spacing();
 
     auto& terrainDraft = inspectorState.terrain.draft;
@@ -109,11 +110,11 @@ void InspectorPanel::DrawTerrainAssetInspector(EditorContext& ctx, const std::st
     }
 
     if (!s_terrainLoaded) {
-        ImGui::TextColored({1.0f, 0.3f, 0.3f, 1.0f}, "Load failed");
+        ImGui::TextColored({1.0f, 0.3f, 0.3f, 1.0f}, "%s", LOCT("Load failed"));
     } else {
         auto& ta = *terrainDraft;
 
-        ImGui::SeparatorText("Geometry");
+        ImGui::SeparatorText(LOC("Geometry"));
         property::LabelText("Columns",    "%d", ta.columns);
         property::LabelText("Rows",       "%d", ta.rows);
         property::LabelText("Cell Size",  "%.2f m", ta.cellSize);
@@ -124,7 +125,7 @@ void InspectorPanel::DrawTerrainAssetInspector(EditorContext& ctx, const std::st
         property::LabelText("World Size", "%.0f m × %.0f m", worldW, worldH);
 
         if (!ta.heightData.empty()) {
-            ImGui::SeparatorText("Height Data");
+            ImGui::SeparatorText(LOC("Height Data"));
             float hMin =  1e9f, hMax = -1e9f;
             for (float v : ta.heightData) {
                 if (v < hMin) {
@@ -140,10 +141,10 @@ void InspectorPanel::DrawTerrainAssetInspector(EditorContext& ctx, const std::st
             property::LabelText("Max",    "%.2f m", hMax * hRange);
         }
 
-        ImGui::SeparatorText("Holes");
+        ImGui::SeparatorText(LOC("Holes"));
         property::LabelText("Hole Cells", "%zu / %zu", ta.CountHoles(), ta.CellCount());
 
-        ImGui::SeparatorText("Layer Materials");
+        ImGui::SeparatorText(LOC("Layer Materials"));
         property::LabelText("Layers", "%d", ta.LayerCount());
         if (property::SliderFloat("Height Blend Depth", &ta.heightBlendDepth, 0.01f, 1.0f, "%.2f")) {
             terrainDirty = true;
@@ -156,7 +157,7 @@ void InspectorPanel::DrawTerrainAssetInspector(EditorContext& ctx, const std::st
                 terrainDirty = true;
             }
             ImGui::BeginDisabled(ta.LayerCount() <= 1);
-            if (ImGui::SmallButton("Remove")) {
+            if (ImGui::SmallButton(LOC("Remove"))) {
                 pendingRemove = li;
             }
             ImGui::EndDisabled();
@@ -167,7 +168,7 @@ void InspectorPanel::DrawTerrainAssetInspector(EditorContext& ctx, const std::st
             terrainDirty = true;
         }
         ImGui::BeginDisabled(ta.LayerCount() >= scene::TERRAIN_MAX_LAYERS);
-        if (ImGui::Button("Add Layer") && ta.AddLayer(DefaultTerrainLayerMaterialPath(ta.LayerCount())) >= 0) {
+        if (ImGui::Button(LOC("Add Layer")) && ta.AddLayer(DefaultTerrainLayerMaterialPath(ta.LayerCount())) >= 0) {
             terrainDirty = true;
         }
         ImGui::EndDisabled();
@@ -184,7 +185,7 @@ void InspectorPanel::DrawTerrainAssetInspector(EditorContext& ctx, const std::st
 
         ImGui::Spacing();
         const bool isTerrainDirty = AssetDirtyRegistry::IsDirty(absPath) || terrainDirty;
-        if (ImGui::Button("Save .terrain") ||
+        if (ImGui::Button(LOC("Save .terrain")) ||
             (isTerrainDirty && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S))) {
             if (scene::TerrainAssetSerializer::Save(ta, absPath)) {
                 AssetDirtyRegistry::MarkClean(absPath);
@@ -192,7 +193,7 @@ void InspectorPanel::DrawTerrainAssetInspector(EditorContext& ctx, const std::st
         }
         if (isTerrainDirty) {
             ImGui::SameLine();
-            ImGui::TextColored({1.0f, 0.8f, 0.2f, 1.0f}, "Modified");
+            ImGui::TextColored({1.0f, 0.8f, 0.2f, 1.0f}, "%s", LOCT("Modified"));
         }
     }
 }

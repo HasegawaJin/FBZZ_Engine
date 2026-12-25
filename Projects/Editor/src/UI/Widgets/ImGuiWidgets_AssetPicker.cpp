@@ -119,7 +119,7 @@ void DrawAssetPickerModal(renderer::ResourceManager* resources,
 
     // 検索バー
     const ImGuiStyle& style = ImGui::GetStyle();
-    const float refreshW = ImGui::CalcTextSize("Reindex").x + style.FramePadding.x * 2.0f;
+    const float refreshW = ImGui::CalcTextSize(LOCT("Reindex")).x + style.FramePadding.x * 2.0f;
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - refreshW - style.ItemSpacing.x);
     if (ImGui::IsWindowAppearing()) {
         ImGui::SetKeyboardFocusHere();
@@ -127,15 +127,15 @@ void DrawAssetPickerModal(renderer::ResourceManager* resources,
     // EnterReturnsTrue: 入力自体は毎フレーム反映されたまま、戻り値だけが
     // 「Enter が押された」を表すようになる。1 件に絞れたらそのまま確定できる。
     const bool enterPressed = ImGui::InputTextWithHint(
-        "##search", "Search by name...", ws.picker.search, sizeof(ws.picker.search),
+        "##search", LOCT("Search by name..."), ws.picker.search, sizeof(ws.picker.search),
         ImGuiInputTextFlags_EnterReturnsTrue);
 
     ImGui::SameLine();
-    if (ImGui::Button("Reindex", { refreshW, 0.0f })) {
+    if (ImGui::Button(LOC("Reindex"), { refreshW, 0.0f })) {
         AssetSearch::Rebuild();
     }
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Rebuild the asset index\n(use this if a new file does not show up)");
+        ImGui::SetTooltip("%s", LOCT("Rebuild the asset index\n(use this if a new file does not show up)"));
     }
 
     const std::string searchStr = ws.picker.search;
@@ -180,7 +180,7 @@ void DrawAssetPickerModal(renderer::ResourceManager* resources,
     {
         const std::string* current = AssetPickerValue();
         const bool selNone = current != nullptr && current->empty();
-        if (ImGui::Selectable("(none)", selNone)) {
+        if (ImGui::Selectable(LOC("(none)"), selNone)) {
             CompleteAssetPick({});
             ImGui::CloseCurrentPopup();
         }
@@ -392,12 +392,12 @@ void DrawAssetPickerModal(renderer::ResourceManager* resources,
     if (firstReference == nullptr) {
         ImGui::Spacing();
         if (AssetSearch::Count() == 0) {
-            ImGui::TextDisabled("The asset index is empty.");
-            ImGui::TextDisabled("Press R above to rebuild it.");
+            ImGui::TextDisabled("%s", LOCT("The asset index is empty."));
+            ImGui::TextDisabled("%s", LOCT("Press R above to rebuild it."));
         } else if (!searchStr.empty()) {
-            ImGui::TextDisabled("No asset matches \"%s\".", searchStr.c_str());
+            ImGui::TextDisabled(LOCT("No asset matches \"%s\"."), searchStr.c_str());
         } else {
-            ImGui::TextDisabled("No asset of this type was found in the project.");
+            ImGui::TextDisabled("%s", LOCT("No asset of this type was found in the project."));
         }
     }
 

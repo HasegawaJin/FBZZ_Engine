@@ -84,7 +84,7 @@ namespace fbzz::editor::inspector_mask {
 
 void AvatarMaskEditor::DrawDefaultInclude()
 {
-    ImGui::SeparatorText("Mask");
+    ImGui::SeparatorText(LOC("Mask"));
     // defaultInclude を切り替えると「列挙したボーンだけ有効」と「列挙したボーンだけ無効」が
     // 反転する。上半身マスクは前者、指だけ抜くマスクは後者が書きやすい。
     if (property::Checkbox(LOC("Default Include (also enables unlisted bones)"), &m_mask.defaultInclude)) {
@@ -102,37 +102,36 @@ void AvatarMaskEditor::DrawSkeletonSource()
     // Humanoid プリセット
     // FBX を指定すると同じスケルトンをツリーで編集できる。AssetPathField は
     // ピッカー・拡張子検証・Asset Browser からの D&D を共通で提供する。
-    ImGui::SeparatorText("Skeleton Source");
+    ImGui::SeparatorText(LOC("Skeleton Source"));
     if (property::AssetPathField("Skeleton Source", m_mask.skeletonSourcePath,
                                  ".fbx,.obj,.gltf,.glb", m_ctx.projectRoot)) {
         m_mask.skeletonSourceSignature.clear();
         m_dirty = true;
     }
     if (m_sourceChanged) {
-        ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning),
-                           LOCT("The source FBX has changed. Check the bone structure and mask rules."));
+        widgets::NoteText(LOCT("The source FBX has changed. Check the bone structure and mask rules."), EditorTheme::Color(ThemeColor::Warning));
         ImGui::SameLine();
-        if (ImGui::SmallButton("Accept Current FBX")) {
+        if (ImGui::SmallButton(LOC("Accept Current FBX"))) {
             m_mask.skeletonSourceSignature = m_currentSourceSignature;
             m_dirty = true;
         }
     } else if (m_sourceSignatureMissing && !m_mask.skeletonSourcePath.empty()) {
-        ImGui::TextDisabled(LOCT("The reference for FBX change detection is not saved. Apply sets the current FBX as the reference."));
+        widgets::NoteText(LOCT("The reference for FBX change detection is not saved. Apply sets the current FBX as the reference."));
     }
 
-    ImGui::TextDisabled(LOCT("Specifying an FBX shows the hierarchy tree. Drag bones from the tree to add them to a range."));
+    widgets::NoteText(LOCT("Specifying an FBX shows the hierarchy tree. Drag bones from the tree to add them to a range."));
 }
 
 void AvatarMaskEditor::DrawPresetButtons()
 {
-    ImGui::SeparatorText("Presets");
+    ImGui::SeparatorText(LOC("Presets"));
     constexpr const char* kPresets[] = {
         "Upper Body", "Lower Body", "Arms Only", "Hands Only", "Facial", "Root Motion Only" };
     for (int i = 0; i < static_cast<int>(std::size(kPresets)); ++i) {
         if (i > 0) {
             ImGui::SameLine();
         }
-        if (ImGui::Button(kPresets[i])) {
+        if (ImGui::Button(LOC(kPresets[i]))) {
             ReplaceWithPreset(kPresets[i]);
         }
     }
@@ -140,11 +139,11 @@ void AvatarMaskEditor::DrawPresetButtons()
 
 void AvatarMaskEditor::DrawSavedPresets()
 {
-    ImGui::SeparatorText("Saved Presets");
+    ImGui::SeparatorText(LOC("Saved Presets"));
     property::AssetPathField("Preset File", m_state.presetPath,
                             ".maskpreset,.mask", m_ctx.projectRoot);
     ImGui::SameLine();
-    if (ImGui::Button("Load Preset") && !m_state.presetPath.empty()) {
+    if (ImGui::Button(LOC("Load Preset")) && !m_state.presetPath.empty()) {
         asset::AvatarMaskAsset loadedPreset;
         const std::string presetLoadPath = asset::AssetManager::ResolveAssetPath(m_state.presetPath);
         if (asset::LoadAvatarMaskAsset(
@@ -156,10 +155,10 @@ void AvatarMaskEditor::DrawSavedPresets()
                 m_mask.skeletonSourcePath = currentSource;
                 m_mask.skeletonSourceSignature = currentSignature;
             }
-            m_state.presetMessage = "Preset loaded";
+            m_state.presetMessage = LOCT("Preset loaded");
             m_dirty = true;
         } else {
-            m_state.presetMessage = "Preset load failed";
+            m_state.presetMessage = LOCT("Preset load failed");
         }
     }
     if (!m_state.presetMessage.empty()) {
@@ -170,7 +169,7 @@ void AvatarMaskEditor::DrawSavedPresets()
 
 void AvatarMaskEditor::DrawBodyParts()
 {
-    ImGui::SeparatorText("Body Parts");
+    ImGui::SeparatorText(LOC("Body Parts"));
     for (int p = 0; p < static_cast<int>(asset::HumanoidBodyPart::Count); ++p) {
         const auto part = static_cast<asset::HumanoidBodyPart>(p);
         ImGui::PushID(p);
@@ -198,16 +197,16 @@ void AvatarMaskEditor::DrawBodyParts()
 void AvatarMaskEditor::DrawQuickActions()
 {
     ImGui::Spacing();
-    if (ImGui::Button("Mirror Left / Right")) {
+    if (ImGui::Button(LOC("Mirror Left / Right"))) {
         MirrorMask();
     }
     ImGui::SameLine();
-    if (ImGui::Button("All Include")) {
+    if (ImGui::Button(LOC("All Include"))) {
         m_mask.defaultInclude = true;
         m_dirty = true;
     }
     ImGui::SameLine();
-    if (ImGui::Button("All Exclude")) {
+    if (ImGui::Button(LOC("All Exclude"))) {
         m_mask.defaultInclude = false;
         m_mask.entries.clear();
         m_dirty = true;
@@ -216,7 +215,7 @@ void AvatarMaskEditor::DrawQuickActions()
 
 void AvatarMaskEditor::DrawAdvancedRules()
 {
-    ImGui::SeparatorText("Advanced Rules");
+    ImGui::SeparatorText(LOC("Advanced Rules"));
     int removeEntry = -1;
     if (ImGui::BeginTable("##mask_advanced_rules", 6,
                           ImGuiTableFlags_BordersInnerV |
@@ -226,10 +225,10 @@ void AvatarMaskEditor::DrawAdvancedRules()
                           { 0.0f, ImGui::GetFrameHeightWithSpacing() * 9.0f },
                           std::max(ImGui::GetContentRegionAvail().x, 454.0f + ImGui::GetFontSize() * 12.0f))) {
         ImGui::TableSetupColumn("Bone", ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableSetupColumn("Weight", ImGuiTableColumnFlags_WidthFixed, 104.0f);
-        ImGui::TableSetupColumn("Depth", ImGuiTableColumnFlags_WidthFixed, 94.0f);
-        ImGui::TableSetupColumn("Ramp", ImGuiTableColumnFlags_WidthFixed, 150.0f);
-        ImGui::TableSetupColumn("Children", ImGuiTableColumnFlags_WidthFixed, 78.0f);
+        ImGui::TableSetupColumn(LOC("Weight"), ImGuiTableColumnFlags_WidthFixed, 104.0f);
+        ImGui::TableSetupColumn(LOC("Depth"), ImGuiTableColumnFlags_WidthFixed, 94.0f);
+        ImGui::TableSetupColumn(LOC("Ramp"), ImGuiTableColumnFlags_WidthFixed, 150.0f);
+        ImGui::TableSetupColumn(LOC("Children"), ImGuiTableColumnFlags_WidthFixed, 78.0f);
         ImGui::TableSetupColumn("##remove", ImGuiTableColumnFlags_WidthFixed, 28.0f);
         ImGui::TableSetupScrollFreeze(1, 1);
         ImGui::TableHeadersRow();
@@ -299,7 +298,7 @@ void AvatarMaskEditor::DrawAdvancedRules()
                             LOCT("The starting %s only takes effect up to %.2f "
                                  "(%.0f%% of the Base Layer remains).\n"
                                  "To make it take effect exactly as the weight says, set depth to 0."),
-                            entry.bonePath.empty() ? "(bone)" : entry.bonePath.c_str(),
+                            entry.bonePath.empty() ? LOCT("(bone)") : entry.bonePath.c_str(),
                             ramp.front(), (1.0f - ramp.front()) * 100.0f);
                     } else {
                         ImGui::SetTooltip(LOCT("Takes effect from the starting point in order with these effective weights."));
@@ -324,7 +323,7 @@ void AvatarMaskEditor::DrawAdvancedRules()
         m_mask.entries.erase(m_mask.entries.begin() + removeEntry);
         m_dirty = true;
     }
-    if (ImGui::Button("Add Bone Entry")) {
+    if (ImGui::Button(LOC("Add Bone Entry"))) {
         m_mask.entries.push_back(asset::AvatarMaskEntry{});
         m_dirty = true;
     }

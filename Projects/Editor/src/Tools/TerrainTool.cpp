@@ -29,6 +29,7 @@
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Editor/Asset/Browser/AssetSearch.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Hierarchy/Transform.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
@@ -394,19 +395,19 @@ void TerrainTool::DrawBrushSettings()
         return;
     }
     ImGui::Spacing();
-    ImGui::SeparatorText("Brush Settings");
+    ImGui::SeparatorText(LOC("Brush Settings"));
     const ImGuiSliderFlags radiusFlags = ImGuiSliderFlags_AlwaysClamp
         | (m_state.mode == TerrainToolMode::Paint ? ImGuiSliderFlags_Logarithmic : ImGuiSliderFlags_None);
-    ImGui::SliderFloat("Radius", &m_state.brush.radius, 0.5f, m_state.BrushRadiusLimit(), "%.1f", radiusFlags);
+    ImGui::SliderFloat(LOC("Radius"), &m_state.brush.radius, 0.5f, m_state.BrushRadiusLimit(), "%.1f", radiusFlags);
     if (m_state.IsInstancePaint()) {
-        ImGui::TextDisabled("[ / ] : Radius in meters");
+        ImGui::TextDisabled("%s", LOCT("[ / ] : Radius in meters"));
         return;
     }
-    ImGui::SliderFloat("Strength", &m_state.brush.strength, 0.001f, 1.0f, "%.3f");
-    ImGui::TextDisabled("[ / ] : Radius    Shift+[ / ] : Strength");
+    ImGui::SliderFloat(LOC("Strength"), &m_state.brush.strength, 0.001f, 1.0f, "%.3f");
+    ImGui::TextDisabled("%s", LOCT("[ / ] : Radius    Shift+[ / ] : Strength"));
     const char* falloffNames[] = { "Linear", "Smooth", "Gaussian" };
     int falloffIndex = static_cast<int>(m_state.brush.falloff);
-    if (ImGui::Combo("Falloff", &falloffIndex, falloffNames, 3)) {
+    if (widgets::ItemCombo(LOC("Falloff"), &falloffIndex, falloffNames, 3)) {
         m_state.brush.falloff = static_cast<FalloffType>(falloffIndex);
     }
 }
@@ -442,7 +443,7 @@ scene::GameObject* TerrainTool::DrawTargetTerrain(scene::Scene& scene)
     }
 
     const std::string preview = targetObject ? TerrainToolObjectLabel(*targetObject)
-        : m_state.targetTerrainId.empty() ? "Select terrain..." : "Target unavailable";
+        : m_state.targetTerrainId.empty() ? LOCT("Select terrain...") : LOCT("Target unavailable");
     ImGui::SetNextItemWidth(-1.0f);
     if (ImGui::BeginCombo("##HeightMapTarget", preview.c_str())) {
         for (scene::EntityID id : scene.GetEntities<scene::TerrainComponent>()) {
@@ -469,26 +470,26 @@ scene::GameObject* TerrainTool::DrawTargetTerrain(scene::Scene& scene)
         ImGui::EndCombo();
     }
     if (!targetObject) {
-        ImGui::TextWrapped(terrainCount == 0 ? "No enabled terrain in this scene."
-            : "Choose the terrain to edit.");
+        widgets::TextWrapped(terrainCount == 0 ? LOCT("No enabled terrain in this scene.")
+            : LOCT("Choose the terrain to edit."));
         return nullptr;
     }
 
     const auto* terrain = targetObject->GetComponent<scene::TerrainComponent>();
-    ImGui::Text("Resolution: %d x %d", terrain->columns, terrain->rows);
-    ImGui::Text("Cell Size: %.3f m   Max Height: %.1f m", terrain->cellSize, terrain->maxHeight);
-    ImGui::Text("Local Size: %.1f x %.1f m", (terrain->columns - 1) * terrain->cellSize,
+    ImGui::Text(LOCT("Resolution: %d x %d"), terrain->columns, terrain->rows);
+    ImGui::Text(LOCT("Cell Size: %.3f m   Max Height: %.1f m"), terrain->cellSize, terrain->maxHeight);
+    ImGui::Text(LOCT("Local Size: %.1f x %.1f m"), (terrain->columns - 1) * terrain->cellSize,
         (terrain->rows - 1) * terrain->cellSize);
     return targetObject;
 }
 
 void TerrainTool::DrawAuthoringSection(EditorContext& context)
 {
-    if (!context.activeScene || !ImGui::CollapsingHeader("Terrain Authoring", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (!context.activeScene || !ImGui::CollapsingHeader(LOC("Terrain Authoring"), ImGuiTreeNodeFlags_DefaultOpen)) {
         return;
     }
     ImGui::PushID("TerrainAuthoring");
-    ImGui::TextDisabled("Target Terrain");
+    ImGui::TextDisabled("%s", LOCT("Target Terrain"));
     auto* targetObject = DrawTargetTerrain(*context.activeScene);
     m_heightMap->Draw(context, targetObject);
     m_biome->Draw(context, targetObject);
@@ -515,7 +516,7 @@ void TerrainTool::OnEditorGUI(EditorContext& context)
         ImGui::SetNextWindowFocus();
     }
     constexpr ImGuiWindowFlags kFlags = ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing;
-    const char* windowTitle = m_state.active ? "Terrain Tool###TerrainTool" : "Terrain Tool [OFF]###TerrainTool";
+    const char* windowTitle = m_state.active ? LOCT("Terrain Tool###TerrainTool") : LOCT("Terrain Tool [OFF]###TerrainTool");
     if (!ImGui::Begin(windowTitle, nullptr, kFlags)) {
         ImGui::End();
         return;
@@ -523,7 +524,7 @@ void TerrainTool::OnEditorGUI(EditorContext& context)
 
     ImGui::PushStyleColor(ImGuiCol_Button, m_state.active
         ? ImVec4(0.2f, 0.6f, 0.2f, 1.0f) : ImVec4(0.4f, 0.4f, 0.4f, 1.0f));
-    if (ImGui::Button(m_state.active ? "  Active  " : " Inactive ", { -1.0f, 0.0f })) {
+    if (ImGui::Button(m_state.active ? LOC("  Active  ") : LOC(" Inactive "), { -1.0f, 0.0f })) {
         m_state.active = !m_state.active;
     }
     ImGui::PopStyleColor();
@@ -552,7 +553,7 @@ void TerrainTool::OnEditorGUI(EditorContext& context)
             if (active) {
                 ImGui::PushStyleColor(ImGuiCol_Button, EditorTheme::Color(kModes[i].color));
             }
-            if (ImGui::Button(kModes[i].label, { width, 0.0f })) {
+            if (ImGui::Button(LOC(kModes[i].label), { width, 0.0f })) {
                 m_state.mode = kModes[i].mode;
             }
             if (active) {

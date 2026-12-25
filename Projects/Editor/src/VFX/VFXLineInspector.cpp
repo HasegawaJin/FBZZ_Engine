@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-12
 #include <Editor/VFX/VFXLineInspector.hpp>
+#include <Editor/UI/Localization.hpp>
 
 #include <Math/Noise/CurlNoise.hpp>
 #include <Engine/Scene/Components/VFX/VFXLineComponent.hpp>
@@ -31,7 +32,7 @@ ImU32 DisplayColor(const math::Vector4& color, float scale, float alpha)
 bool DrawVFXLinePresetBar(scene::VFXLineComponent& line)
 {
     bool changed = false;
-    ImGui::TextDisabled("Preset");
+    ImGui::TextDisabled("%s", LOCT("Preset"));
     for (int i = 0; i < static_cast<int>(scene::VFXLinePreset::Count); ++i) {
         const auto preset = static_cast<scene::VFXLinePreset>(i);
         ImGui::SameLine();

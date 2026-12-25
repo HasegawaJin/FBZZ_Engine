@@ -37,6 +37,7 @@
 #include <Engine/Asset/Data/DataAsset.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Editor/Script/Managed/ManagedDataAssetEditor.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Tools/TerrainPaintLibrary.hpp>
 #include <Engine/Asset/Terrain/FzTerrainSerializer.hpp>
 #include <Engine/Scene/Terrain/TerrainAssetSerializer.hpp>
@@ -84,8 +85,8 @@ namespace fbzz::editor {
 
 void InspectorPanel::DrawFontAssetInspector(EditorContext& ctx, const std::string& absPath, const std::string& ext)
 {
-    ImGui::TextDisabled("Type: Font (%s)", ext.c_str());
-    ImGui::SeparatorText("Preview");
+    ImGui::TextDisabled(LOCT("Type: Font (%s)"), ext.c_str());
+    ImGui::SeparatorText(LOC("Preview"));
     m_fontPreview.Draw(ctx, absPath, 240.0f);
 }
 
@@ -105,11 +106,11 @@ void InspectorPanel::DrawCurveAssetInspector(const std::string& absPath, const s
     const bool hasPayload = preview.valid &&
         (asset::ClassifyAssetExtension(ext) == asset::AssetKind::Curve ? preview.asset.hasCurve : preview.asset.hasGradient);
     if (!hasPayload) {
-        ImGui::TextColored({1.0f, 0.3f, 0.3f, 1.0f}, "Failed to load %s preview", ext.c_str());
+        ImGui::TextColored({1.0f, 0.3f, 0.3f, 1.0f}, LOCT("Failed to load %s preview"), ext.c_str());
         return;
     }
-    ImGui::TextDisabled("Type: %s", asset::ClassifyAssetExtension(ext) == asset::AssetKind::Curve ? "Curve" : "Gradient");
-    ImGui::SeparatorText("Preview");
+    ImGui::TextDisabled(LOCT("Type: %s"), asset::ClassifyAssetExtension(ext) == asset::AssetKind::Curve ? LOCT("Curve") : LOCT("Gradient"));
+    ImGui::SeparatorText(LOC("Preview"));
     const ImVec2 size{ std::max(1.0f, ImGui::GetContentRegionAvail().x),
                        asset::ClassifyAssetExtension(ext) == asset::AssetKind::Curve ? 180.0f : 80.0f };
     const ImVec2 origin = ImGui::GetCursorScreenPos();

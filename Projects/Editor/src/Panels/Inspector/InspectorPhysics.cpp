@@ -12,6 +12,7 @@
 #include "InspectorCommon.hpp"
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <algorithm>
 #include <cstring>
@@ -27,7 +28,7 @@ void DrawPhysicsMaterialPresetMenu(physics::PhysicsMaterial& material)
 {
     // 選択結果を保持しない「適用するだけ」のコンボ。適用後に値を手で触れるため、プリセット名を
     // 出すと実際の値と食い違ったまま表示が残る。適用の入口としてだけ機能させる。
-    if (!property::BeginCombo("Preset", "Apply preset...")) {
+    if (!property::BeginCombo("Preset", LOCT("Apply preset..."))) {
         return;
     }
     for (int i = 0; i < physics::PhysicsMaterial::PRESET_COUNT; ++i) {
@@ -61,25 +62,24 @@ void DrawColliderMaterialDetails(scene::ColliderComponent& col, scene::GameObjec
     // 解決できなくても col.material には最後に解決できた値 (無ければ既定値) が残り続け、
     // 数値だけでは正常時と区別が付かないため、失敗を明示する。
     if (!resolved) {
-        ImGui::TextColored({ 1.0f, 0.4f, 0.3f, 1.0f },
-                           LOCT("Cannot resolve the reference. The values below are the last ones that resolved"));
-        ImGui::TextDisabled(LOCT("Check the path spelling and that the asset exists"));
+        widgets::NoteText(LOCT("Cannot resolve the reference. The values below are the last ones that resolved"), { 1.0f, 0.4f, 0.3f, 1.0f });
+        widgets::NoteText(LOCT("Check the path spelling and that the asset exists"));
     }
 
-    ImGui::TextDisabled("Restitution %.3f  /  Friction %.3f (static %.3f)  /  Density %.3f",
+    ImGui::TextDisabled(LOCT("Restitution %.3f  /  Friction %.3f (static %.3f)  /  Density %.3f"),
                         col.material.restitution,
                         col.material.dynamicFriction,
                         col.material.staticFriction,
                         col.material.density);
     if (resolved) {
-        ImGui::TextDisabled(LOCT("Edit values on the .physmat side (reflected to every collider referencing it)"));
+        widgets::NoteText(LOCT("Edit values on the .physmat side (reflected to every collider referencing it)"));
     }
 
     // Density は RigidBody の Mass Mode が From Density のときだけ質量へ効く。既定の
     // Manual では density をいくら変えても何も起きないため、ここで断る。
     if (auto* rb = go.GetComponent<scene::RigidBodyComponent>();
         rb && rb->massMode != scene::MassMode::FromDensity) {
-        ImGui::TextDisabled(LOCT("Density is reflected in mass only when RigidBody Mass Mode = From Density"));
+        widgets::NoteText(LOCT("Density is reflected in mass only when RigidBody Mass Mode = From Density"));
     }
 }
 
@@ -147,16 +147,13 @@ void DrawRebuildButtons(scene::GameObject& go, EditorContext& ctx, const char* c
         args.Set("node", go.instanceId);
         args.Set("component", std::string(componentName));
         args.Set("source", std::string(source));
-        const auto result = InvokeOperator(ctx, "component.collider.rebuild", args);
-        if (!result.ok) {
-            FBZZ_LOG_WARN("Collider rebuild failed: %s", result.message.c_str());
-        }
+        RunOperator(ctx, "component.collider.rebuild", args);
     };
     if (ImGui::Button("Rebuild From Renderer")) {
         rebuild("renderer");
     }
     ImGui::SameLine();
-    if (ImGui::Button("Rebuild From FBX")) {
+    if (ImGui::Button(LOC("Rebuild From FBX"))) {
         rebuild("model");
     }
 }
@@ -166,7 +163,7 @@ void DrawMeshCollider(scene::MeshColliderComponent& col, scene::GameObject& go, 
     DrawColliderFields(col, go, ctx);
     DrawRebuildButtons(go, ctx, "MeshCollider");
     if (!col.collider) {
-        ImGui::TextDisabled("No mesh data. Drop FBX or rebuild from renderer.");
+        widgets::NoteText(LOCT("No mesh data. Drop FBX or rebuild from renderer."));
     }
     SyncColliderPreview(go, col);
 }
@@ -175,7 +172,7 @@ void DrawTerrainCollider(scene::TerrainColliderComponent& col, scene::GameObject
 {
     DrawColliderFields(col, go, ctx);
     if (!go.GetComponent<scene::TerrainComponent>()) {
-        ImGui::TextColored({ 1.0f, 0.6f, 0.2f, 1.0f }, LOCT("TerrainComponent is required on the same GO"));
+        widgets::NoteText(LOCT("TerrainComponent is required on the same GO"), { 1.0f, 0.6f, 0.2f, 1.0f });
     }
     SyncColliderPreview(go, col);
 }
@@ -185,7 +182,7 @@ void DrawConvexHullCollider(scene::ConvexHullColliderComponent& col, scene::Game
     DrawColliderFields(col, go, ctx);
     DrawRebuildButtons(go, ctx, "ConvexHullCollider");
     if (!col.collider) {
-        ImGui::TextDisabled("No hull data. Drop FBX or rebuild from renderer.");
+        widgets::NoteText(LOCT("No hull data. Drop FBX or rebuild from renderer."));
     }
     SyncColliderPreview(go, col);
 }
@@ -307,12 +304,12 @@ void DrawJointStatus(const scene::JointComponent& joint, scene::GameObject& go, 
 {
     if (joint.connected) {
         ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Color(ThemeColor::Success));
-        ImGui::TextUnformatted("Connected");
+        ImGui::TextUnformatted(LOCT("Connected"));
         ImGui::PopStyleColor();
         if (joint.UsesDistance()) {
             ImGui::SameLine();
-            ImGui::TextDisabled("(distance %.3f m%s)", joint.resolvedDistance,
-                                joint.autoDistance ? ", auto" : "");
+            ImGui::TextDisabled(LOCT("(distance %.3f m%s)"), joint.resolvedDistance,
+                                joint.autoDistance ? LOCT(", auto") : "");
         }
         return;
     }
@@ -321,32 +318,32 @@ void DrawJointStatus(const scene::JointComponent& joint, scene::GameObject& go, 
     // «設定が足りない» と区別できるようにしておく。
     const bool hasSelfBody = go.GetComponent<scene::RigidBodyComponent>() != nullptr;
     ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Color(ThemeColor::Warning));
-    ImGui::TextUnformatted("Not connected");
+    ImGui::TextUnformatted(LOCT("Not connected"));
     ImGui::PopStyleColor();
     if (!hasSelfBody) {
-        ImGui::TextDisabled(LOCT("This GameObject has no Rigid Body"));
+        widgets::NoteText(LOCT("This GameObject has no Rigid Body"));
         return;
     }
     if (joint.type == scene::JointType::Chain) {
         if (joint.chainBodies.empty()) {
-            ImGui::TextDisabled(LOCT("Place the 2nd and later segments in Chain Bodies"));
+            widgets::NoteText(LOCT("Place the 2nd and later segments in Chain Bodies"));
         }
         return;
     }
     if (!joint.connectedBody.IsValid() && !joint.connectToParent) {
-        ImGui::TextDisabled(LOCT("Point to a Connected Body or enable Connect To Parent"));
+        widgets::NoteText(LOCT("Point to a Connected Body or enable Connect To Parent"));
         return;
     }
     if (ctx.activeScene && joint.connectedBody.IsValid()) {
         scene::GameObject* target = joint.connectedBody.Resolve(*ctx.activeScene);
         if (!target) {
-            ImGui::TextDisabled(LOCT("The Connected Body reference target was not found"));
+            widgets::NoteText(LOCT("The Connected Body reference target was not found"));
         } else if (!target->GetComponent<scene::RigidBodyComponent>()) {
             ImGui::TextDisabled(LOCT("The other (%s) has no Rigid Body"), target->name.c_str());
         }
         return;
     }
-    ImGui::TextDisabled(LOCT("PhysicsSystem creates it during Play"));
+    widgets::NoteText(LOCT("PhysicsSystem creates it during Play"));
 }
 
 void DrawJoint(scene::JointComponent& joint, scene::GameObject& go, EditorContext& ctx)
@@ -417,7 +414,7 @@ void DrawPhysicsInspectors(scene::GameObject* go, EditorContext& ctx, std::any& 
     DrawComponentSection<scene::RigidBodyComponent>(go, ctx, m_componentClipboard, m_componentClipboardType, "Rigid Body",
         [](scene::RigidBodyComponent& rb, EditorContext&) {
             if (!rb.rigidBody) {
-                ImGui::TextDisabled("No physics::RigidBody assigned");
+                widgets::NoteText(LOCT("No physics::RigidBody assigned"));
                 return;
             }
 
@@ -441,7 +438,7 @@ void DrawPhysicsInspectors(scene::GameObject* go, EditorContext& ctx, std::any& 
                 ImGui::BeginDisabled();
                 property::DragFloat("Mass", &mass, 0.05f, 0.0f, 100000.0f);
                 ImGui::EndDisabled();
-                ImGui::TextDisabled(LOCT("Computed from collider volume x density (follows during Play too)"));
+                widgets::NoteText(LOCT("Computed from collider volume x density (follows during Play too)"));
             } else if (property::DragFloat("Mass", &mass, 0.05f, 0.0f, 100000.0f)) {
                 body.SetMass(mass);
             }

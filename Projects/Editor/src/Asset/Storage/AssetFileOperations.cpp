@@ -7,6 +7,7 @@
 #include <Editor/Asset/Storage/AssetFileOperations.hpp>
 #include <Editor/EditorContext.hpp>
 #include <Editor/UI/Widgets/Toast.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
@@ -184,7 +185,7 @@ std::size_t TrashAssets(const std::vector<std::string>& paths, EditorContext& ct
 
     if (moved > 0) {
         FBZZ_LOG_INFO("AssetBrowser: moved %zu item(s) to %s", moved, trashRoot.c_str());
-        Toast::Info("Deleted " + std::to_string(moved) + " item(s) \xe2\x86\x92 .fbzz/Trash");
+        Toast::Info(LOCT("Deleted ") + std::to_string(moved) + " item(s) \xe2\x86\x92 .fbzz/Trash");
     }
     ctx.requests.Post(request::RefreshAssetBrowser{});
     return moved;

@@ -14,6 +14,7 @@
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Editor/Asset/Browser/AssetSearch.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Hierarchy/Transform.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
@@ -167,29 +168,29 @@ bool TerrainFlowSection::Draw(EditorContext& context, scene::GameObject* target,
     // マップのプレビューを作り直させる必要がある操作 (流路の適用) をしたとき true を返す。
     bool appliedChannelCuts = false;
     const auto* terrain = target ? target->GetComponent<scene::TerrainComponent>() : nullptr;
-    if (ImGui::TreeNode("Flow Channels")) {
+    if (ImGui::TreeNode(LOC("Flow Channels"))) {
         auto& bed = m_flowCarve.bed;
-        ImGui::TextWrapped("Set a detail region above to focus the analysis. Preview the cuts and water lines before applying.");
-        bool changed = ImGui::Checkbox("Build water and shared banks", &m_flowBuildWater);
+        widgets::TextWrapped("%s", LOCT("Set a detail region above to focus the analysis. Preview the cuts and water lines before applying."));
+        bool changed = ImGui::Checkbox(LOC("Build water and shared banks"), &m_flowBuildWater);
         if (m_flowBuildWater) {
-            ImGui::TextDisabled("Optional river material");
+            ImGui::TextDisabled("%s", LOCT("Optional river material"));
             const std::string oldMaterial = m_flowWaterMaterial;
             TerrainToolPathField("##FlowWaterMaterial", m_flowWaterMaterial, sizeof(m_flowWaterMaterial));
             changed |= oldMaterial != m_flowWaterMaterial;
-            changed |= ImGui::Checkbox("Build lake-fed waterfalls", &m_flowBuildWaterfalls);
+            changed |= ImGui::Checkbox(LOC("Build lake-fed waterfalls"), &m_flowBuildWaterfalls);
             if (m_flowBuildWaterfalls) {
-                changed |= ImGui::DragFloat("Min waterfall drop [m]", &m_flowWaterfallDrop, 0.1f, 0.5f, 1000.0f,
+                changed |= ImGui::DragFloat(LOC("Min waterfall drop [m]"), &m_flowWaterfallDrop, 0.1f, 0.5f, 1000.0f,
                     "%.1f", ImGuiSliderFlags_AlwaysClamp);
-                changed |= ImGui::DragFloat("Min waterfall grade (drop/run)", &m_flowWaterfallGrade, 0.01f, 0.25f, 10.0f,
+                changed |= ImGui::DragFloat(LOC("Min waterfall grade (drop/run)"), &m_flowWaterfallGrade, 0.01f, 0.25f, 10.0f,
                     "%.2f", ImGuiSliderFlags_AlwaysClamp);
             }
         }
-        changed |= ImGui::DragFloat("Min catchment [m2]", &m_flowCarve.minArea, 50.0f, 1.0f, 1.0e12f, "%.0f", ImGuiSliderFlags_AlwaysClamp);
-        changed |= ImGui::DragFloat("Depth scale", &m_flowCarve.depthScale, 0.01f, 0.01f, 4.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-        changed |= ImGui::DragFloat("Bank width [m]", &bed.bankWidth, 0.25f, 0.0f, 512.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
-        changed |= ImGui::DragFloat("Maximum cut [m]", &bed.maxCut, 0.25f, 0.01f, 1000.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
-        changed |= ImGui::DragFloat("Gentle grade (rise/run)", &bed.gentleGrade, 0.005f, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-        changed |= ImGui::DragFloat("Gentle bank deposit [m]", &bed.depositHeight, 0.05f, 0.0f, 10.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+        changed |= ImGui::DragFloat(LOC("Min catchment [m2]"), &m_flowCarve.minArea, 50.0f, 1.0f, 1.0e12f, "%.0f", ImGuiSliderFlags_AlwaysClamp);
+        changed |= ImGui::DragFloat(LOC("Depth scale"), &m_flowCarve.depthScale, 0.01f, 0.01f, 4.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+        changed |= ImGui::DragFloat(LOC("Bank width [m]"), &bed.bankWidth, 0.25f, 0.0f, 512.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+        changed |= ImGui::DragFloat(LOC("Maximum cut [m]"), &bed.maxCut, 0.25f, 0.01f, 1000.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+        changed |= ImGui::DragFloat(LOC("Gentle grade (rise/run)"), &bed.gentleGrade, 0.005f, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+        changed |= ImGui::DragFloat(LOC("Gentle bank deposit [m]"), &bed.depositHeight, 0.05f, 0.0f, 10.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
         const auto layer = [&](const char* label, int& index) {
             const int old = index;
             TerrainToolLayerCombo(label, terrain, index, true, "Disabled");
@@ -220,7 +221,7 @@ bool TerrainFlowSection::Draw(EditorContext& context, scene::GameObject* target,
         const char* previewOp = m_flowBuildWater ? "terrain.flow.network.preview" : "terrain.flow.carve.preview";
         const char* applyOp = m_flowBuildWater ? "terrain.flow.network.apply" : "terrain.flow.carve";
         ImGui::BeginDisabled(!terrain || !CanInvokeOperator(context, previewOp, args));
-        if (ImGui::Button("Preview Channel Cuts")) {
+        if (ImGui::Button(LOC("Preview Channel Cuts"))) {
             const auto result = InvokeOperator(context, previewOp, args);
             m_flowCarveStatus = TerrainToolOpStatus(result);
             ClearPreview();
@@ -253,41 +254,41 @@ bool TerrainFlowSection::Draw(EditorContext& context, scene::GameObject* target,
             args.Set("expected", m_flowExpected);
         }
         ImGui::BeginDisabled(!terrain || !m_flowPreviewReady || !CanInvokeOperator(context, applyOp, args));
-        if (ImGui::Button(m_flowBuildWater ? "Apply Flow Network" : "Apply Channel Cuts")) {
+        if (ImGui::Button(m_flowBuildWater ? LOC("Apply Flow Network") : LOC("Apply Channel Cuts"))) {
             m_flowCarveStatus = TerrainToolOpStatus(InvokeOperator(context, applyOp, args));
             ClearPreview();
             appliedChannelCuts = true;
         }
         ImGui::EndDisabled();
         if (m_flowBuildWater && !m_flowExpected.empty()) {
-            ImGui::TextColored({1, 0.4f, 0.33f, 1}, "Cut");
+            ImGui::TextColored({1, 0.4f, 0.33f, 1}, "%s", LOCT("Cut"));
             ImGui::SameLine();
-            ImGui::TextColored({0.39f, 0.86f, 0.46f, 1}, "Deposit");
+            ImGui::TextColored({0.39f, 0.86f, 0.46f, 1}, "%s", LOCT("Deposit"));
             ImGui::SameLine();
-            ImGui::TextColored({1, 0.79f, 0.29f, 1}, "Protected");
+            ImGui::TextColored({1, 0.79f, 0.29f, 1}, "%s", LOCT("Protected"));
             ImGui::SameLine();
             ImGui::TextColored({0.36f, 0.75f, 1, 1}, "Water");
             if (m_flowBuildWaterfalls) {
                 ImGui::SameLine();
-                ImGui::TextColored({0.72f, 0.47f, 1, 1}, "Waterfall");
+                ImGui::TextColored({0.72f, 0.47f, 1, 1}, "%s", LOCT("Waterfall"));
             }
         }
         TerrainToolStatus(m_flowCarveStatus);
         ImGui::TreePop();
     }
 
-    if (!ImGui::TreeNode("Material Rules")) {
+    if (!ImGui::TreeNode(LOC("Material Rules"))) {
         return appliedChannelCuts;
     }
-    ImGui::TextWrapped("Blend ridge, slope, valley and bank materials in a single Undo step. Assign existing material layers.");
+    widgets::TextWrapped("%s", LOCT("Blend ridge, slope, valley and bank materials in a single Undo step. Assign existing material layers."));
     OpData rules = OpData::MakeArray();
     for (std::size_t i = 0; i < m_naturalMaterials.size(); ++i) {
         ImGui::PushID(static_cast<int>(i));
         auto& rule = m_naturalMaterials[i];
         const auto label = i < TERRAIN_MATERIAL_ROLES.size() ? std::string(TERRAIN_MATERIAL_ROLES[i]) : "Rule " + std::to_string(i + 1);
         TerrainToolLayerCombo(label.c_str(), terrain, rule.layer, true, "Disabled");
-        if (rule.layer >= 0 && ImGui::TreeNode("Adjust weights")) {
-            ImGui::DragFloat("Strength", &rule.weight, 0.05f, 0.0f, 16.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+        if (rule.layer >= 0 && ImGui::TreeNode(LOC("Adjust weights"))) {
+            ImGui::DragFloat(LOC("Strength"), &rule.weight, 0.05f, 0.0f, 16.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
             for (std::size_t channel = 0; channel < rule.preferences.size(); ++channel) {
                 ImGui::SliderFloat(TERRAIN_MAP_NAMES[channel], &rule.preferences[channel], -1.0f, 1.0f);
             }
@@ -306,7 +307,7 @@ bool TerrainFlowSection::Draw(EditorContext& context, scene::GameObject* target,
         }
         ImGui::PopID();
     }
-    if (m_naturalMaterials.size() < 8 && ImGui::SmallButton("Add Material Rule")) {
+    if (m_naturalMaterials.size() < 8 && ImGui::SmallButton(LOC("Add Material Rule"))) {
         m_naturalMaterials.emplace_back();
     }
     auto protectedLayers = OpData::MakeArray();
@@ -320,15 +321,15 @@ bool TerrainFlowSection::Draw(EditorContext& context, scene::GameObject* target,
             protectedLayers.Push(layer);
         }
     }
-    if (m_naturalProtectedLayers.size() < 8 && ImGui::SmallButton("Add Protected Layer")) {
+    if (m_naturalProtectedLayers.size() < 8 && ImGui::SmallButton(LOC("Add Protected Layer"))) {
         m_naturalProtectedLayers.push_back(-1);
     }
     if (!protectedLayers.AsArray().empty()) {
-        ImGui::SliderFloat("Protection threshold", &m_naturalProtectedThreshold, 0.001f, 1.0f);
+        ImGui::SliderFloat(LOC("Protection threshold"), &m_naturalProtectedThreshold, 0.001f, 1.0f);
     }
-    ImGui::TextDisabled("Protection mask (white keeps paint)");
+    ImGui::TextDisabled("%s", LOCT("Protection mask (white keeps paint)"));
     TerrainToolPathField("##NaturalProtectionMask", m_naturalProtectionMask, sizeof(m_naturalProtectionMask));
-    ImGui::SliderFloat("Material blend", &m_naturalStrength, 0.0f, 1.0f);
+    ImGui::SliderFloat(LOC("Material blend"), &m_naturalStrength, 0.0f, 1.0f);
     const bool hasRules = !rules.AsArray().empty();
     auto args = mapArgs;
     args.Set("rules", std::move(rules));
@@ -337,7 +338,7 @@ bool TerrainFlowSection::Draw(EditorContext& context, scene::GameObject* target,
     args.Set("protectionMask", std::string(m_naturalProtectionMask));
     args.Set("strength", m_naturalStrength);
     ImGui::BeginDisabled(!terrain || !hasRules || !CanInvokeOperator(context, "terrain.maps.bake_materials", args));
-    if (ImGui::Button("Bake All Material Rules")) {
+    if (ImGui::Button(LOC("Bake All Material Rules"))) {
         m_naturalMaterialStatus = TerrainToolOpStatus(InvokeOperator(context, "terrain.maps.bake_materials", args));
     }
     ImGui::EndDisabled();

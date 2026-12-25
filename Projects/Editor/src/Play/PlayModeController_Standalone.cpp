@@ -9,6 +9,7 @@
 #include <Editor/EditorContext.hpp>
 #include <Editor/UI/Widgets/ModalDialog.hpp>
 #include <Editor/UI/Widgets/Toast.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/PathUtil.hpp>
@@ -31,10 +32,10 @@ void PlayModeController::StartStandalone(bool allowPhysicalInput)
         const auto* expectedScene = EditScene();
         const uint64_t expectedGeneration = EditScene()->GetRenderSceneGeneration();
         const std::string expectedPath = Ctx().currentScenePath;
-        ModalDialog::OpenConfirm("Save and Start Standalone Play",
-            "Standalone Play reads the current scene and assets from disk.\n"
+        ModalDialog::OpenConfirm(LOCT("Save and Start Standalone Play"),
+            LOCT("Standalone Play reads the current scene and assets from disk.\n"
             "Save unsaved changes and start in a separate process?\n"
-            "Cancel keeps all edits and does not start a game.",
+            "Cancel keeps all edits and does not start a game."),
             [this, expectedProject, expectedScene, expectedGeneration, expectedPath, allowPhysicalInput] {
                 // 確認を待つ間に切り替わったプロジェクトやシーンへ、元の起動要求を適用しない。
                 const bool sameScene = m_host.projectRoot() == expectedProject && EditScene() == expectedScene
@@ -48,7 +49,7 @@ void PlayModeController::StartStandalone(bool allowPhysicalInput)
 
                 // シーンの保存に進む前に、シーンから参照するアセットの保存を済ませる。
                 if (AssetDirtyRegistry::SaveAll() != 0 || AssetDirtyRegistry::HasAny()) {
-                    Toast::Error("Standalone Play: an asset could not be saved. See Console.");
+                    Toast::Error(LOCT("Standalone Play: an asset could not be saved. See Console."));
                     return;
                 }
                 if (Ctx().sceneDirty || Ctx().currentScenePath.empty()) {
@@ -73,15 +74,15 @@ void PlayModeController::LaunchStandalone(bool allowPhysicalInput)
         return;
     }
     if (Ctx().sceneDirty || Ctx().currentScenePath.empty() || AssetDirtyRegistry::HasAny()) {
-        Toast::Error("Standalone Play was not started: save the current scene and assets first.");
+        Toast::Error(LOCT("Standalone Play was not started: save the current scene and assets first."));
         return;
     }
     if (m_host.isSceneStaleOnDisk()) {
-        Toast::Error("Standalone Play: the scene changed on disk. Reload or save it before starting.");
+        Toast::Error(LOCT("Standalone Play: the scene changed on disk. Reload or save it before starting."));
         return;
     }
     if (!m_host.saveProjectSettingsNow()) {
-        Toast::Error("Standalone Play: ProjectSettings could not be saved. See Console.");
+        Toast::Error(LOCT("Standalone Play: ProjectSettings could not be saved. See Console."));
         return;
     }
 
@@ -89,7 +90,7 @@ void PlayModeController::LaunchStandalone(bool allowPhysicalInput)
     std::array<wchar_t, 32768> executableBuffer{};
     const DWORD count = GetModuleFileNameW(nullptr, executableBuffer.data(), static_cast<DWORD>(executableBuffer.size()));
     if (!count || count == executableBuffer.size()) {
-        Toast::Error("Standalone Play could not resolve the current launcher path.");
+        Toast::Error(LOCT("Standalone Play could not resolve the current launcher path."));
         return;
     }
     std::filesystem::path executable(executableBuffer.data());

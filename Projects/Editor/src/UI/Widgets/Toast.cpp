@@ -4,21 +4,26 @@
 /// @date    2026-07-20
 #include <Editor/UI/Widgets/Toast.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <imgui.h>
 #include <algorithm>
 
 namespace fbzz::editor {
 
 std::vector<Toast::Entry> Toast::s_entries;
+int Toast::s_problemCount = 0;
 
-void Toast::Push(Level level, std::string message, float durationSec)
+bool Toast::Push(Level level, std::string message, float durationSec)
 {
+    if (level == Level::Warning || level == Level::Error) {
+        ++s_problemCount;
+    }
     // 同一メッセージが連続で積まれた場合 (例: 監視ループの重複通知) は最新へ寄せて重複を避ける。
     for (auto& e : s_entries) {
         if (e.level == level && e.message == message) {
             e.age = 0.0f;
             e.duration = durationSec;
-            return;
+            return false;
         }
     }
     s_entries.push_back(Entry{ level, std::move(message), 0.0f, durationSec });
@@ -28,6 +33,7 @@ void Toast::Push(Level level, std::string message, float durationSec)
     if (s_entries.size() > kMaxVisible) {
         s_entries.erase(s_entries.begin(), s_entries.begin() + (s_entries.size() - kMaxVisible));
     }
+    return true;
 }
 
 namespace {
@@ -138,9 +144,7 @@ void Toast::Render()
             ImGui::SameLine();
             ImGui::TextColored(accent, "%s", Glyph(e.level));
             ImGui::SameLine(0.0f, 8.0f);
-            ImGui::PushTextWrapPos(wmin.x + kWidth - 16.0f);
-            ImGui::TextUnformatted(LOCT(e.message.c_str()));
-            ImGui::PopTextWrapPos();
+            widgets::WrappedText(loc::RuntimeText(e.message.c_str()));
 
             bottomY = ImGui::GetWindowPos().y - kGap;
         }

@@ -9,6 +9,7 @@
 #include <Editor/Scene/Objects/ObjectCreation.hpp>
 #include <Editor/Scene/Objects/ObjectPresets.hpp>
 #include <Editor/UI/Localization.hpp>
+#include <Editor/UI/OperatorFeedback.hpp>
 #include <Editor/Script/Authoring/ScriptObjectFactory.hpp>
 #include <Editor/Scene/Editing/Selection.hpp>
 #include <Engine/Scene/GameObject.hpp>
@@ -116,7 +117,7 @@ void DrawCreateMenuPrefabs(EditorContext& ctx, const std::string& parentGuid, Pe
                             "prefab.instantiate", std::move(args), out);
     }
     if (!anyFound) {
-        ImGui::TextDisabled("(No prefabs found in Assets/Prefabs)");
+        ImGui::TextDisabled("%s", LOCT("(No prefabs found in Assets/Prefabs)"));
     }
     ImGui::EndMenu();
 }
@@ -153,7 +154,7 @@ void DrawCreateObjectMenuItems(EditorContext& ctx, const std::string& parentGuid
         ? ctx.activeScene->FindByGuid(parentGuid) : nullptr;
     if (IsInsidePrefabInstance(parent)) {
         ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Color(ThemeColor::Warning));
-        ImGui::TextUnformatted("Adding under a prefab instance");
+        ImGui::TextUnformatted(LOCT("Adding under a prefab instance"));
         ImGui::PopStyleColor();
         if (ImGui::IsItemHovered()) {
             ImGui::SetTooltip("%s", PrefabInstanceChildWarning());
@@ -172,7 +173,7 @@ void DrawCreateObjectMenu(EditorContext& ctx, PendingObjectCreate& out)
     const scene::GameObject* parent = DefaultCreateMenuParent(ctx);
     const std::string parentGuid = parent != nullptr ? parent->instanceId : std::string{};
     if (parent != nullptr) {
-        ImGui::TextDisabled("Create under \"%s\"", parent->name.c_str());
+        ImGui::TextDisabled(LOCT("Create under \"%s\""), parent->name.c_str());
         ImGui::Separator();
     }
 
@@ -196,7 +197,7 @@ OpResult InvokePendingObjectCreate(EditorContext& ctx, PendingObjectCreate& pend
     }
     PendingObjectCreate taken = std::move(pending);
     pending = {};
-    OpResult result = InvokeOperator(ctx, taken.operatorId, taken.args);
+    OpResult result = RunOperator(ctx, taken.operatorId, taken.args);
     if (!taken.moreArgs.empty()) {
         // Operator は呼ぶたびに作ったものだけを選ぶので、全部作ってから選択を束ね直す。
         std::vector<scene::EntityID> created;
@@ -212,7 +213,7 @@ OpResult InvokePendingObjectCreate(EditorContext& ctx, PendingObjectCreate& pend
         };
         collect(result);
         for (const OpArgs& args : taken.moreArgs) {
-            OpResult more = InvokeOperator(ctx, taken.operatorId, args);
+            OpResult more = RunOperator(ctx, taken.operatorId, args);
             collect(more);
             if (result.ok || !more.ok) {
                 result = std::move(more);
