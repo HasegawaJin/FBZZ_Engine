@@ -15,7 +15,8 @@ namespace fbzz::renderer {
 /// @note DX11 は PSSetShaderResources、DX12 はピクセル SRV テーブルへ別々に渡すが、DrawCall に詰める契約は共通なので、この関数で各描画パスの束縛漏れを防ぐ。
 /// @note Forward/Deferred は Linear、Forward+/Deferred+ は Clustered。同じ t29 を読むため絵は一致し、違いはクラスタで絞るかどうかだけ。Legacy は統合配列を用意できない経路で b3 を読む。
 /// @note シャドウ束縛は Legacy の早期 return より前に置く。Legacy でも Spot/Point の影と Cookie は効かせたいため (スロット番号は b12 の legacyPunctualSlots から引く)。
-/// @note forceLinearLights: クラスタリストはメインカメラの視錐台に対し 1 回だけ作られるため、別視点のパスが読むとタイル座標も Z スライスも対応が取れず画面の別の場所のライトを拾う。そうしたパスは統合配列を全数走査する Linear へ落とす (カリングは効かないが顔ぶれは必ず正しい)。
+/// @note forceLinearLights: メインビューのクラスタリストはメインカメラの視錐台で作るため、別視点のパスが読むとタイル座標も Z スライスも対応が取れず画面の別の場所のライトを拾う。そうしたパスは統合配列を全数走査する Linear へ落とす (カリングは効かないが顔ぶれは必ず正しい)。
+/// @note 毎フレーム撮る鏡などの面撮影は、Linear を束縛した後で、撮影のカメラで振り分けたリストへ差し替える (BindProbeCaptureLightingResources)。
 inline void BindForwardShadingResources(renderer::DrawCall& drawCall, const GeometryDrawParts& parts,
                                         bool forceLinearLights = false)
 {

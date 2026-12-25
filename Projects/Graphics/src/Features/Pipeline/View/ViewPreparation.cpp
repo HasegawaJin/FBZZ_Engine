@@ -16,11 +16,11 @@
 #include <Graphics/Frame/Constants/AdvancedGraphicsConstantsCB.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <algorithm>
-#include <cmath>
 #include <utility>
 #include <Graphics/Features/Geometry/Lighting/ClusterLightResources.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Passes/PassPartSource.hpp>
+#include "../../Geometry/Lighting/ClusterLightCulling.hpp"
 
 namespace fbzz::renderer {
 
@@ -256,21 +256,14 @@ void PrepareViewPunctualLighting(RenderViewInputs& context, const ResolvedRender
         resources.Update(punctualLightBuffer, lights.data(), lights.size() * sizeof(PunctualLightGPU));
     }
 
-    // クラスターの奥行き (Z) の分け方は、視点からの距離の対数に比例する (手前を細かく、奥を粗く)。
-    // 近い面から遠い面までの距離の対数を、0〜GridZ (奥行きの分割数) に対応づける定数を求める。
-    // log(viewZ) を線形変換し、近面を 0、クラスタ遠面を GridZ へ写す。
+    // クラスターで分ける奥行きの範囲を決める。カメラの近い面から、設定の最大距離か遠い面の近い方まで。
     constexpr float MIN_CLUSTER_NEAR_Z = 0.01f;
     constexpr float MIN_FAR_TO_NEAR_RATIO = 2.0f;
     const float nearZ = (std::max)(context.camera.m_near, MIN_CLUSTER_NEAR_Z);
     const float farZ = (std::max)((std::min)(context.camera.m_far, settings.clustered.maxDistance),
         nearZ * MIN_FAR_TO_NEAR_RATIO);
-    const float logRatio = std::log(farZ / nearZ);
     // クラスターの定数を作る: 1 タイルの画素数、奥行きの対応づけ、ライトの扱い方、ライトの数、デバッグ表示の有無。
-    ClusterConstantsCB constants{};
-    constants.clusterTilePx[0] = static_cast<float>(context.width) / static_cast<float>(kClusterGridX);
-    constants.clusterTilePx[1] = static_cast<float>(context.height) / static_cast<float>(kClusterGridY);
-    constants.clusterSliceScale = static_cast<float>(kClusterGridZ) / logRatio;
-    constants.clusterSliceBias = -static_cast<float>(kClusterGridZ) * std::log(nearZ) / logRatio;
+    ClusterConstantsCB constants = MakeClusterGridConstants(context.width, context.height, nearZ, farZ);
     constants.clusterLightMode = static_cast<uint32_t>(mode);
     constants.punctualLightCount = static_cast<uint32_t>(lights.size());
     constants.clusterDebugMode = context.Lighting().clusterDebugHeatmap ? 1u : 0u;
@@ -287,8 +280,8 @@ void PrepareViewPunctualLighting(RenderViewInputs& context, const ResolvedRender
     // 定数を GPU へ書き込む。
     resources.Update(cluster.clusterCB, &constants, sizeof(constants));
 
-    // 反射や捕捉の別視点には、メインカメラのクラスタ割り当てを使わず全数を走査する。
-    // 反射やプローブの撮影のような別の視点では、メインカメラ用のクラスター割り当てが合わないので、全部のライトを順に走査する設定を別に作って渡す。
+    // キューブの撮影やライトプローブのベイクのような別の視点では、メインカメラ用のクラスター割り当てが合わないので、全部のライトを順に走査する設定を別に作って渡す。
+    // 毎フレーム撮る鏡などの面撮影だけは、撮影のカメラで振り分け直す (AuxiliaryViewCapture.cpp の PrepareSurfaceCaptureLights)。
     ClusterConstantsCB linearConstants = constants;
     linearConstants.clusterLightMode = static_cast<uint32_t>(
         mode == ClusterLightMode::Legacy ? ClusterLightMode::Legacy : ClusterLightMode::Linear);

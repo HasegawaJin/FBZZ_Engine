@@ -32,7 +32,9 @@
 #include <Windows.h>
 #include <objbase.h>
 #pragma comment(lib, "ole32.lib")
+#include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -695,9 +697,9 @@ TEST_F(ReflectionProbeCaptureTest, SurfaceViewShadesWithMainViewIblWhileCubeCapt
     EXPECT_VEC4_NEAR(captureCenter(), (math::Vector4{1.0f, 0.75f, 0.0f, 0.25f}), 0.001f);
 
     // 撮影時に IBL のキューブが欠けていれば、主ビューが IBL を使っていても面撮影では切る。
-    m_environment.iblPrefilter = {};
+    context.iblPrefilter = {};
     EXPECT_VEC4_NEAR(captureCenter(), (math::Vector4{0.0f, 0.0f, 0.0f, 0.25f}), 0.001f);
-    m_environment.iblPrefilter = m_environment.iblIrradiance;
+    context.iblPrefilter = context.iblIrradiance;
 
     // 面撮影の b8 を外したキューブ撮影は IBL を束縛しない (自分が IBL の元になるため)。
     context.surfaceCaptureAdvancedCB = {};
@@ -815,6 +817,264 @@ TEST_F(ReflectionProbeCaptureTest, AuxiliaryViewsShareOnePassWithIndependentTarg
         EXPECT_EQ(width, side == 0 ? 64u : 32u);
         EXPECT_EQ(height, 16u);
         EXPECT_EQ(pixels[((height / 2) * width + width / 2) * 4] > 2.0f, side < 2);
+    }
+}
+
+/// @brief 遠くまで並んだ多数のライトの下で、鏡などの面撮影を確かめる。
+class SurfaceCaptureLightTest : public ReflectionProbeCaptureTest {
+protected:
+    static constexpr uint32_t LIGHT_COUNT = 200; ///< 並べるライトの本数。ほとんどは撮影する板へ届かない。
+    static constexpr float LIGHT_SPACING = 0.4f; ///< 隣のライトまでの距離 [m]。
+    static constexpr float LIGHT_RANGE = 0.9f; ///< 1 本のライトが届く距離 [m]。
+    static constexpr float SURFACE_DEPTH = 2.0f; ///< 撮影する板までの距離 [m]。
+    static constexpr size_t CENTER = (8 * 64 + 32) * 4; ///< 64×16 の鏡の、中央の画素の先頭の添字。
+
+    void SetUp() override
+    {
+        ReflectionProbeCaptureTest::SetUp();
+        // 主ビューと同じ振り分けの資源を用意する。フィクスチャの既定は、全部のライトを順に調べる定数だけを持つ。
+        auto& cluster = m_resources->Lifetime().AcquireOwnedSystem<r::ClusterLightResources>();
+        const auto root = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
+        cluster.clusterCullCS = m_resources->Shaders().Load((root / "Pipeline/Clustered/ClusterLightCull.cs.hlsl").generic_string());
+        cluster.clusterIndexBuffer = m_resources->Buffers().CreateRWStructured(nullptr,
+            r::kClusterCount * r::kClusterStride, static_cast<uint32_t>(sizeof(uint32_t)));
+        ASSERT_TRUE(cluster.clusterCullCS && cluster.clusterIndexBuffer);
+    }
+
+    /// @brief 板の手前を横切る点光源の列で照らす入力を作る。
+    /// @param[in] mode 主ビューのライトの供給方式。Linear なら、鏡も全部のライトを順に調べる。
+    r::RenderViewInputs LitContext(r::ClusterLightMode mode)
+    {
+        auto context = Context();
+        auto& lighting = context.Lighting();
+        lighting.legacyShapedLightCount = 0;
+        lighting.clusterLightMode = mode;
+        for (uint32_t index = 0; index < LIGHT_COUNT; ++index) {
+            r::PunctualLightGPU light{};
+            const float column = static_cast<float>(index) - static_cast<float>(LIGHT_COUNT) * 0.5f;
+            light.position = {column * LIGHT_SPACING, 0.1f, SURFACE_DEPTH - 0.3f};
+            light.range = LIGHT_RANGE;
+            // 隣どうしで色を変え、欠けた 1 本が色の差として残るようにする。
+            light.color = {index % 3 == 0 ? 1.0f : 0.1f, index % 3 == 1 ? 1.0f : 0.1f, index % 3 == 2 ? 1.0f : 0.1f};
+            light.intensity = 3.0f;
+            light.type = static_cast<uint32_t>(r::PunctualLightType::Point);
+            lighting.punctualLights.push_back(light);
+        }
+        return context;
+    }
+
+    /// @brief ライトの配列と、全部を順に調べる撮影用の定数を GPU へ送る。Begin の後で呼ぶ。
+    void UploadLights(const r::RenderViewInputs& context)
+    {
+        const auto& lights = context.Lighting().punctualLights;
+        r::ClusterConstantsCB linear{};
+        linear.clusterLightMode = static_cast<uint32_t>(r::ClusterLightMode::Linear);
+        linear.punctualLightCount = static_cast<uint32_t>(lights.size());
+        m_resources->Update(m_resources->Lifetime().AcquireOwnedSystem<r::ClusterLightResources>().clusterLinearCB, &linear, sizeof(linear));
+        m_resources->Update(m_resources->Lifetime().AcquireOwnedSystem<r::RenderResources>().View(0).punctualLightBuffer,
+            lights.data(), lights.size() * sizeof(r::PunctualLightGPU));
+    }
+
+    /// @brief 原点から前方の板を見る、横長の鏡のカメラ。
+    static r::Camera MirrorCamera()
+    {
+        r::Camera camera;
+        camera.m_position = {};
+        camera.m_aspect = 4.0f;
+        camera.m_fovY = 20.0f;
+        camera.LookAt({0, 0, 1});
+        return camera;
+    }
+
+    /// @brief 前方の板の代わりに、ライトの供給方式と、画素が調べるライトの本数を書き出させる。
+    void InspectLights()
+    {
+        m_scene->items[0].material.shader = m_inspector;
+        m_scene->items[0].material.paramsBuffer = m_readConstants;
+        Begin();
+        const ReadConstants inspect{7, {std::bit_cast<uint32_t>(SURFACE_DEPTH), 0, 0}};
+        m_resources->Update(m_readConstants, &inspect, sizeof(inspect));
+        End();
+    }
+
+    /// @brief 前方の板を鏡として撮り、全画素を読み返す。
+    /// @param[in] mode 主ビューのライトの供給方式。
+    /// @param[in] camera 撮影のカメラ。
+    std::vector<float> CaptureMirror(r::ClusterLightMode mode, const r::Camera& camera = MirrorCamera())
+    {
+        auto context = LitContext(mode);
+        r::RenderReflectionProbeInput input{};
+        input.target = m_mirror;
+        input.sourceIndex = 99;
+        input.resolution = 16;
+
+        Begin();
+        UploadLights(context);
+        const r::AdvancedGraphicsCB mainView{};
+        EXPECT_TRUE(r::PrepareSurfaceCaptureShading(r::ViewCore{context}, context, &mainView));
+        EXPECT_TRUE(r::CaptureSurfaceView(r::GeometryDrawParts{r::PartReader{context}}, r::ReadPart<r::ShadowSettings>(context), input, camera, {}));
+        End();
+        return ReadTarget(m_mirror);
+    }
+
+    std::vector<float> ReadTarget(r::ResourceHandle<r::RenderTargetTag> target)
+    {
+        std::vector<float> pixels;
+        uint32_t width = 0, height = 0;
+        EXPECT_TRUE(m_bundle.renderer->CaptureRenderTargetToLinearRGBA(target, *m_resources, pixels, width, height));
+        return pixels;
+    }
+
+    /// @brief 2 枚の絵の、最も大きく違う 1 成分の差を返す。
+    static float LargestDifference(const std::vector<float>& left, const std::vector<float>& right)
+    {
+        EXPECT_EQ(left.size(), right.size());
+        float largest = 0.0f;
+        for (size_t index = 0; index < (std::min)(left.size(), right.size()); ++index) {
+            largest = (std::max)(largest, std::abs(left[index] - right[index]));
+        }
+        return largest;
+    }
+
+    /// @brief 絵の中で最も明るい色の成分を返す。透明度は見ない。
+    static float BrightestColor(const std::vector<float>& pixels)
+    {
+        float brightest = 0.0f;
+        for (size_t index = 0; index < pixels.size(); ++index) {
+            const bool isAlpha = index % 4 == 3;
+            if (!isAlpha) {
+                brightest = (std::max)(brightest, pixels[index]);
+            }
+        }
+        return brightest;
+    }
+
+    r::ResourceHandle<r::RenderTargetTag> m_mirror; ///< 鏡の描画先 (64×16)。各テストが作る。
+};
+
+/// @brief 鏡の画素が調べるのは、そこへ届くライトだけ。シーンの全部のライトを 1 本ずつ調べない。
+/// @note 全部を調べると、鏡 1 枚の GPU 時間がライトの本数に比例して増える。Formula の夜のコース (222 本) では 1 フレーム 10〜20 ms を占めた。
+TEST_F(SurfaceCaptureLightTest, EvaluatesOnlyLightsThatReachEachPixel)
+{
+    m_mirror = m_resources->RenderTargets().Create(64, 16, 1);
+    InspectLights();
+    const auto pixels = CaptureMirror(r::ClusterLightMode::Clustered);
+    ASSERT_EQ(pixels.size(), 64u * 16u * 4u);
+    EXPECT_FLOAT_EQ(pixels[CENTER], static_cast<float>(r::ClusterLightMode::Clustered));
+    EXPECT_GE(pixels[CENTER + 1], 1.0f) << "届くライトまで一覧から落ちている";
+    EXPECT_LE(pixels[CENTER + 1], 12.0f) << "届かないライトも調べている";
+}
+
+/// @brief 鏡の一覧を使えない撮影は、全部のライトを順に調べる。別の視点の一覧を読まない。
+TEST_F(SurfaceCaptureLightTest, EvaluatesEveryLightWhereNoListFits)
+{
+    m_mirror = m_resources->RenderTargets().Create(64, 16, 1);
+    InspectLights();
+    constexpr auto LINEAR = static_cast<float>(r::ClusterLightMode::Linear);
+    constexpr auto EVERY_LIGHT = static_cast<float>(LIGHT_COUNT);
+
+    // 主ビューが確率でライトを選ぶ方式は、TAA でならす前提なので、撮影では使わない。
+    const auto sampled = CaptureMirror(r::ClusterLightMode::SAMPLED);
+    ASSERT_EQ(sampled.size(), 64u * 16u * 4u);
+    EXPECT_FLOAT_EQ(sampled[CENTER], LINEAR);
+    EXPECT_FLOAT_EQ(sampled[CENTER + 1], EVERY_LIGHT);
+
+    // 撮影の行列は正射影の印を持たないので、正射影では視錐台を分けられない。
+    auto orthographic = MirrorCamera();
+    orthographic.m_projection = r::ProjectionMode::Orthographic;
+    orthographic.m_orthoHeight = 1.0f;
+    const auto flat = CaptureMirror(r::ClusterLightMode::Clustered, orthographic);
+    ASSERT_EQ(flat.size(), 64u * 16u * 4u);
+    EXPECT_FLOAT_EQ(flat[CENTER], LINEAR);
+    EXPECT_FLOAT_EQ(flat[CENTER + 1], EVERY_LIGHT);
+
+    // キューブの撮影は 6 方向を撮るので、主ビューの一覧も、直前の鏡の一覧も合わない。
+    auto context = LitContext(r::ClusterLightMode::Clustered);
+    Begin();
+    UploadLights(context);
+    ASSERT_TRUE(Capture(context));
+    End();
+    EXPECT_VEC3_NEAR(CubeColor(), (math::Vector3{LINEAR, EVERY_LIGHT, 0}), 0.001f);
+}
+
+/// @brief 振り分けた一覧で照らした鏡の絵は、全部のライトを調べた絵と同じ。通常のメッシュでも、配置物でも変わらない。
+TEST_F(SurfaceCaptureLightTest, KeepsThePictureOfEvaluatingEveryLight)
+{
+    m_mirror = m_resources->RenderTargets().Create(64, 16, 1);
+    const ProbeMaterialConstants material;
+    Begin();
+    m_resources->Update(m_material, &material, sizeof(material));
+    End();
+    for (const bool placed : {false, true}) {
+        SCOPED_TRACE(placed ? "配置物" : "通常のメッシュ");
+        if (placed) {
+            auto mesh = m_scene->items[0];
+            mesh.material.shaderCapabilities = {r::ShaderVertexContract::STANDARD_SURFACE, r::ShaderSurfaceContract::STANDARD_PBR,
+                r::ShaderOpacityContract::ALPHA_CLIP, r::ShaderVariantSet::STANDARD_SURFACE};
+            std::memcpy(mesh.material.gbufferParams.data(), &material, mesh.material.gbufferParams.size());
+            auto data = std::make_shared<r::InstanceSetData>();
+            data->placements.push_back({1, {}, {}, {1, 1, 1}, true});
+            r::RenderInstanceInput instance;
+            instance.identity = {1, (uint64_t{3} << 32) | 7};
+            instance.data = data;
+            instance.localBoundsCenter = {0, 0, SURFACE_DEPTH};
+            instance.localBoundsRadius = 1.5f;
+            instance.lodCount = 1;
+            instance.parts.push_back({mesh, 0});
+            m_scene->geometry.EditObjects().clear();
+            m_scene->items.clear();
+            m_scene->EditView().instances.push_back(instance);
+        }
+        const auto everyLight = CaptureMirror(r::ClusterLightMode::Linear);
+        const auto listed = CaptureMirror(r::ClusterLightMode::Clustered);
+        ASSERT_EQ(everyLight.size(), 64u * 16u * 4u);
+        EXPECT_GT(BrightestColor(everyLight), 0.05f) << "ライトが板を照らしていない";
+        EXPECT_LE(LargestDifference(everyLight, listed), 0.0005f);
+    }
+}
+
+/// @brief 1 つのパスで続けて撮る鏡は、それぞれのカメラで振り分けた一覧を使う。前の鏡の一覧を使い回さない。
+TEST_F(SurfaceCaptureLightTest, EachViewInOnePassListsLightsForItsOwnCamera)
+{
+    constexpr r::GraphTargetId LEFT_MIRROR{"LeftMirror"};
+    constexpr r::GraphTargetId RIGHT_MIRROR{"RightMirror"};
+    const ProbeMaterialConstants material;
+    Begin();
+    m_resources->Update(m_material, &material, sizeof(material));
+    End();
+    const auto captureBoth = [&](r::ClusterLightMode mode) {
+        std::vector<r::AuxiliaryRenderView> views;
+        for (const float side : {-0.7f, 0.6f}) {
+            // 左右で位置・画角・解像度を変え、一方の一覧では他方を照らせないようにする。
+            const bool left = side < 0.0f;
+            r::AuxiliaryRenderView view{left ? LEFT_MIRROR : RIGHT_MIRROR,
+                m_resources->RenderTargets().Create(left ? 64u : 32u, 16, 1), {}, {}};
+            view.camera.m_position = {side, 0, left ? 0.0f : 0.8f};
+            view.camera.m_aspect = left ? 4.0f : 2.0f;
+            view.camera.m_fovY = left ? 10.0f : 25.0f;
+            view.camera.LookAt({side, 0, SURFACE_DEPTH});
+            views.push_back(std::move(view));
+        }
+        auto context = LitContext(mode);
+        r::RenderPipeline pipeline;
+        EXPECT_TRUE(r::AddAuxiliaryViewPass(pipeline, *m_resources, "Mirrors", views, {}));
+        pipeline.SetOutputs(LEFT_MIRROR, RIGHT_MIRROR);
+        Begin();
+        UploadLights(context);
+        const r::AdvancedGraphicsCB mainView{};
+        EXPECT_TRUE(r::PrepareSurfaceCaptureShading(r::ViewCore{context}, context, &mainView));
+        r::RenderPassOutputs outputs;
+        EXPECT_TRUE(pipeline.Execute(context, outputs));
+        End();
+        return std::array{ReadTarget(views[0].target), ReadTarget(views[1].target)};
+    };
+    const auto everyLight = captureBoth(r::ClusterLightMode::Linear);
+    const auto listed = captureBoth(r::ClusterLightMode::Clustered);
+    for (size_t side = 0; side < everyLight.size(); ++side) {
+        SCOPED_TRACE(side);
+        ASSERT_FALSE(everyLight[side].empty());
+        EXPECT_GT(BrightestColor(everyLight[side]), 0.05f) << "ライトが板を照らしていない";
+        EXPECT_LE(LargestDifference(everyLight[side], listed[side]), 0.0005f);
     }
 }
 

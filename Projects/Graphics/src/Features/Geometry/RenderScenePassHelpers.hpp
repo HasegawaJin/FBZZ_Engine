@@ -6,6 +6,7 @@
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Features/Geometry/ForwardShadingBindings.hpp>
 #include <Graphics/Features/Geometry/GeometryDrawParts.hpp>
+#include <Graphics/Features/Geometry/Lighting/ClusterLightResources.hpp>
 #include <Graphics/Features/Geometry/Lighting/ProbeCaptureResources.hpp>
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 #include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
@@ -181,7 +182,19 @@ inline auto MaterialPipeline(const ViewVisibility& visibility, const renderer::R
 /// @return 撮影用の定数バッファを更新できた場合は true。不足時は定数を更新せず false。
 [[nodiscard]] bool PrepareProbeCaptureShadowConstants(const ViewCore& core, const ShadowSettings& shadow);
 
-/// @brief プローブ撮影に線形ライト一覧と撮影専用の影設定を束縛する。
+/// @brief 撮影の描画が、撮影のカメラで振り分けたライトの一覧を読むか。
+/// @param[in] parts 撮影ビューの描画部品。
+/// @return 鏡などの面撮影で、主ビューもクラスターでライトを絞っているなら true。false なら、撮影は全部のライトを順に調べる。
+/// @note SAMPLED は少数のライトを選んで TAA でならす方式なので、TAA の無い撮影では使わない。
+inline bool UsesSurfaceCaptureLightList(const GeometryDrawParts& parts)
+{
+    const ViewCore& core = parts.visibility.core;
+    return parts.environment.surfaceCaptureAdvancedCB.IsValid()
+        && core.PassInputs().Lighting().clusterLightMode == ClusterLightMode::Clustered
+        && core.Owner<ProbeCaptureResources>().surfaceCaptureClusterCB.IsValid();
+}
+
+/// @brief プローブ撮影に、全部のライトの配列と撮影専用の影設定を束縛する。鏡などの面撮影には、撮影のカメラで振り分けた一覧も渡す。
 /// @param[in,out] draw プローブ撮影の描画コマンド。
 /// @param[in] parts プローブ撮影用の定数バッファと照明資源を読む、撮影ビューの描画部品。
 inline void BindProbeCaptureLightingResources(DrawCall& draw, const GeometryDrawParts& parts)
@@ -204,6 +217,12 @@ inline void BindProbeCaptureLightingResources(DrawCall& draw, const GeometryDraw
         draw.textures[srv::IBL_IRRADIANCE] = environment.iblIrradiance;
         draw.textures[srv::IBL_PREFILTER] = environment.iblPrefilter;
         draw.textures[srv::IBL_BRDF_LUT] = parts.visibility.core.Owner<SkyResources>().iblBrdfLut;
+    }
+
+    // 面撮影の画素は、撮影のカメラで振り分けたライトだけを調べる。一覧は DrawSurfaceCapture が視点ごとに作り直す。
+    if (UsesSurfaceCaptureLightList(parts)) {
+        draw.constantBuffers[cb::CLUSTER] = probeCapture.surfaceCaptureClusterCB;
+        draw.psBuffers[PixelBufferIndex(srv::CLUSTER_INDICES)] = parts.visibility.core.Owner<ClusterLightResources>().clusterIndexBuffer;
     }
 }
 

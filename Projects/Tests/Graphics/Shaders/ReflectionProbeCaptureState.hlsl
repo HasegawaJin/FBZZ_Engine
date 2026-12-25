@@ -14,13 +14,24 @@ uint FbzzPixelSlot(uint slot) { return gBindlessPixel[slot >> 2][slot & 3]; }
 cbuffer CaptureReadConstants : register(b2)
 {
     uint mode;
-    uint3 reserved;
+    uint3 reserved; /// @note mode 7 では、x に調べる視点からの深さ [m] を float のビット列で入れる。
 };
 /// @note Exact 512B / 2800B storage views avoid interpreting integer CB members as floating-point arithmetic.
 cbuffer CaptureShadowWords : register(b4) { uint4 shadowWords[32]; };
 cbuffer CapturePunctualWords : register(b12) { uint4 punctualWords[175]; };
 /// @note b8 (AdvancedGraphicsConstants) の先頭から screenAoStrength (336 bytes) を含む行まで。並びは Common/AdvancedGraphicsConstants.hlsli と一致させる。
 cbuffer CaptureAdvancedWords : register(b8) { float4 advancedWords[22]; };
+/// @note b9 (ClusterConstants)。並びは Common/ClusterConstants.hlsli と一致させる。
+cbuffer CaptureClusterWords : register(b9)
+{
+    float2 clusterTilePx;
+    float clusterSliceScale;
+    float clusterSliceBias;
+    uint clusterLightMode;
+    uint punctualLightCount;
+    uint clusterDebugMode;
+    uint manyLightControl;
+};
 
 float4 VSMain(uint vertex : SV_VertexID) : SV_Position
 {
@@ -55,6 +66,18 @@ float4 PSMain(float4 position : SV_Position) : SV_Target
         const bool ibl = FbzzPixelSlot(16) != 0xFFFFFFFFu || FbzzPixelSlot(17) != 0xFFFFFFFFu
             || FbzzPixelSlot(18) != 0xFFFFFFFFu;
         return float4(ibl ? 1 : 0, 0, 0, 1);
+    }
+    if (mode == 7u) {
+        // ライトの供給方式と、この画素が調べるライトの本数。区切りの引き方は Rendering/ClusteredLights.hlsli の FBZZ_PunctualRange と同じ。
+        uint evaluated = punctualLightCount;
+        if (clusterLightMode == 2u) {
+            const uint3 grid = uint3(32, 18, 24);
+            const uint2 tile = min(uint2(position.xy / clusterTilePx), grid.xy - 1);
+            const int slice = clamp((int)floor(log(asfloat(reserved.x)) * clusterSliceScale + clusterSliceBias), 0, (int)grid.z - 1);
+            StructuredBuffer<uint> indices = ResourceDescriptorHeap[FbzzPixelSlot(30)];
+            evaluated = indices[(tile.x + tile.y * grid.x + (uint)slice * grid.x * grid.y) * 65u];
+        }
+        return float4(clusterLightMode, evaluated, 0, 1);
     }
     return float4(0, 0, 0, 1);
 }

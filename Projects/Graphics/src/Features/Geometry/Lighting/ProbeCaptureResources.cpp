@@ -9,6 +9,7 @@
 #include <Graphics/Frame/Constants/ShadowConstantsCB.hpp>
 #include <Graphics/Frame/Constants/PunctualShadowConstantsCB.hpp>
 #include <Graphics/Frame/Constants/AdvancedGraphicsConstantsCB.hpp>
+#include <Graphics/Frame/Constants/ClusterLightConstantsCB.hpp>
 #include <Graphics/Frame/RenderData/RenderProbeInput.hpp>
 
 namespace fbzz::renderer {
@@ -29,6 +30,8 @@ void ProbeCaptureResources::CreateResources(ResourceManager& resources)
     reflectionProbeCaptureShadowCB = resources.Buffers().CreateConstant(sizeof(ShadowConstantsCB));
     reflectionProbeCapturePunctualCB = resources.Buffers().CreateConstant(sizeof(PunctualShadowConstantsCB));
     surfaceCaptureAdvancedCB = resources.Buffers().CreateConstant(sizeof(AdvancedGraphicsCB));
+    // 主ビューのクラスターの定数は撮影より先に書き終わっているので、面撮影は別の 1 枚に自分のカメラの分け方を書く。
+    surfaceCaptureClusterCB = resources.Buffers().CreateConstant(sizeof(ClusterConstantsCB));
 }
 
 void ProbeCaptureResources::ReleaseResources(ResourceManager& resources)
@@ -36,7 +39,7 @@ void ProbeCaptureResources::ReleaseResources(ResourceManager& resources)
     // 撮影用の定数バッファーとシェーダーのハンドルを解放する。
     // シェーダーは Shaders().Load の共有キャッシュが持つので、ここではハンドルを捨てるだけにする。
     ReleaseHandle(resources, reflectionProbeCaptureShadowCB, reflectionProbeCapturePunctualCB);
-    ReleaseHandle(resources, surfaceCaptureAdvancedCB);
+    ReleaseHandle(resources, surfaceCaptureAdvancedCB, surfaceCaptureClusterCB);
     lightProbeProjectCS = {};
     ReleaseHandle(resources, lightProbeProjectCB, lightProbeCaptureFrameCB, lightProbeCaptureAdvancedCB);
     lightProbeDilateCS = {};

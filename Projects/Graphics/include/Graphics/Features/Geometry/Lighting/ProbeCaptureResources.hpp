@@ -27,6 +27,7 @@ struct ProbeCaptureResources final : IGpuResourceOwner {
     ResourceHandle<ShaderTag> lightProbeDilateCS{}; ///< 照明プローブの値の近傍への拡張に使うコンピュートシェーダーのハンドル。
     ResourceHandle<ConstantBufferTag> lightProbeDilateCB{}; ///< 照明プローブの値の近傍への拡張に使う定数バッファのハンドル。
     ResourceHandle<ShaderTag> lightProbeFacingShader{}; ///< 照明プローブから見た面の向きの計測に使うシェーダーのハンドル。
+    ResourceHandle<ConstantBufferTag> surfaceCaptureClusterCB{}; ///< 鏡などの面撮影が、撮影のカメラの視錐台を分けるクラスターの設定に使う定数バッファのハンドル。
 
     /// @brief この持ち主が必要とする GPU 資源を作る。
     /// @param[in,out] resources 資源の作成先。

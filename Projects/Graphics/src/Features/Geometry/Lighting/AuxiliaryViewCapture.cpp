@@ -6,6 +6,7 @@
 #include "ProbeCaptureInternal.hpp"
 #include <Core/Util/Fnv1a.hpp>
 #include "../RenderScenePassHelpers.hpp"
+#include "ClusterLightCulling.hpp"
 #include <Graphics/Features/Geometry/Instancing/InstanceRenderPasses.hpp>
 #include <Graphics/Features/Pipeline/RenderPipeline.hpp>
 #include <Graphics/Features/Pipeline/View/AuxiliaryViews.hpp>
@@ -69,6 +70,44 @@ bool PrepareSurfaceCaptureLighting(const ViewCore& core, const ShadowSettings& s
     return true;
 }
 
+/// @brief 撮影のカメラでライトを振り分け、面撮影の材質が読む一覧と、その引き方の定数を用意する。
+/// @param[in] parts 撮影する側のビューの描画の束 (ライトの配列を読む)。
+/// @param[in] targetHandle 描画先。大きさから 1 タイルの画素数を決める。
+/// @param[in] camera 撮影のカメラ。
+/// @param[in] frame 撮影のカメラの行列。
+/// @note 主ビューの一覧は主カメラの視錐台で作るので、別の視点からは引けない。全部のライトを順に調べると、画素ごとの手間がライトの本数に比例する。
+/// @note 1 つのクラスターへ kMaxLightsPerCluster を超えて届いたライトは、主ビューと同じく番号の大きいものから捨てる。
+void PrepareSurfaceCaptureLights(const GeometryDrawParts& parts, ResourceHandle<RenderTargetTag> targetHandle,
+    const Camera& camera, const PerFrameCB& frame)
+{
+    const ViewCore& core = parts.visibility.core;
+    auto& resources = core.Resources();
+    const auto* target = resources.Get(targetHandle);
+    if (!target) {
+        return;
+    }
+
+    const auto& common = core.Owner<CommonRenderResources>();
+    const auto& cluster = core.Owner<ClusterLightResources>();
+    const ClusterLightCullView view{common.frameCB, core.Owner<ProbeCaptureResources>().surfaceCaptureClusterCB,
+        parts.view.punctualLightBuffer};
+    const auto lightCount = static_cast<uint32_t>(core.PassInputs().Lighting().punctualLights.size());
+    // 撮影の行列は正射影の印を持たず、正射影のクラスターを作れない。そのときと、絞るライトが無いときは、配列を順に調べる。
+    const bool listed = lightCount > 0 && !IsOrthographicProjection(camera.m_projection) && CanCullClusterLights(cluster, view);
+
+    // クラスターは撮影のカメラの近い面から遠い面までを覆う。映る物は必ずどれかのクラスターに入る。
+    ClusterConstantsCB constants = MakeClusterGridConstants(target->GetWidth(), target->GetHeight(), camera.m_near, camera.m_far);
+    constants.clusterLightMode = static_cast<uint32_t>(listed ? ClusterLightMode::Clustered : ClusterLightMode::Linear);
+    constants.punctualLightCount = lightCount;
+    resources.Update(view.clusterCB, &constants, sizeof(constants));
+    if (!listed) {
+        return;
+    }
+
+    resources.Update(common.frameCB, &frame, sizeof(frame));
+    RecordClusterLightCull(core, cluster, view);
+}
+
 /// @brief DrawSurfaceCapture が撮影する周辺メッシュの候補と、作業用の領域。
 struct SurfaceCaptureScene {
     std::span<const uint32_t> excludedIndices; ///< 描かない元物体の添字 (昇順)。
@@ -101,6 +140,10 @@ void DrawSurfaceCapture(const GeometryDrawParts& parts, const RenderReflectionPr
     frame.nearZ = camera.m_near;
     frame.farZ = camera.m_far;
     const ViewCore& core = parts.visibility.core;
+    // 描き始める前に、この視点の画素へ届くライトの一覧を作る。
+    if (UsesSurfaceCaptureLightList(parts)) {
+        PrepareSurfaceCaptureLights(parts, input.target, camera, frame);
+    }
     core.Commands().SetRenderTarget(input.target, core.Resources());
     core.Commands().Clear(camera.m_backgroundColor);
     core.Commands().ClearDepth();
