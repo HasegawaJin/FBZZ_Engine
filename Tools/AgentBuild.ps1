@@ -655,6 +655,8 @@ function Invoke-ManagedBuild([string] $project, [string] $outputDirectory = '') 
             }
             $taskVersion = [string]::Join("`n", $taskVersions.ToArray())
             if (-not [System.IO.File]::Exists($taskAssembly) -or -not [System.IO.File]::Exists($taskStamp) -or [System.IO.File]::ReadAllText($taskStamp) -cne $taskVersion) {
+                # @note task の obj は C++ ビルドの FBZZManagedHost と共有する。作り直すときだけ共有の入口を取る。
+                if (Test-GameManagedBuild) { Enter-SharedBuild }
                 Write-Line 'STAGE managed-build-tasks state=running'
                 $bootstrapCode = Invoke-Logged 'dotnet' @('build', $taskProject, '--configuration', $managedConfiguration,
                     '--output', $taskOutput, '--no-incremental', '--nologo', '--verbosity', 'minimal', '-m:1', '-nodeReuse:false',
@@ -749,12 +751,12 @@ function Invoke-Managed {
     $project = if ($Items.Count -eq 0 -and $Verb -eq 'managed-test') {
         Join-Path $RepositoryRoot 'Projects/Managed/Fbzz.ManagedTests/Fbzz.ManagedTests.csproj'
     } elseif ($Items.Count -eq 1) {
-        if ([System.IO.Path]::IsPathRooted($Items[0])) { $Items[0] } else { Join-Path $RepositoryRoot $Items[0] }
+        $Items[0]
     } else {
         Write-Line 'RESULT env-error managed-build requires one csproj; managed-test accepts zero or one csproj'
         exit 2
     }
-    $project = [System.IO.Path]::GetFullPath($project)
+    $project = Resolve-ManagedProject $project
     if ([System.IO.Path]::GetExtension($project) -ne '.csproj' -or -not (Test-Path -LiteralPath $project -PathType Leaf)) {
         Write-Line "RESULT env-error managed project is missing: $project"
         exit 2
@@ -780,7 +782,7 @@ function Invoke-Managed {
 
 # @name 他のビルドとの重なり
 
-# @brief 走っている cl / link / MSBuild / cmake / ctest を返す。1 本でもあれば BUSY で始めない。
+# @brief 走っている cl / link / MSBuild / cmake / ctest / dotnet のビルドを返す。
 # @note 同じツリーの奪い合いは C1041 / C1083 / LNK1104 / MSB3491 とコードのエラーの顔で落ち、AI が正しいコードを壊す。
 # @note 別ツリーでも断る。cl.exe は 1 本 1〜2GB 使い、並列の 2 本でメモリを使い切る。
 # @note 上書きの引数は意図して持たない。逃げ道があると AI は BUSY のたびにそれを使う。
@@ -807,24 +809,41 @@ function Get-ConcurrentBuild {
     return $found
 }
 
-# @note プロセス走査だけでは同時開始を防げない。C++ と managed の全入口で同じ repository mutex を保持する。
-$hashAlgorithm = [System.Security.Cryptography.SHA256]::Create()
-try {
-    $rootBytes = [System.Text.Encoding]::UTF8.GetBytes([System.IO.Path]::GetFullPath($RepositoryRoot).ToLowerInvariant())
-    $rootHash = [System.BitConverter]::ToString($hashAlgorithm.ComputeHash($rootBytes)).Replace('-', '')
+# @brief csproj の指定を絶対パスにする。相対パスはリポジトリを基準にする。
+function Resolve-ManagedProject([string] $path) {
+    if (-not [System.IO.Path]::IsPathRooted($path)) { $path = Join-Path $RepositoryRoot $path }
+    return [System.IO.Path]::GetFullPath($path)
 }
-finally { $hashAlgorithm.Dispose() }
-$buildMutex = New-Object System.Threading.Mutex($false, "Local\FBZZAgentBuild-$rootHash")
-$ownsMutex = $false
-try {
-    try { $ownsMutex = $buildMutex.WaitOne(0) }
-    catch [System.Threading.AbandonedMutexException] { $ownsMutex = $true }
-    if (-not $ownsMutex) {
-        Write-Line "RESULT busy running=1 preset=$PresetKey log=$(ConvertTo-RepoPath $LogPath)"
-        exit 2
+
+# @brief ゲームの C# ビルドかを返す。真なら C++ のビルドと出力を共有しないので、並行して進められる。
+# @note Projects/ 以下の csproj と managed-test は、C++ ビルドの FBZZManagedHost / FBZZManagedTests と同じ bin / obj へ書くため含めない。
+function Test-GameManagedBuild {
+    if ($Verb -ne 'managed-build' -or $Items.Count -ne 1) { return $false }
+    $engineProjects = [System.IO.Path]::GetFullPath((Join-Path $RepositoryRoot 'Projects')) + [System.IO.Path]::DirectorySeparatorChar
+    return -not (Resolve-ManagedProject $Items[0]).StartsWith($engineProjects, [System.StringComparison]::OrdinalIgnoreCase)
+}
+
+# @brief ゲームの C# ビルドと同じファイルへ書くプロセスだけを返す。
+# @note 待つのは、同じ csproj かこのエンジンの C# をビルドする dotnet と、この SDK を書き換える cmake --install。どちらも短時間で終わる。
+# @note C++ のコンパイルまで待つと、ビルドが続く間は Editor の C# ビルドが 1 度も始まらない。
+# @note dotnet build は -m:1 の 1 本だけなので、cl.exe の並列のようにメモリを使い切らない。
+# @note コマンド行を読めない dotnet / cmake は対象を見分けられないため、競合として扱う。
+function Select-GameBuildConflict($processes) {
+    $targets = @((Resolve-ManagedProject $Items[0]), $RepositoryRoot) | ForEach-Object { $_.Replace('\', '/').TrimEnd('/') }
+    foreach ($process in $processes) {
+        if ($process.Name -notin @('dotnet.exe', 'cmake.exe')) { continue }
+        $commandLine = ([string]$process.CommandLine).Replace('\', '/')
+        if ($commandLine -eq '[CIM unavailable]') { $process; continue }
+        if ($process.Name -eq 'cmake.exe' -and $commandLine -notmatch '\s--install\s') { continue }
+        foreach ($target in $targets) {
+            if ($commandLine.IndexOf($target, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) { $process; break }
+        }
     }
-$running = @(Get-ConcurrentBuild)
-if ($running.Count -gt 0) {
+}
+
+# @brief 競合するプロセスがあれば一覧を出し、BUSY で終了する。
+function Exit-WhenBusy($running) {
+    if ($running.Count -eq 0) { return }
     foreach ($process in $running) {
         $commandLine = [string]$process.CommandLine
         if ($commandLine.Length -gt 160) { $commandLine = $commandLine.Substring(0, 160) + '...' }
@@ -834,6 +853,41 @@ if ($running.Count -gt 0) {
     Write-Line "RESULT busy running=$($running.Count) preset=$PresetKey log=$(ConvertTo-RepoPath $LogPath)"
     exit 2
 }
+
+# @brief リポジトリごとの mutex を待たずに取る。ほかのビルドが持っていれば BUSY で終了する。
+# @note プロセス走査だけでは同時開始を防げないため、走査の前に取る。取った mutex は末尾の finally で返す。
+$script:HeldMutexes = New-Object 'System.Collections.Generic.List[System.Threading.Mutex]'
+function Enter-BuildMutex([string] $name) {
+    $hashAlgorithm = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $rootBytes = [System.Text.Encoding]::UTF8.GetBytes([System.IO.Path]::GetFullPath($RepositoryRoot).ToLowerInvariant())
+        $rootHash = [System.BitConverter]::ToString($hashAlgorithm.ComputeHash($rootBytes)).Replace('-', '')
+    }
+    finally { $hashAlgorithm.Dispose() }
+    $mutex = New-Object System.Threading.Mutex($false, "Local\$name-$rootHash")
+    $owned = $false
+    try { $owned = $mutex.WaitOne(0) }
+    catch [System.Threading.AbandonedMutexException] { $owned = $true }
+    if ($owned) {
+        $script:HeldMutexes.Add($mutex)
+        return
+    }
+    $mutex.Dispose()
+    Write-Line "RESULT busy running=1 preset=$PresetKey log=$(ConvertTo-RepoPath $LogPath)"
+    exit 2
+}
+
+# @brief C++ のビルドと共有する入口を取る。VcBuild.ps1 も同じ名前の mutex を使う。
+function Enter-SharedBuild {
+    Enter-BuildMutex 'FBZZAgentBuild'
+    Exit-WhenBusy @(Get-ConcurrentBuild)
+}
+
+try {
+# @note C# どうしは、ビルド用 task とゲームの obj を共有するので常に 1 本ずつ実行する。
+if ($Verb -in @('managed-build', 'managed-test')) { Enter-BuildMutex 'FBZZManagedBuild' }
+if (Test-GameManagedBuild) { Exit-WhenBusy @(Select-GameBuildConflict @(Get-ConcurrentBuild)) }
+else { Enter-SharedBuild }
 
 switch ($Verb) {
     'check'     { Invoke-Check }
@@ -851,6 +905,8 @@ switch ($Verb) {
 }
 }
 finally {
-    if ($ownsMutex) { $buildMutex.ReleaseMutex() }
-    $buildMutex.Dispose()
+    foreach ($mutex in $script:HeldMutexes) {
+        $mutex.ReleaseMutex()
+        $mutex.Dispose()
+    }
 }

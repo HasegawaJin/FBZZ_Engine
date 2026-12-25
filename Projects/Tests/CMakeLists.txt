@@ -62,6 +62,12 @@ add_test(NAME AgentLintEditorHooks
 set_tests_properties(AgentLintEditorHooks PROPERTIES
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 30 LABELS "Build")
 
+# @note AgentBuild.ps1 が、出力を取り合うビルドだけを待つことを検査する。ゲームの C# ビルドは C++ のビルドを待たない。
+add_test(NAME AgentBuildConflicts
+    COMMAND node --test "${CMAKE_CURRENT_SOURCE_DIR}/DevTools/AgentBuildConflictTests.mjs")
+set_tests_properties(AgentBuildConflicts PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 120 LABELS "Build")
+
 # @note 実際のゲームテンプレートをリンクし、内部 Engine ヘッダーを必要としない起動境界を検証する。
 add_executable(FBZZStandaloneBoundarySmoke EXCLUDE_FROM_ALL
     "${CMAKE_SOURCE_DIR}/Projects/GameHub/Templates/standard/Src/AppMain.cpp")

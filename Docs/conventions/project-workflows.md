@@ -87,7 +87,7 @@ AI は `Tools/AgentBuild.ps1`、人は VS Code / VS のタスクを使う。`cma
 | リンクまで実行 | `build <target> -Preset release` |
 | 関連テストを実行 | `test -Filter <regex> -Preset release` |
 
-**ビルドは SDK 公開を含めて同時に 1 本。** `RESULT busy` / `HINT CONTENDED` が出たら完了を待つかユーザーに確認し、同じ構成で一度だけ再実行する。競合中にプロセスを止めたり、コード・ビルドツリー・preset を変更したりしない。
+**ビルドは SDK 公開を含めて同時に 1 本。** `RESULT busy` / `HINT CONTENDED` が出たら完了を待つかユーザーに確認し、同じ構成で一度だけ再実行する。競合中にプロセスを止めたり、コード・ビルドツリー・preset を変更したりしない。例外はゲームの C# ビルド (`managed-build <ゲームの csproj>`、Editor の C# ビルドを含む) で、C++ のビルド中も並行して進む。
 
 DLL のロックでフルビルドや Editor 再起動が必要ならユーザーに VS Code タスクを依頼する。VS 更新後に configure が失敗した場合は、`build/VisualStudio/` の CMake キャッシュを作り直す。検証ログは `RESULT` 行の `log=` を使う。手動保存も `build/agent/` 配下の絶対パスへ出す。
 

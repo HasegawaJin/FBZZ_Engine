@@ -29,6 +29,7 @@ AI がエディターを操作する口 (Command Bus / MCP / Operator) は揃っ
 - 出力は `ERROR path:line:col CODE message` の 1 行形式に畳み、重複を落とす。全文は `RESULT` 行の log= (最新は `build/agent/last-<verb>.txt` が指す)。終了コード 0 = 成功 / 1 = コードのエラー / 2 = 環境の失敗。
 - 構成ツリーは `development → debug → release` の順で CMakeCache のあるものを使う。
 - **ビルドは同時に 1 本だけ。** SDK 公開、人のタスク、AI の検証は `build/VisualStudio` を共有する。重なった MSBuild は中間ファイルを奪い合い、C1041 / C1083 / LNK1104 / MSB3491 という «コードのエラー» の形で落ちる。AI がそれを直そうとして正しいコードを壊すのを防ぐため、AgentBuild は始める前に `cl.exe` / `link.exe` / `MSBuild.exe` (ノード再利用の待機を除く) / `cmake.exe` / `ctest.exe` を探し、あれば `RESULT busy` (終了コード 2) で断る。途中で重なった形跡は `HINT CONTENDED` で返す。上書きの引数は持たせない (逃げ道があると常に使われる)。対処は verify-cpp スキルの «ビルドが重なったとき»。
+- **ゲームの C# ビルドだけは C++ のビルドと並行して進める。** `managed-build` にエンジンの `Projects/` 以外の csproj を渡した場合が対象で、Editor の C# ビルドはこれに当たる。出力はゲームの `obj` と `Library/` だけなので、`build/VisualStudio` を取り合わない。C++ のビルドを待つ設計では、ビルドが続く間 Editor が BUSY の再試行を繰り返し、C# ビルドが完了しなかった。待つ相手は、同じ csproj かこのエンジンの C# をビルドする `dotnet`、使っている SDK を書き換える `cmake --install`、同じ入口から始まった別の C# ビルドに限る。ビルド用 task (`Fbzz.ManagedBuildTasks`) の作り直しが要るときは、C++ のビルドと `obj` を共有するので、その 1 回だけ共有の入口が空くのを待つ。コンパイル中に ScriptApi などの入力が変わった場合は、入力ハッシュの照合が FBZZ0102 で検出し、Editor が再試行する。
 
 プロセス検査のCIMがホストの権限で利用できない場合は、AgentBuildは名前によるプロセス列挙へ戻す。コマンド行が読めないMSBuildとdotnetも実行中として扱い、ノード再利用やcompiler serverの例外を適用しない。共有mutexと競合検出を省略しない。
 

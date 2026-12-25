@@ -105,7 +105,7 @@ managed は available / busy / availabilityDiagnostic / appliedGeneration / late
 
 sourceFingerprint は要求時の .csproj / Assets 以下の .cs / .cs.meta のパスと内容を含む既存の 64-bit FNV 版識別で、16 桁の hex 文字列として返す。importer 自身が追加した .cs.meta は effectiveSourceFingerprint へ反映し、要求の sourceFingerprint は変えない。暗号学的な内容証明ではない。candidateId はビルド出力ディレクトリの識別子であり、CoreCLR 世代番号ではない。実際に適用された native runtime 世代は appliedGeneration に 10 進文字列で返す。要求の appliedGeneration="0" は未適用、managed.appliedGeneration は現在利用中の世代であり、候補失敗や GC 回収待ちで旧世代を上書きしない。
 
-トップレベルの building / latest / history / hasActiveFailure は他の Engine build 応答を保つ。C# の完了判定には managed.request を使う。共有ビルド入口の BUSY はコンパイル失敗ではなく queued / BUILD_BUSY として同じ要求を再試行する。Play 更新は候補検証・復元が成功したときに commit し、commit 前の失敗では旧個体を維持する。ビルド成功だけでは既存 Script の faulted / requirementsBlocked を解除しない。
+トップレベルの building / latest / history / hasActiveFailure は他の Engine build 応答を保つ。C# の完了判定には managed.request を使う。共有ビルド入口の BUSY はコンパイル失敗ではなく queued / BUILD_BUSY として同じ要求を再試行する。C++ のビルドは BUSY の原因にならない。待つ相手は [AgentBuild の競合判定](ai-verification-loop.md#1-agentbuild) に従う。Play 更新は候補検証・復元が成功したときに commit し、commit 前の失敗では旧個体を維持する。ビルド成功だけでは既存 Script の faulted / requirementsBlocked を解除しない。
 
 停止理由は共通Query `script.status` とInspectorから取得し、原因修正後にAction `script.resume` でRuntime必須参照を再検証して再開する。`node` は対象GOのGUID、`scriptId` は既存inspect/configure応答の値をそのまま使い、`enabled` は省略時true。成功済みAwake / Startを再実行せず、失敗した開始段階/Connectは次tickで再試行する。GO非activeやenabled=falseのConnectは延期し、停止中の仕事・イベントはreplayしない。診断はUTF-8境界で8KiB以内に制限され、切り詰めた場合は `[diagnostic truncated]` を返す。
 

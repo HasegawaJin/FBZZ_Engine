@@ -81,7 +81,7 @@ catch {
 
 Set-Location -LiteralPath $RepositoryRoot
 
-# @note Editor の C# build と AI の C++ build も同じ repository mutex を使う。
+# @note AI の C++ build も同じ repository mutex を使う。ゲームの C# build は出力を共有しないので、この mutex を取らない。
 $buildMutex = $null
 $ownsMutex = $false
 if ($Verb -ne 'run') {
