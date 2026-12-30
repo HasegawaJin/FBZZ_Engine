@@ -8,6 +8,7 @@
 #include <Editor/Op/OperatorGroups.hpp>
 #include <Editor/Asset/Storage/AssetDirtyRegistry.hpp>
 #include <Editor/Asset/Browser/AssetSearch.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Tools/TerrainPaintEditing.hpp>
 #include <Tools/TerrainScatter.hpp>
 #include <Tools/TerrainPaintLibrary.hpp>
@@ -1053,7 +1054,7 @@ TEST_F(TerrainPaintLibraryTest, ListsDedicatedAssetsAndChoosesTheClickedCheckbox
     ASSERT_EQ(m_selected.size(), 1u) << m_text;
     EXPECT_EQ(asset::AssetDatabase::GuidFromRef(m_selected.front()), guid);
     Frame();
-    EXPECT_NE(m_text.find("Edit Paint Asset"), std::string::npos) << m_text;
+    EXPECT_NE(m_text.find(LOCT("Edit Paint Asset")), std::string::npos) << m_text;
 }
 
 /// @brief Checks creation form explains the required model without creating an invalid asset.
@@ -1063,9 +1064,10 @@ TEST_F(TerrainPaintLibraryTest, CreationFormExplainsTheRequiredModelWithoutCreat
     Frame("+ Create Paint Asset");
     Frame();
     ASSERT_FALSE(m_imgui->OpenPopupStack.empty());
-    EXPECT_NE(m_text.find("Model / Materials"), std::string::npos) << m_text;
-    EXPECT_NE(m_text.find("Placement Defaults"), std::string::npos) << m_text;
-    EXPECT_NE(m_text.find("Assign every mesh and material"), std::string::npos) << m_text;
+    EXPECT_NE(m_text.find(LOCT("Model / Materials")), std::string::npos) << m_text;
+    EXPECT_NE(m_text.find(LOCT("Placement Defaults")), std::string::npos) << m_text;
+    EXPECT_NE(m_text.find(LOCT("Assign every mesh and material. Each LOD needs a part and descending screen-height thresholds.")),
+        std::string::npos) << m_text;
     EXPECT_TRUE(m_selected.empty());
     EXPECT_FALSE(util::file_io::Exists(File("Assets/Terrain/Paint/New Paint.terrainpaint")));
 }
@@ -1094,8 +1096,8 @@ TEST_F(TerrainPaintLibraryTest, GuidOnlyPaletteUsesTheAssetsNameAndPlacementRule
         ImGui::Render();
     }
     EXPECT_NE(m_text.find("Island Spruce"), std::string::npos) << m_text;
-    EXPECT_NE(m_text.find("Density Multiplier"), std::string::npos) << m_text;
-    EXPECT_NE(m_text.find("Area Filters"), std::string::npos) << m_text;
+    EXPECT_NE(m_text.find(LOCT("Density Multiplier")), std::string::npos) << m_text;
+    EXPECT_NE(m_text.find(LOCT("Area Filters")), std::string::npos) << m_text;
 }
 
 /// @brief Create action opens the terrain tool before any terrain exists.
@@ -1116,7 +1118,7 @@ TEST_F(TerrainPaintLibraryTest, CreateActionOpensTheTerrainToolBeforeAnyTerrainE
         ImGui::End();
         ImGui::Render();
     }
-    EXPECT_NE(m_text.find("Paint Library"), std::string::npos) << m_text;
+    EXPECT_NE(m_text.find(LOCT("Paint Library")), std::string::npos) << m_text;
     EXPECT_FALSE(m_imgui->OpenPopupStack.empty());
     Context().mapEditingMode = true;
     Context().mapActiveTool = editor::EditorContext::MapTool::Grid;

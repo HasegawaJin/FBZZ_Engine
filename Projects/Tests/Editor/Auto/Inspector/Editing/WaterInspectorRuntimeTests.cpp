@@ -10,6 +10,7 @@
 #include <Editor/Scene/Editing/Selection.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Editor/Inspector/Authoring/WaterAuthoringValues.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Core/Scheduler/SystemContext.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
@@ -256,7 +257,7 @@ TEST_F(WaterInspectorRuntimeTest, PlayShowsLiveValuesWithoutStructuralMenusHisto
     const auto before = scene::WaterInteractionSnapshot(*water);
     Frame(id, nullptr, false);
     EXPECT_NE(m_lastDrawText.find("変更は実行中のシーンへすぐ反映"), std::string::npos);
-    EXPECT_NE(m_lastDrawText.find("Water Type (.mat)"), std::string::npos) << m_lastDrawText;
+    EXPECT_NE(m_lastDrawText.find(LOCT("Water Type (.mat)")), std::string::npos) << m_lastDrawText;
     EXPECT_TRUE(m_imgui->OpenPopupStack.empty());
     EXPECT_EQ(scene::WaterInteractionSnapshot(*water), before);
 

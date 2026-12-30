@@ -12,6 +12,7 @@
 #include <Editor/Asset/Storage/AssetDirtyRegistry.hpp>
 #include <Editor/Asset/Storage/AssetPath.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
+#include <Editor/UI/Localization.hpp>
 #include "Material/MaterialAuthoringEditing.hpp"
 #include "Ai/Bus/BusInternal.hpp"
 #include <Engine/Asset/AssetDatabase.hpp>
@@ -427,7 +428,7 @@ TEST_F(AssetInspectorPersistenceTest, PhysicsFailureKeepsDirtyValueAndSaveAllRet
     CloseHandle(lock);
     ASSERT_TRUE(densityEdited) << status;
     ASSERT_TRUE(editor::AssetDirtyRegistry::IsDirty(first));
-    EXPECT_NE(status.find("Could not save .physmat"), std::string::npos);
+    EXPECT_NE(status.find(LOCT("Could not save .physmat")), std::string::npos);
     EXPECT_EQ(Bytes(first), original);
     (void)Draw(second);
     ASSERT_EQ(editor::AssetDirtyRegistry::SaveAll(), 0);
@@ -511,7 +512,7 @@ TEST_F(AssetInspectorPersistenceTest, MaterialUiPublishesAndPersistsExactUndoRed
         ~RestoreUndo() { context.undoStack = previous; }
     } restore{Context(), std::exchange(Context().undoStack, &undo)};
     Click(path, "Render Settings");
-    ASSERT_NE(Draw(path).find("Double Sided"), std::string::npos);
+    ASSERT_NE(Draw(path).find(LOCT("Double Sided")), std::string::npos);
     Click(path, "Double Sided");
     (void)Draw(path);
     const auto handle = asset::AssetManager::Load<asset::MaterialAsset>(path);

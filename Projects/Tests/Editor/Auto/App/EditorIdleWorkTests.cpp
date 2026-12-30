@@ -31,6 +31,7 @@
 #include "Panels/Viewport/ViewportCommon.hpp"
 #include <imgui.h>
 #include <imgui_internal.h>
+#include <cstdio>
 #include <fstream>
 #include <functional>
 #include <future>
@@ -166,7 +167,7 @@ TEST_F(EditorIdleWorkTest, StatusBarShowsManagedBuildProgressWithConsoleClosed)
     const auto text = Frame(draw);
     EXPECT_NE(text.find("C#"), std::string::npos) << text;
     EXPECT_NE(text.find("ソース確認中"), std::string::npos) << text;
-    EXPECT_NE(text.find("Compiling shaders"), std::string::npos) << text;
+    EXPECT_NE(text.find(LOCT("Compiling shaders...")), std::string::npos) << text;
     ImGui::GetIO().AddMousePosEvent(start.x + 12.0f, start.y + ImGui::GetFrameHeight() * 0.5f);
     Frame(draw);
     ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true);
@@ -286,7 +287,9 @@ TEST_F(EditorIdleWorkTest, HierarchyBackgroundMenuUsesSceneRootWithASelection)
     ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, false);
     const auto menu = Frame(draw);
     EXPECT_NE(menu.find(LOCT("Scene Root")), std::string::npos) << menu;
-    EXPECT_EQ(menu.find("Create under"), std::string::npos) << menu;
+    char createUnder[256];
+    std::snprintf(createUnder, sizeof(createUnder), LOCT("Create under \"%s\""), "Selected parent");
+    EXPECT_EQ(menu.find(createUnder), std::string::npos) << menu;
     EXPECT_EQ(Context().PrimarySelected(), object.GetID());
 }
 

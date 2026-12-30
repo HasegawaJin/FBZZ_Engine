@@ -8,11 +8,13 @@
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/Op/OperatorGroups.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Terrain/TerrainHeightMapLoader.hpp>
 #include <imgui.h>
 #include <imgui_internal.h>
+#include <cstdio>
 #include <string>
 
 namespace fbzz::tests {
@@ -95,6 +97,24 @@ protected:
         ImGui::Render();
     }
 
+    /// @brief 書式の付いた文言を、今の表示言語で画面に出る文にする。
+    /// @param[in] english 原文の書式。
+    /// @param[in] values 書式に入れる値。
+    template <typename... Values>
+    static std::string Shown(const char* english, Values... values)
+    {
+        char text[256];
+        std::snprintf(text, sizeof(text), LOCT(english), values...);
+        return text;
+    }
+
+    /// @brief 解像度の行の、数字より前の見出し。行が出ていないことを、値によらず確かめるために使う。
+    static std::string ResolutionLabel()
+    {
+        const std::string format = LOCT("Resolution: %d x %d");
+        return format.substr(0, format.find('%'));
+    }
+
     void Choose(scene::EntityID id)
     {
         Frame(true);
@@ -166,9 +186,10 @@ protected:
         PaintFrame();
         PaintFrame("Paint");
         ASSERT_FALSE(m_imgui->OpenPopupStack.empty());
-        PaintFrame("HeightMap Stamp");
+        // 一覧の行の ID は、画面に出る訳した名前から作られる (widgets::ItemCombo)。
+        PaintFrame(LOCT("HeightMap Stamp"));
         PaintFrame();
-        ASSERT_NE(m_text.find("Stamp Strength"), std::string::npos) << m_text;
+        ASSERT_NE(m_text.find(LOCT("Stamp Strength")), std::string::npos) << m_text;
         PaintFrame("##HeightStampPath", true);
         ASSERT_NE(m_imgui->InputTextState.ID, 0u);
         ImGui::GetIO().AddInputCharactersUTF8(path.c_str());
@@ -194,8 +215,8 @@ TEST_F(TerrainToolAuthoringTest, MultipleTerrainsRequireAnExplicitChoice)
     AddTerrain("First", 3, 4);
     AddTerrain("Second", 5, 6);
     Frame();
-    EXPECT_NE(m_text.find("Choose the terrain to edit."), std::string::npos) << m_text;
-    EXPECT_EQ(m_text.find("Resolution:"), std::string::npos) << m_text;
+    EXPECT_NE(m_text.find(LOCT("Choose the terrain to edit.")), std::string::npos) << m_text;
+    EXPECT_EQ(m_text.find(ResolutionLabel()), std::string::npos) << m_text;
 }
 
 /// @brief One terrain shows its dimensions without an extra choice.
@@ -203,10 +224,9 @@ TEST_F(TerrainToolAuthoringTest, OneTerrainShowsItsDimensionsWithoutAnExtraChoic
 {
     AddTerrain("Mountain", 5, 6);
     Frame();
-    EXPECT_NE(m_text.find("Resolution: 5 x 6"), std::string::npos) << m_text;
-    EXPECT_NE(m_text.find("Cell Size: 4.000 m"), std::string::npos) << m_text;
-    EXPECT_NE(m_text.find("Max Height: 640.0 m"), std::string::npos) << m_text;
-    EXPECT_NE(m_text.find("Local Size: 16.0 x 20.0 m"), std::string::npos) << m_text;
+    EXPECT_NE(m_text.find(Shown("Resolution: %d x %d", 5, 6)), std::string::npos) << m_text;
+    EXPECT_NE(m_text.find(Shown("Cell Size: %.3f m   Max Height: %.1f m", 4.0, 640.0)), std::string::npos) << m_text;
+    EXPECT_NE(m_text.find(Shown("Local Size: %.1f x %.1f m", 16.0, 20.0)), std::string::npos) << m_text;
 }
 
 /// @brief Explicit choice survives hierarchy reordering.
@@ -216,10 +236,10 @@ TEST_F(TerrainToolAuthoringTest, ExplicitChoiceSurvivesHierarchyReordering)
     const auto second = AddTerrain("Second", 5, 6);
     Frame();
     Choose(second);
-    ASSERT_NE(m_text.find("Resolution: 5 x 6"), std::string::npos) << m_text;
+    ASSERT_NE(m_text.find(Shown("Resolution: %d x %d", 5, 6)), std::string::npos) << m_text;
     ASSERT_TRUE(AttachedScene()->MoveGameObjectToIndex(second, 0));
     Frame();
-    EXPECT_NE(m_text.find("Resolution: 5 x 6"), std::string::npos) << m_text;
+    EXPECT_NE(m_text.find(Shown("Resolution: %d x %d", 5, 6)), std::string::npos) << m_text;
 }
 
 /// @brief Deleted choice does not select the remaining terrain.
@@ -231,8 +251,8 @@ TEST_F(TerrainToolAuthoringTest, DeletedChoiceDoesNotSelectTheRemainingTerrain)
     Choose(second);
     ASSERT_TRUE(AttachedScene()->DestroyGameObject(second));
     Frame();
-    EXPECT_NE(m_text.find("Choose the terrain to edit."), std::string::npos) << m_text;
-    EXPECT_EQ(m_text.find("Resolution:"), std::string::npos) << m_text;
+    EXPECT_NE(m_text.find(LOCT("Choose the terrain to edit.")), std::string::npos) << m_text;
+    EXPECT_EQ(m_text.find(ResolutionLabel()), std::string::npos) << m_text;
 }
 
 /// @brief Scene clear resets an earlier choice.
@@ -244,8 +264,8 @@ TEST_F(TerrainToolAuthoringTest, SceneClearResetsAnEarlierChoice)
     AddTerrain("New first", 5, 6);
     AddTerrain("New second", 7, 8);
     Frame();
-    EXPECT_NE(m_text.find("Choose the terrain to edit."), std::string::npos) << m_text;
-    EXPECT_EQ(m_text.find("Resolution:"), std::string::npos) << m_text;
+    EXPECT_NE(m_text.find(LOCT("Choose the terrain to edit.")), std::string::npos) << m_text;
+    EXPECT_EQ(m_text.find(ResolutionLabel()), std::string::npos) << m_text;
 }
 
 /// @brief Paint undo preserves geometry revisions and saved reference.
@@ -599,7 +619,7 @@ TEST_F(TerrainToolAuthoringTest, MissingStampImageDoesNotFallThroughToMaterialPa
     EXPECT_EQ(terrain.splatWeights, original.splatWeights);
     EXPECT_EQ(m_undo.GetHistorySize(), 0u);
     PaintFrame();
-    EXPECT_NE(m_text.find("Error:"), std::string::npos) << m_text;
+    EXPECT_NE(m_text.find(LOCT("Error: ")), std::string::npos) << m_text;
 }
 
 } /// @note namespace
