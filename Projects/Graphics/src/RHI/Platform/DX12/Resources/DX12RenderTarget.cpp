@@ -303,8 +303,12 @@ bool DX12RenderTarget::CreateTargetHeaps(ID3D12Device* device, uint32_t colorCou
 // 初期状態は PIXEL_SHADER_RESOURCE にしておき、描き込む直前にバリアで RENDER_TARGET へ切り替える。
 bool DX12RenderTarget::CreateColorTargets(ID3D12Device* device, const D3D12_RESOURCE_DESC& colorDesc, uint32_t colorCount)
 {
+    // ほとんどのパスは全成分 0 で消去する。その色を伝えておくと、消去が速くなる。違う色でも消去の結果は変わらない。
+    /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12device-createcommittedresource
+    D3D12_CLEAR_VALUE clear{};
+    clear.Format = colorDesc.Format;
     for (uint32_t index = 0; index < colorCount; ++index) {
-        if (!CreateTargetResource(device, colorDesc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, nullptr, m_colors[index])) {
+        if (!CreateTargetResource(device, colorDesc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear, m_colors[index])) {
             return false;
         }
         // desc に nullptr を渡すと、テクスチャ自身の形式でそのまま RTV を作る。

@@ -90,9 +90,12 @@ bool DX12Buffer::CreateMapped(D3D12_HEAP_TYPE type)
     // 直接 Map して書く。メッシュごとの転送コマンドやフェンス待ちは発生しない。
     const auto heap = HeapProps(type);
     const auto desc = MakeBufferResourceDesc(m_size);
+    // UPLOAD は GENERIC_READ でしか作れない。GPU_UPLOAD のバッファは、ほかの状態を渡しても COMMON で作られ (検証メッセージ 1328)、最初に読むときに読み取りの状態へ自動で移る。
+    /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d12/using-resource-barriers-to-synchronize-resource-states-in-direct3d-12#common-state-promotion
+    const auto initialState = type == D3D12_HEAP_TYPE_UPLOAD ? D3D12_RESOURCE_STATE_GENERIC_READ : D3D12_RESOURCE_STATE_COMMON;
     Microsoft::WRL::ComPtr<ID3D12Resource> buffer;
     if (FAILED(m_context->GetDevice()->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
-            D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&buffer)))) {
+            initialState, nullptr, IID_PPV_ARGS(&buffer)))) {
         return false;
     }
     const D3D12_RANGE noReads{0, 0};
