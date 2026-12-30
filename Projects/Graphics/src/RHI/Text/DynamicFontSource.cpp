@@ -18,9 +18,12 @@
 #include <stb_truetype.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <limits>
 #include <mutex>
 #include <system_error>
 #include <thread>
@@ -158,6 +161,36 @@ std::vector<GlyphBitmap> RasterizeGlyphs(const stbtt_fontinfo& font, float scale
     return bitmaps;
 }
 
+/// @brief 印字できる ASCII どうしの組の、字詰め量の表。画面の文字の大半を占めるので、ハッシュを引かずに読めるようにする。
+class AsciiKerningTable {
+public:
+    AsciiKerningTable() { Clear(); }
+
+    /// @brief 組の記憶場所を返す。
+    /// @param[in] previous 前の文字。
+    /// @param[in] next 次の文字。
+    /// @return 字詰め量 [px] の場所。まだ調べていなければ中身は NaN。どちらかが範囲外なら nullptr。
+    float* Find(char32_t previous, char32_t next)
+    {
+        if (!Contains(previous) || !Contains(next)) {
+            return nullptr;
+        }
+        return &m_advances[(previous - FIRST_CODE) * CODE_COUNT + (next - FIRST_CODE)];
+    }
+
+    /// @brief 全部の組を、まだ調べていない状態へ戻す。
+    void Clear() { m_advances.fill(std::numeric_limits<float>::quiet_NaN()); }
+
+private:
+    static constexpr char32_t FIRST_CODE = U' '; ///< 表が持つ最初の文字。
+    static constexpr char32_t LAST_CODE = U'~'; ///< 表が持つ最後の文字。
+    static constexpr std::size_t CODE_COUNT = LAST_CODE - FIRST_CODE + 1; ///< 表が持つ文字の数。
+
+    static constexpr bool Contains(char32_t code) { return code >= FIRST_CODE && code <= LAST_CODE; }
+
+    std::array<float, CODE_COUNT * CODE_COUNT> m_advances; ///< 字詰め量 [px]。行が前の文字、列が次の文字。NaN はまだ調べていない組。
+};
+
 } // namespace
 
 /// @name 内部実装
@@ -210,7 +243,15 @@ struct DynamicFontSource::Impl {
     int   atlasSize  = ATLAS_SIZE_MAX;   ///< ページ 1 枚の一辺 (px)。Load で解像度から決める
 
     std::vector<std::unique_ptr<Page>> pages;
-    std::unordered_map<std::uint64_t, float> kernings;   ///< 一度調べた文字の組の字詰め量 (px)。上位 32 ビットが前の文字、下位が次の文字
+    AsciiKerningTable asciiKernings;   ///< 印字できる ASCII どうしの組の字詰め量 (px)
+    std::unordered_map<std::uint64_t, float> kernings;   ///< それ以外の、一度調べた文字の組の字詰め量 (px)。上位 32 ビットが前の文字、下位が次の文字
+
+    /// @note フォントの表から、2 文字の間の字詰め量 (px) を引く。
+    float ReadKerning(char32_t previous, char32_t next) const
+    {
+        const int kern = stbtt_GetCodepointKernAdvance(&font, static_cast<int>(previous), static_cast<int>(next));
+        return static_cast<float>(kern) * scale;
+    }
 
     /// @note 新しいページを確保して CPU バッファとパッカーを初期化する。
     /// @note GPU テクスチャは呼び出し側 (AddGlyphs) が作って結び付ける。
@@ -354,6 +395,7 @@ bool DynamicFontSource::Load(const std::string& fontPath, float pixelHeight)
     m_impl->scale     = stbtt_ScaleForMappingEmToPixels(&m_impl->font, pixelHeight);
     m_impl->atlasSize = ResolveAtlasSize(pixelHeight);
     // 前のフォントや前の大きさで求めた字詰め量は使えない。
+    m_impl->asciiKernings.Clear();
     m_impl->kernings.clear();
 
     // フォント全体の縦方向の寸法 (ベースラインより上の高さ ascent など) を取得する。ここではベースライン位置の計算にだけ使う。
@@ -406,12 +448,17 @@ float DynamicFontSource::GetKerning(char32_t previous, char32_t next) const
     if (!m_impl->valid) {
         return 0.0f;
     }
+    if (float* const known = m_impl->asciiKernings.Find(previous, next)) {
+        if (std::isnan(*known)) {
+            *known = m_impl->ReadKerning(previous, next);
+        }
+        return *known;
+    }
+
     const std::uint64_t pair = (static_cast<std::uint64_t>(previous) << 32) | static_cast<std::uint64_t>(next);
     const auto [entry, added] = m_impl->kernings.try_emplace(pair, 0.0f);
     if (added) {
-        const int kern = stbtt_GetCodepointKernAdvance(
-            &m_impl->font, static_cast<int>(previous), static_cast<int>(next));
-        entry->second = static_cast<float>(kern) * m_impl->scale;
+        entry->second = m_impl->ReadKerning(previous, next);
     }
     return entry->second;
 }

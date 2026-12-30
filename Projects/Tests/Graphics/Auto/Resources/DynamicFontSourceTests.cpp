@@ -76,6 +76,44 @@ std::vector<char> BuildKerningFont(int kerning)
     });
 }
 
+constexpr int FIRST_PAIRED_CODE = 0x1f; ///< BuildEveryPairFont が持つ最初の文字。空白 (印字できる最初の文字) の 1 つ前。
+constexpr int LAST_PAIRED_CODE = 0x7f; ///< BuildEveryPairFont が持つ最後の文字。"~" (印字できる最後の文字) の 1 つ後。
+constexpr int PAIRED_CODE_COUNT = LAST_PAIRED_CODE - FIRST_PAIRED_CODE + 1; ///< BuildEveryPairFont が持つ文字の数。
+
+/// @brief BuildEveryPairFont の、組ごとに違う字詰め量 (フォント単位)。
+constexpr int PairKerning(int previous, int next)
+{
+    return (previous - FIRST_PAIRED_CODE) * PAIRED_CODE_COUNT + (next - FIRST_PAIRED_CODE) + 1;
+}
+
+/// @brief 印字できる ASCII とその両隣の、全部の組に違う字詰め量を持たせたフォントを組み立てる。1 em は 1000 フォント単位。
+/// @see https://learn.microsoft.com/en-us/typography/opentype/spec/kern Kerning table, Format 0
+std::vector<char> BuildEveryPairFont()
+{
+    constexpr int PAIR_COUNT = PAIRED_CODE_COUNT * PAIRED_CODE_COUNT;
+    constexpr int SUBTABLE_BYTES = 14 + PAIR_COUNT * 6;
+    FontTable cmap{"cmap", {0, 1, 3, 1, 0, 12, 6, 10 + PAIRED_CODE_COUNT * 2, 0, FIRST_PAIRED_CODE, PAIRED_CODE_COUNT}};
+    FontTable hmtx{"hmtx", {600, 0}};
+    FontTable kern{"kern", {0, 1, 0, SUBTABLE_BYTES, 1, PAIR_COUNT, 0, 0, 0}};
+    FontTable loca{"loca", {0, 0}};
+    for (int previous = FIRST_PAIRED_CODE; previous <= LAST_PAIRED_CODE; ++previous) {
+        cmap.data.push_back(previous - FIRST_PAIRED_CODE + 1);
+        hmtx.data.insert(hmtx.data.end(), {700, 0});
+        loca.data.push_back(0);
+        for (int next = FIRST_PAIRED_CODE; next <= LAST_PAIRED_CODE; ++next) {
+            kern.data.insert(kern.data.end(), {previous - FIRST_PAIRED_CODE + 1, next - FIRST_PAIRED_CODE + 1, PairKerning(previous, next)});
+        }
+    }
+    return AssembleFont(std::array{
+        cmap,
+        FontTable{"glyf", {0}},
+        FontTable{"head", {1, 0, 1, 0, 0, 0, 0, 0, 0, 1000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}},
+        FontTable{"hhea", {1, 0, 800, -200, 0, 700, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, PAIRED_CODE_COUNT + 1}},
+        hmtx, kern, loca,
+        FontTable{"maxp", {1, 0, PAIRED_CODE_COUNT + 1}},
+    });
+}
+
 constexpr int SHAPE_COUNT = 30; ///< BuildShapeFont が形を持たせる文字の数。"A" から続く。
 
 /// @brief "A" から SHAPE_COUNT 個の文字に、大きさの違う長方形を割り当てたフォントを組み立てる。
@@ -204,6 +242,23 @@ TEST_F(DynamicFontSourceTest, KerningIsStableForRepeatedPairsAndKeepsTheirOrder)
     for (int round = 0; round < 2; ++round) {
         EXPECT_NEAR(m_source.GetKerning(U'A', U'B'), -10.0f, testkit::kTolerance);
         EXPECT_NEAR(m_source.GetKerning(U'B', U'A'), 0.0f, testkit::kTolerance);
+    }
+}
+
+/// @brief 印字できる ASCII とその両隣の、どの 2 文字の組も、初めて聞いたときも 2 度目も自分の値を返す。
+TEST_F(DynamicFontSourceTest, EveryAsciiPairKeepsItsOwnKerning)
+{
+    ASSERT_TRUE(m_temp.IsValid());
+    // 1 フォント単位を 1 px にして、値をそのまま比べる。
+    ASSERT_TRUE(m_source.Load(WriteBytes("EveryPair.ttf", BuildEveryPairFont()), 1000.0f));
+    for (int round = 0; round < 2; ++round) {
+        for (int previous = FIRST_PAIRED_CODE; previous <= LAST_PAIRED_CODE; ++previous) {
+            for (int next = FIRST_PAIRED_CODE; next <= LAST_PAIRED_CODE; ++next) {
+                const float kerning = m_source.GetKerning(static_cast<char32_t>(previous), static_cast<char32_t>(next));
+                ASSERT_NEAR(kerning, static_cast<float>(PairKerning(previous, next)), 0.01f)
+                    << "前の文字 " << previous << " / 次の文字 " << next << " / " << round;
+            }
+        }
     }
 }
 
