@@ -80,8 +80,12 @@ bool InitializeD3D12()
     return success;
 }
 
+void LogMessage(int severity, int id, const char* text)
+{
+    FBZZ_LOG_WARN("  [%s] (id=%d) %s", SeverityName(severity), id, text);
+}
+
 // 検証レイヤーが溜めたメッセージを全部ログへ出して、キューを空にする。
-// メッセージは ID3D12InfoQueue に蓄積されるので、フレームの区切りなどで定期的に呼ばないとたまり続ける。
 void DrainStoredMessages(ID3D12InfoQueue& queue, const char* tag)
 {
     // 溜まっている件数を調べる。0 件なら出力するものがないので、キューを空にして戻る。
@@ -110,10 +114,8 @@ void DrainStoredMessages(ID3D12InfoQueue& queue, const char* tag)
             continue;
         }
 
-        FBZZ_LOG_WARN("  [%s] (id=%d) %s",
-                      SeverityName(static_cast<int>(message->Severity)),
-                      static_cast<int>(message->ID),
-                      message->pDescription != nullptr ? message->pDescription : "(no description)");
+        LogMessage(static_cast<int>(message->Severity), static_cast<int>(message->ID),
+                   message->pDescription != nullptr ? message->pDescription : "(no description)");
     }
     // 出力済みのメッセージを捨てる。次回の呼び出しで同じものを二重に出さないため。
     queue.ClearStoredMessages();

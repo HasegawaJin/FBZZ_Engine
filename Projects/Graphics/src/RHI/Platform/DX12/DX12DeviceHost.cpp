@@ -1,5 +1,5 @@
 /// @file    DX12DeviceHost.cpp
-/// @brief   DXGI ファクトリーとデバイスの作成、アダプターの選択、ドライバー情報のログ、GPU 検証の InfoQueue 設定。
+/// @brief   DXGI ファクトリーとデバイスの作成、アダプターの選択、ドライバー情報のログ。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include "DX12DeviceHost.hpp"
@@ -68,22 +68,15 @@ bool DX12DeviceHost::Initialize()
     if (!m_features.ValidateRequired()) {
         return false;
     }
-    ConfigureInfoQueue();
+    // 必須機能の確認で出るメッセージは対象にせず、以降の誤用を起きた瞬間にログへ出す。
+    m_validationMessages.Attach(*m_device.Get());
     return true;
 }
 
 void DX12DeviceHost::Shutdown()
 {
-#if defined(FBZZ_GPU_VALIDATION)
-    // デバイスを手放す前に、溜まった検証メッセージを回収する。
-    if (m_device) {
-        Microsoft::WRL::ComPtr<ID3D12InfoQueue> infoQueue;
-        if (SUCCEEDED(m_device.As(&infoQueue))) {
-            gpuvalidation::DrainStoredMessages(*infoQueue.Get(), "DX12Context");
-        }
-    }
-#endif
-
+    // メッセージの受け口はデバイスへの参照を持つので、デバイスより先に手放す。
+    m_validationMessages.Detach();
     m_device.Reset();
     m_features.Reset();
     m_factory.Reset();
@@ -196,43 +189,6 @@ void DX12DeviceHost::LogRuntimeAndDriver()
     } else {
         FBZZ_LOG_INFO("DX12Context: driver version=unavailable");
     }
-}
-
-void DX12DeviceHost::ConfigureInfoQueue()
-{
-    // GPU 検証が有効なときだけ、D3D12 の検証メッセージの保管庫 (InfoQueue) を設定する。
-#if defined(FBZZ_GPU_VALIDATION)
-    // D3D12 の検証メッセージ (警告・エラー) の保管庫 (InfoQueue) を設定する。GPU 検証が有効なときだけ使う。
-    Microsoft::WRL::ComPtr<ID3D12InfoQueue> infoQueue;
-    if (gpuvalidation::IsActive() && SUCCEEDED(m_device.As(&infoQueue))) {
-        // DX11 と同じ方針: 検証は維持し読み出しは終了時の 1 回だけにする。D3D12 は
-        // リソース遷移・ディスクリプタ操作の通知が多く、毎フレーム読み出すと
-        // Development/Debug の CPU コストが Release と大きく離れる。
-        const BOOL breakOnError = gpuvalidation::ShouldBreakOnError() ? TRUE : FALSE;
-        // メッセージ 1 件ごとの `OutputDebugString` はデバッガー接続時ミリ秒級のため、
-        // 溜めて `Shutdown()` で一度に読む (DX11 側と同じ理由)。
-        infoQueue->SetMuteDebugOutput(TRUE);
-        infoQueue->SetMessageCountLimit(
-            static_cast<UINT64>(gpuvalidation::kMaxStoredMessages));
-        infoQueue->ClearStoredMessages();
-        infoQueue->SetBreakOnSeverity(D3D12_MESSAGE_SEVERITY_CORRUPTION, breakOnError);
-        infoQueue->SetBreakOnSeverity(D3D12_MESSAGE_SEVERITY_ERROR, breakOnError);
-        infoQueue->SetBreakOnSeverity(D3D12_MESSAGE_SEVERITY_WARNING, FALSE);
-        infoQueue->SetBreakOnSeverity(D3D12_MESSAGE_SEVERITY_INFO, FALSE);
-        infoQueue->SetBreakOnSeverity(D3D12_MESSAGE_SEVERITY_MESSAGE, FALSE);
-
-        // WARNING 以上は残す (解放漏れ・状態違反はここに出る)。実況になる 2 つだけ止める。
-        // 保存しないメッセージの種類。情報と一般メッセージは量が多く、問題の発見に役立たないので除く。
-        D3D12_MESSAGE_SEVERITY denySeverities[] = {
-            D3D12_MESSAGE_SEVERITY_INFO,
-            D3D12_MESSAGE_SEVERITY_MESSAGE,
-        };
-        D3D12_INFO_QUEUE_FILTER filter{};
-        filter.DenyList.NumSeverities = static_cast<UINT>(std::size(denySeverities));
-        filter.DenyList.pSeverityList = denySeverities;
-        infoQueue->AddStorageFilterEntries(&filter);
-    }
-#endif
 }
 
 } // namespace fbzz::renderer

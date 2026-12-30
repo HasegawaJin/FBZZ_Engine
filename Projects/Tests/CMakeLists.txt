@@ -817,6 +817,7 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Resources/QueuedTextureUploadTests.cpp
         Graphics/Auto/Resources/ResourceDebugNameTests.cpp
         Graphics/Auto/Resources/ResourceEpochTests.cpp
+        Graphics/Auto/Resources/ValidationMessageFilterTests.cpp
         Graphics/Auto/Resources/ResourceLifetimeTests.cpp
         Graphics/Auto/Resources/ResourceOwnerLifetimeTests.cpp
         Graphics/Auto/Resources/RenderResourcesOwnerTests.cpp

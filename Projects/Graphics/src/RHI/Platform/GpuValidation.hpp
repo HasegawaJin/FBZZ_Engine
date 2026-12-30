@@ -1,10 +1,9 @@
 /// @file    GpuValidation.hpp
-/// @brief   DX11 / DX12 共通の検証レイヤー方針 (蓄積は上限付き・回収は終了時だけ)。
+/// @brief   検証レイヤーを使うかの判定と、メッセージのログへの書式。
 /// @author  Hasegawa Jin
 /// @date    2026-09-02
-/// @note 毎フレーム回収しない理由: InfoQueue の取り出しはメッセージ 1 件ごとに 2 回の COM 呼び出しに
-/// @note       なる。検証レイヤー自体より «読み出し» の方が重く、Editor のように 1 フレームで 2 面
-/// @note       描くところでは体感できるほど落ちる。溜めるだけにして、終了時に 1 度だけ吐き出す。
+/// @note メッセージは、起きた瞬間に DX12ValidationMessages がログへ出す。毎フレーム InfoQueue を読み出す方法は採らない。
+/// @note       取り出しは 1 件ごとに 2 回の COM 呼び出しになり、Editor のように 1 フレームで 2 面描くところでは体感できるほど落ちる。
 #pragma once
 #include <Graphics/Api.hpp>
 
@@ -72,8 +71,13 @@ inline constexpr std::uint64_t kMaxStoredMessages = 1024;
     }
 }
 
-/// @note 溜まったメッセージを全部ログへ出し、キューを空にする。終了時にだけ呼ぶこと。
-/// @note InfoQueue / Message は D3D11・D3D12 で別型だが、必要な形は同じなのでテンプレートで受ける。
+/// @brief 検証メッセージ 1 件を、決まった書式でログへ出す。
+/// @param[in] severity D3D12_MESSAGE_SEVERITY の値。
+/// @param[in] id D3D12_MESSAGE_ID の値。
+/// @param[in] text 本文。
+FBZZ_GRAPHICS_API void LogMessage(int severity, int id, const char* text);
+
+/// @note 溜まったメッセージを全部ログへ出し、キューを空にする。随時の受け取りができない検証レイヤーで、終了時にだけ呼ぶ。
 FBZZ_GRAPHICS_API void DrainStoredMessages(ID3D12InfoQueue& queue, const char* tag);
 
 /// @note デバイスを手放した後に呼ぶ。まだ生きている COM オブジェクトを OutputDebugString へ出す。
