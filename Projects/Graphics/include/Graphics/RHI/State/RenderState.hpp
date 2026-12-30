@@ -123,6 +123,7 @@ namespace fbzz::renderer {
         DEPTH_OFF,  ///< 深度のテストも書き込みも省く。UI などで使う。
         DEPTH_SKY,  ///< 最遠と等しい深度も通し、深度を書き込まない。
         DEPTH_WRITE_NO_PS, ///< 深度専用ターゲットにピクセルシェーダーなしで深度を書き込む。
+        DEPTH_PREPASS, ///< 色の面を持つ描画先へ、ピクセルシェーダーなしで深度だけを書き込む。色は変わらない。
     };
 
     enum class PrimitiveTopology {

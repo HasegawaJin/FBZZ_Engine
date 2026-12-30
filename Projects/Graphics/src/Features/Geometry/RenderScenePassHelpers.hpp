@@ -37,6 +37,16 @@ namespace fbzz::renderer {
 ResourceHandle<PipelineStateTag> GetOrCreateOpaqueShadowPSO(
     ResourceManager& resources, bool doubleSided, int32_t depthBias, float depthBiasSlope);
 
+/// @brief 色を描く前に、同じ描画先へ深度だけを書く PSO を取得する。
+/// @param[in,out] resources PSO の登録先。
+/// @param[in] doubleSided 両面を描画する場合は true。
+/// @param[in] depthBias 色の描画の深度バイアスの定数項。深度は、これより少しだけ奥に書く。
+/// @param[in] depthBiasSlope 色の描画の、深度勾配に掛けるバイアスの係数。
+/// @note 色の描画の設定 (手前なら描いて深度を書く) は変えない。いちばん手前の面は、少し奥に書いた深度をいつも越えるので、
+///       同じ画素に同じ色と深度が残る。奥の面は、画素の色を計算する前に落ちる。
+ResourceHandle<PipelineStateTag> GetOrCreateDepthPrepassPSO(
+    ResourceManager& resources, bool doubleSided, int32_t depthBias, float depthBiasSlope);
+
 /// @brief 抽出済みのシーン入力を返す。
 /// @param[in] inputs パスが読む入力データ (シーン入力を持つ)。
 /// @return シーン入力への参照。抽出前 (null) で呼ぶと assert で止まる。

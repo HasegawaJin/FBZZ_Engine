@@ -92,14 +92,32 @@ void ConfigureRasterizer(D3D12_RASTERIZER_DESC& rasterizer, const PipelineStateD
     rasterizer.SlopeScaledDepthBias = reversedZ ? state.depthBiasSlope : -state.depthBiasSlope;
 }
 
+/// @brief ピクセルシェーダーを付けずに、深度だけを書く PSO か。
+/// @param[in] depth 深度の扱い。
+/// @param[in] renderTargetCount 色の面の数。
+/// @note DEPTH_WRITE_NO_PS は深度専用の描画先でだけ効く。色の面がある描画先では、ふつうの描画になる。
+bool WritesDepthOnly(DepthMode depth, uint32_t renderTargetCount)
+{
+    return depth == DepthMode::DEPTH_PREPASS || (depth == DepthMode::DEPTH_WRITE_NO_PS && renderTargetCount == 0);
+}
+
+/// @brief 色の面への書き込みを許す成分。
+/// @note ピクセルシェーダーの無い描画が色の面へ書く値は決まっていないので、深度だけを書く描画では全成分を止める。
+UINT8 ColorWriteMask(const PipelineStateDesc& state)
+{
+    const bool colorless = state.stencil == StencilMode::COUNT_DEPTH_FAIL || state.depth == DepthMode::DEPTH_PREPASS;
+    return colorless ? UINT8{0} : static_cast<UINT8>(D3D12_COLOR_WRITE_ENABLE_ALL);
+}
+
 /// @brief 深度テストと深度の書き込み、ステンシルの設定を決める。
 /// Reversed-Z の RT では手前ほど深度が大きいので比較を裏返す。DepthMode は «手前が勝つ» の意味で書く。
 /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_comparison_func (D3D12_COMPARISON_FUNC)
 void ConfigureDepthStencil(D3D12_DEPTH_STENCIL_DESC& depth, const PipelineStateDesc& state, bool reversedZ)
 {
     depth.DepthEnable = state.depth != DepthMode::DEPTH_OFF;
-    depth.DepthWriteMask = (state.depth == DepthMode::DEPTH_ON || state.depth == DepthMode::DEPTH_WRITE_NO_PS)
-        ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
+    const bool writes = state.depth == DepthMode::DEPTH_ON || state.depth == DepthMode::DEPTH_WRITE_NO_PS
+        || state.depth == DepthMode::DEPTH_PREPASS;
+    depth.DepthWriteMask = writes ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
     const bool sky = state.depth == DepthMode::DEPTH_SKY;
     if (reversedZ) {
         depth.DepthFunc = sky ? D3D12_COMPARISON_FUNC_GREATER_EQUAL : D3D12_COMPARISON_FUNC_GREATER;
@@ -142,7 +160,7 @@ DX12PsoCache::PipelineHandle DX12PsoCache::BuildGraphicsPipeline(const DX12Shade
     D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
     desc.pRootSignature = m_rootSignature.Get();
     desc.VS = Bytecode(shader.vertex);
-    if (state.depth != DepthMode::DEPTH_WRITE_NO_PS || renderTargetCount != 0) {
+    if (!WritesDepthOnly(state.depth, renderTargetCount)) {
         desc.PS = Bytecode(shader.pixel);
     }
     // 頂点の並び (位置・法線・UV など) をシェーダー側の宣言から得て、入力レイアウトとして渡す。意味名は複製の文字列を指し直す。
@@ -179,7 +197,7 @@ DX12PsoCache::PipelineHandle DX12PsoCache::BuildGraphicsPipeline(const DX12Shade
     // ブレンド (描く色とすでにある色の混ぜ方) をレンダーターゲットごとに設定する。
     for (uint32_t index = 0; index < renderTargetCount; ++index) {
         auto& blend = desc.BlendState.RenderTarget[index];
-        blend.RenderTargetWriteMask = state.stencil == StencilMode::COUNT_DEPTH_FAIL ? 0 : D3D12_COLOR_WRITE_ENABLE_ALL;
+        blend.RenderTargetWriteMask = ColorWriteMask(state);
         if (!IsOpaqueBlend(state.blend)) {
             blend.BlendEnable = TRUE;
             // 方程式は RenderState.hpp の BLEND_MODE_TRAITS が正本。ここはその翻訳でしかない。
@@ -235,7 +253,7 @@ DX12PsoCache::PipelineHandle DX12PsoCache::BuildMeshPipeline(const DX12ShaderSna
     MeshPipelineStream stream{};
     stream.rootSignature.value = m_rootSignature.Get();
     stream.meshShader.value = Bytecode(shader.mesh);
-    if (state.depth != DepthMode::DEPTH_WRITE_NO_PS || renderTargetCount != 0) {
+    if (!WritesDepthOnly(state.depth, renderTargetCount)) {
         stream.pixelShader.value = Bytecode(shader.pixel);
     }
     stream.sampleMask.value = UINT_MAX;
@@ -256,7 +274,7 @@ DX12PsoCache::PipelineHandle DX12PsoCache::BuildMeshPipeline(const DX12ShaderSna
     blendState.IndependentBlendEnable = renderTargetCount > 1;
     for (uint32_t index = 0; index < renderTargetCount; ++index) {
         auto& blend = blendState.RenderTarget[index];
-        blend.RenderTargetWriteMask = state.stencil == StencilMode::COUNT_DEPTH_FAIL ? 0 : D3D12_COLOR_WRITE_ENABLE_ALL;
+        blend.RenderTargetWriteMask = ColorWriteMask(state);
         blend.SrcBlend = D3D12_BLEND_ONE;
         blend.DestBlend = D3D12_BLEND_ZERO;
         blend.BlendOp = D3D12_BLEND_OP_ADD;

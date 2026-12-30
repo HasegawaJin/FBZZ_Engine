@@ -220,27 +220,69 @@ void SortForwardQueue(std::vector<MeshEntry>& queue, renderer::GeometryRoute rou
     });
 }
 
+/// @brief 描画物が画面に写る大きさを測るための、このビューの値。描画物ごとに行列を作り直さない。
+class ScreenSizeView {
+public:
+    /// @param[in] core カメラと、描く解像度を読むビュー。
+    explicit ScreenSizeView(const ViewCore& core)
+        : m_camera(core.GetCamera()), m_forward(m_camera.GetForward()),
+          m_scale(std::abs(m_camera.GetProjectionMatrix().m[1][1]) * static_cast<float>(core.Layout().height))
+    {
+    }
+
+    /// @return 境界球の画面での直径 (px)。球がカメラに掛かるときは、近い面の所にあるとみなした大きな値。
+    float DiameterPx(const RenderObject& object) const
+    {
+        if (IsOrthographicProjection(m_camera.m_projection)) {
+            return object.boundsRadius * m_scale;
+        }
+        const float frontDepth = math::Vector3::Dot(object.boundsCenter - m_camera.m_position, m_forward) - object.boundsRadius;
+        return object.boundsRadius * m_scale / (std::max)(frontDepth, m_camera.m_near);
+    }
+
+private:
+    const Camera& m_camera; ///< 描くカメラ。
+    math::Vector3 m_forward; ///< カメラの向き。
+    float m_scale; ///< 奥行き 1 の所にある半径を、画面での直径 (px) へ直す倍率。
+};
+
 /// 滝は、遠くから見る用の粗い形と、近くで見る用の細かい形が、インデックスバッファの途中で分かれている。
 /// 画面上の直径が約 170 ピクセルより小さければ遠景用だけ、大きければ近景用だけを描くように、描画範囲を狭める。
-void SelectWaterfallLodRange(const ViewCore& core, const RenderObject& object, float projectionY,
-    const math::Vector3& viewForward, DrawCall& draw)
+void SelectWaterfallLodRange(const ScreenSizeView& screen, const RenderObject& object, DrawCall& draw)
 {
-    const Camera& camera = core.GetCamera();
     const auto farStart = object.waterfallFarIndexStart;
     if (farStart >= draw.indexCount) {
         return;
     }
-    const float frontDepth = math::Vector3::Dot(object.boundsCenter - camera.m_position, viewForward)
-        - object.boundsRadius;
-    const float divisor = IsOrthographicProjection(camera.m_projection) ? 1.0f
-        : (std::max)(frontDepth, camera.m_near);
-    const float diameterPx = object.boundsRadius * projectionY * static_cast<float>(core.Layout().height) / divisor;
-    if (diameterPx < 170.0f) {
+    if (screen.DiameterPx(object) < 170.0f) {
         draw.startIndex = farStart;
         draw.indexCount -= farStart;
     } else {
         draw.indexCount = farStart;
     }
+}
+
+/// @brief 色より先に、深度だけを描く描画物か。
+/// @param[in] visibility 表示モードを読む、このビューの可視性の束。
+/// @param[in] screen 画面での大きさを測るこのビューの値。
+/// @param[in] entry 調べる描画項目。
+/// @note Forward の不透明物は、1 つのメッシュの中でも面が何枚も重なる。深度が先にあれば、奥の面は照明を計算する前に落ちる。
+/// @note 画素を捨てる材質の深度を先に書くと、穴の奥にある物まで消える。画素を捨てないと宣言したシェーダー (opaque_v1) だけを選ぶ。
+/// @see Docs/design/graphics-library.md §5.4
+bool DrawsDepthFirst(const ViewVisibility& visibility, const ScreenSizeView& screen, const MeshEntry& entry)
+{
+    // 提出 1 回の費用に見合うだけの画素を覆う大きさ。
+    constexpr float MIN_DIAMETER_PX = 160.0f;
+    // 三角形 1 枚が受け持つ画素の数 (直径の 2 乗で数える)。形が細かすぎると、頂点を 2 回処理する費用のほうが大きい。
+    constexpr float MIN_PIXELS_PER_TRIANGLE = 2.5f;
+
+    const RenderMaterial& material = entry.item->material;
+    if (visibility.plan.IsWireframe() || !material.shaderCapabilities.HasOpaqueOutput() || entry.object->lodDither != 0.0f) {
+        return false;
+    }
+    const float diameter = screen.DiameterPx(*entry.object);
+    const float triangles = static_cast<float>(entry.item->Geometry().indexCount) / 3.0f;
+    return diameter >= MIN_DIAMETER_PX && diameter * diameter >= MIN_PIXELS_PER_TRIANGLE * triangles;
 }
 
 /// @brief Forward 描画の経路 (不透明か透明か) と、滝だけを描くかどうか。
@@ -266,25 +308,42 @@ void SubmitForwardRoute(const GeometryDrawParts& parts, RenderPassOutputs& out, 
     auto queue = CollectForwardQueue(visibility, out, input, route, waterfalls);
     SortForwardQueue(queue, route);
     std::optional<DrawCall> bindings;
-    const Camera& camera = core.GetCamera();
-    const float projectionY = waterfalls ? std::abs(camera.GetProjectionMatrix().m[1][1]) : 0.0f;
-    const auto viewForward = waterfalls ? camera.GetForward() : math::Vector3{};
+    const ScreenSizeView screen{core};
     const auto objectCB = core.Owner<CommonRenderResources>().objectCB;
-    for (const auto& entry : queue) {
+    const auto submit = [&](const MeshEntry& entry, bool depthOnly) {
         if (!bindings) {
             bindings = ForwardPassBindings(parts);
         }
         const auto constants = ObjectConstants(*entry.object);
         core.Resources().Update(objectCB, &constants, sizeof(constants));
         auto draw = ForwardDrawWithBindings(visibility, *entry.object, *entry.item, *bindings);
+        if (depthOnly) {
+            // 頂点シェーダーと、それが読む定数・テクスチャ・骨は色の描画と同じにして、同じ形を同じ位置に描く。
+            const auto& material = entry.item->material;
+            draw.pipelineState = GetOrCreateDepthPrepassPSO(core.Resources(), material.doubleSided,
+                material.depthBias, material.depthBiasSlope);
+        }
         if (route == GeometryRoute::ForwardTransparent && !waterfalls) {
             refractionSource.Bind(core, parts.screenSpace, draw);
         }
         (void)BindMeshOcclusionArguments(visibility, out, input, entry.item - input.items.data(), arguments, draw);
         if (waterfalls) {
-            SelectWaterfallLodRange(core, *entry.object, projectionY, viewForward, draw);
+            SelectWaterfallLodRange(screen, *entry.object, draw);
         }
         SubmitCounted(core, out, draw);
+    };
+
+    // 選んだ物の深度を、どの物の色よりも先に描く。描く順は物ごとの距離で決めるので、車体とタイヤのように入り組んだ物は、
+    // 後に描く物が先に描く物の手前へ出る所がある。
+    if (route == GeometryRoute::ForwardOpaque) {
+        for (const auto& entry : queue) {
+            if (DrawsDepthFirst(visibility, screen, entry)) {
+                submit(entry, true);
+            }
+        }
+    }
+    for (const auto& entry : queue) {
+        submit(entry, false);
     }
 }
 }

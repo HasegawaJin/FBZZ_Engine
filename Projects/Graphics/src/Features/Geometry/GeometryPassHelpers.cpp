@@ -158,6 +158,18 @@ ResourceHandle<PipelineStateTag> GetOrCreateOpaqueShadowPSO(
         {raster, BlendMode::OPAQUE_BLEND, DepthMode::DEPTH_WRITE_NO_PS, depthBias, depthBiasSlope});
 }
 
+ResourceHandle<PipelineStateTag> GetOrCreateDepthPrepassPSO(
+    ResourceManager& resources, bool doubleSided, int32_t depthBias, float depthBiasSlope)
+{
+    // 色より先に書く深度を、色の描画の深度より奥へずらす量 (D32_FLOAT の最小の刻みで数える)。
+    // 「手前なら描く」の判定は等しい深度を通さない。頂点の計算が PSO ごとに最後の数桁だけ違っても色が抜けないように、数桁ぶんの余裕を取る。
+    // 近い面が 0.1 m のカメラなら 20 m 先で 0.05 mm に満たないので、ほかの面の隠れ方は変わらない。
+    constexpr int32_t SETBACK = 16;
+    const auto raster = doubleSided ? RasterizerMode::SOLID_NOCULL : RasterizerMode::SOLID;
+    return GetOrCreateCachedMaterialPSO(resources,
+        {raster, BlendMode::OPAQUE_BLEND, DepthMode::DEPTH_PREPASS, depthBias - SETBACK, depthBiasSlope});
+}
+
 
 ShadowConstantsCB MakeShadowConstants(const ViewCore& core, const ShadowSettings& shadow)
 {

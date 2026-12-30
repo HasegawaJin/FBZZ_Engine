@@ -761,6 +761,7 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Diagnostics/PixEventStackTests.cpp
         Graphics/Auto/Diagnostics/RecordedGpuProfilerViewTests.cpp
         Graphics/Auto/Geometry/ClusterLodResultTests.cpp
+        Graphics/Auto/Geometry/ForwardDepthFirstTests.cpp
         Graphics/Auto/Geometry/InstanceCullStatsTests.cpp
         Graphics/Auto/Geometry/InstanceLodRulesTests.cpp
         Graphics/Auto/Geometry/InstanceShaderRecoveryTests.cpp
@@ -835,6 +836,7 @@ target_include_directories(FBZZTestsGraphicsAutoObj PRIVATE "${CMAKE_SOURCE_DIR}
 fbzz_add_test_suite(GraphicsStandalone OPT_IN
     SOURCES
         Editor/Auto/Panels/Preview/MaterialPreviewShaderTests.cpp
+        Graphics/Auto/Geometry/DepthPrepassShaderTests.cpp
         Graphics/Auto/Geometry/FiberRenderPerfTests.cpp
         Graphics/Auto/Geometry/GpuGeometrySelectionTests.cpp
         Graphics/Auto/Geometry/InstancedMeshTests.cpp

@@ -23,6 +23,8 @@ variants = 'standard_surface_v1'
 
 `standard_surface_v1` のカスタム不透明・カットアウト材質は、`variants = 'resident_forward_v1'` を宣言できる。`Example.hlsl` と同じフォルダーの `Example.Resident.hlsl` は `FBZZ_INSTANCED` と `FBZZ_RESIDENT_INSTANCES` を有効にして原本を含め、`ObjectInstance.hlsli` から個体を読む。色の材質定数とテクスチャは原本と共通。変種または個体資源の準備に失敗した場合は原本による個別描画に戻る。
 
+`opacity = 'opaque_v1'` は、画素を 1 つも捨てない (`clip` / `discard` / LOD の網目を使わない) という宣言になる。Deferred の ForwardOpaque は、この宣言のある大きな物の深度を、色より先に描く ([graphics-library.md](graphics-library.md) §5.4)。LODGroup で混ぜながら切り替える物には付けない。
+
 `surface` は `metallic_roughness_v1` / `lambert_v1` / `unlit_v1` / `water_v1` / `terrain_v1` / `custom`。`opacity` は `alpha_clip_v1` / `opaque_v1` / `custom`。GBuffer は標準 PBR、標準 alpha clip、一致する頂点・変種セットをすべて要求する。Lambert と Unlit は PBR と同等ではないため Forward へ送る。空欄、未宣言、不正な型、未知の版、矛盾する変種セットも Forward へ送る。
 
 RT の形状、被覆、BSDF は別に評価する。標準の不透明形状は遮蔽者になれても、PBR の表面契約が無ければ標準 BSDF として評価しない。スキンドでは現在フレームの変形済み形状も要求する。定数材質、テクスチャ、追加ローブや誘電体に関する既存の被覆検証は引き続き適用する。
