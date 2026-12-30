@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include "DX12GpuProfiler.hpp"
+#include "DX12ObjectNaming.hpp"
 #include "DX12ResourceDescs.hpp"
 
 #include <Core/Logger/Logger.hpp>
@@ -78,6 +79,7 @@ bool DX12GpuProfiler::CreateQueryResources()
     queryDesc.Count = GPU_PROFILER_QUERY_COUNT;
     const HRESULT queryResult = m_device->CreateQueryHeap(&queryDesc, IID_PPV_ARGS(&m_queryHeap));
     FBZZ_HR_CHECK(queryResult);
+    SetObjectName(m_queryHeap.Get(), "GPU Profiler Timestamps");
     // 読み戻し用バッファを置くヒープの種類。READBACK は GPU が書いて CPU が読むためのメモリ。
     D3D12_HEAP_PROPERTIES heap = HeapProps(D3D12_HEAP_TYPE_READBACK);
     D3D12_RESOURCE_DESC buffer = MakeBufferResourceDesc(static_cast<UINT64>(queryDesc.Count) * sizeof(uint64_t));
@@ -87,6 +89,7 @@ bool DX12GpuProfiler::CreateQueryResources()
             &heap, D3D12_HEAP_FLAG_NONE, &buffer, D3D12_RESOURCE_STATE_COPY_DEST,
             nullptr, IID_PPV_ARGS(&m_readback));
     FBZZ_HR_CHECK(bufferResult);
+    SetObjectName(m_readback.Get(), "GPU Profiler Readback");
     void* mapped = nullptr;
     // バッファを CPU のメモリ空間へ対応付け (Map) したままにして、毎フレーム直接読めるようにする。
     const HRESULT mapResult = m_readback->Map(0, nullptr, &mapped);

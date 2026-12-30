@@ -5,12 +5,14 @@
 #include "DX12RenderTarget.hpp"
 
 #include "../DX12Context.hpp"
+#include "../DX12ObjectNaming.hpp"
 #include "../Commands/DX12StateTracker.hpp"
 #include "../Pipeline/DX12PipelineTargetKey.hpp"
 #include <Core/Logger/Logger.hpp>
 #include <algorithm>
 #include <cassert>
 #include <bit>
+#include <string>
 
 namespace fbzz::renderer {
 
@@ -115,6 +117,25 @@ bool DX12RenderTarget::CreateTargetResource(ID3D12Device* device, const D3D12_RE
     }
     m_tracker->RegisterPlaced(out.Get(), m_placedHeap, offset, sizeBytes);
     return true;
+}
+
+void DX12RenderTarget::SetDebugName(std::string_view name)
+{
+    // 色・深度・キューブの資源とヒープへ、役割を足した名前を付ける。どの面で問題が起きたかを名前だけで見分けられる。
+    // 色が 1 枚だけなら番号は付けない。
+    if (m_colorCount == 1) {
+        SetPartObjectName(m_colors[0].Get(), name, "Color");
+    } else {
+        for (uint32_t index = 0; index < m_colorCount && index < MAX_COLOR; ++index) {
+            SetPartObjectName(m_colors[index].Get(), name, "Color" + std::to_string(index));
+        }
+    }
+    SetPartObjectName(m_depth.Get(), name, "Depth");
+    SetPartObjectName(m_cube.Get(), name, "Cube");
+
+    SetPartObjectName(m_rtvHeap.Get(), name, "RTV Descriptors");
+    SetPartObjectName(m_dsvHeap.Get(), name, "DSV Descriptors");
+    SetPartObjectName(m_srvHeap.Get(), name, "SRV Descriptors");
 }
 
 // ヒープ内で次のディスクリプターへ進む間隔 (バイト数) はハードウェアごとに違うので、デバイスに問い合わせて覚えておく。

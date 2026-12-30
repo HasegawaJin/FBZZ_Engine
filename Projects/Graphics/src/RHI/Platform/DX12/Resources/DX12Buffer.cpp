@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-07-15
 #include "DX12Buffer.hpp"
+#include "../DX12ObjectNaming.hpp"
 #include "../DX12ResourceDescs.hpp"
 #include "../DX12Context.hpp"
 #include "../Commands/DX12StateTracker.hpp"
@@ -101,7 +102,14 @@ bool DX12Buffer::CreateMapped(D3D12_HEAP_TYPE type)
     }
     m_mapped = static_cast<uint8_t*>(mapped);
     m_resource = std::move(buffer);
+    SetObjectName(m_resource.Get(), m_debugName);
     return true;
+}
+
+void DX12Buffer::SetDebugName(std::string_view name)
+{
+    m_debugName = name;
+    SetObjectName(m_resource.Get(), m_debugName);
 }
 
 ID3D12Resource* DX12Buffer::EnsureResource()
@@ -247,6 +255,7 @@ bool DX12Buffer::CreateRawReadSnapshot(size_t readableBytes,
     const HRESULT createResult = m_context->GetDevice()->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE,
         &desc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&snapshot));
     FBZZ_HR_CHECK(createResult);
+    SetPartObjectName(snapshot.Get(), m_debugName, "SRV Snapshot");
     void* mapped = nullptr;
     const HRESULT mapResult = snapshot->Map(0, nullptr, &mapped);
     FBZZ_HR_CHECK(mapResult);

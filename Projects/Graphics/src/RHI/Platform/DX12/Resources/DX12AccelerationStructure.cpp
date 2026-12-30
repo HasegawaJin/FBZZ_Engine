@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-30
 #include "DX12AccelerationStructure.hpp"
+#include "../DX12ObjectNaming.hpp"
 #include "../DX12ResourceDescs.hpp"
 #include "DX12Buffer.hpp"
 #include "../DX12Context.hpp"
@@ -346,6 +347,13 @@ bool DX12AccelerationStructure::Build(ID3D12GraphicsCommandList4& commands,
     // 構築のパスは描画グラフの中にあり、読むパスの直前に計画が同期を 1 本だけ置く (何本構築しても 1 本。RenderGraphBarriers.cpp)。
     m_built = true;
     return true;
+}
+
+void DX12AccelerationStructure::SetDebugName(std::string_view name)
+{
+    // 結果と、構築に使う作業用のバッファへ名前を付ける。
+    SetObjectName(m_result.Get(), name);
+    SetPartObjectName(m_scratch.Get(), name, "Scratch");
 }
 
 // シェーダーがこの加速構造を参照する番号を返す。構築前は無効値 (UINT32_MAX)。

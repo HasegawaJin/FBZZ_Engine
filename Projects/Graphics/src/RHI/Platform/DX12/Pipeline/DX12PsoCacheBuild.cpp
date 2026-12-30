@@ -5,6 +5,7 @@
 #include "DX12PsoCache.hpp"
 
 #include "../DX12Context.hpp"
+#include "../DX12ObjectNaming.hpp"
 #include "DX12Shader.hpp"
 #include <Core/Logger/Logger.hpp>
 #include <Graphics/RHI/Resources/BindlessIndices.hpp>
@@ -225,6 +226,7 @@ DX12PsoCache::PipelineHandle DX12PsoCache::BuildGraphicsPipeline(const DX12Shade
                        static_cast<unsigned>(m_device->GetDeviceRemovedReason()));
         return nullptr;
     }
+    SetObjectName(pso.Get(), shader.path);
     FBZZ_LOG_DEBUG("DX12PsoCache: created graphics PSO [%s] rtCount=%u format=%u topology=%u",
                   shader.path.c_str(), renderTargetCount,
                   static_cast<unsigned>(renderTargetFormat), static_cast<unsigned>(topology));
@@ -313,6 +315,7 @@ DX12PsoCache::PipelineHandle DX12PsoCache::BuildMeshPipeline(const DX12ShaderSna
                        static_cast<unsigned>(m_device->GetDeviceRemovedReason()));
         return nullptr;
     }
+    SetObjectName(pso.Get(), shader.path);
     FBZZ_LOG_DEBUG("DX12PsoCache: created mesh PSO [%s] rtCount=%u format=%u topology=%u",
                    shader.path.c_str(), renderTargetCount,
                    static_cast<unsigned>(renderTargetFormat), static_cast<unsigned>(topology));

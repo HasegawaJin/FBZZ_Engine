@@ -5,6 +5,7 @@
 #include "DX12UploadQueue.hpp"
 #include "DX12ResourceDescs.hpp"
 #include "DX12CheckResult.hpp"
+#include "DX12ObjectNaming.hpp"
 #include "Commands/DX12FenceCompletion.hpp"
 #include <Core/Logger/Logger.hpp>
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
@@ -136,6 +137,7 @@ bool StageTextureSubresources(ID3D12Device& device, const D3D12_RESOURCE_DESC& t
             D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&upload)))) {
         return false;
     }
+    SetObjectName(upload.Get(), "Texture Upload");
     // バッファを CPU のアドレス空間へ対応付け (Map) して、ミップごとに行をコピーし、終わったら対応付けを外す (Unmap)。
     void* mapped = nullptr;
     if (FAILED(upload->Map(0, nullptr, &mapped))) {
@@ -178,6 +180,8 @@ bool DX12UploadQueue::Initialize(ID3D12Device* device, DX12FrameSync& frameSync)
     copyDesc.Type = D3D12_COMMAND_LIST_TYPE_COPY;
     if (SUCCEEDED(m_device->CreateCommandQueue(&copyDesc, IID_PPV_ARGS(&m_copyQueue)))
         && SUCCEEDED(m_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_copyFence)))) {
+        SetObjectName(m_copyQueue.Get(), "Copy Queue");
+        SetObjectName(m_copyFence.Get(), "Copy Fence");
         wchar_t value[8]{};
         if (GetEnvironmentVariableW(L"FBZZ_COPY_QUEUE", value, 8) > 0 && value[0] == L'0') {
             m_useCopyQueue = false;
@@ -307,6 +311,8 @@ bool DX12UploadQueue::SubmitTextureReadBarrier(const PendingUpload& copy, Pendin
             nullptr, IID_PPV_ARGS(&transition.list)), "CreateCommandList (texture transition)")) {
         return false;
     }
+    SetObjectName(transition.allocator.Get(), "Texture Transition Allocator");
+    SetObjectName(transition.list.Get(), "Texture Transition List");
     // コピーキューの資源は転送後 COMMON 状態に戻っている。そこから PIXEL_SHADER_RESOURCE へ切り替えるバリアを記録する。
     const auto barrier = TextureReadBarrier(copy.destination.Get(), D3D12_RESOURCE_STATE_COMMON);
     transition.list->ResourceBarrier(1, &barrier);
@@ -564,6 +570,8 @@ bool DX12UploadQueue::RecordTextureUpload(
             initialState, nullptr, IID_PPV_ARGS(&texture)))) {
         return false;
     }
+    // 登録されるまでの仮の名前。転送の途中で止まったときに、転送先だと分かるようにする。
+    SetObjectName(texture.Get(), "Uploading Texture");
 
     std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> footprints;
     Microsoft::WRL::ComPtr<ID3D12Resource> upload;
@@ -579,6 +587,8 @@ bool DX12UploadQueue::RecordTextureUpload(
         || FAILED(m_device->CreateCommandList(0, listType, allocator.Get(), nullptr, IID_PPV_ARGS(&list)))) {
         return false;
     }
+    SetObjectName(allocator.Get(), "Texture Copy Allocator");
+    SetObjectName(list.Get(), "Texture Copy List");
     // ミップごとに、アップロードバッファのその位置 (PLACED_FOOTPRINT) から、テクスチャのサブリソースへのコピーを記録する。
     for (UINT level = 0; level < count; ++level) {
         D3D12_TEXTURE_COPY_LOCATION destinationLocation{};
@@ -668,6 +678,7 @@ bool DX12UploadQueue::SubmitInitialBuffer(
             D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&transfer.destination)))) {
         return false;
     }
+    SetObjectName(transfer.destination.Get(), "Uploading Buffer");
     if (!data) {
         return true;
     }
@@ -679,6 +690,7 @@ bool DX12UploadQueue::SubmitInitialBuffer(
             D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&transfer.upload)))) {
         return false;
     }
+    SetObjectName(transfer.upload.Get(), "Buffer Upload");
     const D3D12_RANGE noReads{0, 0};
     void* mapped = nullptr;
     if (FAILED(transfer.upload->Map(0, &noReads, &mapped))) {
@@ -695,6 +707,8 @@ bool DX12UploadQueue::SubmitInitialBuffer(
         || FAILED(m_device->CreateCommandList(0, TYPE, transfer.allocator.Get(), nullptr, IID_PPV_ARGS(&transfer.list)))) {
         return false;
     }
+    SetObjectName(transfer.allocator.Get(), "Buffer Copy Allocator");
+    SetObjectName(transfer.list.Get(), "Buffer Copy List");
     transfer.list->CopyBufferRegion(transfer.destination.Get(), 0, transfer.upload.Get(), 0, sizeBytes);
     if (FAILED(transfer.list->Close())) {
         return false;
@@ -732,6 +746,7 @@ bool DX12UploadQueue::StageBufferCopy(
             D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&upload)))) {
         return false;
     }
+    SetObjectName(upload.Get(), "Buffer Region Upload");
     void* mapped = nullptr;
     if (FAILED(upload->Map(0, nullptr, &mapped))) {
         return false;

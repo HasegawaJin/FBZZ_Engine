@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 
 /// @note INVALID_BINDLESS_INDEX の正本。テクスチャとバッファで無効値の意味を揃えるため共有する。
 #include "Graphics/RHI/Resources/Textures/ITexture.hpp"
@@ -67,6 +68,10 @@ public:
 
     /// @note UAV 側の添字。読み取り専用で作られたバッファは INVALID を返す。
     virtual uint32_t GetBindlessUavIndex() const { return INVALID_BINDLESS_INDEX; }
+
+    /// @brief 調査道具 (PIX・検証レイヤー・GPU クラッシュの報告) に出る名前を付ける。
+    /// @param[in] name UTF-8 の名前。前の名前は上書きする。
+    virtual void SetDebugName(std::string_view /*name*/) {}
 };
 
 } // namespace fbzz::renderer

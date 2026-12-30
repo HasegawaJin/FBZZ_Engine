@@ -18,6 +18,7 @@
 
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include "DX12HdriBaker.hpp"
+#include "../DX12ObjectNaming.hpp"
 #include "../DX12ResourceDescs.hpp"
 #include "../Commands/DX12FenceCompletion.hpp"
 
@@ -349,16 +350,19 @@ bool DX12HdriBaker::EnsureCommon()
     if (FAILED(m_device->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&m_queue)))) {
         return false;
     }
+    SetObjectName(m_queue.Get(), "HDRI Bake Queue");
 
     if (FAILED(m_device->CreateCommandAllocator(
             D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&m_allocator)))) {
         FBZZ_LOG_ERROR("DX12HdriBaker: failed to create the command allocator");
         return false;
     }
+    SetObjectName(m_allocator.Get(), "HDRI Bake Allocator");
     if (FAILED(m_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_fence)))) {
         FBZZ_LOG_ERROR("DX12HdriBaker: failed to create the fence");
         return false;
     }
+    SetObjectName(m_fence.Get(), "HDRI Bake Fence");
     // シェーダーから見えるディスクリプターヒープ。bindless の添字はこの中の位置。
     D3D12_DESCRIPTOR_HEAP_DESC heapDesc{};
     heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
@@ -368,6 +372,7 @@ bool DX12HdriBaker::EnsureCommon()
         FBZZ_LOG_ERROR("DX12HdriBaker: failed to create the descriptor heap");
         return false;
     }
+    SetObjectName(m_descriptorHeap.Get(), "HDRI Bake Descriptors");
     m_descriptorIncrement = m_device->GetDescriptorHandleIncrementSize(
         D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
 
@@ -380,6 +385,7 @@ bool DX12HdriBaker::EnsureCommon()
         FBZZ_LOG_ERROR("DX12HdriBaker: failed to create the constant buffer upload resource");
         return false;
     }
+    SetObjectName(m_constantUpload.Get(), "HDRI Bake Constants");
     // CPU から読まないことを宣言して Map する。書き込み専用なのでドライバーが余計な処理を省ける。
     const D3D12_RANGE noRead{0, 0};
     if (FAILED(m_constantUpload->Map(0, &noRead, reinterpret_cast<void**>(&m_constantMapped)))) {
@@ -424,6 +430,7 @@ ComPtr<ID3D12PipelineState> DX12HdriBaker::LoadComputePso(const std::string& cso
         FBZZ_LOG_ERROR("DX12HdriBaker: failed to create compute PSO [%s]", csoPath.c_str());
         return nullptr;
     }
+    SetObjectName(pso.Get(), csoPath);
     return pso;
 }
 
@@ -442,6 +449,7 @@ bool DX12HdriBaker::BeginRecording()
             nullptr, IID_PPV_ARGS(&m_commandList)))) {
         return false;
     }
+    SetObjectName(m_commandList.Get(), "HDRI Bake List");
     ID3D12DescriptorHeap* heaps[] = {m_descriptorHeap.Get()};
     m_commandList->SetDescriptorHeaps(1, heaps);
     m_commandList->SetComputeRootSignature(m_rootSignature.Get());
@@ -525,6 +533,7 @@ DX12HdriBaker::Resource DX12HdriBaker::CreateCubemap(uint32_t size, uint32_t mip
         FBZZ_LOG_ERROR("DX12HdriBaker: failed to create cubemap (size=%u mip=%u)", size, mipCount);
         return nullptr;
     }
+    SetIndexedObjectName(resource.Get(), "HDRI Bake Cube", size);
     return resource;
 }
 
@@ -549,6 +558,7 @@ DX12HdriBaker::Resource DX12HdriBaker::CreateLut(uint32_t size)
         FBZZ_LOG_ERROR("DX12HdriBaker: failed to create BRDF LUT (size=%u)", size);
         return nullptr;
     }
+    SetObjectName(resource.Get(), "HDRI Bake BRDF LUT");
     return resource;
 }
 
@@ -642,6 +652,7 @@ bool DX12HdriBaker::RecordUpload(
                        static_cast<unsigned long long>(totalBytes));
         return false;
     }
+    SetObjectName(uploadKeepAlive.Get(), "HDRI Bake Upload");
     void* mappedData = nullptr;
     const D3D12_RANGE noRead{0, 0};
     if (FAILED(uploadKeepAlive->Map(0, &noRead, &mappedData))) {
@@ -696,6 +707,7 @@ bool DX12HdriBaker::UploadEquirect(
         FBZZ_LOG_ERROR("DX12HdriBaker: failed to create equirect texture (%ux%u)", width, height);
         return false;
     }
+    SetObjectName(out.Get(), "HDRI Bake Equirect Source");
     D3D12_SUBRESOURCE_DATA data{};
     data.pData = pixels;
     // RGBA float

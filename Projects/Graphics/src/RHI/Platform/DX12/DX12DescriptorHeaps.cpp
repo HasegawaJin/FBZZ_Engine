@@ -4,6 +4,7 @@
 /// @date    2026-12-07
 #include "DX12DescriptorHeaps.hpp"
 #include "DX12CheckResult.hpp"
+#include "DX12ObjectNaming.hpp"
 #include "DX12FrameSync.hpp"
 #include <Core/Logger/Logger.hpp>
 
@@ -31,6 +32,7 @@ bool DX12DescriptorHeaps::Initialize(ID3D12Device* device, DX12FrameSync& frameS
     if (!CheckResult(m_device->CreateDescriptorHeap(&srvDesc, IID_PPV_ARGS(&m_imguiSrvHeap)), "Create ImGui SRV heap")) {
         return false;
     }
+    SetObjectName(m_imguiSrvHeap.Get(), "ImGui Descriptors");
 
     // bindless 一本になったので、このヒープは永続レンジそのもの。
     // 添字はヒープ先頭からの位置 (`BINDLESS_HEAP_BASE` = 0)。
@@ -38,6 +40,7 @@ bool DX12DescriptorHeaps::Initialize(ID3D12Device* device, DX12FrameSync& frameS
     if (!CheckResult(m_device->CreateDescriptorHeap(&srvDesc, IID_PPV_ARGS(&m_resourceSrvHeap)), "Create resource SRV heap")) {
         return false;
     }
+    SetObjectName(m_resourceSrvHeap.Get(), "Bindless Descriptors");
 
     // bindless では «束縛されていない» を添字 `INVALID_BINDLESS_INDEX` で表すため、
     // null ビューは要らない。
@@ -125,6 +128,7 @@ uint32_t DX12DescriptorHeaps::AllocateCpuResourceDescriptor()
                          "CreateDescriptorHeap (CPU resource page)")) {
             return INVALID_BINDLESS_INDEX;
         }
+        SetIndexedObjectName(page.Get(), "CPU Descriptor Page", static_cast<uint32_t>(m_cpuResourceDescriptorPages.size()));
         m_cpuResourceDescriptorPages.push_back(std::move(page));
         FBZZ_LOG_INFO("DX12Context: CPU resource descriptor page allocated (pages=%zu descriptorsPerPage=%u)",
             m_cpuResourceDescriptorPages.size(), CPU_RESOURCE_DESCRIPTOR_PAGE_SIZE);

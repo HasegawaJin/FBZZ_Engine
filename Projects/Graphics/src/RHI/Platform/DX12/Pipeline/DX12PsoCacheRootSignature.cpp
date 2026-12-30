@@ -5,6 +5,7 @@
 #include "DX12PsoCache.hpp"
 
 #include "../DX12Context.hpp"
+#include "../DX12ObjectNaming.hpp"
 #include "DX12Shader.hpp"
 #include <Core/Logger/Logger.hpp>
 #include <Graphics/RHI/Resources/BindlessIndices.hpp>
@@ -106,7 +107,7 @@ void FillConstantBufferParameters(D3D12_ROOT_PARAMETER1* parameters)
 /// @param[in] parameters ルートパラメーターの配列。
 /// @param[in] parameterCount ルートパラメーターの数。
 /// @param[in] flags ルートシグネチャのフラグ。
-/// @param[in] label 失敗ログに出す名前 (例: "root signature")。
+/// @param[in] label 失敗ログと調査道具に出す名前 (例: "root signature")。
 /// @param[out] result 作成したルートシグネチャの受け取り先。
 /// @return 作れたら true。直列化に失敗したときはログを出して false。
 /// @note 静的サンプラーを一緒に焼き込んだバージョン 1.1 のルートシグネチャを作る。1.1 はデータが変わりうるかを細かく指定できる。
@@ -130,7 +131,11 @@ bool CreateRootSignatureFromParameters(ID3D12Device* device, const D3D12_ROOT_PA
         return false;
     }
     // 直列化したバイト列から、GPU が使うルートシグネチャを作る。
-    return SUCCEEDED(device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&result)));
+    if (FAILED(device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&result)))) {
+        return false;
+    }
+    SetObjectName(result.Get(), label);
+    return true;
 }
 } // namespace
 
@@ -158,7 +163,9 @@ void DX12PsoCache::CreateIndexedInstanceOffsetCommandSignature()
     if (FAILED(result)) {
         FBZZ_LOG_WARN("DX12PsoCache: cannot create the 24 byte DRAW_INDEXED command signature (HRESULT=0x%08X)",
                       static_cast<unsigned>(result));
+        return;
     }
+    SetObjectName(m_indexedInstanceOffsetCommandSignature.Get(), "DrawIndexed Signature (Instance Offset)");
 }
 
 // ルートシグネチャに付ける共通のフラグを返す。bindless が有効なときは、シェーダーがヒープを直接引く許可 (CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED) を付ける。

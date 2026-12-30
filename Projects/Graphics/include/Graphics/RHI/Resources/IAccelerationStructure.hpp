@@ -7,6 +7,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 
 namespace fbzz::renderer {
 
@@ -26,6 +27,9 @@ public:
     [[nodiscard]] virtual bool IsBuilt() const = 0;
     /// @return Only a built TLAS exposes a shader-readable descriptor; otherwise UINT32_MAX.
     [[nodiscard]] virtual uint32_t GetBindlessIndex() const = 0;
+    /// @brief 調査道具 (PIX・検証レイヤー・GPU クラッシュの報告) に出る名前を付ける。
+    /// @param[in] name UTF-8 の名前。前の名前は上書きする。
+    virtual void SetDebugName(std::string_view /*name*/) {}
 };
 
 } // namespace fbzz::renderer

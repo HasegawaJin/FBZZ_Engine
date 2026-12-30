@@ -6,6 +6,7 @@
 /// @note 複数カラーバッファや ImGui 表示用 SRV は実装側が管理する。
 #pragma once
 #include <cstdint>
+#include <string_view>
 
 namespace fbzz::renderer {
 
@@ -27,6 +28,11 @@ namespace fbzz::renderer {
         /// @note ImGui Viewport 表示用ネイティブテクスチャハンドル
         /// @note DX12 は GPU descriptor handle を uint64_t として扱う
         virtual void* GetNativeSRV(int slot = 0) const = 0;
+
+        /// @brief 調査道具 (PIX・検証レイヤー・GPU クラッシュの報告) に出る名前を付ける。
+        /// @param[in] name UTF-8 の名前。前の名前は上書きする。
+        /// @note 色と深度には、この名前の後ろに面の役割を足した名前が付く。
+        virtual void SetDebugName(std::string_view /*name*/) {}
     };
 
 } // namespace fbzz::renderer

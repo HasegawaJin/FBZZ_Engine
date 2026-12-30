@@ -4,6 +4,8 @@
 /// @date    2026-12-11
 #include <Graphics/Frame/Resources/TransientResources.hpp>
 
+#include <Graphics/RHI/Resources/Textures/IRenderTarget.hpp>
+#include <Graphics/RHI/Resources/Textures/ITexture.hpp>
 #include <Core/Logger/Logger.hpp>
 
 #include <algorithm>
@@ -205,10 +207,17 @@ void TransientResources::CreateItem(ResourceManager& resources, Item& item)
         const RenderTargetDesc target = ToRenderTargetDesc(desc);
         item.target = heap ? resources.RenderTargets().CreatePlaced(desc.width, desc.height, target, *heap, item.offset)
                            : resources.RenderTargets().Create(desc.width, desc.height, target);
+        // どの一時資源もこの行で作られるので、作った場所の名前では見分けられない。描画グラフの論理名を付ける。
+        if (auto* const created = resources.Get(item.target)) {
+            created->SetDebugName(item.name);
+        }
         return;
     }
     item.texture = heap ? resources.RenderTargets().CreatePlacedComputeTexture(desc.width, desc.height, *heap, item.offset)
                         : resources.RenderTargets().CreateComputeTexture(desc.width, desc.height);
+    if (auto* const created = resources.Get(item.texture)) {
+        created->SetDebugName(item.name);
+    }
 }
 
 void TransientResources::Bind(RenderResourceRegistry& registry) const

@@ -26,6 +26,7 @@ public:
     size_t GetSize() const override { return m_size; }
     bool IsBuilt() const override { return m_built; }
     FBZZ_GRAPHICS_API uint32_t GetBindlessIndex() const override;
+    FBZZ_GRAPHICS_API void SetDebugName(std::string_view name) override;
     ID3D12Resource* GetResource() const { return m_result.Get(); }
 
 private:

@@ -8,6 +8,8 @@
 #include <cstring>
 #include <memory>
 #include <span>
+#include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -98,6 +100,15 @@ public:
     std::unordered_map<const renderer::IConstantBuffer*, std::vector<uint8_t>> m_constantBytes; ///< 生存中の定数バッファごとに保持する転送内容。
     std::unordered_map<const renderer::IStructuredBuffer*, std::vector<uint8_t>> m_structuredBytes; ///< 収集を有効にして生成した構造化バッファごとの転送内容。
     std::vector<renderer::DrawCall>* m_drawCalls = nullptr; ///< Submit の引数を追記する非所有の記録先。nullptr なら無記録。
+
+    /// @name この描画器が作った資源へ、上位が付けたデバッグ用の名前
+    /// @param[in] resource この描画器の CreateNative* が作った資源。
+    /// @{
+    static const std::string& DebugName(const renderer::ITexture& resource) { return static_cast<const Texture&>(resource).m_debugName; }
+    static const std::string& DebugName(const renderer::IRenderTarget& resource) { return static_cast<const Target&>(resource).m_debugName; }
+    static const std::string& DebugName(const renderer::IBuffer& resource) { return static_cast<const Buffer&>(resource).m_debugName; }
+    static const std::string& DebugName(const renderer::IStructuredBuffer& resource) { return static_cast<const StructuredBuffer&>(resource).m_debugName; }
+    /// @}
 
     void Shutdown() override {}
     bool SupportsMeshShaders() const override { return m_supportMeshShaders; }
@@ -306,6 +317,8 @@ private:
         size_t GetSize() const override { return static_cast<size_t>(m_count) * m_stride; }
         uint32_t GetBindlessIndex() const override { return 1; }
         uint32_t GetBindlessUavIndex() const override { return 1; }
+        void SetDebugName(std::string_view name) override { m_debugName = name; }
+        std::string m_debugName; ///< 上位が付けた名前。
     private:
         uint32_t m_count; ///< 構造化バッファの要素数。
         uint32_t m_stride; ///< 1 要素あたりのバイト数。
@@ -348,6 +361,8 @@ private:
         uint32_t GetHeight() const override { return m_height; }
         uint32_t GetColorCount() const override { return m_colorCount; }
         void* GetNativeSRV(int) const override { return nullptr; }
+        void SetDebugName(std::string_view name) override { m_debugName = name; }
+        std::string m_debugName; ///< 上位が付けた名前。
     private:
         uint32_t m_width; ///< レンダーターゲットの横幅（ピクセル）。
         uint32_t m_height; ///< レンダーターゲットの縦幅（ピクセル）。
@@ -362,6 +377,8 @@ private:
         uint32_t GetWidth() const override { return m_width; }
         uint32_t GetHeight() const override { return m_height; }
         uint32_t GetDepth() const override { return m_depth; }
+        void SetDebugName(std::string_view name) override { m_debugName = name; }
+        std::string m_debugName; ///< 上位が付けた名前。
     private:
         uint32_t m_width; ///< テクスチャの横幅（テクセル）。
         uint32_t m_height; ///< テクスチャの縦幅（テクセル）。
@@ -419,6 +436,8 @@ private:
         size_t GetSize() const override { return m_size; }
         uint32_t GetStride() const override { return m_stride; }
         uint32_t GetBindlessSrvIndex() const override { return m_bindlessSrvIndex; }
+        void SetDebugName(std::string_view name) override { m_debugName = name; }
+        std::string m_debugName; ///< 上位が付けた名前。
     private:
         /// @return CPU から読める今の内容。手放した後は空。
         std::span<const uint8_t> Readable() const

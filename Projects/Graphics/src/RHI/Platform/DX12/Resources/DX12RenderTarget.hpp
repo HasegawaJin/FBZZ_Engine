@@ -41,6 +41,7 @@ public:
     uint32_t GetHeight() const override { return m_height; }
     uint32_t GetColorCount() const override { return m_colorCount; }
     FBZZ_GRAPHICS_API void* GetNativeSRV(int slot = 0) const override;
+    FBZZ_GRAPHICS_API void SetDebugName(std::string_view name) override;
     FBZZ_GRAPHICS_API D3D12_CPU_DESCRIPTOR_HANDLE GetRtv(uint32_t index) const;
     /// @note 同じ mip のキューブ面は深度を共有する。呼び出し元がキャプチャ面を選ぶたびに深度をクリアする。
     /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_tex2d_dsv DSV mip selection.

@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-07-15
 #include "DX12Context.hpp"
+#include "DX12ObjectNaming.hpp"
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Windows.h>
 
@@ -111,6 +112,7 @@ void DX12Context::CreateCommandSignatures()
                                                  IID_PPV_ARGS(&m_drawIndexedCommandSignature)))) {
         FBZZ_LOG_WARN("DX12Context: cannot create the DRAW_INDEXED command signature");
     }
+    SetObjectName(m_drawIndexedCommandSignature.Get(), "DrawIndexed Signature");
     // メッシュシェーダー対応環境では、メッシュ描画 (DispatchMesh) の引数を読むシグネチャも作る。
     if (m_deviceHost.GetFeatures().SupportsMeshShaders()) {
         D3D12_INDIRECT_ARGUMENT_DESC meshArgument{};
@@ -123,6 +125,7 @@ void DX12Context::CreateCommandSignatures()
                                                      IID_PPV_ARGS(&m_dispatchMeshCommandSignature)))) {
             FBZZ_LOG_WARN("DX12Context: cannot create the DISPATCH_MESH command signature");
         }
+        SetObjectName(m_dispatchMeshCommandSignature.Get(), "DispatchMesh Signature");
     }
 }
 

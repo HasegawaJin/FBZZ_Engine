@@ -10,6 +10,8 @@
 #include <wrl/client.h>
 #include <vector>
 #include <memory>
+#include <string>
+#include <string_view>
 
 namespace fbzz::renderer {
 
@@ -64,6 +66,8 @@ public:
     FBZZ_GRAPHICS_API bool CopyData(size_t offset, size_t sizeBytes, void* output) const override;
     FBZZ_GRAPHICS_API void ReleaseCpuCopy() override;
     FBZZ_GRAPHICS_API void ShareCpuCopy(std::shared_ptr<const void> content) override;
+    /// @note 実体を後から作るバッファもあるので、名前を控えて、作った時に付ける。
+    FBZZ_GRAPHICS_API void SetDebugName(std::string_view name) override;
     /// @brief 自分で持っているコピーの大きさ [byte]。手放した後・作った側と共有している間・もともと残さない小さいバッファ・書き込む前の予約では 0。
     size_t GetCpuCopyBytes() const { return m_cpuData.size(); }
 
@@ -98,6 +102,7 @@ private:
     uint32_t m_stride = 0;  ///< 要素のストライド [byte]。
     Kind m_kind = Kind::Vertex;  ///< バッファの用途 (頂点・インデックスなど)。
     DX12Context* m_context = nullptr;  ///< 所有しない DX12 コンテキスト。
+    std::string m_debugName;  ///< 調査道具に出す名前。後から作る実体と、読み取り用の写しにも付ける。
 };
 
 } // namespace fbzz::renderer

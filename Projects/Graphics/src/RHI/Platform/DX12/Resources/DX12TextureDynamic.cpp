@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include "DX12Texture.hpp"
+#include "../DX12ObjectNaming.hpp"
 #include "../DX12ResourceDescs.hpp"
 #include <Graphics/RHI/IRenderer.hpp>
 
@@ -226,6 +227,7 @@ bool DX12Texture::CreateRegionUpload(const DX12TextureRegion& region, const void
             D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&upload)))) {
         return false;
     }
+    SetObjectName(upload.Get(), "Texture Region Upload");
 
     void* mapped = nullptr;
     // バッファを CPU から書けるようにする (Map)。
@@ -294,6 +296,8 @@ bool DX12Texture::SubmitRegionCopyStandalone(const DX12TextureRegion& region, DX
                                             nullptr, IID_PPV_ARGS(&list)))) {
         return false;
     }
+    SetObjectName(allocator.Get(), "Texture Region Copy Allocator");
+    SetObjectName(list.Get(), "Texture Region Copy List");
 
     // すでに COPY_DEST でなければ、バリアでコピー先の状態へ切り替える。
     const bool needsTransition = (currentState != D3D12_RESOURCE_STATE_COPY_DEST);

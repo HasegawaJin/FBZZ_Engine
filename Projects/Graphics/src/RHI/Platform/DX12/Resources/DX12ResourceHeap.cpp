@@ -5,6 +5,7 @@
 #include "DX12ResourceHeap.hpp"
 
 #include "../DX12Context.hpp"
+#include "../DX12ObjectNaming.hpp"
 #include "../DX12ResourceDescs.hpp"
 #include <Core/Logger/Logger.hpp>
 
@@ -56,6 +57,7 @@ bool DX12ResourceHeap::Init(DX12Context* context, const ResourceHeapDesc& desc)
         FBZZ_LOG_ERROR("DX12ResourceHeap: CreateHeap failed (%llu bytes)", static_cast<unsigned long long>(m_sizeBytes));
         return false;
     }
+    SetObjectName(m_heap.Get(), desc.name != nullptr ? desc.name : "ResourceHeap");
     return true;
 }
 

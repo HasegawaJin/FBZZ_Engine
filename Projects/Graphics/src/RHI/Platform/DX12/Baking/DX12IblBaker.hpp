@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <d3d12.h>
 #include <memory>
+#include <string_view>
 #include <vector>
 
 namespace fbzz::renderer {
@@ -32,7 +33,13 @@ public:
 private:
     struct CubeOutput;
     FBZZ_GRAPHICS_API bool EnsureShaders();
-    FBZZ_GRAPHICS_API bool CreateOutput(uint32_t size, uint32_t mipCount, CubeOutput& output);
+    /// @brief 畳み込みの出力先のキューブマップと、面・ミップごとの UAV を作る。
+    /// @param[in] name 調査道具に出す名前。
+    /// @param[in] size 1 面の辺の長さ [px]。
+    /// @param[in] mipCount ミップの段数。
+    /// @param[out] output 作った出力先。失敗したときは途中までの状態が残る。
+    /// @return 作れたら true。
+    FBZZ_GRAPHICS_API bool CreateOutput(std::string_view name, uint32_t size, uint32_t mipCount, CubeOutput& output);
     FBZZ_GRAPHICS_API bool DispatchIrradiance(DX12RenderTarget& environment, CubeOutput& output);
     FBZZ_GRAPHICS_API bool DispatchPrefilter(DX12RenderTarget& environment, CubeOutput& output, uint32_t sampleCount);
 

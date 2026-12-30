@@ -5,6 +5,7 @@
 #include "DX12PsoCache.hpp"
 
 #include "../DX12Context.hpp"
+#include "../DX12ObjectNaming.hpp"
 #include "DX12Shader.hpp"
 #include <Core/Logger/Logger.hpp>
 #include <Graphics/RHI/Resources/BindlessIndices.hpp>
@@ -223,6 +224,7 @@ ID3D12PipelineState* DX12PsoCache::GetOrCreateCompute(const DX12Shader& shader)
         FBZZ_LOG_ERROR("DX12PsoCache: failed to create the compute PSO: %s", shader.GetPath().c_str());
         return nullptr;
     }
+    SetObjectName(pso.Get(), shader.GetPath());
     ID3D12PipelineState* result = pso.Get();
     m_computeCache.emplace(identity, std::move(pso));
     FBZZ_LOG_DEBUG("DX12PsoCache: created compute PSO [%s]", shader.GetPath().c_str());

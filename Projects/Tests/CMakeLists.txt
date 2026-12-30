@@ -815,6 +815,7 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Resources/DynamicFontSourceTests.cpp
         Graphics/Auto/Resources/FeatureOwnerResourcesTests.cpp
         Graphics/Auto/Resources/QueuedTextureUploadTests.cpp
+        Graphics/Auto/Resources/ResourceDebugNameTests.cpp
         Graphics/Auto/Resources/ResourceEpochTests.cpp
         Graphics/Auto/Resources/ResourceLifetimeTests.cpp
         Graphics/Auto/Resources/ResourceOwnerLifetimeTests.cpp
@@ -854,6 +855,7 @@ fbzz_add_test_suite(GraphicsStandalone OPT_IN
         Graphics/Auto/Pipeline/GraphicsQualityLifetimeTests.cpp
         Graphics/Auto/Pipeline/GraphicsQualityShaderTests.cpp
         Graphics/Auto/Resources/BufferReadTests.cpp
+        Graphics/Auto/Resources/DX12ObjectNamingTests.cpp
         Graphics/Auto/Resources/DX12UploadArenaPagingTests.cpp
         Graphics/Auto/Standalone/GraphicsStandaloneTests.cpp
         Graphics/Auto/Threading/ThreadedRenderingTests.cpp

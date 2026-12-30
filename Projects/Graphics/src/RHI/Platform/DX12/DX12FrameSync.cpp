@@ -4,6 +4,7 @@
 /// @date    2026-12-07
 #include "DX12FrameSync.hpp"
 #include "DX12CheckResult.hpp"
+#include "DX12ObjectNaming.hpp"
 #include <Core/Logger/Logger.hpp>
 #include <Core/Profiler/FrameTimeline.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
@@ -57,6 +58,7 @@ bool DX12FrameSync::Initialize(ID3D12Device* device)
                      "Create direct queue")) {
         return false;
     }
+    SetObjectName(m_commandQueue.Get(), "Graphics Queue");
 
     // フレームスロットごとにコマンドアロケーターを作る。
     // アロケーターは、GPU がそのフレームを実行し終えるまで Reset できないので、スロットごとに分けて持つ。
@@ -65,6 +67,7 @@ bool DX12FrameSync::Initialize(ID3D12Device* device)
                 D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&frame.allocator)), "Create command allocator")) {
             return false;
         }
+        SetIndexedObjectName(frame.allocator.Get(), "Frame Allocator", static_cast<uint32_t>(&frame - m_frames.data()));
     }
     // コマンドリストを作る。リストは 1 つを使い回し、毎フレーム Reset して記録し直す。
     // 作った直後は記録中の状態なので、いったん Close して「記録していない」状態にそろえる。
@@ -72,6 +75,7 @@ bool DX12FrameSync::Initialize(ID3D12Device* device)
             m_frames[0].allocator.Get(), nullptr, IID_PPV_ARGS(&m_commandList)), "Create command list")) {
         return false;
     }
+    SetObjectName(m_commandList.Get(), "Frame Graphics List");
     if (!CheckResult(m_commandList->Close(), "CommandList::Close (init)")) {
         return false;
     }
@@ -79,6 +83,7 @@ bool DX12FrameSync::Initialize(ID3D12Device* device)
     if (!CheckResult(m_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_fence)), "Create fence")) {
         return false;
     }
+    SetObjectName(m_fence.Get(), "Frame Fence");
     // フェンスが指定の値に達したら立つ Windows のイベントを作る。CPU がスレッドを眠らせて GPU の完了を待つのに使う。
     m_fenceEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     if (m_fenceEvent == nullptr) {
@@ -89,6 +94,7 @@ bool DX12FrameSync::Initialize(ID3D12Device* device)
             IID_PPV_ARGS(&m_synchronousFence)), "Create synchronous fence")) {
         return false;
     }
+    SetObjectName(m_synchronousFence.Get(), "Synchronous Upload Fence");
     m_synchronousFenceEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     if (m_synchronousFenceEvent == nullptr) {
         return false;
@@ -132,6 +138,13 @@ void DX12FrameSync::CreateComputeQueue()
         computeReady = CheckResult(m_computeList->Close(), "ComputeList::Close (init)");
     }
     if (computeReady) {
+        SetObjectName(m_computeQueue.Get(), "Async Compute Queue");
+        SetObjectName(m_computeFence.Get(), "Async Compute Fence");
+        SetObjectName(m_computeList.Get(), "Frame Compute List");
+        for (uint32_t index = 0; index < m_computeAllocators.size(); ++index) {
+            SetIndexedObjectName(m_computeAllocators[index].Get(), "Compute Allocator", index);
+        }
+
         // 環境変数で非同期コンピュートを強制的に止められるようにする。検証レイヤーなどで問題の切り分けをするため。
         wchar_t value[8]{};
         if (GetEnvironmentVariableW(L"FBZZ_ASYNC_COMPUTE", value, 8) > 0 && value[0] == L'0') {

@@ -7,6 +7,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 
 namespace fbzz::renderer
 {
@@ -133,6 +134,10 @@ namespace fbzz::renderer
         virtual void AdoptContentVersion(std::uint64_t /*previousVersion*/) {}
         /// @note Immutable, linear HDR TextureCube loaded from raw DDS; render-target and convolved cube provenance is not implied.
         virtual bool IsRayEnvironmentTexture() const { return false; }
+        /// @brief 調査道具 (PIX・検証レイヤー・GPU クラッシュの報告) に出る名前を付ける。
+        /// @param[in] name UTF-8 の名前。前の名前は上書きする。
+        /// @note 描画先の色・深度を包んだだけのテクスチャは、描画先の名前を残すために何もしない。
+        virtual void SetDebugName(std::string_view /*name*/) {}
 
         private:
         /// @note 描画 API によらず同じ値なので、実装ごとに持たせずここに置く。0 は GPU 上の大きさと同じことを表す。

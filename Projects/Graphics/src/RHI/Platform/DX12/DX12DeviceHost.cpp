@@ -4,6 +4,7 @@
 /// @date    2026-12-07
 #include "DX12DeviceHost.hpp"
 #include "DX12CheckResult.hpp"
+#include "DX12ObjectNaming.hpp"
 #include <Windows.h>
 
 #include "../GpuValidation.hpp"
@@ -61,6 +62,7 @@ bool DX12DeviceHost::Initialize()
     if (!CreateFactory() || !CreateDevice()) {
         return false;
     }
+    SetObjectName(m_device.Get(), "FBZZ Device");
     LogRuntimeAndDriver();
     m_features.Query(m_device.Get());
     if (!m_features.ValidateRequired()) {

@@ -4,6 +4,7 @@
 /// @date    2026-12-07
 #include "DX12SwapChain.hpp"
 #include "DX12CheckResult.hpp"
+#include "DX12ObjectNaming.hpp"
 #include <Core/Logger/Logger.hpp>
 #include <Core/Profiler/FrameTimeline.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
@@ -95,6 +96,7 @@ bool DX12SwapChain::CreateRenderTargetHeaps()
     if (!CheckResult(m_device->CreateDescriptorHeap(&rtvDesc, IID_PPV_ARGS(&m_rtvHeap)), "Create RTV heap")) {
         return false;
     }
+    SetObjectName(m_rtvHeap.Get(), "BackBuffer RTV Descriptors");
 
     D3D12_DESCRIPTOR_HEAP_DESC dsvDesc{};
     dsvDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
@@ -102,6 +104,7 @@ bool DX12SwapChain::CreateRenderTargetHeaps()
     if (!CheckResult(m_device->CreateDescriptorHeap(&dsvDesc, IID_PPV_ARGS(&m_dsvHeap)), "Create DSV heap")) {
         return false;
     }
+    SetObjectName(m_dsvHeap.Get(), "BackBuffer DSV Descriptors");
     m_rtvIncrement = m_device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
     return true;
 }
@@ -115,6 +118,7 @@ bool DX12SwapChain::CreateBackBuffers()
                          "Get back buffer")) {
             return false;
         }
+        SetIndexedObjectName(m_backBuffers[index].Get(), "BackBuffer", index);
         // バックバッファを描き込み先として使うための RTV を、ヒープの対応する位置に作る。nullptr は「資源の設定どおり」を意味する。
         m_device->CreateRenderTargetView(m_backBuffers[index].Get(), nullptr, handle);
         handle.ptr += m_rtvIncrement;
@@ -149,6 +153,7 @@ bool DX12SwapChain::CreateDepthBuffer()
             IID_PPV_ARGS(&m_depthBuffer)), "Create depth buffer")) {
         return false;
     }
+    SetObjectName(m_depthBuffer.Get(), "BackBuffer Depth");
     // 深度バッファを使うための DSV を作る。
     m_device->CreateDepthStencilView(m_depthBuffer.Get(), nullptr, GetDsv());
     return true;

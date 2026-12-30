@@ -6,6 +6,7 @@
 #include "DX12IblBaker.hpp"
 
 #include "../DX12Context.hpp"
+#include "../DX12ObjectNaming.hpp"
 #include "../Pipeline/DX12PsoCache.hpp"
 #include "../Resources/DX12RenderTarget.hpp"
 #include "../Pipeline/DX12Shader.hpp"
@@ -94,7 +95,7 @@ bool DX12IblBaker::EnsureShaders()
     return true;
 }
 
-bool DX12IblBaker::CreateOutput(uint32_t size, uint32_t mipCount, CubeOutput& output)
+bool DX12IblBaker::CreateOutput(std::string_view name, uint32_t size, uint32_t mipCount, CubeOutput& output)
 {
     // IBL の出力先のキューブマップ (6 面 × ミップ) を GPU 専用メモリに作り、面とミップごとの UAV を用意する。
     // UAV (順不同アクセスビュー) は、コンピュートシェーダーがテクスチャへ書き込むためのビュー。
@@ -119,6 +120,7 @@ bool DX12IblBaker::CreateOutput(uint32_t size, uint32_t mipCount, CubeOutput& ou
             D3D12_RESOURCE_STATE_UNORDERED_ACCESS, nullptr, IID_PPV_ARGS(&output.resource)))) {
         return false;
     }
+    SetObjectName(output.resource.Get(), name);
     // 面×ミップごとの UAV を並べるための、CPU 側だけで使うディスクリプターヒープ (6 × ミップ数 個分)。
     // シェーダーからは直接見えない。使う直前に bindless ヒープへ発行 (コピー) して使う。
     D3D12_DESCRIPTOR_HEAP_DESC descriptors{};
@@ -127,6 +129,7 @@ bool DX12IblBaker::CreateOutput(uint32_t size, uint32_t mipCount, CubeOutput& ou
     if (FAILED(device->CreateDescriptorHeap(&descriptors, IID_PPV_ARGS(&output.descriptors)))) {
         return false;
     }
+    SetPartObjectName(output.descriptors.Get(), name, "Descriptors");
     output.increment = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     // 面とミップの組ごとに UAV を 1 つ作る。ビューは「配列スライス 1 枚 (= 1 面) の、指定のミップ」を指す。
     for (uint32_t mip = 0; mip < mipCount; ++mip) {
@@ -319,8 +322,8 @@ bool DX12IblBaker::Convolve(
     // 出力先を 2 つ作り、2 つの計算を実行する。どれかが失敗したら、作った資源を追跡から外し、GPU が使い終わるまで解放を遅らせて終了する。
     CubeOutput irradianceOutput;
     CubeOutput prefilterOutput;
-    if (!CreateOutput(irradianceSize, 1, irradianceOutput)
-        || !CreateOutput(prefilterSize, prefilterMips, prefilterOutput)
+    if (!CreateOutput("Sky Irradiance Cube", irradianceSize, 1, irradianceOutput)
+        || !CreateOutput("Sky Prefilter Cube", prefilterSize, prefilterMips, prefilterOutput)
         || !DispatchIrradiance(environment, irradianceOutput)
         || !DispatchPrefilter(environment, prefilterOutput, sampleCount)) {
         m_tracker->Remove(irradianceOutput.resource.Get());

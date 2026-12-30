@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string_view>
 
 /// @note INVALID_BINDLESS_INDEX の正本。
 #include "Graphics/RHI/Resources/Textures/ITexture.hpp"
@@ -56,6 +57,10 @@ namespace fbzz::renderer
         /// @param[in] content 初期値と同じバイト列。受け取った側が手放すまで、誰も書き換えないこと。
         /// @note 作った直後、描画へ使い始める前に呼ぶ。CPU から更新した後のバッファは、また自分のコピーを持つ。
         virtual void ShareCpuCopy(std::shared_ptr<const void> /*content*/) {}
+
+        /// @brief 調査道具 (PIX・検証レイヤー・GPU クラッシュの報告) に出る名前を付ける。
+        /// @param[in] name UTF-8 の名前。前の名前は上書きする。
+        virtual void SetDebugName(std::string_view /*name*/) {}
     };
 
 } // namespace fbzz::renderer

@@ -6,10 +6,12 @@
 /// @note 削除された slot を再利用しても古いハンドルが通らないようにする。
 #pragma once
 #include <Core/Memory/Diagnostics/MemoryDebug.hpp>
+#include <Graphics/RHI/Resources/ResourceDebugName.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -37,6 +39,12 @@ public:
         // 実体の GPU メモリとは無関係なので bytes を別引数で受け取る。
         static_cast<void>(m_debug.Track(
             MakeAllocationInfo(resource.get(), bytes, debugName, file, line)));
+
+        // どの資源も必ずここを通るので、GPU の調査道具で見分けるための既定の名前もここで付ける。
+        // 論理名やパスを知っている側は、この後で上書きする。名前を持たない資源 (シェーダーなど) は対象外。
+        if constexpr (requires { resource->SetDebugName(std::string_view{}); }) {
+            resource->SetDebugName(MakeResourceDebugName(debugName, file, line));
+        }
 
         uint32_t id = 0;
         if (!m_freeList.empty()) {

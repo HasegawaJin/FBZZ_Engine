@@ -59,6 +59,16 @@ std::string TextureCacheKey(std::string_view path, bool flipGreen = false)
     }
     return key;
 }
+
+/// @brief 調査道具に出す名前。パスは大文字小文字を元のまま残し、法線の緑を反転した方だけ印を足す。
+std::string TextureDebugName(std::string_view path, bool flipGreen)
+{
+    std::string name(path);
+    if (flipGreen) {
+        name += " (flipGreen)";
+    }
+    return name;
+}
 } // namespace
 
 /// @brief 描画スレッドへ預けた 1 枚分の転送。記録側の表と、下準備の仕事か描画スレッドへ渡した命令が共有する。
@@ -167,6 +177,9 @@ ResourceHandle<TextureTag> TextureStore::LoadThroughCache(std::string_view path,
     const std::size_t textureBytes = EstimateBytes(*texture);
     ResourceHandle<TextureTag> handle =
         m_registry.m_textures.Insert(std::move(texture), textureBytes, "Texture", __FILE__, __LINE__);
+    if (auto* const loaded = m_registry.Get(handle)) {
+        loaded->SetDebugName(TextureDebugName(path, flipGreen));
+    }
     m_entries[key] = handle;
     recordSynchronousLoad(true);
     return handle;
@@ -197,6 +210,7 @@ ResourceHandle<TextureTag> TextureStore::Reload(std::string_view path, bool flip
     // ResourcePool のスロットを置換し、RenderSystem や Material が保持するハンドルを有効なまま保つ。
     const auto* previousTexture = m_registry.Get(it->second);
     newTexture->AdoptContentVersion(previousTexture ? previousTexture->GetContentVersion() : 0);
+    newTexture->SetDebugName(TextureDebugName(path, flipGreen));
     const std::size_t reloadedBytes = EstimateBytes(*newTexture);
     m_registry.m_textures.Replace(it->second, std::move(newTexture), reloadedBytes);
     return it->second;
@@ -270,9 +284,11 @@ ResourceHandle<TextureTag> TextureStore::Publish(std::string_view path,
         }
         return it->second;
     }
-    if (m_registry.Get(uploaded) == nullptr) {
+    ITexture* const texture = m_registry.Get(uploaded);
+    if (texture == nullptr) {
         return ResourceHandle<TextureTag>::Null();
     }
+    texture->SetDebugName(TextureDebugName(path, flipGreen));
     m_entries[key] = uploaded;
     return uploaded;
 }
@@ -540,6 +556,7 @@ ResourceHandle<TextureTag> TextureStore::PublishQueued(uint64_t ticket, Resource
     const std::size_t bytes = EstimateBytes(*texture);
     if (previous) {
         texture->AdoptContentVersion(previous->GetContentVersion());
+        texture->SetDebugName(TextureDebugName(path, flipGreen));
         std::unique_ptr<ITexture> replaced;
         render_thread_boundary::RunWhileIdle(m_registry.m_renderer,
             [&] { replaced = m_registry.m_textures.Exchange(target, texture, bytes); });
@@ -551,6 +568,9 @@ ResourceHandle<TextureTag> TextureStore::PublishQueued(uint64_t ticket, Resource
     render_thread_boundary::RunWhileIdle(m_registry.m_renderer, [&] {
         published = m_registry.m_textures.Insert(std::move(texture), bytes, "TextureStreamed", __FILE__, __LINE__);
     });
+    if (auto* const created = m_registry.Get(published)) {
+        created->SetDebugName(TextureDebugName(path, flipGreen));
+    }
     m_entries[key] = published;
     adopted = true;
     return published;
@@ -599,6 +619,13 @@ bool TextureStore::ReplaceContents(ResourceHandle<TextureTag> target, ResourceHa
     const auto previousVersion = m_registry.Get(target)->GetContentVersion();
     std::unique_ptr<ITexture> texture = m_registry.m_textures.Take(uploaded);
     texture->AdoptContentVersion(previousVersion);
+    // 新しい実体には転送用の仮の名前が付いている。target がパスで載っていれば、その名前へ付け直す。
+    for (const auto& [key, resident] : m_entries) {
+        if (resident == target) {
+            texture->SetDebugName(key);
+            break;
+        }
+    }
     const std::size_t bytes = EstimateBytes(*texture);
     // 旧実体はここで破棄される。DX12Texture のデストラクタが資源と bindless 枠をフェンス付きで返すので、
     // このフレームまでに記録した描画は旧実体を読み終えてから回収される。新しい実体の枠は次に

@@ -136,6 +136,7 @@ public:
                       const void* pixels, uint32_t srcRowPitch) override;
     /// @note 描画スレッドの外から呼ぶと、命令列へ積んで戻る。既に 0 にした後は何もしない。
     FBZZ_GRAPHICS_API bool ClearDynamicContents() override;
+    FBZZ_GRAPHICS_API void SetDebugName(std::string_view name) override;
     FBZZ_GRAPHICS_API D3D12_CPU_DESCRIPTOR_HANDLE GetSrvCpu() const;
     FBZZ_GRAPHICS_API D3D12_CPU_DESCRIPTOR_HANDLE GetUavCpu() const;
     ID3D12Resource* GetResource() const { return m_resource.Get(); }
@@ -194,6 +195,7 @@ private:
     bool m_isDynamic = false;
     bool m_isCleared = false;  ///< 動的テクスチャの中身を 0 にしたか、その命令を積んだか。
     bool m_isCube = false;  ///< キューブマップか。
+    bool m_wrapsResource = false;  ///< ほかの持ち主が作った資源を包んだだけか。真なら、資源の名前は持ち主が付ける。
     uint32_t m_bytesPerPixel = 0;  ///< 1 ピクセルのバイト数。
     DXGI_FORMAT m_format = DXGI_FORMAT_R8G8B8A8_UNORM;  ///< テクスチャのフォーマット。
     uint32_t m_width = 0;  ///< 幅 [px]。

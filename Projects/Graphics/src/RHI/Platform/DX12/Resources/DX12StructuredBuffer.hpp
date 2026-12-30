@@ -44,6 +44,7 @@ public:
 
     /// @brief UAV 側の永続 bindless 添字。読み取り専用で作られたバッファは INVALID を返す。
     FBZZ_GRAPHICS_API uint32_t GetBindlessUavIndex() const override;
+    FBZZ_GRAPHICS_API void SetDebugName(std::string_view name) override;
 
 private:
     DX12StateTracker* m_tracker = nullptr;  ///< 所有しないリソース状態トラッカー。

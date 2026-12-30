@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-07-15
 #include "DX12Texture.hpp"
+#include "../DX12ObjectNaming.hpp"
 #include "../DX12ResourceDescs.hpp"
 #include <Graphics/RHI/IRenderer.hpp>
 
@@ -409,9 +410,21 @@ bool DX12Texture::InitFromResource(DX12Context* context, ID3D12Resource* resourc
     }
     m_context = context;
     m_resource = resource;
+    m_wrapsResource = true;
     m_width = width;
     m_height = height;
     return CreateSrv(context, srvFormat);
+}
+
+/// @brief 資源と SRV のヒープに名前を付ける。
+void DX12Texture::SetDebugName(std::string_view name)
+{
+    // 描画先の色・深度を包んだだけのテクスチャは、描画先が付けた名前を残す。
+    if (m_wrapsResource) {
+        return;
+    }
+    SetObjectName(m_resource.Get(), name);
+    SetPartObjectName(m_srvHeap.Get(), name, "Descriptors");
 }
 
 /// @brief すでにあるリソースを、キューブマップ (6 面) として読む SRV を作って包む。
@@ -423,6 +436,7 @@ bool DX12Texture::InitCubeFromResource(DX12Context* context, ID3D12Resource* res
     }
     m_context = context;
     m_resource = resource;
+    m_wrapsResource = true;
     m_width = m_height = size;
     m_isCube = true;
     m_format = srvFormat;

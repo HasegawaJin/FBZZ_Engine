@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-07-15
 #include "DX12StructuredBuffer.hpp"
+#include "../DX12ObjectNaming.hpp"
 #include "../DX12ResourceDescs.hpp"
 
 #include "../DX12Context.hpp"
@@ -152,6 +153,11 @@ uint32_t DX12StructuredBuffer::GetBindlessUavIndex() const
         D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     m_bindlessUavIndex = slot;
     return slot;
+}
+
+void DX12StructuredBuffer::SetDebugName(std::string_view name)
+{
+    SetObjectName(m_resource.Get(), name);
 }
 
 // StructuredBuffer (構造体の配列としてシェーダーが読み書きするバッファ) を作る。

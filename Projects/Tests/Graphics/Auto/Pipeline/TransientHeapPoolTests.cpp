@@ -195,6 +195,20 @@ TEST_F(TransientHeapPoolTest, ResizeKeepsTheSharedClaimAndDestroyReturnsIt)
     EXPECT_FALSE(transients.FindTarget(r::GraphTargetId{"Color"}).IsValid());
 }
 
+TEST_F(TransientHeapPoolTest, TransientResourcesCarryTheirLogicalName)
+{
+    // 描画グラフの一時資源はどれも同じ 1 行で作られるので、作った場所の名前では見分けられない。論理名を付ける。
+    r::TransientResources transients;
+    transients.Reconcile(resources, MakeSharedHeapReport(64, 4 * UNIT));
+    transients.Realize(resources);
+    const auto* target = resources.Get(transients.FindTarget(r::GraphTargetId{"Color"}));
+    ASSERT_NE(target, nullptr);
+
+    EXPECT_EQ(tk::ResourceTrackingRenderer::DebugName(*target), "Color");
+
+    transients.Release(resources);
+}
+
 TEST_F(TransientHeapPoolTest, HeapsAreKeptPerClass)
 {
     const uint64_t member = pool.Join();

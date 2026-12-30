@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-07-15
 #include "DX12UploadArena.hpp"
+#include "../DX12ObjectNaming.hpp"
 #include "../DX12ResourceDescs.hpp"
 
 #include <Core/Logger/Logger.hpp>
@@ -66,6 +67,7 @@ bool DX12UploadArena::CreatePage(Page& page, size_t bytes) const
             D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&resource)))) {
         return false;
     }
+    SetObjectName(resource.Get(), "Upload Arena Page");
     // GPU から見たこのバッファの先頭アドレス。0 や、サイズを足すと溢れる値は異常として失敗にする。
     const D3D12_GPU_VIRTUAL_ADDRESS gpu = resource->GetGPUVirtualAddress();
     if (gpu == 0 || bytes > (std::numeric_limits<D3D12_GPU_VIRTUAL_ADDRESS>::max)() - gpu) {
