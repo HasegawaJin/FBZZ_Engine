@@ -6,6 +6,7 @@
 #include "../../Fixtures/EmptyOwnerFixture.hpp"
 #include "Graphics/Frame/Passes/Blackboard/RayTracingBlackboardKeys.hpp"
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Graphics/ValidationMessages.hpp>
 #include "../../Fixtures/RayTracingViewExtensions.hpp"
 #include <Graphics/Features/Pipeline/View/ViewPipeline.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
@@ -74,7 +75,8 @@ protected:
         m_current = resources.Textures().Create(current.data(), 3, 3);
         m_previous = resources.Textures().Create(previous.data(), 3, 3);
         m_source = resources.RenderTargets().Create(3, 3, {1, renderer::Format::RGBA16F, false});
-        m_before = resources.RenderTargets().Create(3, 3, {1, renderer::Format::RGBA16F, false});
+        // TaaPass と同じく、色と履歴の 2 枚へ描く。読むのは色だけ。
+        m_before = resources.RenderTargets().Create(3, 3, {2, renderer::Format::RGBA16F, false});
         m_depth = resources.RenderTargets().Create(3, 3, renderer::CameraDepthTargetDesc(0));
         renderer::PerFrameCB frame{};
         frame.invViewProjection = math::Matrix4::Identity();
@@ -292,8 +294,19 @@ private:
 
     void OnLog(const core::LogEntry& entry) override
     {
-        if (entry.message.starts_with("  [WARNING]") || entry.message.starts_with("  [ERROR]")
-            || entry.message.starts_with("  [CORRUPTION]")) ADD_FAILURE() << entry.message;
+        const auto message = testkit::ParseValidationMessage(entry.message);
+        if (!message) {
+            return;
+        }
+        // テストは Clear で入力の値を塗る。資源を作るときに伝える色 (全成分 0) と違うと消去が遅くなる、という警告だけを見逃す。
+        if (message->IsClearColorMismatch()) {
+            return;
+        }
+        // TAA.hlsl の raw (SV_Target2) は、位相ごとの履歴が使えるときだけ残す。エンジンも使えないときは描画先を付けない。
+        if (message->IsUnboundOutput(2)) {
+            return;
+        }
+        ADD_FAILURE() << entry.message;
     }
 
     renderer::RendererBundle m_bundle;

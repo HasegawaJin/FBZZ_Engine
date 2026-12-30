@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-01
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Graphics/ValidationMessages.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include "../../../Fixtures/RayTracingRenderExtensions.hpp"
 #include <Engine/Asset/AssetManager.hpp>
@@ -161,8 +162,9 @@ protected:
 private:
     void OnLog(const core::LogEntry& entry) override
     {
-        if (entry.message.starts_with("  [WARNING]") || entry.message.starts_with("  [ERROR]")
-            || entry.message.starts_with("  [CORRUPTION]")) ADD_FAILURE() << entry.message;
+        if (testkit::ParseValidationMessage(entry.message)) {
+            ADD_FAILURE() << entry.message;
+        }
     }
     HWND m_window = nullptr;
     HRESULT m_comResult = E_FAIL;

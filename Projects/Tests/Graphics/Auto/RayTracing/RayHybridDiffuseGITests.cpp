@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-02
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Graphics/ValidationMessages.hpp>
 #include <Graphics/Features/RayTracing/RayTracingExtensionState.hpp>
 #include <Graphics/Features/RayTracing/Reflection/RayReflectionPipeline.hpp>
 #include <Graphics/Features/RayTracing/Reflection/RayReflectionReconstructionResources.hpp>
@@ -244,8 +245,9 @@ protected:
 private:
     void OnLog(const core::LogEntry& entry) override
     {
-        if (entry.message.starts_with("  [WARNING]") || entry.message.starts_with("  [ERROR]")
-            || entry.message.starts_with("  [CORRUPTION]")) ADD_FAILURE() << entry.message;
+        if (testkit::ParseValidationMessage(entry.message)) {
+            ADD_FAILURE() << entry.message;
+        }
     }
 };
 

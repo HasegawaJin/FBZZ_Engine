@@ -7,6 +7,7 @@
 #include "../../Fixtures/PassRunFixture.hpp"
 #include "Graphics/Frame/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp"
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Graphics/ValidationMessages.hpp>
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 #include <Graphics/Frame/Constants/AdvancedGraphicsConstantsCB.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
@@ -88,18 +89,24 @@ protected:
         testkit::Fixture::TearDown();
     }
 
-    bool m_allowHdrCubeClearMetadataWarning = false;
     HWND m_window = nullptr;
     HRESULT m_comResult = E_FAIL;
 private:
     void OnLog(const core::LogEntry& entry) override
     {
-        // 既存の HDR キューブは黒の最適化クリア値と異なる (4,4,4,1) でクリアするため、この範囲の性能警告だけを許容する。
-        if (m_allowHdrCubeClearMetadataWarning && entry.message.starts_with("  [WARNING] (id=820) ")) {
+        const auto message = testkit::ParseValidationMessage(entry.message);
+        if (!message) {
             return;
         }
-        if (entry.message.starts_with("  [WARNING]") || entry.message.starts_with("  [ERROR]")
-            || entry.message.starts_with("  [CORRUPTION]")) ADD_FAILURE() << entry.message;
+        // テストは Clear で、HDR キューブなどに入力の値を塗る。資源を作るときに伝える色 (全成分 0) と違うと消去が遅くなる、という警告だけを見逃す。
+        if (message->IsClearColorMismatch()) {
+            return;
+        }
+        // Composite.hlsl の radiance (SV_Target1) は、標本化した光源の TAA だけが読む。エンジンも使わないときは描画先を付けない。
+        if (message->IsUnboundOutput(1)) {
+            return;
+        }
+        ADD_FAILURE() << entry.message;
     }
 };
 
@@ -1151,7 +1158,6 @@ TEST_F(DeferredEmissionTest, PreservesHdrTextureAndOcclusionContracts)
             device.BeginFrame();
             device.SetRenderTarget(rayResult, resources);
             device.Clear(reflected);
-            m_allowHdrCubeClearMetadataWarning = true;
             for (uint32_t face = 0; face < 6; ++face) {
                 device.SetRenderTargetFace(environment, face, 0, resources);
                 device.Clear({4, 4, 4, 1});
@@ -1357,7 +1363,6 @@ TEST_F(DeferredEmissionTest, ConsumesFinalGBufferRoughnessWithoutFilteringAcross
             device.Submit(draw, resources);
             device.SetRenderTarget({}, resources);
             device.EndFrame();
-            m_allowHdrCubeClearMetadataWarning = false;
             std::vector<float> pixels;
             uint32_t width = 0, height = 0;
             EXPECT_TRUE(device.CaptureRenderTargetToLinearRGBA(hdr, resources, pixels, width, height));
@@ -1562,7 +1567,6 @@ TEST_F(DeferredEmissionTest, ResolvesScreenFirstSpecularWithoutBlendingDirectLig
             clear(emission, {emissive.x, emissive.y, emissive.z, glassMarker});
             clear(ray, traced);
             clear(ssr, screen);
-            m_allowHdrCubeClearMetadataWarning = true;
             for (uint32_t face = 0; face < 6; ++face) {
                 device.SetRenderTargetFace(environment, face, 0, resources);
                 device.Clear({4, 4, 4, 1});
@@ -1602,7 +1606,6 @@ TEST_F(DeferredEmissionTest, ResolvesScreenFirstSpecularWithoutBlendingDirectLig
             device.Submit(draw, resources);
             device.SetRenderTarget({}, resources);
             device.EndFrame();
-            m_allowHdrCubeClearMetadataWarning = false;
             std::vector<float> pixels;
             uint32_t width = 0, height = 0;
             EXPECT_TRUE(device.CaptureRenderTargetToLinearRGBA(hdr, resources, pixels, width, height));

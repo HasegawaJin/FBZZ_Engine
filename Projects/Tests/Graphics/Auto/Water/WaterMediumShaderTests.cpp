@@ -4,6 +4,7 @@
 /// @date    2026-10-09
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Graphics/ShaderPath.hpp>
+#include <TestKit/Graphics/ValidationMessages.hpp>
 #include <TestKit/Support/TempDir.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #include <Engine/Asset/AssetManager.hpp>
@@ -330,9 +331,9 @@ protected:
 
     void OnLog(const core::LogEntry& entry) override
     {
-        if (entry.message.starts_with("  [WARNING]") || entry.message.starts_with("  [ERROR]")
-            || entry.message.starts_with("  [CORRUPTION]"))
+        if (testkit::ParseValidationMessage(entry.message)) {
             ADD_FAILURE() << entry.message;
+        }
     }
 
     static constexpr uint32_t WINDOW_EXTENT = 64;

@@ -5,6 +5,7 @@
 #include "Graphics/Frame/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp"
 #include "Graphics/Frame/Passes/Blackboard/RayTracingBlackboardKeys.hpp"
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Graphics/ValidationMessages.hpp>
 #include "../../Fixtures/RaySceneDeviceFixture.hpp"
 #include <Graphics/Features/RayTracing/RayRenderPayloads.hpp>
 #include <Graphics/Features/RayTracing/RayTracingExtensionState.hpp>
@@ -542,8 +543,6 @@ protected:
             }
         }
         if (environment) {
-            // 検証 queue は EndFrame で排出されるため、意図した HDR cube clear の metadata 警告だけをその間許す。
-            m_allowIblClearMetadataWarning = true;
             for (uint32_t face = 0; face < 6; ++face) {
                 device.SetRenderTargetFace(environment, face, 0, resources);
                 const auto color = testCase.rawEnvironment ? testCase.environmentFaces[face] : math::Vector3{4, 4, 4};
@@ -600,7 +599,6 @@ protected:
         device.SetRenderTarget({}, resources);
         device.EndFrame();
         m_frameOpen = false;
-        m_allowIblClearMetadataWarning = false;
         std::vector<float> rgba;
         uint32_t width = 0, height = 0;
         EXPECT_TRUE(device.CaptureRenderTargetToLinearRGBA(target, resources, rgba, width, height));
@@ -908,19 +906,21 @@ struct Surface {
 private:
     void OnLog(const core::LogEntry& entry) override
     {
-        // cube の既定 optimized-clear と HDR=(4,4,4,1) の差は性能 metadata のみ。ほかの検証警告は除外しない。
-        if (m_allowIblClearMetadataWarning && entry.message.starts_with("  [WARNING] (id=820) ")) {
+        const auto message = testkit::ParseValidationMessage(entry.message);
+        if (!message) {
             return;
         }
-        if (entry.message.starts_with("  [WARNING]") || entry.message.starts_with("  [ERROR]")
-            || entry.message.starts_with("  [CORRUPTION]")) ADD_FAILURE() << entry.message;
+        // テストは Clear で、HDR キューブや SSR の結果に入力の値を塗る。資源を作るときに伝える色 (全成分 0) と違うと消去が遅くなる、という警告だけを見逃す。
+        if (message->IsClearColorMismatch()) {
+            return;
+        }
+        ADD_FAILURE() << entry.message;
     }
     renderer::RendererBundle m_bundle;
     std::unique_ptr<renderer::ResourceManager> m_resources;
     HWND m_window = nullptr;
     HRESULT m_comResult = E_FAIL;
     bool m_frameOpen = false;
-    bool m_allowIblClearMetadataWarning = false;
 };
 
 /// @brief 発光面を反射し、一次受光面のフレネル項を適用する。

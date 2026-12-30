@@ -5,6 +5,7 @@
 #include "../../Fixtures/EmptyOwnerFixture.hpp"
 #include "../../Fixtures/PassRunFixture.hpp"
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Graphics/ValidationMessages.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #include <Graphics/Features/Geometry/DeferredForwardOpaquePass.hpp>
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
@@ -212,10 +213,15 @@ protected:
 private:
     void OnLog(const core::LogEntry& entry) override
     {
-        if (entry.message.starts_with("  [WARNING]") || entry.message.starts_with("  [ERROR]")
-            || entry.message.starts_with("  [CORRUPTION]")) {
-            ADD_FAILURE() << entry.message;
+        const auto message = testkit::ParseValidationMessage(entry.message);
+        if (!message) {
+            return;
         }
+        // テストは Clear で入力の値を塗る。資源を作るときに伝える色 (全成分 0) と違うと消去が遅くなる、という警告だけを見逃す。
+        if (message->IsClearColorMismatch()) {
+            return;
+        }
+        ADD_FAILURE() << entry.message;
     }
 };
 

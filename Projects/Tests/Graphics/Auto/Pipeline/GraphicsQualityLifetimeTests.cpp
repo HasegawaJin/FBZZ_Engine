@@ -1561,7 +1561,8 @@ TEST_F(GraphicsQualityShaderTest, BrdfBakeAndCustomBlendRemainValidAcrossManager
         if (step == 3) {
             resources.Lifetime().Reset();
         }
-        const auto target = resources.RenderTargets().Create(8,8,{1,r::Format::RGBA16F,false});
+        // GraphicsQualityProbe.hlsl は 2 枚へ出力するので、描画先も 2 枚にする。検証するのは 1 枚目だけ。
+        const auto target = resources.RenderTargets().Create(8,8,{2,r::Format::RGBA16F,false});
         const auto postprocCB = resources.Buffers().CreateConstant(sizeof(r::PostProcCB));
         const auto postprocPSO = resources.Pipelines().Create({r::RasterizerMode::SOLID_NOCULL,r::BlendMode::OPAQUE_BLEND,r::DepthMode::DEPTH_OFF});
         resources.Lifetime().AcquireOwnedSystem<r::PostProcessResources>().postprocCB = postprocCB;

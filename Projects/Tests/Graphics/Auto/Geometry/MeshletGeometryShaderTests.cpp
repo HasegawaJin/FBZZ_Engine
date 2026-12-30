@@ -4,6 +4,7 @@
 /// @date    2026-10-10
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Graphics/ShaderPath.hpp>
+#include <TestKit/Graphics/ValidationMessages.hpp>
 #include <TestKit/Support/TempDir.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #include <Core/Profiler/Profiler.hpp>
@@ -848,7 +849,8 @@ protected:
 
     void OnLog(const core::LogEntry& entry) override
     {
-        if (entry.message.starts_with("  [ERROR]") || entry.message.starts_with("  [CORRUPTION]")) {
+        const auto message = testkit::ParseValidationMessage(entry.message);
+        if (message && message->IsError()) {
             ++m_validationFailures;
             ADD_FAILURE() << entry.message;
         }

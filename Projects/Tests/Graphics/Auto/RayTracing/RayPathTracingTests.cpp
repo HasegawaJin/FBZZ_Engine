@@ -4,6 +4,7 @@
 /// @date    2026-10-01
 #include "Graphics/Frame/Passes/Blackboard/RayTracingBlackboardKeys.hpp"
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Graphics/ValidationMessages.hpp>
 #include <Graphics/Features/RayTracing/Passes/RayPathTracePass.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Features/RayTracing/Scene/RayEnvironment.hpp>
@@ -431,8 +432,9 @@ protected:
 private:
     void OnLog(const core::LogEntry& entry) override
     {
-        if (entry.message.starts_with("  [WARNING]") || entry.message.starts_with("  [ERROR]")
-            || entry.message.starts_with("  [CORRUPTION]")) ADD_FAILURE() << entry.message;
+        if (testkit::ParseValidationMessage(entry.message)) {
+            ADD_FAILURE() << entry.message;
+        }
     }
     renderer::RendererBundle m_bundle;
     std::unique_ptr<renderer::ResourceManager> m_resources;

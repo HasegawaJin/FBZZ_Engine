@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-01
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Graphics/ValidationMessages.hpp>
 #include "../../Fixtures/RayTracingViewExtensions.hpp"
 #include "../../Fixtures/EmptyOwnerFixture.hpp"
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
@@ -108,12 +109,14 @@ protected:
     }
     void OnLog(const core::LogEntry& entry) override
     {
-        if (entry.message.find("  [WARNING] (id=") == std::string::npos
-            && entry.message.find("  [ERROR] (id=") == std::string::npos
-            && entry.message.find("  [CORRUPTION] (id=") == std::string::npos) return;
-        // PathColor の既存のクリアは最適化用メタデータを持たない。この性能警告だけを GPU フィクスチャ内で許容する。
-        if (entry.message.find("  [WARNING] (id=820) ID3D12CommandList::ClearRenderTargetView: The application did not pass any clear value")
-            != std::string::npos) return;
+        const auto message = testkit::ParseValidationMessage(entry.message);
+        if (!message) {
+            return;
+        }
+        // PathColor は (0,0,0,1) で消去する。資源を作るときに伝える色 (全成分 0) と違うと消去が遅くなる、という警告だけを見逃す。
+        if (message->IsClearColorMismatch()) {
+            return;
+        }
         ++m_validationFailures;
     }
     void Begin()

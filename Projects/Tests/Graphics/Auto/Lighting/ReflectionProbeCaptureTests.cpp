@@ -5,6 +5,7 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Support/TempDir.hpp>
 #include <TestKit/Graphics/ShaderPath.hpp>
+#include <TestKit/Graphics/ValidationMessages.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Lighting/ReflectionProbeComponent.hpp>
@@ -99,8 +100,9 @@ protected:
         const auto root = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
         m_inspector = m_resources->Shaders().Load((root / "../../Projects/Tests/Graphics/Shaders/ReflectionProbeCaptureState.hlsl").lexically_normal().generic_string());
         m_reader = m_resources->Shaders().Load((root / "../../Projects/Tests/Graphics/Shaders/CubeDepth.hlsl").lexically_normal().generic_string());
+        m_depthFill = m_resources->Shaders().Load((root / "../../Projects/Tests/Graphics/Shaders/ReflectionProbeCaptureDepth.hlsl").lexically_normal().generic_string());
         m_pbr = m_resources->Shaders().Load((root / "Material/Surface/PBR.hlsl").generic_string());
-        ASSERT_TRUE(m_inspector && m_reader && m_pbr);
+        ASSERT_TRUE(m_inspector && m_reader && m_depthFill && m_pbr);
         auto& shared = fbzz::renderer_test::AcquireEmptyOwner<r::CommonRenderResources>(*m_resources);
         auto& shadowRes = fbzz::renderer_test::AcquireEmptyOwner<r::ShadowResources>(*m_resources);
         auto& postProcessRes = fbzz::renderer_test::AcquireEmptyOwner<r::PostProcessResources>(*m_resources);
@@ -320,19 +322,23 @@ protected:
         m_resources->Update(m_resources->Lifetime().AcquireOwnedSystem<r::ShadowResources>().punctualShadowCB, &punctual, sizeof(punctual));
         const ReadConstants data{enabled ? 3u : 4u};
         m_resources->Update(m_readConstants, &data, sizeof(data));
-        r::DrawCall draw;
-        draw.shader = m_inspector;
-        draw.pipelineState = m_depth;
-        draw.vertexCount = 3;
-        draw.constantBuffers[2] = m_readConstants;
+        // 影のアトラスは深度だけを持つので、色を出さないシェーダーで埋める。
+        r::DrawCall occluder;
+        occluder.shader = m_depthFill;
+        occluder.pipelineState = m_depth;
+        occluder.vertexCount = 3;
         for (auto target : {m_shadow, m_punctual}) {
             m_bundle.renderer->SetRenderTarget(target, *m_resources);
             m_bundle.renderer->ClearDepth();
             if (enabled) {
-                m_bundle.renderer->Submit(draw, *m_resources);
+                m_bundle.renderer->Submit(occluder, *m_resources);
             }
         }
+        r::DrawCall draw;
+        draw.shader = m_inspector;
         draw.pipelineState = m_noDepth;
+        draw.vertexCount = 3;
+        draw.constantBuffers[2] = m_readConstants;
         m_bundle.renderer->SetRenderTarget(m_cookie, *m_resources);
         m_bundle.renderer->Submit(draw, *m_resources);
         End();
@@ -347,6 +353,7 @@ protected:
     r::RenderEnvironmentState m_environment;  ///< ビューの環境の状態。IBL とライトプローブのテクスチャを置き、文脈へ引き継ぐ。
     std::shared_ptr<r::RenderInputs> m_scene;
     r::ResourceHandle<r::ShaderTag> m_inspector, m_reader, m_pbr;
+    r::ResourceHandle<r::ShaderTag> m_depthFill; ///< 色の描画先を持たない影のアトラスを、一定の深度で埋める。
     r::ResourceHandle<r::BufferTag> m_vertex, m_index;
     r::ResourceHandle<r::ConstantBufferTag> m_material, m_readConstants, m_cubeReadConstants;
     r::ResourceHandle<r::PipelineStateTag> m_noDepth, m_depth;
@@ -357,10 +364,16 @@ protected:
 private:
     void OnLog(const core::LogEntry& entry) override
     {
-        if (entry.message.starts_with("  [WARNING]") || entry.message.starts_with("  [ERROR]") || entry.message.starts_with("  [CORRUPTION]")) {
-            ++m_validationFailures;
-            ADD_FAILURE() << entry.message;
+        const auto message = testkit::ParseValidationMessage(entry.message);
+        if (!message) {
+            return;
         }
+        // 補助カメラは、カメラの背景色で消去する。資源を作るときに伝える色 (全成分 0) と違うと消去が遅くなる、という警告だけを見逃す。
+        if (message->IsClearColorMismatch()) {
+            return;
+        }
+        ++m_validationFailures;
+        ADD_FAILURE() << entry.message;
     }
     uint32_t m_validationFailures = 0;
 };

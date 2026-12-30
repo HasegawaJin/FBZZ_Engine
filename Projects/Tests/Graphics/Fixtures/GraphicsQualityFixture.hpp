@@ -5,6 +5,7 @@
 #pragma once
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Graphics/ShaderPath.hpp>
+#include <TestKit/Graphics/ValidationMessages.hpp>
 #include <TestKit/Support/TempDir.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #include <Graphics/Frame/Constants/AdvancedGraphicsConstantsCB.hpp>
@@ -318,10 +319,20 @@ protected:
     }
     void OnLog(const core::LogEntry& entry) override
     {
-        if (entry.message.starts_with("  [WARNING]") || entry.message.starts_with("  [ERROR]") || entry.message.starts_with("  [CORRUPTION]")) {
-            ++m_validationFailures;
-            ADD_FAILURE() << entry.message;
+        const auto message = testkit::ParseValidationMessage(entry.message);
+        if (!message) {
+            return;
         }
+        // テストは Clear で入力の値を塗り、カメラの背景色も 0 とは限らない。資源を作るときに伝える色 (全成分 0) と違うと消去が遅くなる、という警告だけを見逃す。
+        if (message->IsClearColorMismatch()) {
+            return;
+        }
+        // TAA.hlsl の raw (SV_Target2) は、位相ごとの履歴が使えるときだけ残す。エンジンも使えないときは描画先を付けない。
+        if (message->IsUnboundOutput(2)) {
+            return;
+        }
+        ++m_validationFailures;
+        ADD_FAILURE() << entry.message;
     }
     r::RendererBundle m_bundle;
     std::unique_ptr<r::ResourceManager> m_resources;

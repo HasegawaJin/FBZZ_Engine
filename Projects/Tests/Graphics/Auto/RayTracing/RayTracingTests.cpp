@@ -4,6 +4,7 @@
 /// @date    2026-09-30
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Graphics/ShaderPath.hpp>
+#include <TestKit/Graphics/ValidationMessages.hpp>
 #include <Graphics/RHI/Resources/AccelerationStructure.hpp>
 #include <Graphics/Features/RayTracing/RayRenderPayloads.hpp>
 #include <Graphics/Features/RayTracing/RayTracingExtensionState.hpp>
@@ -215,9 +216,9 @@ private:
     void OnLog(const core::LogEntry& entry) override
     {
         // GpuValidation::DrainStoredMessages の severity だけを拾い、負のテストの RHI 診断は除く。
-        if (entry.message.starts_with("  [WARNING]") || entry.message.starts_with("  [ERROR]")
-            || entry.message.starts_with("  [CORRUPTION]"))
+        if (testkit::ParseValidationMessage(entry.message)) {
             ADD_FAILURE() << entry.message;
+        }
     }
 };
 

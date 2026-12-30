@@ -461,6 +461,10 @@ EXPECT_EQ(sum.load(), 5050);
 - **ファイルを書くときは `testkit::TempDir`。** RAII でテスト終了時に消える。
   カレントディレクトリや `Assets/` に直接書かない
 - **ネットワークアクセスは禁止**
+- **D3D12 の検証メッセージは `testkit::ParseValidationMessage` で見分ける。** 実 GPU のテストは `ILogSink::OnLog` で
+  これを呼び、当たったら失敗にする。ログの書式を各テストへ書き写すと、書式が変わったときに黙って当たらなくなる。
+  見逃すのは、本文まで確かめて害が無いと分かった種類だけにし、理由をその場のコメントに書く。
+  Development で `FBZZ_GPU_VALIDATION=1` を付けて動かす（Release には検証レイヤーが入っていない）
 
 ---
 

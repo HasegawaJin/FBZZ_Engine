@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-01
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Graphics/ValidationMessages.hpp>
 #include "../../../Fixtures/RayTracingRenderExtensions.hpp"
 #include <TestKit/Engine/OwnedResources.hpp>
 #include <Graphics/Features/Geometry/Animation/SkinningComputeResources.hpp>
@@ -444,8 +445,9 @@ protected:
 private:
     void OnLog(const core::LogEntry& entry) override
     {
-        if (entry.message.starts_with("  [WARNING]") || entry.message.starts_with("  [ERROR]")
-            || entry.message.starts_with("  [CORRUPTION]")) ADD_FAILURE() << entry.message;
+        if (testkit::ParseValidationMessage(entry.message)) {
+            ADD_FAILURE() << entry.message;
+        }
     }
     renderer::ResourceHandle<renderer::ShaderTag> m_read, m_copy;
     renderer::ResourceHandle<renderer::BufferTag> m_readIndex;

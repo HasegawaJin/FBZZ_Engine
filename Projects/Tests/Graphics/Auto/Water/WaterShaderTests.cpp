@@ -6,6 +6,7 @@
 #include "../../Fixtures/EmptyOwnerFixture.hpp"
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Graphics/ShaderPath.hpp>
+#include <TestKit/Graphics/ValidationMessages.hpp>
 #include <Graphics/Frame/Constants/AdvancedGraphicsConstantsCB.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Graphics/Frame/Constants/FroxelFogConstantsCB.hpp>
@@ -1246,8 +1247,19 @@ protected:
 private:
     void OnLog(const core::LogEntry& entry) override
     {
-        if (entry.message.starts_with("  [WARNING]") || entry.message.starts_with("  [ERROR]")
-            || entry.message.starts_with("  [CORRUPTION]")) ADD_FAILURE() << entry.message;
+        const auto message = testkit::ParseValidationMessage(entry.message);
+        if (!message) {
+            return;
+        }
+        // テストは Clear で入力の値を塗る。資源を作るときに伝える色 (全成分 0) と違うと消去が遅くなる、という警告だけを見逃す。
+        if (message->IsClearColorMismatch()) {
+            return;
+        }
+        // Composite.hlsl の radiance (SV_Target1) は、標本化した光源の TAA だけが読む。エンジンも使わないときは描画先を付けない。
+        if (message->IsUnboundOutput(1)) {
+            return;
+        }
+        ADD_FAILURE() << entry.message;
     }
 
     HWND m_window = nullptr;

@@ -9,6 +9,7 @@ add_library(FBZZTestKit STATIC
     src/Output/Console.cpp
     src/Support/Deterministic.cpp
     src/Fixture.cpp
+    src/Graphics/ValidationMessages.cpp
     src/Output/Print.cpp
     src/Support/TempDir.cpp
 )

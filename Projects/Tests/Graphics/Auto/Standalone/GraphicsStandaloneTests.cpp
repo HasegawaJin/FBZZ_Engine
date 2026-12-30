@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-21
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Graphics/ValidationMessages.hpp>
 #include <Graphics/Features/PostProcess/PostProcessResources.hpp>
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/RHI/Shaders/BuiltinShader.hpp>
@@ -1236,12 +1237,9 @@ TEST_F(GraphicsStandaloneTest, CubeFacesKeepDepthAcrossRebindsAndClearEachSelect
         DiagnosticSink() { core::Logger::AddSink(this); }
         ~DiagnosticSink() { core::Logger::RemoveSink(this); }
         void OnLog(const core::LogEntry& entry) override {
-            if (entry.message.find("  [WARNING] (id=") == std::string::npos
-                && entry.message.find("  [ERROR] (id=") == std::string::npos
-                && entry.message.find("  [CORRUPTION] (id=") == std::string::npos) return;
-            // 通常の読み戻し先にはクリア最適化用メタデータがないため、ID 820 の警告は描画結果の正否に影響しない。
-            if (entry.message.find("  [WARNING] (id=820) ID3D12CommandList::ClearRenderTargetView: The application did not pass any clear value")
-                != std::string::npos) return;
+            if (!testkit::ParseValidationMessage(entry.message)) {
+                return;
+            }
             ++failures;
             std::fprintf(stderr, "%s\n", entry.message.c_str());
             std::fflush(stderr);

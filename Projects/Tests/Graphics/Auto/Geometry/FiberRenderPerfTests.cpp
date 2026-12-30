@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-21
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Graphics/ValidationMessages.hpp>
 #include "../../Fixtures/EmptyOwnerFixture.hpp"
 #include <Core/Logger/ILogSink.hpp>
 #include <Core/Util/StringUtils.hpp>
@@ -736,7 +737,8 @@ protected:
     }
     void OnLog(const core::LogEntry& entry) override
     {
-        if (entry.message.starts_with("  [ERROR]") || entry.message.starts_with("  [CORRUPTION]")) {
+        const auto message = testkit::ParseValidationMessage(entry.message);
+        if (message && message->IsError()) {
             ++m_validationErrors;
             ADD_FAILURE() << entry.message;
         }

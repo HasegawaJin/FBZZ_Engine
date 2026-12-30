@@ -5,6 +5,7 @@
 #include "Graphics/Frame/Passes/Blackboard/ScreenSpaceBlackboardKeys.hpp"
 #include "Graphics/Frame/Passes/Blackboard/RayTracingBlackboardKeys.hpp"
 #include <TestKit/TestKit.hpp>
+#include <TestKit/Graphics/ValidationMessages.hpp>
 #include "../../Fixtures/RayTracingViewExtensions.hpp"
 #include "../../Fixtures/EmptyOwnerFixture.hpp"
 #include "../../Fixtures/RaySceneDeviceFixture.hpp"
@@ -73,12 +74,18 @@ TEST_F(RayRenderPlanTest, HybridScreenFirstOverridesKeepCurrentReceiptsAndIndepe
         DiagnosticSink() { core::Logger::AddSink(this); }
         ~DiagnosticSink() { core::Logger::RemoveSink(this); }
         void OnLog(const core::LogEntry& entry) override {
-            if (entry.message.find("  [WARNING] (id=") == std::string::npos
-                && entry.message.find("  [ERROR] (id=") == std::string::npos
-                && entry.message.find("  [CORRUPTION] (id=") == std::string::npos) return;
-            // 空のビューのクリアに最適化クリア値がない場合がある。既知の性能警告 id820 だけを除外する。
-            if (entry.message.find("  [WARNING] (id=820) ID3D12CommandList::ClearRenderTargetView: The application did not pass any clear value")
-                != std::string::npos) return;
+            const auto message = testkit::ParseValidationMessage(entry.message);
+            if (!message) {
+                return;
+            }
+            // 空のビューはカメラの背景色で消去する。資源を作るときに伝える色 (全成分 0) と違うと消去が遅くなる、という警告だけを見逃す。
+            if (message->IsClearColorMismatch()) {
+                return;
+            }
+            // Composite.hlsl の radiance (SV_Target1) は、標本化した光源の TAA だけが読む。使わないときは描画先を付けない。
+            if (message->IsUnboundOutput(1)) {
+                return;
+            }
             ++failures;
             std::fprintf(stderr, "%s\n", entry.message.c_str());
         }
@@ -288,12 +295,14 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
         DiagnosticSink() { core::Logger::AddSink(this); }
         ~DiagnosticSink() { core::Logger::RemoveSink(this); }
         void OnLog(const core::LogEntry& entry) override {
-            if (entry.message.find("  [WARNING] (id=") == std::string::npos
-                && entry.message.find("  [ERROR] (id=") == std::string::npos
-                && entry.message.find("  [CORRUPTION] (id=") == std::string::npos) return;
-            // 最適化クリア値なしで PathColor ターゲットをクリアする。警告 id820 は性能に関係し、検証の正しさに影響しない。
-            if (entry.message.find("  [WARNING] (id=820) ID3D12CommandList::ClearRenderTargetView: The application did not pass any clear value")
-                != std::string::npos) return;
+            const auto message = testkit::ParseValidationMessage(entry.message);
+            if (!message) {
+                return;
+            }
+            // PathColor は (0,0,0,1) で消去する。資源を作るときに伝える色 (全成分 0) と違うと消去が遅くなる、という警告だけを見逃す。
+            if (message->IsClearColorMismatch()) {
+                return;
+            }
             ++failures;
             std::fprintf(stderr, "%s\n", entry.message.c_str());
             std::fflush(stderr);
