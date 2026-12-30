@@ -18,19 +18,22 @@ using dx12_context_detail::CheckResult;
 
 namespace {
 
-/// @brief PIX の論理スコープの開閉を指定のリストへ記録する関数を作る。
+/// @brief 論理スコープの開閉を、PIX のイベントと GPU の目印の両方で指定のリストへ記録する関数を作る。
 /// @param[in] commands 記録先のリスト。呼び出しの間だけ生きていること。
+/// @param[in,out] markers 同じリストの目印。GPU が落ちた後に、止まったスコープの名前を調べるのに使う。
 /// @note GPU 用のオーバーロードは CPU スコープも記録する。CPU イベントを別に足すとスタックで重複する。
 /// @see https://devblogs.microsoft.com/pix/winpixeventruntime/ Official CPU/GPU event pairing.
-auto MakeFrameSyncPixEmitter(ID3D12GraphicsCommandList* commands)
+auto MakeScopeEmitter(ID3D12GraphicsCommandList* commands, DX12PassMarkers& markers)
 {
     // PIX (Microsoft の GPU デバッグ・解析ツール) は、コマンドリストに「ここから○○の区間」という印 (イベント) を入れると、
     // キャプチャ画面で GPU の処理を名前付きで見られる。その印を記録する小さな関数 (ラムダ) を返す。begin なら開始、そうでなければ終了。
-    return [commands](bool begin, uint64_t color, const std::string& name) {
+    return [commands, &markers](bool begin, uint64_t color, const std::string& name) {
         if (begin) {
             PIXBeginEvent(commands, color, "%s", name.c_str());
+            markers.Begin(name);
         }
         else {
+            markers.End();
             PIXEndEvent(commands);
         }
     };
@@ -76,6 +79,7 @@ bool DX12FrameSync::Initialize(ID3D12Device* device)
         return false;
     }
     SetObjectName(m_commandList.Get(), "Frame Graphics List");
+    m_graphicsMarkers.Initialize(m_device, m_commandList.Get(), "Graphics Queue");
     if (!CheckResult(m_commandList->Close(), "CommandList::Close (init)")) {
         return false;
     }
@@ -141,6 +145,7 @@ void DX12FrameSync::CreateComputeQueue()
         SetObjectName(m_computeQueue.Get(), "Async Compute Queue");
         SetObjectName(m_computeFence.Get(), "Async Compute Fence");
         SetObjectName(m_computeList.Get(), "Frame Compute List");
+        m_computeMarkers.Initialize(m_device, m_computeList.Get(), "Async Compute Queue");
         for (uint32_t index = 0; index < m_computeAllocators.size(); ++index) {
             SetIndexedObjectName(m_computeAllocators[index].Get(), "Compute Allocator", index);
         }
@@ -167,8 +172,8 @@ void DX12FrameSync::CreateComputeQueue()
 void DX12FrameSync::DiscardPixEvents()
 {
     // 記録中のコマンドリストに開いたままの PIX イベントを、閉じずに捨てる (論理スコープの記録だけを破棄する)。
-    m_computePixEvents.Discard(MakeFrameSyncPixEmitter(m_computeList.Get()));
-    m_graphicsPixEvents.Discard(MakeFrameSyncPixEmitter(m_commandList.Get()));
+    m_computePixEvents.Discard(MakeScopeEmitter(m_computeList.Get(), m_computeMarkers));
+    m_graphicsPixEvents.Discard(MakeScopeEmitter(m_commandList.Get(), m_graphicsMarkers));
 }
 
 void DX12FrameSync::Shutdown()
@@ -184,6 +189,10 @@ void DX12FrameSync::Shutdown()
     }
     m_recordingPhase = RecordingPhase::IDLE;
     m_computeSubmissionPending = false;
+
+    // 目印はリストを参照しているので、先に手放す。GPU は書き込みを終えている。
+    m_computeMarkers.Shutdown();
+    m_graphicsMarkers.Shutdown();
 
     // 呼び出し側が Flush 済みなので、キューとリストはこの順に手放してよい (コンピュート → 描画)。
     m_computeList.Reset();
@@ -219,11 +228,11 @@ bool DX12FrameSync::BeginRecording()
     FrameResource& frame = m_frames[m_frameIndex];
     // 描画フェンスがコンピュートの完了も含むので、両方のアロケーターを再利用できる。
     if (auto* computeAllocator = m_computeAllocators[m_frameIndex].Get();
-        computeAllocator && !CheckResult(computeAllocator->Reset(), "ComputeAllocator::Reset")) {
+        computeAllocator && !CheckResult(computeAllocator->Reset(), "ComputeAllocator::Reset", m_device)) {
         return false;
     }
-    if (!CheckResult(frame.allocator->Reset(), "CommandAllocator::Reset")
-        || !CheckResult(m_commandList->Reset(frame.allocator.Get(), nullptr), "CommandList::Reset")) {
+    if (!CheckResult(frame.allocator->Reset(), "CommandAllocator::Reset", m_device)
+        || !CheckResult(m_commandList->Reset(frame.allocator.Get(), nullptr), "CommandList::Reset", m_device)) {
         return false;
     }
     ++m_graphicsCommandListSerial;
@@ -235,15 +244,15 @@ void DX12FrameSync::EnterGraphicsPhase()
 {
     // 記録の段階を「描画」にし、PIX の描画イベントを開き直す。
     m_recordingPhase = RecordingPhase::GRAPHICS;
-    m_graphicsPixEvents.Resume(MakeFrameSyncPixEmitter(m_commandList.Get()));
+    m_graphicsPixEvents.Resume(MakeScopeEmitter(m_commandList.Get(), m_graphicsMarkers));
 }
 
 uint64_t DX12FrameSync::SubmitFrame()
 {
     // 記録したコマンドリストを Close して GPU のキューへ提出し、完了を知らせるフェンスの値を予約する。
     // 失敗したときは記録を放棄して 0 を返す。
-    m_graphicsPixEvents.Discard(MakeFrameSyncPixEmitter(m_commandList.Get()));
-    if (!CheckResult(m_commandList->Close(), "CommandList::Close")) {
+    m_graphicsPixEvents.Discard(MakeScopeEmitter(m_commandList.Get(), m_graphicsMarkers));
+    if (!CheckResult(m_commandList->Close(), "CommandList::Close", m_device)) {
         AbortFrameRecording();
         // 未提出の描画は捨てるが、提出済みのコンピュートまではフェンスで回収する。
         (void)JoinSubmittedCompute();
@@ -286,7 +295,7 @@ uint64_t DX12FrameSync::SignalFrameFence()
     // 描画キューに「ここまで終わったらフェンスをこの値にして」と頼み、今のフレームスロットにその値を覚えさせる。
     // 後でこの値まで進んだかを見れば、このフレームの完了が分かる。
     const uint64_t value = m_nextFenceValue++;
-    if (!CheckResult(m_commandQueue->Signal(m_fence.Get(), value), "CommandQueue::Signal (frame)")) {
+    if (!CheckResult(m_commandQueue->Signal(m_fence.Get(), value), "CommandQueue::Signal (frame)", m_device)) {
         return 0;
     }
     m_frames[m_frameIndex].fenceValue = value;
@@ -296,9 +305,9 @@ uint64_t DX12FrameSync::SignalFrameFence()
 void DX12FrameSync::AbortFrameRecording()
 {
     // 記録中のフレームを放棄し、状態を失敗にする。PIX イベントの記録も捨てる。
-    m_graphicsPixEvents.Discard(MakeFrameSyncPixEmitter(m_commandList.Get()));
+    m_graphicsPixEvents.Discard(MakeScopeEmitter(m_commandList.Get(), m_graphicsMarkers));
     if (IsComputeListOpen()) {
-        m_computePixEvents.Discard(MakeFrameSyncPixEmitter(m_computeList.Get()));
+        m_computePixEvents.Discard(MakeScopeEmitter(m_computeList.Get(), m_computeMarkers));
     }
 
     // 捨てたリストの遷移が CPU 側の追跡に残るため、同じコンテキストでの記録再開を止める。
@@ -333,7 +342,7 @@ bool DX12FrameSync::TryFlush()
     }
     // 通常の待機: 新しいフェンス値を予約し、キューに Signal を頼んで、その値まで進むのを待つ。
     const uint64_t value = m_nextFenceValue++;
-    return CheckResult(m_commandQueue->Signal(m_fence.Get(), value), "CommandQueue::Signal (flush)")
+    return CheckResult(m_commandQueue->Signal(m_fence.Get(), value), "CommandQueue::Signal (flush)", m_device)
         && WaitForFence(value);
 }
 
@@ -341,7 +350,7 @@ bool DX12FrameSync::SignalNextFence(uint64_t& outValue, const char* operation)
 {
     // 新しいフェンス値を割り当てて、描画キューに Signal を頼む。operation は失敗時のログに出す操作名。
     outValue = m_nextFenceValue++;
-    return CheckResult(m_commandQueue->Signal(m_fence.Get(), outValue), operation);
+    return CheckResult(m_commandQueue->Signal(m_fence.Get(), outValue), operation, m_device);
 }
 
 bool DX12FrameSync::WaitForFence(uint64_t value)
@@ -357,6 +366,7 @@ bool DX12FrameSync::WaitForFence(uint64_t value)
     // フェンスの値が UINT64_MAX になるのはデバイスが削除された (GPU のリセット・ドライバー障害など) とき。待っても進まないので失敗にする。
     if (completed == UINT64_MAX) {
         FBZZ_LOG_ERROR("DX12Context: device removed while checking the graphics fence");
+        static_cast<void>(dred::ReportIfDeviceRemoved(m_device, "the graphics fence check"));
         return false;
     }
     if (completed >= value) {
@@ -367,7 +377,7 @@ bool DX12FrameSync::WaitForFence(uint64_t value)
     context.targetSerial = value;
     const profiler::frame_timeline::Scope timelineWait(profiler::frame_timeline::Event::FENCE_WAIT, context);
     // フェンスが value に達したときに fenceEvent が立つよう登録する。
-    if (!CheckResult(m_fence->SetEventOnCompletion(value, m_fenceEvent), "Fence::SetEventOnCompletion")) {
+    if (!CheckResult(m_fence->SetEventOnCompletion(value, m_fenceEvent), "Fence::SetEventOnCompletion", m_device)) {
         return false;
     }
     // イベントが立つまで眠って待つ。INFINITE は時間制限なし (GPU が止まった場合の検出はデバイス削除側が担う)。
@@ -379,6 +389,7 @@ bool DX12FrameSync::WaitForFence(uint64_t value)
     FBZZ_LOG_ERROR("DX12Context: failed to wait for graphics fence completion (wait=0x%08X, completed=%llu, target=%llu)",
         static_cast<unsigned int>(waitResult), static_cast<unsigned long long>(completed),
         static_cast<unsigned long long>(value));
+    static_cast<void>(dred::ReportIfDeviceRemoved(m_device, "the graphics fence wait"));
     return false;
 }
 
@@ -391,7 +402,7 @@ bool DX12FrameSync::WaitForSynchronousQueue()
     }
     const uint64_t value = m_nextSynchronousFenceValue++;
     if (!CheckResult(m_commandQueue->Signal(m_synchronousFence.Get(), value),
-            "Synchronous Fence::Signal")) {
+            "Synchronous Fence::Signal", m_device)) {
         return false;
     }
     // Signal はこのキューに提出済みのアップロードリストの後に並ぶ。記録中の描画リストはその対象外。
@@ -402,13 +413,14 @@ bool DX12FrameSync::WaitForSynchronousQueue()
     }
     if (completed == UINT64_MAX) {
         FBZZ_LOG_ERROR("DX12Context: device removed while waiting for the synchronous transfer");
+        static_cast<void>(dred::ReportIfDeviceRemoved(m_device, "the synchronous transfer check"));
         return false;
     }
     auto context = profiler::frame_timeline::CurrentContext();
     context.targetSerial = value;
     const profiler::frame_timeline::Scope timelineWait(profiler::frame_timeline::Event::SYNCHRONOUS_FENCE_WAIT, context);
     if (!CheckResult(m_synchronousFence->SetEventOnCompletion(value, m_synchronousFenceEvent),
-            "Synchronous Fence::SetEventOnCompletion")) {
+            "Synchronous Fence::SetEventOnCompletion", m_device)) {
         return false;
     }
     const DWORD waitResult = WaitForSingleObject(m_synchronousFenceEvent, INFINITE);
@@ -418,6 +430,7 @@ bool DX12FrameSync::WaitForSynchronousQueue()
     }
     FBZZ_LOG_ERROR("DX12Context: failed to wait for synchronous transfer completion (wait=0x%08X)",
         static_cast<unsigned int>(waitResult));
+    static_cast<void>(dred::ReportIfDeviceRemoved(m_device, "the synchronous transfer wait"));
     return false;
 }
 
@@ -466,7 +479,7 @@ uint64_t DX12FrameSync::SplitGraphicsList()
         return 0;
     }
     // PIX の GPU スコープはコマンドリストをまたげないため、閉じる前に論理スコープを一時停止し、Reset 後に開き直す。
-    const auto emit = MakeFrameSyncPixEmitter(m_commandList.Get());
+    const auto emit = MakeScopeEmitter(m_commandList.Get(), m_graphicsMarkers);
     // PIX の GPU スコープはリストをまたげないため、Reset 後は論理名からスコープを開き直す。
     /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-close Command-list recording boundary.
     m_graphicsPixEvents.Suspend(emit);
@@ -474,7 +487,7 @@ uint64_t DX12FrameSync::SplitGraphicsList()
     if (m_graphicsListObserver) {
         m_graphicsListObserver->OnGraphicsListClosing();
     }
-    if (!CheckResult(m_commandList->Close(), "CommandList::Close (split)")) {
+    if (!CheckResult(m_commandList->Close(), "CommandList::Close (split)", m_device)) {
         AbortFrameRecording();
         (void)SignalFrameFence();
         return 0;
@@ -526,7 +539,7 @@ ID3D12GraphicsCommandList* DX12FrameSync::BeginComputeList(uint64_t waitGraphics
         return nullptr;
     }
     m_recordingPhase = RecordingPhase::ASYNC_COMPUTE;
-    m_computePixEvents.Resume(MakeFrameSyncPixEmitter(m_computeList.Get()));
+    m_computePixEvents.Resume(MakeScopeEmitter(m_computeList.Get(), m_computeMarkers));
     return m_computeList.Get();
 }
 
@@ -537,8 +550,8 @@ void DX12FrameSync::EndComputeList()
     if (!IsComputeListOpen()) {
         return;
     }
-    m_computePixEvents.Discard(MakeFrameSyncPixEmitter(m_computeList.Get()));
-    if (!CheckResult(m_computeList->Close(), "ComputeList::Close")) {
+    m_computePixEvents.Discard(MakeScopeEmitter(m_computeList.Get(), m_computeMarkers));
+    if (!CheckResult(m_computeList->Close(), "ComputeList::Close", m_device)) {
         AbortFrameRecording();
         // この区間は捨てるが、前に提出した区間までは描画フェンスで回収する。
         (void)JoinSubmittedCompute();
@@ -550,7 +563,7 @@ void DX12FrameSync::EndComputeList()
     m_computeQueue->ExecuteCommandLists(1, lists);
     // コンピュートキューに «ここまで終わったらフェンスをこの値にして» と頼む。描画キューは後でこの値を待つ。
     const uint64_t value = m_nextComputeFenceValue++;
-    if (!CheckResult(m_computeQueue->Signal(m_computeFence.Get(), value), "ComputeQueue::Signal")) {
+    if (!CheckResult(m_computeQueue->Signal(m_computeFence.Get(), value), "ComputeQueue::Signal", m_device)) {
         AbortFrameRecording();
         return;
     }
@@ -585,7 +598,7 @@ bool DX12FrameSync::JoinSubmittedCompute()
         return true;
     }
     // Signal できた値だけを待つ。以降の描画フェンスはコンピュート完了も含む。
-    if (!CheckResult(m_commandQueue->Wait(m_computeFence.Get(), m_pendingComputeFenceValue), "CommandQueue::Wait (compute)")) {
+    if (!CheckResult(m_commandQueue->Wait(m_computeFence.Get(), m_pendingComputeFenceValue), "CommandQueue::Wait (compute)", m_device)) {
         return false;
     }
     m_computeSubmissionPending = false;
@@ -599,12 +612,11 @@ uint64_t DX12FrameSync::BeginPixEvent(ID3D12GraphicsCommandList* commands,
     if (!commands) {
         return 0;
     }
-    const auto emit = MakeFrameSyncPixEmitter(commands);
     if (commands == m_computeList.Get() && IsComputeListOpen()) {
-        return m_computePixEvents.Begin(name, color, emit);
+        return m_computePixEvents.Begin(name, color, MakeScopeEmitter(commands, m_computeMarkers));
     }
     if (commands == m_commandList.Get() && IsFrameOpen()) {
-        return m_graphicsPixEvents.Begin(name, color, emit);
+        return m_graphicsPixEvents.Begin(name, color, MakeScopeEmitter(commands, m_graphicsMarkers));
     }
     return 0;
 }
@@ -615,12 +627,11 @@ void DX12FrameSync::EndPixEvent(ID3D12GraphicsCommandList* commands, uint64_t to
     if (!commands || token == 0) {
         return;
     }
-    const auto emit = MakeFrameSyncPixEmitter(commands);
     if (commands == m_computeList.Get()) {
-        m_computePixEvents.End(token, emit);
+        m_computePixEvents.End(token, MakeScopeEmitter(commands, m_computeMarkers));
     }
     else if (commands == m_commandList.Get()) {
-        m_graphicsPixEvents.End(token, emit);
+        m_graphicsPixEvents.End(token, MakeScopeEmitter(commands, m_graphicsMarkers));
     }
 }
 

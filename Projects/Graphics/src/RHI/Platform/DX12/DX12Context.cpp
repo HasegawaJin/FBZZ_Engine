@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-07-15
 #include "DX12Context.hpp"
+#include "DX12DeviceRemovedReport.hpp"
 #include "DX12ObjectNaming.hpp"
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Windows.h>
@@ -52,6 +53,8 @@ bool DX12Context::Initialize(HWND hwnd, uint32_t width, uint32_t height)
     if (!gpuvalidation::InitializeD3D12()) {
         return false;
     }
+    // GPU が落ちたときに原因を残せるよう、進み具合とページフォルトの記録を有効にする。これもデバイス作成より前に行う。
+    dred::Enable();
     FBZZ_LOG_INFO("DX12Context: requested Agility %s (SDK=%u), validation=%s",
         runtimecontract::PACKAGE_VERSION, runtimecontract::SDK_VERSION, gpuvalidation::IsActive() ? "active" : "inactive");
 

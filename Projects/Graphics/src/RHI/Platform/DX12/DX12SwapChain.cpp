@@ -175,6 +175,7 @@ bool DX12SwapChain::CanBeginFrame()
         const HRESULT testResult = m_swapChain->Present(SWAP_CHAIN_PRESENT_TEST_SYNC_INTERVAL, DXGI_PRESENT_TEST);
         if (testResult != S_OK) {
             m_presentStatus = FAILED(testResult) ? PresentStatus::FAILED : PresentStatus::OCCLUDED;
+            static_cast<void>(dred::ReportIfDeviceRemoved(m_device, "SwapChain::Present (visibility test)"));
             return false;
         }
         m_occluded = false;
@@ -240,6 +241,7 @@ void DX12SwapChain::Present()
         FBZZ_LOG_ERROR("DX12Context: Present failed (HRESULT=0x%08X, RemovedReason=0x%08X)",
                        static_cast<unsigned int>(presentResult),
                        static_cast<unsigned int>(removedReason));
+        static_cast<void>(dred::ReportIfDeviceRemoved(m_device, "SwapChain::Present"));
     } else {
         m_occluded = false;
         m_presentStatus = presentResult == S_OK ? PresentStatus::PRESENTED : PresentStatus::NOT_PRESENTED;
@@ -287,7 +289,7 @@ bool DX12SwapChain::ResizeBuffers(uint32_t width, uint32_t height)
     // ティアリング許可のフラグは作成時と同じ値を渡す必要がある。
     const UINT flags = m_allowTearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
     if (!CheckResult(m_swapChain->ResizeBuffers(BACK_BUFFER_COUNT, width, height, BACK_BUFFER_FORMAT, flags),
-                     "SwapChain::ResizeBuffers")) {
+                     "SwapChain::ResizeBuffers", m_device)) {
         return false;
     }
     m_width = width;

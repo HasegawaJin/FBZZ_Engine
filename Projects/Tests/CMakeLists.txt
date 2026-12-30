@@ -759,6 +759,7 @@ fbzz_add_test_suite(CoreManual MANUAL
 # @note 描画計画・履歴・キャッシュは CPU の値や fake backend で検証し、通常 CTest / CI に残す。
 fbzz_add_test_suite(GraphicsAuto
     SOURCES
+        Graphics/Auto/Diagnostics/DX12PassMarkerTrackTests.cpp
         Graphics/Auto/Diagnostics/GpuProfilerTests.cpp
         Graphics/Auto/Diagnostics/PixEventStackTests.cpp
         Graphics/Auto/Diagnostics/RecordedGpuProfilerViewTests.cpp
@@ -815,6 +816,7 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Resources/DynamicFontSourceTests.cpp
         Graphics/Auto/Resources/FeatureOwnerResourcesTests.cpp
         Graphics/Auto/Resources/QueuedTextureUploadTests.cpp
+        Graphics/Auto/Resources/DX12DeviceRemovedReportTests.cpp
         Graphics/Auto/Resources/ResourceDebugNameTests.cpp
         Graphics/Auto/Resources/ResourceEpochTests.cpp
         Graphics/Auto/Resources/ValidationMessageFilterTests.cpp
@@ -856,6 +858,7 @@ fbzz_add_test_suite(GraphicsStandalone OPT_IN
         Graphics/Auto/Pipeline/GraphicsQualityLifetimeTests.cpp
         Graphics/Auto/Pipeline/GraphicsQualityShaderTests.cpp
         Graphics/Auto/Resources/BufferReadTests.cpp
+        Graphics/Auto/Resources/DX12DiagnosticsTests.cpp
         Graphics/Auto/Resources/DX12ObjectNamingTests.cpp
         Graphics/Auto/Resources/DX12UploadArenaPagingTests.cpp
         Graphics/Auto/Standalone/GraphicsStandaloneTests.cpp

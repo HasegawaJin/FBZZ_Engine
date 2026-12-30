@@ -5,6 +5,7 @@
 #include "DX12PsoCache.hpp"
 
 #include "../DX12Context.hpp"
+#include "../DX12DeviceRemovedReport.hpp"
 #include "../DX12ObjectNaming.hpp"
 #include "DX12Shader.hpp"
 #include <Core/Logger/Logger.hpp>
@@ -224,6 +225,7 @@ DX12PsoCache::PipelineHandle DX12PsoCache::BuildGraphicsPipeline(const DX12Shade
         FBZZ_LOG_ERROR("DX12PsoCache: failed to create the PSO: %s (HRESULT=0x%08X, removed=0x%08X)",
                        shader.path.c_str(), static_cast<unsigned>(createResult),
                        static_cast<unsigned>(m_device->GetDeviceRemovedReason()));
+        static_cast<void>(dred::ReportIfDeviceRemoved(m_device.Get(), "pipeline state creation"));
         return nullptr;
     }
     SetObjectName(pso.Get(), shader.path);
@@ -313,6 +315,7 @@ DX12PsoCache::PipelineHandle DX12PsoCache::BuildMeshPipeline(const DX12ShaderSna
         FBZZ_LOG_ERROR("DX12PsoCache: failed to create the mesh PSO: %s (HRESULT=0x%08X, removed=0x%08X)",
                        shader.path.c_str(), static_cast<unsigned>(createResult),
                        static_cast<unsigned>(m_device->GetDeviceRemovedReason()));
+        static_cast<void>(dred::ReportIfDeviceRemoved(m_device.Get(), "pipeline state creation"));
         return nullptr;
     }
     SetObjectName(pso.Get(), shader.path);

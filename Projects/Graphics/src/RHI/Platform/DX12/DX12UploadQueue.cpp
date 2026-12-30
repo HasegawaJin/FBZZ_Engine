@@ -316,13 +316,13 @@ bool DX12UploadQueue::SubmitTextureReadBarrier(const PendingUpload& copy, Pendin
     // コピーキューの資源は転送後 COMMON 状態に戻っている。そこから PIXEL_SHADER_RESOURCE へ切り替えるバリアを記録する。
     const auto barrier = TextureReadBarrier(copy.destination.Get(), D3D12_RESOURCE_STATE_COMMON);
     transition.list->ResourceBarrier(1, &barrier);
-    if (!CheckResult(transition.list->Close(), "Close (texture transition)")) {
+    if (!CheckResult(transition.list->Close(), "Close (texture transition)", m_device)) {
         return false;
     }
 
     // COPY の完了と DIRECT の遷移を GPU 上で順序付ける。CPU は最後の描画側フェンスだけを待つ。
     // 描画キューに「コピーキューのフェンスがこの値になるまで、以降の命令を始めないで」と依頼する。GPU 同士の待ち合わせで CPU は待たない。
-    if (!CheckResult(m_frameSync->GetCommandQueue()->Wait(m_copyFence.Get(), copy.fenceValue), "Wait (texture copy)")) {
+    if (!CheckResult(m_frameSync->GetCommandQueue()->Wait(m_copyFence.Get(), copy.fenceValue), "Wait (texture copy)", m_device)) {
         return false;
     }
     transition.destination = copy.destination;
@@ -338,7 +338,7 @@ void DX12UploadQueue::FlushCopyQueue()
         return;
     }
     const uint64_t value = m_nextCopyFenceValue++;
-    if (CheckResult(m_copyQueue->Signal(m_copyFence.Get(), value), "Signal (copy flush)")) {
+    if (CheckResult(m_copyQueue->Signal(m_copyFence.Get(), value), "Signal (copy flush)", m_device)) {
         (void)WaitForSubmittedFence(*m_copyFence.Get(), value);
     }
 }
@@ -402,7 +402,7 @@ bool DX12UploadQueue::ExecuteOnCopyQueue(PendingUpload& upload)
     m_copyQueue->ExecuteCommandLists(1, lists);
     // コピーキューに「ここまで終わったらフェンスをこの値に」と頼み、完了の目印にする。
     upload.fenceValue = m_nextCopyFenceValue++;
-    if (CheckResult(m_copyQueue->Signal(m_copyFence.Get(), upload.fenceValue), "Signal (texture copy)")) {
+    if (CheckResult(m_copyQueue->Signal(m_copyFence.Get(), upload.fenceValue), "Signal (texture copy)", m_device)) {
         return true;
     }
     // コピーはすでに投入済み。同じキューの後続 Signal かデバイス破棄まで資源を保持する。

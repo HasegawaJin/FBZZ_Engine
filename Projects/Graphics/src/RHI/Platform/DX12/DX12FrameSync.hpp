@@ -12,6 +12,7 @@
 #include <string_view>
 #include <vector>
 #include <wrl/client.h>
+#include "Commands/DX12PassMarkers.hpp"
 #include "Commands/DX12PixEventStack.hpp"
 #include "Commands/DX12UploadArena.hpp"
 
@@ -32,7 +33,7 @@ public:
 /// @note DX12Context の部品の 1 つ。持つもの:
 /// @note       DIRECT キューと、フレーム用コマンドリスト・アロケーター (FRAME_COUNT 個)、描画フェンスと同期専用フェンス。
 /// @note       コンピュートキュー・コンピュートリスト・コンピュートフェンス (非同期コンピュート)。
-/// @note       記録段階 (RecordingPhase)、遅延解放の台帳、PIX イベントのスタック、パイプライン状態の世代。
+/// @note       記録段階 (RecordingPhase)、遅延解放の台帳、PIX イベントのスタックと同じ区間の目印、パイプライン状態の世代。
 /// @note PIX イベントをここに置く理由: 開閉の可否が「どのリストが記録中か」(記録段階) とリストの Reset 成功で決まり、
 /// @note       SplitGraphicsList がリストの Reset と同じ箇所でスコープを閉じ開きするため、別クラスへ出すと
 /// @note       記録段階とリストを両方参照する逆向きの依存になる。
@@ -205,6 +206,7 @@ public:
     /// @name PIX イベント
     /// @{
     /// @note 各スコープは記録中のリストに属する。分割後の Reset が成功したときだけ開き直す。
+    /// @note 同じ場所で GPU に目印も書かせる (DX12PassMarkers)。GPU が落ちたとき、ここで付けた名前がログに出る。
     /// @see https://devblogs.microsoft.com/pix/winpixeventruntime/ Official SDK GPU event overloads.
     /// @return 終了に使うトークン。記録中でないリストでは 0。
     [[nodiscard]] FBZZ_GRAPHICS_API uint64_t BeginPixEvent(ID3D12GraphicsCommandList* commands,
@@ -268,6 +270,8 @@ private:
     bool m_backBufferWritten = false; ///< このフレームの記録がバックバッファへ書いたか。BeginRecording で false に戻る。
     DX12PixEventStack m_graphicsPixEvents; ///< DIRECT リスト側の PIX の論理スコープ。
     DX12PixEventStack m_computePixEvents; ///< コンピュートリスト側の PIX の論理スコープ。
+    DX12PassMarkers m_graphicsMarkers; ///< DIRECT リストのスコープの始まりと終わりを GPU に書かせる目印。
+    DX12PassMarkers m_computeMarkers; ///< コンピュートリストのスコープの始まりと終わりを GPU に書かせる目印。
     IGraphicsListObserver* m_graphicsListObserver = nullptr; ///< DIRECT リストを割る前後の通知先。借用。無ければ nullptr。
     uint64_t m_graphicsCommandListSerial = 0; ///< DIRECT リストを Reset するたびに進める世代。
     uint64_t m_pipelineStateGeneration = 0; ///< 外部記録がパイプライン状態を触るたびに進める世代。

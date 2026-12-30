@@ -3,9 +3,11 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-28
 #pragma once
+#include "../DX12DeviceRemovedReport.hpp"
 #include <Core/Logger/Logger.hpp>
 #include <Graphics/RHI/Resources/Textures/UploadStatus.hpp>
 #include <d3d12.h>
+#include <wrl/client.h>
 
 namespace fbzz::renderer {
 
@@ -19,13 +21,26 @@ inline UploadStatus ClassifyFenceValue(uint64_t completed, uint64_t target)
     return completed >= target ? UploadStatus::COMPLETE : UploadStatus::PENDING;
 }
 
+/// @brief 待っていたフェンスのデバイスが失われていれば、GPU がどこで止まったかをログへ出す。
+inline void ReportLostFenceDevice(ID3D12Fence& fence)
+{
+    Microsoft::WRL::ComPtr<ID3D12Device> device;
+    if (SUCCEEDED(fence.GetDevice(IID_PPV_ARGS(&device)))) {
+        static_cast<void>(dred::ReportIfDeviceRemoved(device.Get(), "a submitted fence wait"));
+    }
+}
+
 /// @brief Signal 済みの値を同期的に待つ。デバイス削除・待機失敗では false を返す。
 /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12fence-seteventoncompletion ID3D12Fence::SetEventOnCompletion
 inline bool WaitForSubmittedFence(ID3D12Fence& fence, uint64_t target)
 {
     const auto status = ClassifyFenceValue(fence.GetCompletedValue(), target);
-    if (status != UploadStatus::PENDING) {
-        return status == UploadStatus::COMPLETE;
+    if (status == UploadStatus::COMPLETE) {
+        return true;
+    }
+    if (status == UploadStatus::FAILED) {
+        ReportLostFenceDevice(fence);
+        return false;
     }
 
     // null イベントの同期呼び出しなら、登録失敗後に未通知のイベントを待つ経路がない。
@@ -38,7 +53,11 @@ inline bool WaitForSubmittedFence(ID3D12Fence& fence, uint64_t target)
         }
         return false;
     }
-    return ClassifyFenceValue(fence.GetCompletedValue(), target) == UploadStatus::COMPLETE;
+    if (ClassifyFenceValue(fence.GetCompletedValue(), target) != UploadStatus::COMPLETE) {
+        ReportLostFenceDevice(fence);
+        return false;
+    }
+    return true;
 }
 
 } // namespace fbzz::renderer

@@ -74,6 +74,7 @@ FBZZ Engine のドキュメントの入口を以下にまとめる。
 | [audio-system.md](design/audio-system.md) | 手続き音生成 (`.synth`) と Mixer Bus の階層 |
 | [cursor.md](design/cursor.md) | カーソルの要求スタックと見た目の分離 |
 | [crash-report.md](design/crash-report.md) | クラッシュ情報の収集と報告 |
+| [gpu-diagnostics.md](design/gpu-diagnostics.md) | GPU 資源の名前、GPU クラッシュの記録、検証メッセージの出力 |
 | [profiler.md](design/profiler.md) | Profiler の画面と収集器の責務、計測と履歴、障害復旧、既存 API の移行契約 |
 | [collider-visualization.md](design/collider-visualization.md) | 当たり判定の表示。区分と色、線の作り方と使い回し、接触点、当たらない理由の診断 |
 | [editor-ui-text.md](design/editor-ui-text.md) | エディター画面の訳し方、項目名・補足の文・改行・縁の見せ方、操作の失敗の知らせ方 |
