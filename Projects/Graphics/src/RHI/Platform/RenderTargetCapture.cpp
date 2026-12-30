@@ -17,6 +17,26 @@
 #pragma comment(lib, "ole32.lib")
 
 namespace fbzz::renderer::detail {
+namespace {
+
+/// @brief プロセスが終わるまで COM を残す。何度呼んでも、頼むのは最初の 1 度だけ。
+/// @note DirectXTex は WIC のファクトリをプロセスで 1 度だけ作り、作り直さない。COM が片付くとファクトリが無効になり、次の読み書きが落ちる。
+/// @note 終了処理の途中で CoDecrementMTAUsage を呼ぶことは禁じられているので、戻さずに OS の後始末へ任せる。
+/// @see https://learn.microsoft.com/en-us/windows/win32/api/combaseapi/nf-combaseapi-coincrementmtausage CoIncrementMTAUsage
+void KeepComForProcessLifetime()
+{
+    static const bool kept = [] {
+        CO_MTA_USAGE_COOKIE cookie = nullptr;
+        const HRESULT result = CoIncrementMTAUsage(&cookie);
+        if (FAILED(result)) {
+            FBZZ_LOG_WARN("CoIncrementMTAUsage failed: 0x%08X", static_cast<unsigned int>(result));
+        }
+        return SUCCEEDED(result);
+    }();
+    static_cast<void>(kept);
+}
+
+} // namespace
 
 /// @note S_FALSE も解除が必要。既存の STA でも WIC は使用できる。
 /// @see https://learn.microsoft.com/en-us/windows/win32/api/combaseapi/nf-combaseapi-coinitializeex Return value
@@ -30,6 +50,11 @@ ScopedComApartment::ScopedComApartment()
     m_ownsApartment = SUCCEEDED(result);
     // すでに別のモード (STA) で初期化済みの場合 (RPC_E_CHANGED_MODE) は、自分では解除しないが WIC は使えるので利用可能とみなす。
     m_usable = m_ownsApartment || result == RPC_E_CHANGED_MODE;
+
+    // このスレッドの分は終わりに解除するが、使い回す WIC のファクトリのために、プロセスの COM は残しておく。
+    if (m_usable) {
+        KeepComForProcessLifetime();
+    }
 }
 
 // 自分が初期化した場合だけ COM を解除する。CoInitializeEx と CoUninitialize の呼び出し回数を対にするため。

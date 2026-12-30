@@ -822,6 +822,7 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Resources/ShaderLibraryTests.cpp
         Graphics/Auto/Resources/SharedPartsLifetimeTests.cpp
         Graphics/Auto/Resources/SizedTargetAndPoolOwnerTests.cpp
+        Graphics/Auto/Resources/TextureFileDecoderTests.cpp
         Graphics/Auto/Resources/TextureStoreTests.cpp
         Graphics/Auto/Standalone/GraphicsStandaloneCpuTests.cpp
         Graphics/Auto/Threading/RenderCommandTransportTests.cpp
