@@ -15,6 +15,9 @@
 #include <Engine/Scene/Components/Audio/AudioSourceComponent.hpp>
 #include <Engine/Scene/Components/Audio/AudioSpatialComponents.hpp>
 #include <Physics/World/World.hpp>
+#include "../../../../Engine/src/Audio/Device/XAudio2PassGate.hpp"
+#include <atomic>
+#include <bit>
 #include <chrono>
 #include <fstream>
 #include <thread>
@@ -91,6 +94,77 @@ public:
             }
         }
     }
+};
+
+/// @brief 音声スレッドが PCM を読んでいる瞬間を捉え、StopBuffer が戻るまでその読み取りを止めておく。
+/// @note PCM を読めないページに置き、最初の読み取りで起きるアクセス違反を音声スレッドの上で受け取る。
+/// @note 受け取った後はページを読めるように戻すので、音声スレッドは同じ読み取りから続きを動かす。
+class HeldPcmRead {
+public:
+    static constexpr size_t BYTES = 64 * 1024; ///< PCM の大きさ [byte]。1 回の処理では読み切れない長さにする。
+
+    HeldPcmRead()
+    {
+        m_pcm = static_cast<uint8_t*>(VirtualAlloc(nullptr, BYTES, MEM_RESERVE | MEM_COMMIT, PAGE_NOACCESS));
+        m_reading = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        m_stopReturned = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        s_active = this;
+        m_handler = AddVectoredExceptionHandler(1, &HeldPcmRead::OnException);
+    }
+    ~HeldPcmRead()
+    {
+        RemoveVectoredExceptionHandler(m_handler);
+        s_active = nullptr;
+        CloseHandle(m_stopReturned);
+        CloseHandle(m_reading);
+        VirtualFree(m_pcm, 0, MEM_RELEASE);
+    }
+    HeldPcmRead(const HeldPcmRead&) = delete;
+    HeldPcmRead& operator=(const HeldPcmRead&) = delete;
+
+    [[nodiscard]] bool IsReady() const { return m_pcm && m_reading && m_stopReturned && m_handler; }
+    [[nodiscard]] const uint8_t* Data() const { return m_pcm; }
+    /// @brief 音声スレッドが読み始めるまで待つ。
+    [[nodiscard]] bool WaitUntilReading() const { return WaitForSingleObject(m_reading, READ_TIMEOUT_MS) == WAIT_OBJECT_0; }
+    void NotifyStopReturned() const { SetEvent(m_stopReturned); }
+    /// @brief 音声スレッドが読んでいる途中で StopBuffer が戻ったか。デバイスを破棄した後に読む。
+    [[nodiscard]] bool StopReturnedWhileReading() const { return m_stopReturnedWhileReading.load(); }
+
+private:
+    static constexpr DWORD READ_TIMEOUT_MS = 5000; ///< 音声スレッドが最初に読むまでの期限 [ms]。
+    static constexpr DWORD HOLD_MS = 200; ///< 読み取りを止めておく上限 [ms]。待つ側の StopBuffer はこの後に戻る。
+
+    static LONG CALLBACK OnException(EXCEPTION_POINTERS* info)
+    {
+        // 呼ばれるスレッド: PCM を読んだ音声スレッド。対象のページ以外の例外は、ほかの処理へ回す。
+        HeldPcmRead* const held = s_active;
+        const EXCEPTION_RECORD& record = *info->ExceptionRecord;
+        if (!held || record.ExceptionCode != EXCEPTION_ACCESS_VIOLATION) {
+            return EXCEPTION_CONTINUE_SEARCH;
+        }
+        const ULONG_PTR address = record.ExceptionInformation[1];
+        const ULONG_PTR begin = std::bit_cast<ULONG_PTR>(held->m_pcm);
+        if (address < begin || address >= begin + BYTES) {
+            return EXCEPTION_CONTINUE_SEARCH;
+        }
+
+        // テスト側へ知らせてから、StopBuffer が戻るか期限が来るまで、読み取りの途中のまま待つ。
+        SetEvent(held->m_reading);
+        const bool returned = WaitForSingleObject(held->m_stopReturned, HOLD_MS) == WAIT_OBJECT_0;
+        held->m_stopReturnedWhileReading.store(returned);
+
+        // 読めるように戻して、同じ命令からやり直させる。
+        DWORD previous = 0;
+        VirtualProtect(held->m_pcm, BYTES, PAGE_READONLY, &previous);
+        return EXCEPTION_CONTINUE_EXECUTION;
+    }
+
+    inline static HeldPcmRead* s_active = nullptr; ///< 例外を受け取る対象。テスト中の 1 つだけ。
+    uint8_t* m_pcm = nullptr; ///< PCM を置くページ。確保した時点で 0 (無音)。
+    HANDLE m_reading = nullptr; ///< 音声スレッドが読み始めたことを知らせるイベント。
+    HANDLE m_stopReturned = nullptr; ///< StopBuffer が戻ったことを知らせるイベント。
+    void* m_handler = nullptr; ///< 登録した例外ハンドラー。
+    std::atomic<bool> m_stopReturnedWhileReading{false}; ///< 読み取りの途中で StopBuffer が戻ったか。
 };
 
 class AudioStreamingTest : public testkit::EngineFixture {
@@ -255,6 +329,69 @@ TEST_F(AudioStreamingTest, NativeLoopingBufferPlaysUntilStoppedWhileAOneShotEnds
     EXPECT_TRUE(device.IsPlaying(looping));
     device.StopBuffer(looping);
     EXPECT_FALSE(device.IsPlaying(looping));
+}
+
+/// @brief 処理が途中で失敗して終わりの通知が来なくても、voice を止める側は待ち続けない。
+/// @note 音声デバイスの異常では、XAudio2 は OnProcessingPassEnd を呼ばずに OnCriticalError を呼ぶ。
+TEST_F(AudioStreamingTest, PassGateDoesNotKeepWaitingAfterAFailedPass)
+{
+    audio::XAudio2PassGate gate;
+    gate.WaitForRunningPass();
+
+    gate.OnProcessingPassStart();
+    gate.OnCriticalError(E_FAIL);
+    gate.WaitForRunningPass();
+
+    // 終わりの通知が抜けたまま次の処理が始まっても、数え方はずれない。
+    gate.OnProcessingPassStart();
+    gate.OnProcessingPassStart();
+    gate.OnProcessingPassEnd();
+    gate.WaitForRunningPass();
+
+    // エラーの後に終わりの通知が重なっても、処理中とは数えない。
+    gate.OnProcessingPassStart();
+    gate.OnCriticalError(E_FAIL);
+    gate.OnProcessingPassEnd();
+    gate.WaitForRunningPass();
+}
+
+/// @brief StopBuffer は、音声スレッドがその音を処理し終えてから戻る。
+/// @note 戻った後は、呼び出し側が PCM を解放し、デバイスが voice の状態を消して使い回す。処理と重なると XAudio2 の中で落ちる。
+TEST_F(AudioStreamingTest, NativeStopBufferReturnsAfterTheAudioThreadFinishesWithTheVoice)
+{
+    UINT endpointCount = 0;
+    ASSERT_NO_FATAL_FAILURE(CountOutputEndpoints(endpointCount));
+    if (endpointCount == 0) {
+        GTEST_SKIP() << "No active audio output endpoint is available";
+    }
+
+    // 44.1 kHz のモノラル。一般的な出力の 48 kHz と違うので、読み取り位置を持つ周波数変換を通る。
+    constexpr uint32_t SAMPLE_RATE = 44100;
+    const audio::WaveFormat format{SAMPLE_RATE, 1, 16};
+    const std::vector<uint8_t> silence(SAMPLE_RATE / 100 * sizeof(int16_t), 0);
+    HeldPcmRead pcm;
+    ASSERT_TRUE(pcm.IsReady());
+    {
+        audio::XAudio2Device device;
+        ASSERT_TRUE(device.Init());
+        const auto looping = device.PlayBuffer(pcm.Data(), HeldPcmRead::BYTES, format, true, 1);
+        ASSERT_NE(looping, 0u);
+        ASSERT_TRUE(pcm.WaitUntilReading());
+        device.StopBuffer(looping);
+        pcm.NotifyStopReturned();
+        EXPECT_FALSE(device.IsPlaying(looping));
+
+        // 止めた voice は使い回される。続けて鳴らした音が最後まで進むことも確かめる。
+        const auto next = device.PlayBuffer(silence.data(), silence.size(), format, false, 1);
+        ASSERT_NE(next, 0u);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (device.IsPlaying(next) && std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        EXPECT_FALSE(device.IsPlaying(next));
+    }
+    EXPECT_FALSE(pcm.StopReturnedWhileReading())
+        << "StopBuffer returned while the audio thread was still reading the PCM";
 }
 
 /// @brief Bgm streams and retains pause fade and stop lifecycle.

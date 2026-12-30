@@ -237,6 +237,23 @@ node-based コンテナで要素のアドレスが安定し、かつ `Shutdown` 
 - `StopAllVoices()` (Play→Stop 境界) で全 voice を止めた後、参照ゼロのクリップを一掃する
 - 合計バイト数に予算 (既定 32MB) を設け、超過時は `FBZZ_LOG_WARN` で名指しする
 
+#### 止めた voice は、音声スレッドの処理が終わるまで触らない
+
+`Stop` は次の処理から外す印を付けるだけで、すぐ戻る。音声スレッドが処理している最中なら、
+その回が終わるまで voice と PCM は使われ続ける。`DestroyVoice` は終わりを待つが、voice を使い回す経路は破棄しないので、
+[XAudio2PassGate](../../Projects/Engine/src/Audio/Device/XAudio2PassGate.hpp) で処理の終わりを待ってから次へ進む。
+
+待たないと、2 つの壊れ方をする。
+
+- **`FlushSourceBuffers` が周波数変換の状態を壊す。** 止まった voice に対しては、呼び出したスレッドの上で読み取り位置を 0 に戻す。
+  位置は 64 bit で、キャッシュラインをまたぐ所に置かれている。処理と重なると半分だけ書き換わり、
+  -1 が `0xFFFFFFFF00000000` や `0x00000000FFFFFFFF` になって、音声スレッドが範囲外を読む。
+  2026-12 に `XAudio2_9.dll` の +0x153B1 と +0x157C0 で 3 回落ちた原因がこれである。
+- **解放した PCM を読む。** `StopBuffer` の直後に生成クリップを解放すると、処理中の音声スレッドがその PCM を読む。
+
+処理は 1 回あたり 0.1〜0.3 ms ほど (voice 48 本、10 ms ごと) なので、待つのは止めた瞬間が処理と重なったときだけで済む。
+処理が途中で失敗すると `OnProcessingPassEnd` は呼ばれない。代わりに届く `OnCriticalError` でも待ちを解く。
+
 ### 6.4 Play/Stop 往復での状態
 
 `ClipId` は**シリアライズしない**。Play 用 Scene は Edit の保存対象の値から別個体として複製するため、

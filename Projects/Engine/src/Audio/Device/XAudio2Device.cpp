@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2025-01-01
 #include "Engine/Audio/Device/XAudio2Device.hpp"
+#include "XAudio2PassGate.hpp"
 #include "XAudio2Stream.hpp"
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/StringUtils.hpp>
@@ -57,6 +58,15 @@ bool XAudio2Device::Init()
         return false;
     }
 
+    // voice を使い回す前に、音声スレッドの処理の合間を待てるようにする。
+    m_passGate = std::make_unique<XAudio2PassGate>();
+    hr = m_xaudio2->RegisterForCallbacks(m_passGate.get());
+    if (FAILED(hr)) {
+        FBZZ_LOG_ERROR("XAudio2Device: RegisterForCallbacks failed");
+        Shutdown();
+        return false;
+    }
+
     hr = m_xaudio2->CreateMasteringVoice(&m_masterVoice);
     if (FAILED(hr)) {
         FBZZ_LOG_ERROR("XAudio2Device: CreateMasteringVoice failed");
@@ -83,7 +93,9 @@ void XAudio2Device::Shutdown()
         m_masterVoice->DestroyVoice();
         m_masterVoice = nullptr;
     }
+    // エンジンを解放すると音声スレッドが終わる。通知先は、もう呼ばれなくなってから捨てる。
     m_xaudio2.Reset();
+    m_passGate.reset();
 
     if (m_comInitialized) {
         CoUninitialize();
@@ -576,11 +588,17 @@ void XAudio2Device::RecycleVoice(const VoiceEntry& entry)
         return;
     }
 
+    // Stop は次の処理から外す印を付けるだけで、進行中の処理は voice と PCM を使い続ける。
+    // 止まった voice への FlushSourceBuffers は、周波数変換の状態をこのスレッドの上で消す。処理と重なると、
+    // 64 bit の読み取り位置が半分だけ書き換わり、音声スレッドが範囲外を読んで落ちる。だから、間で処理の終わりを待つ。
+    /// @see https://learn.microsoft.com/en-us/windows/win32/api/xaudio2/nf-xaudio2-ixaudio2enginecallback-onprocessingpassend 処理 1 回分の終わりの通知。
+    voice->Stop();
+    m_passGate->WaitForRunningPass();
+    voice->FlushSourceBuffers();
+
     // 積む前に «次の音がそのまま鳴らせる» 状態へ戻す。使い回す以上、前の音の設定は
     // すべて «次の音の初期値» になるため、1 つでも戻し忘れると再生側からは原因不明の
     // 音量・音質のばらつきとして出る。
-    voice->Stop();
-    voice->FlushSourceBuffers();
     if (entry.sendDestination) {
         XAUDIO2_SEND_DESCRIPTOR descriptor{0, entry.destination};
         XAUDIO2_VOICE_SENDS sends{1, &descriptor};

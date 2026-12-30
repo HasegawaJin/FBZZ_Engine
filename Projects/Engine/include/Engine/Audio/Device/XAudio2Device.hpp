@@ -15,6 +15,7 @@
 
 namespace fbzz::audio
 {
+class XAudio2PassGate;
 class XAudio2Stream;
 
 /// @note COM / XAudio2 の寿命管理をこのクラスに閉じ込め、上位は IAudioDevice だけを見る。
@@ -93,7 +94,8 @@ private:
         std::unique_ptr<XAudio2Stream> stream; ///< ストリーミング再生のときの供給元。通常再生なら null。
     };
 
-    /// @note 鳴り終わった voice をプールへ戻す (溢れていれば畳む)。
+    /// @note 鳴り終わった・止めた voice をプールへ戻す (溢れていれば畳む)。
+    /// @note 音声スレッドの処理中なら、その回が終わるまで待つ。戻った後、voice は渡された PCM を読まない。
     FBZZ_ENGINE_API void RecycleVoice(const VoiceEntry& entry);
     FBZZ_ENGINE_API void ApplyOutputMatrices(VoiceEntry& entry);
     /// @note 同じ形式・同じ送り先の voice をプールから取る。無ければ nullptr。
@@ -106,6 +108,7 @@ private:
     FBZZ_ENGINE_API void DestroyBuses();
     [[nodiscard]] FBZZ_ENGINE_API IXAudio2Voice* BusVoice(BusIndex bus) const;
 
+    std::unique_ptr<XAudio2PassGate> m_passGate; ///< 音声スレッドの処理の合間を待つための通知先。登録先の m_xaudio2 より先に宣言し、後に破棄する。
     Microsoft::WRL::ComPtr<IXAudio2> m_xaudio2; ///< XAudio2 のエンジン。
     IXAudio2MasteringVoice*          m_masterVoice = nullptr; ///< マスタリング voice。
     uint32_t                         m_masterChannels   = 0; ///< マスターの出力チャンネル数。

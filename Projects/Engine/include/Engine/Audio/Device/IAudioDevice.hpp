@@ -41,7 +41,7 @@ public:
     virtual void SetBusReverb(BusIndex bus, float wet,
                               float decaySeconds, float highFrequencyRatio) = 0;
 
-    /// @note pcmData は voice が終わるまで呼び出し側が生かしておくこと。
+    /// @note pcmData は voice が終わるか、StopBuffer が戻るまで呼び出し側が生かしておくこと。
     /// @note XAudio2 はサブミットされたバッファをコピーせずポインタで参照し続ける。
     /// @param[in] bus 出力先。範囲外なら Master へ落とす。
     /// @return 0 は無効ハンドル。loop が true ならループ再生。
@@ -51,9 +51,10 @@ public:
     /// @brief パスを分割デコードして再生する。返却 0 は開始失敗。
     [[nodiscard]] virtual uint32_t PlayStream(const std::string& path, bool loop, BusIndex bus) = 0;
 
+    /// @brief voice を止めて手放す。戻った後、デバイスは PlayBuffer に渡された PCM を読まない。
     virtual void StopBuffer(uint32_t voiceId)              = 0;
     /// @note 再生位置を保ったまま止める。ResumeBuffer で続きから鳴る。
-    /// @note StopBuffer は voice を破棄するため位置が残らない点と異なる。
+    /// @note StopBuffer は voice を手放すため位置が残らない点と異なる。
     virtual void PauseBuffer(uint32_t voiceId)             = 0;
     virtual void ResumeBuffer(uint32_t voiceId)            = 0;
     virtual void SetVolume(uint32_t voiceId, float volume) = 0;
