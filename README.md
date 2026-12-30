@@ -900,7 +900,9 @@ clang は `&&` / `||` の**項ごと**に分岐リージョンを作るため、
 ## 使用アセット
 
 - 一部テレインテクスチャ: [ambientCG](https://ambientcg.com/) (CC0)
-- エディター既定プロジェクトのデバッグキャラクター・アニメーション: [Mixamo](https://www.mixamo.com/) (Adobe 無償ライセンス)
+- 粒子画像: [Kenney Particle Pack](https://kenney.nl/assets/particle-pack) (CC0)
+- 同梱フォント: Roboto・M PLUS 1p・Cinzel・Bungee Outline (SIL Open Font License 1.1)
+- 新規プロジェクトのひな形のデバッグキャラクター・アニメーション: [Mixamo](https://www.mixamo.com/) (Adobe 無償ライセンス)
 
 ---
 
