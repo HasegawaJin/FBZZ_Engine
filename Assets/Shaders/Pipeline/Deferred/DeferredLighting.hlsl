@@ -179,10 +179,7 @@ float4 PSMain(FBZZFullscreenVertex p) : SV_Target0
             ps.color * sourceTransmittance, ps.intensity);
     FBZZ_PUNCTUAL_END
 
-    /// @note カスケード可視化。無効時は白。Split Lambda と境界ブレンド幅を地面や壁で目視調整するため不透明の主経路に置く。
-    result *= ShadowCascadeDebugTint(worldPos);
-
-    /// @note 自発光は影・AO・IBL・デバッグの照明色から独立し、HDR 合成へ一度だけ加える。
+    /// @note 自発光は影・AO・IBL の照明色から独立し、HDR 合成へ一度だけ加える。
     result += receiverEmission.rgb;
     return float4(result, 1.0f);
 }

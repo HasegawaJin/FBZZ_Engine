@@ -60,6 +60,8 @@ void DeclareFullResolutionTargets(RenderPipeline& pipeline, const RenderViewReso
     pipeline.DeclareTransientTarget(resname::DECAL_MASK, TransientTargetDesc(width, height, decalMask));
     // 接触影・照明・屈折が読む、不透明物すべての深度のコピー (色面なし)。書くパスが載らない構成では確保されない。
     pipeline.DeclareTransientTarget(resname::OPAQUE_DEPTH, cameraDepth(0));
+    // 影のカスケードの色分け表示が、HDR へ写し戻す前の結果を置く。表示を切っている間は確保されない。
+    pipeline.DeclareTransientTarget(resname::CASCADE_DEBUG, TransientTargetDesc(width, height, POST_CHAIN_TARGET));
 }
 
 /// ブルームのミップ連鎖と、同じ大きさのレンズフレアの入力を申告する。

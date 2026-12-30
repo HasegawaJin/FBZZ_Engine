@@ -261,6 +261,7 @@ static const float3 FBZZ_CASCADE_DEBUG_COLOR[FBZZ_MAX_SHADOW_CASCADES] = {
 /// @note ShadowCascadeDebugTint — cascadeDebugView が有効なときに乗算する色。無効なら白。
 /// @note 分割位置 (cascadeSplitLambda) と境界ブレンド幅は数値だけでは詰められない。
 /// @note どこで切り替わっているかを画面に出すのが唯一の実用的な調整手段。
+/// @note 掛けるのは Debug/ShadowCascadeDebug.hlsl の 1 か所だけ。材質や照明のシェーダーで掛けると、同じ面に 2 回掛かる。
 float3 ShadowCascadeDebugTint(float3 worldPos)
 {
     if (cascadeDebugView == 0) return float3(1.0f, 1.0f, 1.0f);

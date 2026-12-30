@@ -778,6 +778,7 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Geometry/SurfacePatchMorphTests.cpp
         Graphics/Auto/Geometry/TerrainChunkSelectionTests.cpp
         Graphics/Auto/Lighting/ProbeCaptureBudgetTests.cpp
+        Graphics/Auto/Lighting/ShadowCascadeDebugTests.cpp
         Graphics/Auto/Lighting/ShadowCasterKeysTests.cpp
         Graphics/Auto/Pipeline/ConstantBufferLayoutTests.cpp
         Graphics/Auto/Pipeline/DX12PipelineCacheFileTests.cpp
@@ -849,6 +850,7 @@ fbzz_add_test_suite(GraphicsStandalone OPT_IN
         Graphics/Auto/Lighting/DeferredEmissionTests.cpp
         Graphics/Auto/Lighting/ManyLightShaderTests.cpp
         Graphics/Auto/Lighting/ReflectionProbeCaptureTests.cpp
+        Graphics/Auto/Lighting/ShadowCascadeDebugShaderTests.cpp
         Graphics/Auto/Pipeline/GraphicsQualityLifetimeTests.cpp
         Graphics/Auto/Pipeline/GraphicsQualityShaderTests.cpp
         Graphics/Auto/Resources/BufferReadTests.cpp

@@ -10,6 +10,7 @@
 #include <Graphics/Features/Geometry/Effects/ParticlePass.hpp>
 #include <Graphics/Features/Geometry/Effects/ParticleReactivePass.hpp>
 #include <Graphics/Features/Geometry/Effects/TrailRenderPass.hpp>
+#include <Graphics/Features/Geometry/Lighting/ShadowCascadeDebugPass.hpp>
 #include <Graphics/Features/Geometry/ObjectMaskPass.hpp>
 #include <Graphics/Features/Pipeline/Geometry/GeometryPipeline.hpp>
 #include <Graphics/Features/PostProcess/PostProcessPasses.hpp>
@@ -34,6 +35,9 @@ void AddOpaquePasses(RenderPipeline& pipeline, RenderViewInputs& context, Render
     // 半透明より前でよい: マスクの中身は «不透明の形と、その時点の深度» で決まり、深度を書かない半透明を待っても結果は変わらない。
     // ここより後ろへ置くと、AfterOpaque 段のカスタムパスがマスクを読めなくなる (順序が閉じない)。
     pipeline.AddPass<ObjectMaskPass>();
+
+    // 影のカスケードの色分け表示。Forward と Deferred の不透明物が 1 枚の HDR に揃うここで掛けると、描き方によらず同じ色になる。
+    pipeline.AddPass<ShadowCascadeDebugPass>();
 
     // 不透明の直後の段のカスタム効果。背景だけが描かれていて、デカール・トレイル・パーティクル・半透明はまだ乗っていない。
     // 画面を歪める効果をこの後 (SceneHDR) に置くと、既に描かれたパーティクルごと曲がって «エフェクトだけ別の場所に居る» 絵になる。

@@ -40,6 +40,7 @@ void ShadowResources::ReleaseResources(ResourceManager& resources)
     shadowShader = {};
     shadowInstancedShader = {};
     skinnedShadowShader = {};
+    cascadeDebugShader = {};
     ReleaseHandle(resources, shadowCB, punctualShadowCB);
     stencilVolumeShader = {};
     ReleaseHandle(resources, stencilCountPso, stencilShadePso);

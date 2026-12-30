@@ -113,5 +113,5 @@ float4 PSMain(LightmapPixel pixel, bool frontFace : SV_IsFrontFace) : SV_Target0
             break;
         }
     FBZZ_PUNCTUAL_END
-    return float4(correction * ShadowCascadeDebugTint(worldPos), 1.0f);
+    return float4(correction, 1.0f);
 }

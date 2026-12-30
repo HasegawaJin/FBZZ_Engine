@@ -28,6 +28,7 @@ struct ShadowResources final : IGpuResourceOwner {
     ResourceHandle<ShaderTag> skinnedShadowShader{}; ///< スキニングした形状のシャドウ深度描画に使うシェーダーのハンドル。
     ResourceHandle<ConstantBufferTag> shadowCB{}; ///< 光源から見た深度の記録に使う定数バッファのハンドル。
     ResourceHandle<ConstantBufferTag> punctualShadowCB{}; ///< 局所光源のシャドウアトラスと投影の設定に使う定数バッファのハンドル。
+    ResourceHandle<ShaderTag> cascadeDebugShader{}; ///< カスケードの色分け表示に使うシェーダーのハンドル。表示を有効にするまでは空。
     ResourceHandle<ShaderTag> stencilVolumeShader{}; ///< 閉じた影ボリュームを頂点 ID から作るシェーダー。
     ResourceHandle<PipelineStateTag> stencilCountPso{}; ///< 深度失敗時に表裏を数える状態。
     ResourceHandle<PipelineStateTag> stencilShadePso{}; ///< 影の画素に照明を書いてステンシルを戻す状態。
