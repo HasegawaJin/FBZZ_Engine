@@ -99,7 +99,7 @@ EditorMcp のツール登録は [`src/tools.ts`](Projects/EditorMcp/src/tools.ts
 
 Vector2/3/4・Matrix3/4・Quaternion・Ray・Segment・Frustum・Plane を GLM に頼らず実装している。物理も GJK + EPA の衝突検出、BVH ブロードフェーズ、インパルスソルバー、XPBD ソルバー、CCD、7 種のコンストレイントまでゼロから書いた。
 
-**目視では壊れたことに気づけない領域**なので、ここだけはテストを厚くしている ([テスト](#テスト))。左手座標系・行優先・`v * M` の合成順といった規約は、テストが仕様書を兼ねる。
+**目視では壊れたことに気づけない領域**なので、ここだけはテストを厚くしている ([テスト](#テスト))。左手座標系・行優先・`M * v` の合成順といった規約は、テストが仕様書を兼ねる。
 
 ### 2. バックエンドは上位から見えない
 
@@ -363,7 +363,7 @@ graph LR
 
 ## 数学ライブラリ
 
-`Projects/Math` は他のどこにも依存しない。左手座標系・行優先・`v * M` 合成。
+`Projects/Math` は他のどこにも依存しない。左手座標系・行優先・列ベクトル (`M * v`、`TRS` は `T * R * S`)。シェーダーでは `mul(v, M)` と書く。
 
 ベクトル、行列、Quaternion の実装は [LinearAlgebra](Projects/Math/src/LinearAlgebra/)、レイ、平面、視錐台は [Geometry](Projects/Math/src/Geometry/) にある。[Math のテスト](Projects/Tests/Math/Auto/) も同じ分類で参照できる。
 

@@ -69,6 +69,7 @@ FBZZ Engine のドキュメントの入口を以下にまとめる。
 
 | ファイル | 内容 |
 |---|---|
+| [architecture-decisions.md](design/architecture-decisions.md) | エンジンの目的と、大きな選定で比べた案・決め手・失うもの・見直す条件 |
 | [ai-verification-loop.md](design/ai-verification-loop.md) | AI が変更の合否を自分で出す口。AgentBuild・Playtest シナリオ・絵の回帰・`--batch`・規約 lint・バスの分割 |
 | [audio-system.md](design/audio-system.md) | 手続き音生成 (`.synth`) と Mixer Bus の階層 |
 | [cursor.md](design/cursor.md) | カーソルの要求スタックと見た目の分離 |

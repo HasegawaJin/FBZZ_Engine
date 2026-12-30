@@ -4,7 +4,7 @@
 <!-- @date    2026-05-15 -->
 # FBZZ Engine の開発規約
 
-Windows 向けの C++20 製 3D ゲームエンジン。描画は DirectX 11 / 12、数学・物理は自作、ゲームロジックは C#。初めてソースを開くときは、[機能別の読み順](Docs/source-reading-guide.md)から宣言・実装・テストをたどれる。
+Windows 向けの C++20 製 3D ゲームエンジン。描画は DirectX 12、数学・物理は自作、ゲームロジックは C#。初めてソースを開くときは、[機能別の読み順](Docs/source-reading-guide.md)から宣言・実装・テストをたどれる。
 
 ## コード規約
 
