@@ -14,6 +14,10 @@
 #include <optional>
 #include <unordered_map>
 
+namespace fbzz::scene::material_detail {
+struct SlotRenderState;
+}
+
 namespace fbzz::scene::render_extraction_detail {
 
 struct GBufferCopyField {
@@ -45,9 +49,12 @@ public:
     /// @param[in] resources 描画に使う資源の管理先。解決器より長く生きること。
     explicit RenderMaterialResolver(renderer::ResourceManager& resources);
 
-    /// @note スロットのアセットロード後に呼び、同じ公開版の材質と設定から描画状態を得る。
+    /// @brief スロットの設定と材質アセットだけで決まる描画状態を output へ書く。
+    /// @param[in,out] slot 状態を求めるスロット。求めた結果を覚え、設定か材質アセットが変わるまで使い回す。
+    /// @param[in,out] output 書き先。
     /// @param[in] useLoadedShader 描画対象ならロード済みシェーダーの公開情報を優先する。
-    void ApplySlotState(const MaterialSlot& slot, renderer::RenderMaterial& output, bool useLoadedShader = true);
+    /// @note スロットのアセットロード後に呼び、同じ公開版の材質と設定から描画状態を得る。
+    void ApplySlotState(MaterialSlot& slot, renderer::RenderMaterial& output, bool useLoadedShader = true);
 
     /// @return 抽出内の既定パラメーター。未準備または対象外のスロットは nullptr。
     const PreparedMaterialParams* Prepare(MaterialComponent& component, size_t slotIndex,
@@ -63,6 +70,18 @@ public:
         float screenPixels, const renderer::RenderMaterial& material,
         TexturedDefaultSharing sharing = TexturedDefaultSharing::Disallow);
 
+    /// @brief 前のフレームから変わっていないスロットの束縛を、同期し直さずに output へ写す。
+    /// @param[in,out] component スロットを持つコンポーネント。
+    /// @param[in] slotIndex スロットの番号。
+    /// @param[in] resources 描画に使う資源の管理先。
+    /// @param[in] skinned スキンメッシュへ描くか。
+    /// @param[in] screenPixels 描く物体の画面上の直径 [px]。0 は不明。
+    /// @param[in,out] output 写し先。先に ApplySlotState を済ませておく。
+    /// @return 写せたら true。false なら output は変えていないので、通常の同期を行う。
+    /// @note 共有できる既定値なら、続く同じ材質の物体が CopySynchronized で引けるように登録する。
+    bool CopyUnchanged(MaterialComponent& component, size_t slotIndex, renderer::ResourceManager& resources, bool skinned,
+        float screenPixels, renderer::RenderMaterial& output);
+
     bool CopyPacked(const MaterialSlot& slot, const renderer::Material& source, renderer::RenderMaterial& output,
         const renderer::ResourceManager& resources, const GBufferCopyPlan*& copyPlan,
         const renderer::ShaderDescriptor*& layout);
@@ -71,8 +90,17 @@ public:
         uint64_t shaderVersion);
 
 private:
-    renderer::GeometryMaterialInput ExtractCapabilities(const MaterialSlotAuthoring& slot,
-        const asset::MaterialAsset::AuthoringSnapshotPtr& snapshot, const renderer::Material* loadedMaterial = nullptr);
+    /// @brief 読み込んだシェーダーと、それが GBuffer へ描けるか。
+    struct ShaderSupport {
+        renderer::ResourceHandle<renderer::ShaderTag> shader; ///< 能力を読んだシェーダー。まだ読み込まれておらず、宣言のファイルから判定したときは無効。
+        bool supportsGBuffer = false; ///< GBuffer へ描けるか。
+    };
+    /// @brief 材質アセットのシェーダーが GBuffer へ描けるか。読み込み済みのシェーダーから読めたら state に覚える。
+    /// @param[in,out] state 材質アセットのあるスロットの描画状態。
+    /// @param[in] loadedMaterial スロットが描画に使っている材質。無いか、描画しないなら nullptr。
+    bool SupportsGBuffer(material_detail::SlotRenderState& state, const renderer::Material* loadedMaterial);
+    /// @brief シェーダーのパスから、GBuffer へ描けるかを引く。同じ抽出の間は 1 回だけ調べる。
+    const ShaderSupport& FindShaderSupport(const std::string& shaderPath);
 
     static bool CanShareSynchronization(const MaterialSlot& slot);
 
@@ -113,7 +141,7 @@ private:
     renderer::ResourceManager& m_resources; ///< 描画に使う資源の管理先。
     /// @note 先行スロットのコールバックが、アセットの公開版を変えずにシェーダーを再ロードできるため、読むたびに照合する。
     asset::AssetCacheStamp m_capabilitiesStamp; ///< m_shaderCapabilities を作った時点の版。
-    std::unordered_map<std::string, bool> m_shaderCapabilities;
+    std::unordered_map<std::string, ShaderSupport> m_shaderCapabilities; ///< シェーダーのパスごとの判定。
     std::unordered_map<asset::MaterialAsset::AuthoringSnapshotPtr, CachedMaterial> m_prepared; ///< 同一ハンドルへの差し替えを区別し、コールバックの間も既定値を所有する。
 };
 

@@ -9,23 +9,67 @@
 #include <Engine/Scene/Components/Physics/ColliderComponent.hpp>
 #include <Engine/Scene/Components/Physics/VolumeComponent.hpp>
 #include <Engine/Scene/GameObject.hpp>
+#include <Engine/Scene/Rendering/SceneRenderState.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Systems/Physics/ColliderSync.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Physics/Debug/ColliderDebugGeometry.hpp>
 #include "../Scene/Systems/VFX/ParticleSimulationHelpers.hpp"
+#include <atomic>
 #include <cstddef>
+#include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace fbzz::scene {
 
 namespace {
 
+/// 材質アセットの読み込みを待つスロットが生まれるたびに進む番号。
+/// 「前と同じか」の比較だけに使い、ほかのデータの可視性は要らないので、読み書きとも relaxed (順序なし) で足りる。
+/// @see https://en.cppreference.com/w/cpp/atomic/memory_order std::memory_order
+std::atomic<uint64_t> waitingReferenceRevision{0};
+
+using MaterialSyncRecord = SceneRenderState::MaterialSyncRecord;
+
+/// @brief 材質の読み込みを待つスロットが生まれ得る変更の、いまの番号を読む。
+MaterialSyncRecord ReadMaterialSyncInputs(Scene& scene)
+{
+    MaterialSyncRecord inputs;
+    inputs.references = MaterialSlot::WaitingReferenceRevision();
+    inputs.components = detail::ComponentStorageAccess<MaterialComponent>::Get(scene).GetStructureRevision();
+    inputs.activity = scene.RenderState().GetStaticShadowRevision();
+    inputs.hierarchy = scene.GetHierarchyRevision();
+    return inputs;
+}
+
+/// @brief 前に全件を確かめてから、読み込みを待つスロットが生まれていないか。
+/// @param[in] completed 前に確かめ終えたときの記録。
+/// @param[in] inputs いまの番号。
+bool HasNoNewWork(const MaterialSyncRecord& completed, const MaterialSyncRecord& inputs)
+{
+    if (completed.references != inputs.references || completed.components != inputs.components) {
+        return false;
+    }
+    // 表示の切り替えで読み込みが要るのは、非アクティブな個体に待つスロットを残したときだけ。
+    const bool sameActivity = completed.activity == inputs.activity && completed.hierarchy == inputs.hierarchy;
+    return !completed.leftInactive || sameActivity;
+}
+
+/// @brief 全件を見て回った後に残った、読み込みを待つスロット。
+struct RemainingMaterials {
+    bool active = false; ///< アクティブな個体に残ったか。読み込みに失敗したもので、次のフレームも試す。
+    bool inactive = false; ///< 非アクティブな個体に残ったか。有効になるまで読まない。
+};
+
 /// @brief 非アクティブでない GameObject の MaterialComponent を全スロット同期する。
 /// @param[in,out] scene 同期する Scene。
+/// @return 読み込めずに残ったスロットの有無。
 /// @note 読み込みのコールバックが Component を変更し得るため、Entity の一覧は複製してから走査する。
-void SyncSceneMaterials(Scene& scene)
+RemainingMaterials SyncAllMaterials(Scene& scene)
 {
+    FBZZ_PROFILE_SCOPE("RenderSystem::SyncSceneMaterials");
+    RemainingMaterials remaining;
     const auto entities = scene.GetEntities<MaterialComponent>();
     const std::vector<EntityID> candidates(entities.begin(), entities.end());
     for (EntityID id : candidates) {
@@ -36,6 +80,7 @@ void SyncSceneMaterials(Scene& scene)
         }
         const GameObject* go = scene.GetGameObject(id);
         if (!go || !go->activeInHierarchy()) {
+            remaining.inactive = true;
             continue;
         }
         const std::size_t slotCount = material->SlotCount();
@@ -43,6 +88,32 @@ void SyncSceneMaterials(Scene& scene)
             // 戻り値は見ない。読み込みに失敗したスロットは、抽出が代替材質に置き換える。
             (void)material->SyncMaterialAsset(slot);
         }
+
+        // 読み込みのコールバックが Component を動かし得るので、引き直して確かめる。
+        const MaterialComponent* synchronized = scene.GetComponent<MaterialComponent>(id);
+        if (synchronized && synchronized->AnySlotNeedsMaterialAssetSync()) {
+            remaining.active = true;
+        }
+    }
+    return remaining;
+}
+
+/// @brief 読み込みを待つスロットが生まれ得る変更があったときだけ、材質を同期する。
+/// @param[in,out] scene 同期する Scene。
+void SyncSceneMaterials(Scene& scene)
+{
+    // 番号は見て回る前に読む。見て回る間の変更は、次のフレームで見つかる。
+    MaterialSyncRecord inputs = ReadMaterialSyncInputs(scene);
+    auto& completed = scene.RenderState().CompletedMaterialSync();
+    if (completed && HasNoNewWork(*completed, inputs)) {
+        return;
+    }
+
+    completed.reset();
+    const RemainingMaterials remaining = SyncAllMaterials(scene);
+    if (!remaining.active) {
+        inputs.leftInactive = remaining.inactive;
+        completed = inputs;
     }
 }
 
@@ -113,6 +184,16 @@ void SyncDebugColliders(Scene& scene, const DebugViewSettings& debugView)
 }
 
 } // namespace
+
+uint64_t MaterialSlot::WaitingReferenceRevision()
+{
+    return waitingReferenceRevision.load(std::memory_order_relaxed);
+}
+
+void MaterialSlot::AdvanceWaitingReferenceRevision() noexcept
+{
+    waitingReferenceRevision.fetch_add(1, std::memory_order_relaxed);
+}
 
 void SyncRenderSceneState(Scene& scene, const DebugViewSettings& debugView)
 {

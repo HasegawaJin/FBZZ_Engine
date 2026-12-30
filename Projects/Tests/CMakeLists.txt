@@ -409,6 +409,7 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Rendering/Extraction/GeometryMaterialExtractionTests.cpp
         Engine/Auto/Rendering/Pipeline/GeometryPipelineTests.cpp
         Engine/Auto/Rendering/Pipeline/RenderVisibilityTests.cpp
+        Engine/Auto/Rendering/Extraction/MaterialSlotReuseTests.cpp
         Engine/Auto/Rendering/Extraction/RenderSceneExtractorTests.cpp
         Engine/Auto/Rendering/Extraction/RenderEffectExtractionTests.cpp
         Engine/Auto/Rendering/Geometry/StaticMeshRenderReuseTests.cpp

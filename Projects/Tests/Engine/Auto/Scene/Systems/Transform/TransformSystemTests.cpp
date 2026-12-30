@@ -31,10 +31,13 @@
 #include <Engine/Scene/Systems/Gameplay/GameplayComponentSystems.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Math/Scalar/MathUtils.hpp>
+#include <Core/Profiler/Profiler.hpp>
 #include <Physics/World/World.hpp>
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <string_view>
 #include <utility>
 #include <vector>
 #include <xmmintrin.h>
@@ -553,6 +556,94 @@ TEST_F(TransformSystemTest, EmptyOptionalConsumersPreserveInterpolationAndResetR
     ExpectInterpolatedHierarchy(*root, *child);
     scene::NavMeshBakeSystem{}.Update(context);
     ExpectInterpolatedHierarchy(*root, *child);
+}
+
+/// @brief LODGroup の無い Scene では、描画部品が増えたときだけ、全部の表示の状態を戻して回る。
+TEST_F(TransformSystemTest, LodStatesAreRestoredOnlyWhenTheRenderersChange)
+{
+    const bool wasEnabled = profiler::Profiler::IsEnabled();
+    profiler::Profiler::SetEnabled(true);
+    m_scene.CreateGameObject("Static").AddComponent<scene::MeshRenderer>();
+    scene::LODSystem system;
+    const auto countRestores = [&] {
+        auto context = Context();
+        profiler::Profiler::BeginFrame();
+        system.Update(context);
+        profiler::Profiler::EndFrame();
+        const auto& records = profiler::Profiler::GetLastFrameRecords();
+        return std::count_if(records.begin(), records.end(), [](const auto& record) {
+            return std::string_view(record.name) == "LODSystem::RestoreRenderers";
+        });
+    };
+    EXPECT_EQ(countRestores(), 1);
+    EXPECT_EQ(countRestores(), 0);
+
+    auto& mesh = m_scene.CreateGameObject("Added mesh").AddComponent<scene::MeshRenderer>();
+    mesh.lodVisible = false;
+    EXPECT_EQ(countRestores(), 1);
+    EXPECT_TRUE(mesh.lodVisible);
+    auto& skin = m_scene.CreateGameObject("Added skin").AddComponent<scene::SkinnedMeshRenderer>();
+    skin.lodVisible = false;
+    EXPECT_EQ(countRestores(), 1);
+    EXPECT_TRUE(skin.lodVisible);
+    EXPECT_EQ(countRestores(), 0);
+
+    // 全部を作り直した Scene は、部品の数が同じでも別の顔ぶれ。
+    m_scene.Clear();
+    auto& replacement = m_scene.CreateGameObject("Replacement").AddComponent<scene::MeshRenderer>();
+    replacement.lodVisible = false;
+    EXPECT_EQ(countRestores(), 1);
+    EXPECT_TRUE(replacement.lodVisible);
+    profiler::Profiler::SetEnabled(wasEnabled);
+}
+
+/// @brief 更新する Scene が替わったら、部品の増え方が前の Scene と同じでも、表示の状態を戻す。
+TEST_F(TransformSystemTest, LodStatesAreRestoredInEverySceneTheSystemVisits)
+{
+    scene::Scene other;
+    auto& mesh = m_scene.CreateGameObject("Mesh").AddComponent<scene::MeshRenderer>();
+    auto& otherMesh = other.CreateGameObject("Mesh").AddComponent<scene::MeshRenderer>();
+    mesh.lodVisible = false;
+    otherMesh.lodVisible = false;
+    auto context = Context();
+    SystemContext otherContext{other, m_world, nullptr, nullptr, 1.0f / 60.0f, 1.0f / 60.0f, true, true, 0.5f};
+
+    scene::LODSystem system;
+    system.Update(context);
+    system.Update(otherContext);
+    EXPECT_TRUE(mesh.lodVisible);
+    EXPECT_TRUE(otherMesh.lodVisible);
+}
+
+/// @brief LODGroup が隠した描画部品は、LODGroup を消した次の更新で表示へ戻る。
+TEST_F(TransformSystemTest, RemovingALodGroupRestoresTheRenderersItHid)
+{
+    m_scene.CreateGameObject("Camera").AddComponent<scene::CameraComponent>().isMain = true;
+    auto& nearLevel = m_scene.CreateGameObject("Near level");
+    auto& farLevel = m_scene.CreateGameObject("Far level");
+    auto& nearMesh = nearLevel.AddComponent<scene::MeshRenderer>();
+    auto& farMesh = farLevel.AddComponent<scene::MeshRenderer>();
+    auto& owner = m_scene.CreateGameObject("Group");
+    scene::LODSystem system;
+    auto context = Context();
+    system.Update(context);
+
+    // 高さの割合が 0 以上なら選ぶ 1 段目を必ず使い、2 段目は隠れたままになる。
+    auto& group = owner.AddComponent<scene::LODGroupComponent>();
+    group.levels.resize(2);
+    for (auto& level : group.levels) {
+        level.screenRelativeHeight = 0.0f;
+    }
+    group.levels[0].renderers.push_back({nearLevel.instanceId, nearLevel.GetID()});
+    group.levels[1].renderers.push_back({farLevel.instanceId, farLevel.GetID()});
+    system.Update(context);
+    ASSERT_TRUE(nearMesh.lodVisible);
+    ASSERT_FALSE(farMesh.lodVisible);
+
+    owner.RemoveComponent<scene::LODGroupComponent>();
+    system.Update(context);
+    EXPECT_TRUE(nearMesh.lodVisible);
+    EXPECT_TRUE(farMesh.lodVisible);
 }
 
 /// @brief 空の更新後に追加したビームは現在の両端を同期する。

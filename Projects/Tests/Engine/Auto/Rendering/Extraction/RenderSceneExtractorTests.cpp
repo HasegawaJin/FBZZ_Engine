@@ -301,12 +301,33 @@ protected:
 
     renderer::ResourceManager& ViewResources() { return *m_resources; }
 
-    size_t ShaderCapabilitySampleCount() const
+    size_t ShaderCapabilitySampleCount() const { return ProfileSampleCount("RenderSceneExtractor::ShaderCapabilities"); }
+
+    /// @brief 直前に計測したフレームで、その名前の区間を通った回数。
+    size_t ProfileSampleCount(std::string_view name) const
     {
         const auto& records = profiler::Profiler::GetLastFrameRecords();
-        return static_cast<size_t>(std::count_if(records.begin(), records.end(), [](const auto& record) {
-            return std::string_view(record.name) == "RenderSceneExtractor::ShaderCapabilities";
+        return static_cast<size_t>(std::count_if(records.begin(), records.end(), [name](const auto& record) {
+            return std::string_view(record.name) == name;
         }));
+    }
+
+    /// @brief 描画の前の同期段を 1 回行う。
+    /// @return シーンの材質を全部見て回った回数。
+    size_t SyncMaterialAssets()
+    {
+        profiler::Profiler::BeginFrame();
+        scene::SyncRenderSceneState(m_scene, scene::DebugViewSettings{});
+        profiler::Profiler::EndFrame();
+        return ProfileSampleCount("RenderSystem::SyncSceneMaterials");
+    }
+
+    /// @brief 既定の値の材質をファイルへ保存する。アセットとしてはまだ読み込まない。
+    std::string SaveMaterialFile(const std::string& name) const
+    {
+        const std::string path = m_temp.File(name).generic_string();
+        EXPECT_TRUE(asset::SaveMaterialAssetToFile(path, asset::MaterialAssetAuthoring{}));
+        return path;
     }
 
     std::shared_ptr<const renderer::RenderInputs> ExtractView(const renderer::RenderSettings& settings,
@@ -857,6 +878,17 @@ TEST_F(RenderSceneExtractorTest, UnresolvedLeafMaterialBoundsFailOpenWithoutLoad
     EXPECT_FLOAT_EQ(CollectSceneMeshInputs(m_scene, 10).Objects()[0].boundsRadius, 2);
 }
 
+/// @brief 中身をほかへ移したスロットには、設定が何も残らない。葉の風で揺れない物として境界を求める。
+TEST_F(RenderSceneExtractorTest, EmptiedMaterialSlotsHaveNoLeafWind)
+{
+    m_mesh.boundsRadius = 1;
+    auto& material = StaticObject().AddComponent<scene::MaterialComponent>();
+    const scene::MaterialSlot taken = std::move(material.RawSlotAt(0));
+    const auto emptied = CollectSceneMeshInputs(m_scene, 10);
+    ASSERT_EQ(emptied.Objects().size(), 1u);
+    EXPECT_FLOAT_EQ(emptied.Objects()[0].boundsRadius, 1);
+}
+
 /// @brief Skinned leaf wind uses renderer scale and all material slots.
 TEST_F(RenderSceneExtractorTest, SkinnedLeafWindUsesRendererScaleAndAllMaterialSlots)
 {
@@ -1078,6 +1110,159 @@ TEST_F(RenderSceneExtractorMaterialTest, SyncStageLoadsExtraSlotsLateActivations
     scene::SyncRenderSceneState(m_scene, scene::DebugViewSettings{});
     EXPECT_TRUE(sleepingMaterial.GetMaterialAsset().IsValid());
     EXPECT_NE(sleepingMaterial.GetMaterialAsset(), first);
+}
+
+/// @brief 読み込みを待つ材質が無い間は、同期段がシーンの材質を見て回らない。
+TEST_F(RenderSceneExtractorMaterialTest, UnchangedScenesSkipTheMaterialAssetWalk)
+{
+    const auto base = LoadMaterial("base.mat", {});
+    ASSERT_TRUE(base.IsValid());
+    auto& component = AddMaterialObject(base);
+    auto& parent = StaticObject();
+    auto& plain = StaticObject();
+    EXPECT_EQ(SyncMaterialAssets(), 1u);
+    EXPECT_EQ(SyncMaterialAssets(), 0u);
+
+    // 待つスロットを生まない変更は、毎フレームあっても見て回る理由にならない。
+    plain.SetActive(false);
+    EXPECT_EQ(SyncMaterialAssets(), 0u) << "隠した";
+    plain.SetActive(true);
+    EXPECT_EQ(SyncMaterialAssets(), 0u) << "表示した";
+    plain.SetParent(parent);
+    EXPECT_EQ(SyncMaterialAssets(), 0u) << "親を変えた";
+    EditMaterialAuthoring(component, [](auto& values) { values.paramOverrides["roughness"] = {0.25f}; });
+    EXPECT_EQ(SyncMaterialAssets(), 0u) << "値だけを変えた";
+}
+
+/// @brief 見て回るのを省いた後でも、読み込みを待ち始めたスロットは、どの経路で生まれても次の同期段で読まれる。
+TEST_F(RenderSceneExtractorMaterialTest, SkippedMaterialWalksStillLoadEverySlotThatStartsWaiting)
+{
+    const auto base = LoadMaterial("base.mat", {});
+    ASSERT_TRUE(base.IsValid());
+    auto& component = AddMaterialObject(base);
+    component.ResizeSlots(2);
+    const auto waitingOn = [&](const std::string& name) {
+        scene::MaterialComponent waiting;
+        waiting.SetMaterialPath(SaveMaterialFile(name));
+        EXPECT_TRUE(waiting.NeedsMaterialAssetSync());
+        return waiting;
+    };
+    const auto settle = [&] {
+        (void)SyncMaterialAssets();
+        EXPECT_EQ(SyncMaterialAssets(), 0u) << "変更の前に、見て回るのを省く状態になっていない";
+    };
+    const auto expectLoaded = [&](const scene::MaterialSlot& slot) {
+        EXPECT_TRUE(slot.NeedsMaterialAssetSync()) << "変更の後で、読み込みを待つ状態になっていない";
+        (void)SyncMaterialAssets();
+        EXPECT_TRUE(slot.GetMaterialAsset().IsValid());
+    };
+
+    settle();
+    auto& added = StaticObject().AddComponent<scene::MaterialComponent>(waitingOn("added.mat"));
+    {
+        SCOPED_TRACE("コンポーネントを足す");
+        expectLoaded(added);
+    }
+
+    settle();
+    const scene::MaterialComponent source = waitingOn("copied.mat");
+    settle();
+    added = source;
+    {
+        SCOPED_TRACE("コピー代入");
+        expectLoaded(added);
+    }
+
+    scene::MaterialComponent moved = waitingOn("moved.mat");
+    settle();
+    added = std::move(moved);
+    {
+        SCOPED_TRACE("ムーブ代入");
+        expectLoaded(added);
+    }
+
+    scene::MaterialSlot extra;
+    extra.SetMaterialPath(SaveMaterialFile("extra.mat"));
+    settle();
+    component.extraSlots.push_back(std::move(extra));
+    {
+        SCOPED_TRACE("追加スロットへ移す");
+        expectLoaded(component.extraSlots.back());
+    }
+
+    settle();
+    component.extraSlots.back().InvalidateResolvedMaterialReference();
+    {
+        SCOPED_TRACE("解決した参照を捨てる");
+        expectLoaded(component.extraSlots.back());
+    }
+
+    settle();
+    added.SetMaterialPath(SaveMaterialFile("changed.mat"));
+    {
+        SCOPED_TRACE("パスを変える");
+        expectLoaded(added);
+    }
+}
+
+/// @brief 隠した個体に残した材質は、自分・親の再表示でも、親から外したときでも、見えるようになった次の同期段で読まれる。
+TEST_F(RenderSceneExtractorMaterialTest, SleepingMaterialsLoadWhenTheirObjectAppears)
+{
+    const auto sleepUnder = [&](scene::GameObject* parent, const std::string& name) -> scene::GameObject& {
+        auto& object = StaticObject();
+        object.AddComponent<scene::MaterialComponent>().SetMaterialPath(SaveMaterialFile(name));
+        if (parent) {
+            object.SetParent(*parent);
+        } else {
+            object.SetActive(false);
+        }
+        return object;
+    };
+    auto& hiddenParent = StaticObject();
+    hiddenParent.SetActive(false);
+    auto& alone = sleepUnder(nullptr, "alone.mat");
+    auto& child = sleepUnder(&hiddenParent, "child.mat");
+    auto& leaving = sleepUnder(&hiddenParent, "leaving.mat");
+    const auto isLoaded = [](scene::GameObject& object) {
+        return object.GetComponent<scene::MaterialComponent>()->GetMaterialAsset().IsValid();
+    };
+    (void)SyncMaterialAssets();
+    EXPECT_EQ(SyncMaterialAssets(), 0u);
+    ASSERT_FALSE(isLoaded(alone) || isLoaded(child) || isLoaded(leaving));
+
+    alone.SetActive(true);
+    (void)SyncMaterialAssets();
+    EXPECT_TRUE(isLoaded(alone));
+    EXPECT_FALSE(isLoaded(child) || isLoaded(leaving));
+
+    leaving.ClearParent();
+    (void)SyncMaterialAssets();
+    EXPECT_TRUE(isLoaded(leaving));
+    EXPECT_FALSE(isLoaded(child));
+
+    hiddenParent.SetActive(true);
+    (void)SyncMaterialAssets();
+    EXPECT_TRUE(isLoaded(child));
+    EXPECT_EQ(SyncMaterialAssets(), 0u);
+}
+
+/// @brief 読み込みに失敗した材質は、ファイルが用意されて読み込めるようになるまで、同期段のたびに試す。
+TEST_F(RenderSceneExtractorMaterialTest, FailedMaterialLoadsAreRetriedUntilTheySucceed)
+{
+    const std::string path = m_temp.File("late.mat").generic_string();
+    auto& material = StaticObject().AddComponent<scene::MaterialComponent>();
+    material.SetMaterialPath(path);
+    for (int round = 0; round < 3; ++round) {
+        EXPECT_EQ(SyncMaterialAssets(), 1u) << round;
+        EXPECT_FALSE(material.GetMaterialAsset().IsValid()) << round;
+    }
+
+    // 失敗も結果として覚えられているので、アセットの再読み込みと同じく、覚えた結果を捨てる。
+    ASSERT_EQ(SaveMaterialFile("late.mat"), path);
+    asset::AssetManager::Unload<asset::MaterialAsset>(path);
+    (void)SyncMaterialAssets();
+    EXPECT_TRUE(material.GetMaterialAsset().IsValid());
+    EXPECT_EQ(SyncMaterialAssets(), 0u);
 }
 
 /// @brief 診断用コライダーの姿勢は、表示が要るときだけ同期段で Transform に合わせられる。

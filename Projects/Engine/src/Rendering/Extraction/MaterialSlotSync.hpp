@@ -16,6 +16,7 @@
 namespace fbzz::renderer {
 class ResourceManager;
 class Material;
+struct RenderMaterial;
 struct ShaderDescriptor;
 }
 
@@ -44,5 +45,26 @@ struct PreparedMaterialParams {
 FBZZ_ENGINE_API renderer::Material* SyncMaterialSlotPrepared(MaterialComponent& mc, size_t slotIndex,
     renderer::ResourceManager& resources, bool preferSkinnedFallback, float screenPixels,
     const PreparedMaterialParams* prepared);
+
+/// @brief 前のフレームから何も変わっていないスロットの束縛を、同期し直さずに output へ写す。
+/// @param[in,out] mc スロットを持つコンポーネント。呼び出し中は生存すること。
+/// @param[in] slotIndex スロットの番号。SyncMaterialSlotPrepared と同じ規則で読み替える。
+/// @param[in] resources 描画に使う資源の管理先。
+/// @param[in] skinned スキンメッシュへ描くか。
+/// @param[in] screenPixels 描く物体の画面上の直径 [px]。テクスチャは、使い回すときもこの大きさで要求する。0 は不明。
+/// @param[in,out] output 写し先。スロットの設定だけで決まる描画状態 (ブレンド・描画キューなど) には触れない。
+/// @return 写せたら true。設定・材質アセット・シェーダー・テクスチャ・定数バッファのどれかが変わっていれば false で、output は変えない。
+[[nodiscard]] bool CopyUnchangedSlotMaterial(MaterialComponent& mc, size_t slotIndex, renderer::ResourceManager& resources,
+    bool skinned, float screenPixels, renderer::RenderMaterial& output);
+
+/// @brief 同期した結果を、次のフレームの CopyUnchangedSlotMaterial のためにスロットへ覚えさせる。
+/// @param[in,out] mc スロットを持つコンポーネント。
+/// @param[in] slotIndex SyncMaterialSlotPrepared へ渡したスロットの番号。
+/// @param[in] resources SyncMaterialSlotPrepared へ渡した資源の管理先。
+/// @param[in] synchronized SyncMaterialSlotPrepared の戻り値。
+/// @param[in] output synchronized から作った描画入力。
+/// @note 設定と材質アセットだけでは決まらない結果 (エラー材質・実行時のテクスチャ・Sprite の UV) は覚えない。
+void RememberSlotMaterial(MaterialComponent& mc, size_t slotIndex, renderer::ResourceManager& resources,
+    const renderer::Material* synchronized, const renderer::RenderMaterial& output);
 
 } // namespace fbzz::scene

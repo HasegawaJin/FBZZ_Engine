@@ -3,7 +3,9 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-16
 #include "MaterialSlotSync.hpp"
+#include "MaterialSlotCache.hpp"
 #include <Core/Logger/Logger.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
@@ -20,6 +22,7 @@
 #include <cstring>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -169,30 +172,6 @@ void ApplyAlbedoSpriteUv(std::string_view albedoReference,
     std::memcpy(paramData.data() + offsetVar->offset, offset, sizeof(offset));
 }
 
-/// @note UV の一部分を拡大して描くとテクスチャ全体に必要な解像度が上がる。繰り返しは品質を落とす根拠にしない。
-float TextureRequestPixels(float pixels, const renderer::ShaderDescriptor& descriptor,
-                           const std::vector<uint8_t>& params)
-{
-    if (pixels <= 0.0f) {
-        return pixels;
-    }
-    const auto* tilingVar = descriptor.FindVar("uvTiling");
-    if (!tilingVar) {
-        return pixels;
-    }
-    if (tilingVar->varType != renderer::ShaderVarType::Float || tilingVar->columns != 2
-        || static_cast<size_t>(tilingVar->offset) + 2 * sizeof(float) > params.size()) {
-        return 0.0f;
-    }
-    float tiling[2];
-    std::memcpy(tiling, params.data() + tilingVar->offset, sizeof(tiling));
-    if (!std::isfinite(tiling[0]) || !std::isfinite(tiling[1])) {
-        return 0.0f;
-    }
-    const float coverage = std::min({1.0f, std::abs(tiling[0]), std::abs(tiling[1])});
-    return coverage > 0.0f ? pixels / coverage : 0.0f;
-}
-
 /// @brief 描画できない材質の代わりに使うシェーダーのパス。
 const char* GetFallbackMaterialPath(bool skinned)
 {
@@ -215,44 +194,6 @@ void LogSkinnedSurfaceFallbackWarningOnce(std::string_view shaderPath)
 }
 
 } // namespace
-
-namespace material_detail {
-
-/// @note ストリーミング前に作る不変データには Sprite の UV、テクスチャの常駐状態・マスク・バインドレス番号、GPU バッファを含めない。
-struct EffectiveMaterialTemplate {
-    MaterialSlot::AuthoringSnapshotPtr slot;
-    asset::MaterialAsset::AuthoringSnapshotPtr asset;
-    asset::AssetHandle<asset::MaterialAsset> assetHandle;
-    renderer::ShaderEpoch shaderEpoch; ///< 作成時の資源の世代とシェーダーの版。
-    renderer::ResourceHandle<renderer::ShaderTag> shader;
-    std::shared_ptr<const renderer::ShaderDescriptor> descriptor;
-    std::vector<uint8_t> bytes;
-    std::array<std::string, asset::kMaterialTextureSlotNames.size()> texturePaths;
-    std::array<std::size_t, asset::kMaterialTextureSlotNames.size()> textureHashes{}; ///< texturePaths のハッシュ (TextureReferenceKey::hash)。
-    bool albedoIsSprite = false; ///< albedo が、画像の一部 (Sprite) を指す参照か。
-    bool skinned = false;
-    renderer::ShaderVertexContract vertex;
-};
-
-/// @note 保持する 2 件の項目はこの関数だけが操作し、公開時には生成前に観測した項目と照合する。
-class EffectiveMaterialCache {
-public:
-    static std::shared_ptr<const EffectiveMaterialTemplate> Read(const MaterialSlot& slot, bool skinned)
-    {
-        return slot.m_effectiveTemplates[skinned ? 1u : 0u];
-    }
-    static void Publish(MaterialSlot& slot, bool skinned,
-        const std::shared_ptr<const EffectiveMaterialTemplate>& expected,
-        std::shared_ptr<const EffectiveMaterialTemplate> value)
-    {
-        auto& current = slot.m_effectiveTemplates[skinned ? 1u : 0u];
-        if (current == expected && slot.ReadAuthoring() == value->slot && slot.GetMaterialAsset() == value->assetHandle) {
-            current = std::move(value);
-        }
-    }
-};
-
-} // namespace material_detail
 
 namespace {
 
@@ -332,14 +273,6 @@ bool EffectiveMaterialInputsCurrent(const MaterialComponent& component, size_t s
         && value.shaderEpoch.IsCurrent(resources) && resources.Shaders().GetCapabilities(value.shader).vertex == value.vertex;
 }
 
-bool EffectiveMaterialLayoutCurrent(const material_detail::EffectiveMaterialTemplate& value,
-    renderer::ResourceManager& resources)
-{
-    const auto* shader = resources.Get(value.shader);
-    const bool matches = shader && value.descriptor && MaterialShaderLayoutEqual(*value.descriptor, shader->GetDescriptor());
-    return matches && value.shaderEpoch.IsCurrent(resources);
-}
-
 /// @brief 頂点契約が標準のサーフェス / スキン付きのどちらかか。
 bool IsStandardVertexContract(renderer::ShaderVertexContract vertex)
 {
@@ -390,6 +323,7 @@ public:
 
     renderer::Material* Run()
     {
+        FBZZ_PROFILE_SCOPE("RenderSceneExtractor::MaterialSynchronize");
         // 再入による編集後は再計算し、再試行の上限まで編集が続けば公開を見送る。
         for (size_t attempt = 0; attempt < 2; ++attempt) {
             const SyncStep step = Attempt();
@@ -425,7 +359,7 @@ private:
         return EffectiveMaterialInputsCurrent(m_component, m_slotIndex, *m_effective, m_resources);
     }
 
-    bool LayoutCurrent() const { return EffectiveMaterialLayoutCurrent(*m_effective, m_resources); }
+    bool LayoutCurrent() const { return material_detail::EffectiveMaterialLayoutCurrent(*m_effective, m_resources); }
 
     SyncStep Attempt()
     {
@@ -618,7 +552,8 @@ private:
                 continue;
             }
             if (!hasTextureRequest) {
-                texturePixels = TextureRequestPixels(m_screenPixels, *m_effective->descriptor, viewBytes);
+                texturePixels = material_detail::TextureRequestPixels(m_screenPixels,
+                    material_detail::MeasureTextureCoverage(*m_effective->descriptor, viewBytes));
                 hasTextureRequest = true;
             }
             const asset::TextureReferenceKey reference(m_effective->texturePaths[i], m_effective->textureHashes[i]);
@@ -657,6 +592,9 @@ private:
     /// @brief 材質の公開: 解決した値を材質へ書き、GPU へ転送し、同期中に入力が変わっていなければテンプレートを次回のために公開する。
     SyncStep Publish()
     {
+        // 途中でやり直しになっても古い記録が残らないよう、書き換える前に、いまの中身について覚えたことを捨てる。
+        material_detail::EffectiveMaterialCache::ForgetUpload(Slot());
+        const bool decidedByTemplate = !m_effective->albedoIsSprite && Slot().runtimeTextureOverrides.empty();
         ApplyRuntimeTextureOverrides();
         auto& viewBytes = m_viewParameters->Bytes();
         auto& target = Slot().material;
@@ -687,6 +625,9 @@ private:
             && Slot().GetMaterialAsset() == m_handle && asset::ReadMaterialAuthoring(m_handle) == m_assetSnapshot) {
             material_detail::EffectiveMaterialCache::Publish(Slot(), m_skinned, m_previous, m_effective);
         }
+        if (decidedByTemplate) {
+            material_detail::EffectiveMaterialCache::RecordUpload(Slot(), m_effective);
+        }
         return SyncStep::Return(Slot().material.get());
     }
 
@@ -711,6 +652,32 @@ private:
 };
 
 } // namespace
+
+bool material_detail::EffectiveMaterialLayoutCurrent(const EffectiveMaterialTemplate& value, renderer::ResourceManager& resources)
+{
+    const auto* shader = resources.Get(value.shader);
+    const bool matches = shader && value.descriptor && MaterialShaderLayoutEqual(*value.descriptor, shader->GetDescriptor());
+    return matches && value.shaderEpoch.IsCurrent(resources);
+}
+
+float material_detail::MeasureTextureCoverage(const renderer::ShaderDescriptor& descriptor, std::span<const uint8_t> params)
+{
+    const auto* tilingVar = descriptor.FindVar("uvTiling");
+    if (!tilingVar) {
+        return 1.0f;
+    }
+    if (tilingVar->varType != renderer::ShaderVarType::Float || tilingVar->columns != 2
+        || static_cast<size_t>(tilingVar->offset) + 2 * sizeof(float) > params.size()) {
+        return 0.0f;
+    }
+
+    float tiling[2];
+    std::memcpy(tiling, params.data() + tilingVar->offset, sizeof(tiling));
+    if (!std::isfinite(tiling[0]) || !std::isfinite(tiling[1])) {
+        return 0.0f;
+    }
+    return std::min({1.0f, std::abs(tiling[0]), std::abs(tiling[1])});
+}
 
 renderer::Material* SyncMaterialSlotPrepared(MaterialComponent& mc, size_t slotIndex,
     renderer::ResourceManager& resources, bool preferSkinnedFallback, float screenPixels,

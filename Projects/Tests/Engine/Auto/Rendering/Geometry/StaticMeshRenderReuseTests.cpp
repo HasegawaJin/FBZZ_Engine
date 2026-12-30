@@ -229,7 +229,73 @@ TEST_F(StaticMeshRenderReuseTest, UnchangedShadowBoundsSkipStaticCandidates)
     EXPECT_VEC3_NEAR(settled.center, moved.center, testkit::kTolerance);
 }
 
-/// @brief 動く・消える・現れる・大きさ 0 から戻る個体が混ざっても、影の範囲は毎回の全再計算とビット単位で一致する。
+/// @brief メッシュの割り当て・有効状態・ローカル球・頂点形式だけが変わったときは、候補を集め直さずに影の範囲へ反映する。
+TEST_F(StaticMeshRenderReuseTest, ChangedStaticMeshesUpdateShadowBoundsWithoutCollectingCandidates)
+{
+    renderer::Mesh replacement;
+    replacement.boundsCenter = {0, 2, 0};
+    replacement.boundsRadius = 3;
+    Object(m_scene).transform.worldPosition = {20, 0, 0};
+    auto& component = *Object(m_scene).GetComponent<scene::MeshRenderer>();
+    namespace shadows = scene::shadow_preparation_detail;
+    (void)shadows::ResolveSceneBounds(m_scene, Layer::Everything);
+    const auto expectRefreshOnly = [&](const char* change) {
+        SCOPED_TRACE(change);
+        profiler::Profiler::BeginFrame();
+        const auto actual = shadows::ResolveSceneBounds(m_scene, Layer::Everything);
+        profiler::Profiler::EndFrame();
+        EXPECT_EQ(SampleCount("Scene::RendererCandidates"), 0u);
+
+        const auto expected = shadows::ComputeSceneBounds(m_scene, Layer::Everything);
+        EXPECT_EQ(actual.valid, expected.valid);
+        EXPECT_VEC3_NEAR(actual.center, expected.center, 0.0f);
+        EXPECT_EQ(actual.radius, expected.radius);
+    };
+
+    component.mesh = &replacement;
+    expectRefreshOnly("別のメッシュを割り当てる");
+    component.enabled = false;
+    expectRefreshOnly("レンダラーを無効にする");
+    component.enabled = true;
+    expectRefreshOnly("レンダラーを有効に戻す");
+    component.mesh = nullptr;
+    expectRefreshOnly("割り当てを外す");
+    component.mesh = &m_mesh;
+    expectRefreshOnly("外した後で割り当て直す");
+    m_mesh.boundsRadius = 6;
+    expectRefreshOnly("共有するメッシュの半径を変える");
+    m_mesh.boundsCenter = {0, 5, 0};
+    expectRefreshOnly("共有するメッシュの中心を変える");
+    m_mesh.isSkinned = true;
+    expectRefreshOnly("共有するメッシュをスキン付きへ変える");
+    m_mesh.isSkinned = false;
+    expectRefreshOnly("共有するメッシュを静的へ戻す");
+}
+
+/// @brief 回転が壊れた個体がある間は、変更が無くても毎回調べ直す。直れば、また使い回す。
+TEST_F(StaticMeshRenderReuseTest, BrokenRotationsAreExaminedAgainUntilTheyAreRepaired)
+{
+    auto& object = Object(m_scene);
+    const auto countRebuilds = [&] {
+        profiler::Profiler::BeginFrame();
+        (void)scene::shadow_preparation_detail::ResolveSceneBounds(m_scene, Layer::Everything);
+        profiler::Profiler::EndFrame();
+        return SampleCount("RenderSystem::ComputeShadowBounds");
+    };
+    EXPECT_EQ(countRebuilds(), 1u);
+    EXPECT_EQ(countRebuilds(), 0u);
+
+    object.transform.worldRotation = {0, 0, 0, 0};
+    (void)countRebuilds();
+    EXPECT_EQ(countRebuilds(), 1u);
+    EXPECT_EQ(countRebuilds(), 1u);
+
+    object.transform.worldRotation = math::Quaternion::Identity();
+    EXPECT_EQ(countRebuilds(), 1u);
+    EXPECT_EQ(countRebuilds(), 0u);
+}
+
+/// @brief 動く・消える・現れる・大きさ 0 から戻る個体や、形を作り直したメッシュが混ざっても、影の範囲は毎回の全再計算とビット単位で一致する。
 TEST_F(StaticMeshRenderReuseTest, ShadowBoundsMatchFullRecomputationThroughRandomChanges)
 {
     asset::Model model;
@@ -273,7 +339,9 @@ TEST_F(StaticMeshRenderReuseTest, ShadowBoundsMatchFullRecomputationThroughRando
         const size_t slot = static_cast<size_t>(pick(OBJECT_COUNT));
         auto& object = *owner.GetGameObject(ids[slot]);
         auto& mesh = *object.GetComponent<scene::MeshRenderer>();
-        switch (pick(10)) {
+        // 2 つのメッシュは全部の個体が共有する。1 度の変更が、離れた何個もの境界に及ぶ。
+        auto& shared = pick(2) == 0 ? m_mesh : replacement;
+        switch (pick(13)) {
         case 0:
             object.transform.worldRotation = math::Quaternion::FromEuler({coordinate() * 0.05f, coordinate() * 0.05f, 0});
             break;
@@ -302,6 +370,16 @@ TEST_F(StaticMeshRenderReuseTest, ShadowBoundsMatchFullRecomputationThroughRando
             if (auto* animator = object.GetComponent<scene::AnimatorComponent>()) {
                 animator->skinnedBoundsCenter = {coordinate(), 0, 0};
             }
+            break;
+        case 8:
+            shared.boundsCenter = {coordinate() * 0.1f, 0, 0};
+            shared.boundsRadius = pick(4) == 0 ? 0.0f : static_cast<float>(1 + pick(4));
+            break;
+        case 9:
+            shared.isSkinned = !shared.isSkinned;
+            break;
+        case 10:
+            mesh.mesh = nullptr;
             break;
         default:
             object.transform.worldPosition = {coordinate(), coordinate(), coordinate()};
@@ -483,7 +561,11 @@ TEST_F(StaticMeshRenderReuseTest, LeavesBoxExtentsUnknownWhenTheyDoNotReachTheSp
         SCOPED_TRACE(extents.x);
         m_mesh.boundsExtents = extents;
         const auto snapshot = Extract(frame++);
-        EXPECT_EQ(snapshot.Objects()[0].boundsExtents, renderer::UNKNOWN_BOUNDS_EXTENTS);
+        // 無限大どうしの差は数にならない。許容差で比べる Vector3 の == は使わず、成分ごとに比べる。
+        const auto& actual = snapshot.Objects()[0].boundsExtents;
+        EXPECT_EQ(actual.x, renderer::UNKNOWN_BOUNDS_EXTENTS.x);
+        EXPECT_EQ(actual.y, renderer::UNKNOWN_BOUNDS_EXTENTS.y);
+        EXPECT_EQ(actual.z, renderer::UNKNOWN_BOUNDS_EXTENTS.z);
     }
 }
 

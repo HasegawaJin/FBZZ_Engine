@@ -368,6 +368,39 @@ private:
 constexpr uint32_t INITIAL_PROBE_SIZE = 32;
 constexpr uint32_t RESIZED_PROBE_SIZE = 64;
 
+/// @brief 影響範囲と距離が同じプローブが並んだら、コンポーネントを足した順によらず、Scene の順で先のものを使う。隠した物と、まだ撮っていない物は選ばない。
+TEST_F(ReflectionProbeCaptureTest, EquallyNearProbesAreChosenInSceneOrder)
+{
+    scene::Scene world;
+    auto& hidden = world.CreateGameObject("Hidden");
+    auto& empty = world.CreateGameObject("Not captured yet");
+    auto& first = world.CreateGameObject("First");
+    auto& second = world.CreateGameObject("Second");
+    const uint8_t pixel[] = {255, 255, 255, 255};
+    const auto addProbe = [&](scene::GameObject& owner, bool captured) -> scene::ReflectionProbeComponent& {
+        auto& probe = owner.AddComponent<scene::ReflectionProbeComponent>();
+        probe.captureMode = scene::ReflectionProbeCaptureMode::DynamicSky;
+        probe.runtimeResolution = probe.captureResolution = INITIAL_PROBE_SIZE;
+        if (captured) {
+            probe.runtimeIrradiance = m_resources->Textures().Create(pixel, 1, 1);
+            probe.runtimePrefilter = m_resources->Textures().Create(pixel, 1, 1);
+        }
+        return probe;
+    };
+    (void)addProbe(second, true);
+    auto& expected = addProbe(first, true);
+    (void)addProbe(empty, false);
+    (void)addProbe(hidden, true);
+    hidden.SetActive(false);
+
+    m_camera.m_position = {};
+    scene::RenderViewInputs context(world, {*m_bundle.renderer, *m_resources, m_camera,
+        m_settings, m_output, ~0u});
+    context.InheritLightingTextures(m_environment);
+    context.viewResources = &m_resources->Lifetime().AcquireOwnedSystem<r::RenderResources>().View(0);
+    EXPECT_EQ(scene::ExecuteReflectionProbeCapturePass(context), &expected);
+}
+
 /// @brief 空の入力を失っても、一つ前の解像度で公開した反射を選択できる。
 TEST_F(ReflectionProbeCaptureTest, FailedResizePreservesPublishedProbe)
 {

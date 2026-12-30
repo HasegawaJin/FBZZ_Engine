@@ -4,6 +4,7 @@
 /// @date    2026-05-24
 #pragma once
 
+#include <Engine/Api.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Graphics/RHI/Materials/Material.hpp>
@@ -63,6 +64,7 @@ struct MaterialSlotAuthoring {
 
 namespace material_detail {
 struct EffectiveMaterialTemplate;
+struct SlotRenderCache;
 class EffectiveMaterialCache;
 }
 
@@ -95,7 +97,10 @@ public:
     MaterialSlot(const MaterialSlot& other)
         : visible(other.visible), material(other.material ? std::make_unique<renderer::Material>(other.material->CloneWithoutGpuResources()) : nullptr),
           propertyNameCache(other.propertyNameCache), m_authoring(other.m_authoring),
-          m_resolvedAsset(other.GetMaterialAsset()), m_resolvedReferenceRevision(m_referenceRevision) {}
+          m_resolvedAsset(other.GetMaterialAsset()), m_resolvedReferenceRevision(m_referenceRevision)
+    {
+        NotifyIfWaitingForAsset();
+    }
     /// @brief 設定値をコピーする。編集とキャッシュ用の ID は新たに割り当て、GPU 資源は引き継がない。
     /// @param[in] other コピー元。
     /// @return 自身への参照。
@@ -105,6 +110,7 @@ public:
             visible = other.visible;
             runtimeTextureOverrides.clear();
             m_effectiveTemplates = {};
+            m_renderCache.reset();
             m_authoring = other.m_authoring;
             m_referenceRevision = m_referenceRevision == (std::numeric_limits<uint64_t>::max)() ? 1u : m_referenceRevision + 1u;
             m_resolvedAsset = other.GetMaterialAsset();
@@ -113,6 +119,7 @@ public:
             propertyValidationCache.clear();
             propertyValidationDescriptor = nullptr;
             material = other.material ? std::make_unique<renderer::Material>(other.material->CloneWithoutGpuResources()) : nullptr;
+            NotifyIfWaitingForAsset();
         }
         return *this;
     }
@@ -125,7 +132,11 @@ public:
           m_resolvedAsset(std::exchange(other.m_resolvedAsset, {})),
           m_referenceRevision(std::exchange(other.m_referenceRevision, 1u)),
           m_resolvedReferenceRevision(std::exchange(other.m_resolvedReferenceRevision, 0u)),
-          m_effectiveTemplates(std::move(other.m_effectiveTemplates)) {}
+          m_effectiveTemplates(std::move(other.m_effectiveTemplates)),
+          m_renderCache(std::move(other.m_renderCache))
+    {
+        NotifyIfWaitingForAsset();
+    }
     /// @brief 内容を引き取る。
     /// @param[in,out] other 引き取り元。
     /// @return 自身への参照。
@@ -143,12 +154,17 @@ public:
             m_referenceRevision = std::exchange(other.m_referenceRevision, 1u);
             m_resolvedReferenceRevision = std::exchange(other.m_resolvedReferenceRevision, 0u);
             m_effectiveTemplates = std::move(other.m_effectiveTemplates);
+            m_renderCache = std::move(other.m_renderCache);
+            NotifyIfWaitingForAsset();
         }
         return *this;
     }
 
     /// @brief 制作データの現在のスナップショットを返す。
     [[nodiscard]] AuthoringSnapshotPtr ReadAuthoring() const { return m_authoring.Read(); }
+    /// @brief 制作データの現在のスナップショットの共有参照を、参照数を増やさずに見る。前に見たものと同じかを、毎フレーム比べる側が使う。
+    /// @pre Authoring() と同じく、編集・再読込・コールバックをまたいで使わない。
+    [[nodiscard]] const AuthoringSnapshotPtr& BorrowAuthoring() const { return m_authoring.Borrow(); }
     /// @pre 変更やコールバックをまたいで参照を使う場合は ReadAuthoring() の戻り値を保持すること。
     [[nodiscard]] const MaterialSlotAuthoring& Authoring() const
     {
@@ -165,9 +181,11 @@ public:
     /// @brief 材質アセットのハンドルを返す。明示した指定が無ければパスから解決する。
     [[nodiscard]] asset::AssetHandle<asset::MaterialAsset> GetMaterialAsset() const
     {
-        const auto explicitAsset = Authoring().materialAsset;
-        return explicitAsset.IsValid() ? explicitAsset :
-            (m_resolvedReferenceRevision == m_referenceRevision ? m_resolvedAsset : asset::AssetHandle<asset::MaterialAsset>{});
+        // 解決した結果はスロット自身が持ち、指定が変わると捨てる。持っている間は、制作データを読まずに返せる。
+        if (m_resolvedReferenceRevision == m_referenceRevision && m_resolvedAsset.IsValid()) {
+            return m_resolvedAsset;
+        }
+        return Authoring().materialAsset;
     }
 
     /// @brief 材質のパスがあるのに、まだ資産へ解決していないか。false なら SyncMaterialAsset は何もしない。
@@ -181,6 +199,10 @@ public:
         return !values.materialAsset.IsValid() && !values.materialPath.empty();
     }
 
+    /// @brief 材質アセットの読み込みを待つスロットが生まれるたびに進む番号。全 Scene で共有する。
+    /// @note 番号が同じ間は、前に調べたときに待っていなかったスロットは、いまも待っていない。
+    [[nodiscard]] static FBZZ_ENGINE_API uint64_t WaitingReferenceRevision();
+
     /// @note エディターでの明示更新や再インポートでは、設定値を変更せず派生バインディングを無効化する。
     /// @pre 呼び出し中は所有者が生存すること。ネイティブ資源の解放は最後に行い、その後はメンバーに触れない。
     void InvalidateResolvedMaterialReference()
@@ -189,8 +211,10 @@ public:
         m_resolvedReferenceRevision = 0;
         m_referenceRevision = m_referenceRevision == (std::numeric_limits<uint64_t>::max)() ? 1u : m_referenceRevision + 1u;
         m_effectiveTemplates = {};
+        m_renderCache.reset();
         propertyValidationCache.clear();
         propertyValidationDescriptor = nullptr;
+        NotifyIfWaitingForAsset();
         material.reset();
     }
 
@@ -310,6 +334,15 @@ public:
     }
 
 private:
+    /// @brief 材質アセットの読み込みを待つスロットが生まれたことを、同期段へ知らせる。
+    static FBZZ_ENGINE_API void AdvanceWaitingReferenceRevision() noexcept;
+    /// @brief 参照が入れ替わった直後に呼ぶ。読み込みを待つ状態なら同期段へ知らせる。
+    void NotifyIfWaitingForAsset() const
+    {
+        if (NeedsMaterialAssetSync()) {
+            AdvanceWaitingReferenceRevision();
+        }
+    }
     /// @note ここではインポーターやネイティブのコールバックを呼ばない。移動した所有者は取得し直した ID にだけ公開できる。
     bool PublishResolvedMaterialAsset(const AuthoringSnapshotPtr& expected, uint64_t referenceRevision,
         asset::AssetHandle<asset::MaterialAsset> handle)
@@ -353,6 +386,7 @@ private:
     uint64_t m_referenceRevision = 1; ///< 参照を変えるたびに進む版番号。
     uint64_t m_resolvedReferenceRevision = 0; ///< m_resolvedAsset を解決したときの参照の版。m_referenceRevision と違えば再解決する。
     std::array<std::shared_ptr<const material_detail::EffectiveMaterialTemplate>, 2> m_effectiveTemplates; ///< 有効なマテリアルのテンプレートのキャッシュ。編集のたびに破棄する。
+    std::shared_ptr<material_detail::SlotRenderCache> m_renderCache; ///< 描画の準備が次のフレームへ持ち越す結果。型の中身を公開しないためのポインターで、ほかのスロットとは共有しない。
     friend AuthoringEdit;
     friend class material_detail::EffectiveMaterialCache;
     friend struct MaterialComponent;
@@ -396,6 +430,10 @@ public:
     [[nodiscard]] MaterialSlot& SlotAt(size_t index)
     {
         MaterialSlot& slot = RawSlotAt(index);
+        // 基底は置き換え先も自身なので、設定を読まずに返す。スロットが 1 つだけの物体が大半で、毎フレーム何度も引く。
+        if (&slot == this) {
+            return slot;
+        }
         return !slot.IsVisible() || !slot.GetMaterialPath().empty() ? slot : *this;
     }
     /// @brief 描画に使うスロットを返す (const 版)。
@@ -403,6 +441,10 @@ public:
     [[nodiscard]] const MaterialSlot& SlotAt(size_t index) const
     {
         const MaterialSlot& slot = RawSlotAt(index);
+        // 基底は置き換え先も自身なので、設定を読まずに返す。スロットが 1 つだけの物体が大半で、毎フレーム何度も引く。
+        if (&slot == this) {
+            return slot;
+        }
         return !slot.IsVisible() || !slot.GetMaterialPath().empty() ? slot : *this;
     }
     /// @brief index 番のスロット (SlotAt の選択規則) の材質資産を同期する。根拠・呼び出し位置は MaterialSlot::SyncMaterialAsset と同じ。

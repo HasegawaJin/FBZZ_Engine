@@ -6,6 +6,7 @@
 /// @note 明示リクエストで間引く。昼夜変化だけを追う用途には DynamicSky、室内・配置物の反射には
 /// @note DynamicScene を使う。
 #include "SceneGeometryPasses.hpp"
+#include "../../Extraction/ActiveRenderComponents.hpp"
 #include <Graphics/Frame/Constants/AtmosphereConstantsCB.hpp>
 #include <Graphics/Frame/View/Camera.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
@@ -302,7 +303,8 @@ ReflectionProbeComponent* SelectPublishedProbe(const RenderViewInputs& context)
     // 更新成功・失敗の両方で、最後の公開結果から選ぶ。同距離なら Scene の登録順を保つ。
     ReflectionProbeComponent* selected = nullptr;
     float nearestDistanceSq = 0.0f;
-    for (auto& owner : context.scene.GameObjects()) {
+    for (const auto entry : detail::ActiveRenderComponents<ReflectionProbeComponent>(context.scene)) {
+        auto& owner = entry.owner;
         auto* probe = ActiveDynamicProbe(owner);
         if (!probe || !context.resources.Get(probe->runtimeIrradiance.Get())
             || !context.resources.Get(probe->runtimePrefilter.Get())) {

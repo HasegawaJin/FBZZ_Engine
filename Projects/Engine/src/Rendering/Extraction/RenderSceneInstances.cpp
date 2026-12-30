@@ -248,12 +248,17 @@ void ResolveInstancePartMaterial(const InstanceBuildContext& build, MaterialComp
     const auto& context = build.context;
     auto& materialResolver = build.materialResolver;
     materialResolver.ApplySlotState(partMaterialComponent, material);
-    if (!materialResolver.CopySynchronized(partMaterialComponent,context.resources,false,0,material,TexturedDefaultSharing::Allow)) {
-        const auto* preparedParams=materialResolver.Prepare(partMaterialComponent,0,context.resources,false);
-        const auto* synchronizedMaterial=SyncMaterialSlotPrepared(partMaterialComponent,0,context.resources,false,0,preparedParams);
-        CopyResolvedMaterial(material,synchronizedMaterial,context.resources,partMaterialComponent,materialResolver);
-        materialResolver.RememberSynchronized(partMaterialComponent,context.resources,false,0,material,TexturedDefaultSharing::Allow);
+    // 同じ材質のパーツが先に解決した結果か、前のフレームから変わっていない自分の結果があれば、それを使う。
+    if (materialResolver.CopySynchronized(partMaterialComponent, context.resources, false, 0, material, TexturedDefaultSharing::Allow)
+        || materialResolver.CopyUnchanged(partMaterialComponent, 0, context.resources, false, 0, material)) {
+        return;
     }
+
+    const auto* preparedParams = materialResolver.Prepare(partMaterialComponent, 0, context.resources, false);
+    const auto* synchronizedMaterial = SyncMaterialSlotPrepared(partMaterialComponent, 0, context.resources, false, 0, preparedParams);
+    CopyResolvedMaterial(material, synchronizedMaterial, context.resources, partMaterialComponent, materialResolver);
+    RememberSlotMaterial(partMaterialComponent, 0, context.resources, synchronizedMaterial, material);
+    materialResolver.RememberSynchronized(partMaterialComponent, context.resources, false, 0, material, TexturedDefaultSharing::Allow);
 }
 
 /// @brief パーツ 1 つのメッシュ・材質を解決して input へ加え、境界へ合成する。

@@ -16,6 +16,7 @@
 #include <Engine/Scene/ControlPoints/ControlPointOwnerAdapter.hpp>
 #include <Engine/Scene/Components/Gameplay/TargetPointComponent.hpp>
 #include <Core/Logger/Logger.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
 #include <algorithm>
 #include <cmath>
 
@@ -68,6 +69,7 @@ struct MainCameraView {
 /// @brief LODGroup が削除・無効化された直後も、前フレームの非表示状態を Renderer に残さないよう全 Renderer を可視へ戻す。
 void ResetRendererLodStates(Scene& scene)
 {
+    FBZZ_PROFILE_SCOPE("LODSystem::RestoreRenderers");
     for (EntityID id : scene.GetEntities<MeshRenderer>())
         if (auto* renderer = scene.GetComponent<MeshRenderer>(id)) {
             renderer->lodVisible = true;
@@ -228,9 +230,26 @@ void LODSystem::Update(SystemContext& ctx)
 {
     // world は直前の TransformLateUpdate (GetOrder で必ずこの前) が確定させている。ここで全体をもう一度計算し直さない。
     // 計算し直すと 22 台 (約 9,500 個) で 0.4 ms かかるうえ、シミュレーション中は剛体の描画補間を物理の確定姿勢で上書きしてしまう。
+    const auto groups = ctx.scene.GetEntities<LODGroupComponent>();
+    if (groups.empty()) {
+        // 表示の状態を書くのはこのシステムだけなので、LODGroup が無ければ、顔ぶれが同じ間は戻した状態のまま変わらない。
+        const RestoredRenderers current{
+            ctx.scene.GetRenderSceneGeneration(),
+            detail::ComponentStorageAccess<LODGroupComponent>::Get(ctx.scene).GetStructureRevision(),
+            detail::ComponentStorageAccess<MeshRenderer>::Get(ctx.scene).GetStructureRevision(),
+            detail::ComponentStorageAccess<SkinnedMeshRenderer>::Get(ctx.scene).GetStructureRevision()
+        };
+        if (m_restored != current) {
+            ResetRendererLodStates(ctx.scene);
+            m_restored = current;
+        }
+        return;
+    }
+
+    m_restored.reset();
     ResetRendererLodStates(ctx.scene);
     const MainCameraView view = FindMainCameraView(ctx.scene);
-    for (EntityID id : ctx.scene.GetEntities<LODGroupComponent>()) {
+    for (EntityID id : groups) {
         UpdateLodGroup(ctx, view, id);
     }
 }

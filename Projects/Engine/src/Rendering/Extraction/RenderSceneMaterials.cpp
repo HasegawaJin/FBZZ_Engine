@@ -144,6 +144,16 @@ void SynchronizeItemMaterial(const MaterialSyncEnv& env, const ItemMaterialTarge
         }
         return;
     }
+    // 前のフレームから変わっていないスロットは、同期し直しても同じ束縛になる。覚えてある結果を写す。
+    const size_t slotIndex = item.Geometry().materialSlot;
+    if (!rayTracingInputs && materialResolver.CopyUnchanged(component, slotIndex, context.resources, object.skinned, screenPixels, material)) {
+        if constexpr (DEMAND_TRACE_ENABLED) {
+            ++trace->Counters().syncAttempts;
+            CountSyncResult(*trace, component.SlotAt(slotIndex).material.get());
+            CountCopiedParameterBytes(*trace, material);
+        }
+        return;
+    }
     projectionReuseTimer.Finish();
     detail::RenderPhaseTimer<DIAGNOSTICS_ENABLED> preparationTimer(phases.parameterPreparationNs);
     const auto* preparedParams = materialResolver.Prepare(component, item.Geometry().materialSlot, context.resources, object.skinned);
@@ -174,6 +184,7 @@ void SynchronizeItemMaterial(const MaterialSyncEnv& env, const ItemMaterialTarge
             {synchronizedMaterial, component.SlotAt(item.Geometry().materialSlot), context.resources, item,
              object.skinned, RESTORING_BINDINGS}, material);
     } else {
+        RememberSlotMaterial(component, slotIndex, context.resources, synchronizedMaterial, material);
         materialResolver.RememberSynchronized(component.SlotAt(item.Geometry().materialSlot), context.resources, object.skinned, screenPixels, material,
             TexturedDefaultSharing::Allow);
     }

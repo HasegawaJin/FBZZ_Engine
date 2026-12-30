@@ -16,6 +16,7 @@ void SceneRenderState::Clear()
     // 実行時の上書きと、消える物の線を捨てる。静的な影の変更番号は単調に保つ。
     m_runtimeCustomPostProcessParameters.clear();
     m_colliderLines = {};
+    m_completedMaterialSync.reset();
 }
 
 bool SceneRenderState::SetRuntimeCustomPostProcessParameter(

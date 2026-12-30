@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-21
 #include "RenderSceneMaterialResolver.hpp"
+#include "MaterialSlotCache.hpp"
 #include "StandaloneShaders.hpp"
 
 #include <Core/Profiler/ProfileScope.hpp>
@@ -75,71 +76,61 @@ namespace fbzz::scene::render_extraction_detail {
 RenderMaterialResolver::RenderMaterialResolver(renderer::ResourceManager& resources)
     : m_resources(resources), m_capabilitiesStamp(asset::AssetCacheStamp::Current(resources)) {}
 
-void RenderMaterialResolver::ApplySlotState(const MaterialSlot& slot, renderer::RenderMaterial& output, bool useLoadedShader)
+void RenderMaterialResolver::ApplySlotState(MaterialSlot& slot, renderer::RenderMaterial& output, bool useLoadedShader)
 {
-    const auto slotSnapshot = slot.ReadAuthoring();
-    const auto snapshot = asset::ReadMaterialAuthoring(slot.GetMaterialAsset());
-    const auto& values = slotSnapshot->Data();
-    const auto* material = snapshot ? &snapshot->Data() : nullptr;
-    output.capabilities = ExtractCapabilities(values, snapshot, useLoadedShader ? slot.material.get() : nullptr);
-    output.renderQueue = values.hasRenderQueueOverride ? values.renderQueueOverride
-        : values.hasPresentationDefaults ? values.presentationRenderQueue
-        : material ? material->renderQueue : renderer::RenderQueue::GEOMETRY;
-    output.doubleSided = values.hasDoubleSidedOverride ? values.doubleSidedOverride
-        : values.hasPresentationDefaults ? values.presentationDoubleSided
-        : material && material->doubleSided;
-    output.depthBias = material ? material->depthBias : 0;
-    output.depthBiasSlope = material ? material->depthBiasSlope : 0.0f;
+    auto& state = material_detail::CurrentSlotState(slot);
+    output.capabilities.blend = state.blend;
+    output.capabilities.advancedLobe = state.advancedLobe;
+    // 材質が解決できていないものは、何で描かれるか分からないので GBuffer へ入れない。
+    output.capabilities.gbufferEquivalentShader = state.asset && SupportsGBuffer(state, useLoadedShader ? slot.material.get() : nullptr);
+    output.renderQueue = state.renderQueue;
+    output.doubleSided = state.doubleSided;
+    output.depthBias = state.depthBias;
+    output.depthBiasSlope = state.depthBiasSlope;
 }
 
-renderer::GeometryMaterialInput RenderMaterialResolver::ExtractCapabilities(const MaterialSlotAuthoring& slot,
-    const asset::MaterialAsset::AuthoringSnapshotPtr& snapshot, const renderer::Material* loadedMaterial)
+bool RenderMaterialResolver::SupportsGBuffer(material_detail::SlotRenderState& state, const renderer::Material* loadedMaterial)
 {
-    const auto* material = snapshot ? &snapshot->Data() : nullptr;
-    if (!material) {
-        return ExtractGeometryMaterial(slot, nullptr, false);
+    // 能力は、シェーダーの読み直し・作り直し・返却のときだけ変わる。読んだシェーダーが生きている間は、前の答えを使う。
+    if (state.shaderEpoch.IsCurrent(m_resources) && m_resources.IsLive(state.shader)) {
+        return state.supportsGBuffer;
     }
-    const bool shaderSupportsGBuffer = [&] {
-        // 描画に使うシェーダーがロード済みなら、同じリソースが公開した能力を使う。
-        if (loadedMaterial && !material->shaderPath.empty() && loadedMaterial->shaderPath == material->shaderPath
-            && m_resources.Get(loadedMaterial->shader)) {
-            return m_resources.Shaders().GetCapabilities(loadedMaterial->shader).SupportsGBuffer();
-        }
 
-        // 判定はシェーダーごとに 1 回だけ行う。再ロード後の古い判定は使わない。
-        if (m_capabilitiesStamp.Advance(asset::AssetCacheStamp::Current(m_resources))) {
-            m_shaderCapabilities.clear();
-        }
-        auto found = m_shaderCapabilities.find(material->shaderPath);
-        if (found == m_shaderCapabilities.end()) {
-            // 材質アセットを共有するスロットは自分の材質を持たない。それでも読み込み済みなら能力は分かっている。未ロードのときだけ、宣言をファイルから確認する。
-            const auto loaded = m_resources.Shaders().Find(material->shaderPath);
-            const bool supported = m_resources.Get(loaded) ? m_resources.Shaders().GetCapabilities(loaded).SupportsGBuffer()
-                : ReadShaderMetadata(material->shaderPath, m_capabilitiesStamp);
-            found = m_shaderCapabilities.emplace(material->shaderPath, supported).first;
-        }
+    // 描画に使うシェーダーがロード済みなら、同じリソースが公開した能力を使う。
+    const auto& shaderPath = state.asset->Data().shaderPath;
+    const bool usesLoadedShader = loadedMaterial && !shaderPath.empty() && loadedMaterial->shaderPath == shaderPath
+        && m_resources.IsLive(loadedMaterial->shader);
+    const ShaderSupport support = usesLoadedShader
+        ? ShaderSupport{ loadedMaterial->shader, m_resources.Shaders().GetCapabilities(loadedMaterial->shader).SupportsGBuffer() }
+        : FindShaderSupport(shaderPath);
+    state.shader = support.shader;
+    state.shaderEpoch = renderer::ShaderEpoch::Current(m_resources);
+    state.supportsGBuffer = support.supportsGBuffer;
+    return support.supportsGBuffer;
+}
+
+const RenderMaterialResolver::ShaderSupport& RenderMaterialResolver::FindShaderSupport(const std::string& shaderPath)
+{
+    // 判定はシェーダーごとに 1 回だけ行う。再ロード後の古い判定は使わない。
+    if (m_capabilitiesStamp.Advance(asset::AssetCacheStamp::Current(m_resources))) {
+        m_shaderCapabilities.clear();
+    }
+    const auto found = m_shaderCapabilities.find(shaderPath);
+    if (found != m_shaderCapabilities.end()) {
         return found->second;
-    }();
-
-    // ローブを変更できる上書きがあれば、スロットの現在値を評価する。
-    if (!slot.paramOverrides.empty() || slot.hasBlendModeOverride) {
-        return ExtractGeometryMaterial(slot, material, shaderSupportsGBuffer);
     }
 
-    using Snapshot = asset::MaterialAsset::AuthoringSnapshotPtr;
-    struct CachedLobe {
-        std::weak_ptr<Snapshot::element_type> source; ///< 判定元の材質原本。原本の所有期間は延長しない。
-        bool advanced = false; ///< 材質原本の拡張ローブ有無。
-    };
-    constexpr size_t LOBE_CACHE_CAPACITY = 257;
-    static thread_local std::array<CachedLobe, LOBE_CACHE_CAPACITY> lobes;
-    auto& entry = lobes[std::hash<Snapshot>{}(snapshot) % lobes.size()];
-    if (entry.source.owner_before(snapshot) || snapshot.owner_before(entry.source)) {
-        const auto input = ExtractGeometryMaterial(slot, material, shaderSupportsGBuffer);
-        entry = {snapshot, input.advancedLobe};
-        return input;
+    // 材質アセットを共有するスロットは自分の材質を持たない。それでも読み込み済みなら能力は分かっている。
+    ShaderSupport support;
+    const auto loaded = m_resources.Shaders().Find(shaderPath);
+    if (m_resources.IsLive(loaded)) {
+        support = { loaded, m_resources.Shaders().GetCapabilities(loaded).SupportsGBuffer() };
     }
-    return {.blend = material->blendMode, .gbufferEquivalentShader = shaderSupportsGBuffer, .advancedLobe = entry.advanced};
+    else {
+        // 未ロードのときだけ、宣言をファイルから確認する。
+        support.supportsGBuffer = ReadShaderMetadata(shaderPath, m_capabilitiesStamp);
+    }
+    return m_shaderCapabilities.emplace(shaderPath, support).first->second;
 }
 
 bool RenderMaterialResolver::IsCurrentDefaults(const std::shared_ptr<const MaterialDefaults>& defaults, const DefaultsKey& key)
@@ -291,6 +282,21 @@ void RenderMaterialResolver::RememberSynchronized(const MaterialSlot& slot, rend
     }
     cached.synchronized.push_back({material, renderer::ShaderEpoch::Current(resources),
         cached.defaults->hasTextureRequests ? std::bit_cast<uint32_t>(screenPixels) : 0, skinned});
+}
+
+bool RenderMaterialResolver::CopyUnchanged(MaterialComponent& component, size_t slotIndex, renderer::ResourceManager& resources,
+    bool skinned, float screenPixels, renderer::RenderMaterial& output)
+{
+    // 共有できる既定値は、続く同じ材質の物体へも渡す。登録先は Prepare が用意する。
+    const bool shareable = CanShareSynchronization(component.SlotAt(slotIndex));
+    if (shareable && !Prepare(component, slotIndex, resources, skinned)) {
+        return false;
+    }
+    if (!CopyUnchangedSlotMaterial(component, slotIndex, resources, skinned, screenPixels, output)) {
+        return false;
+    }
+    RememberSynchronized(component.SlotAt(slotIndex), resources, skinned, screenPixels, output, TexturedDefaultSharing::Allow);
+    return true;
 }
 
 bool RenderMaterialResolver::CopyPacked(const MaterialSlot& slot, const renderer::Material& source, renderer::RenderMaterial& output,

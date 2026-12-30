@@ -3,9 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-16
 #include "RenderObjectBounds.hpp"
+#include "MaterialSlotCache.hpp"
 #include "RenderObjectQueries.hpp"
-#include <Engine/Asset/Material/MaterialAsset.hpp>
-#include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
@@ -15,12 +14,7 @@
 #include <Graphics/RHI/Geometry/RenderGeometryInput.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <algorithm>
-#include <array>
 #include <cmath>
-#include <functional>
-#include <memory>
-#include <optional>
-#include <string>
 
 namespace fbzz::scene {
 
@@ -54,86 +48,23 @@ float ComputeWorldBoundsScale(const math::Matrix4& world)
     return std::max({ sx, sy, sz });
 }
 
-namespace {
-
-/// @note 物体ごとに毎フレーム引くので、キーの文字列を呼び出しのたびに作らない。
-const std::string LEAF_WIND_STRENGTH = "leafWindStrength"; ///< 葉の風の強さのパラメーター名。
-
-/// @brief 材質の風強度を読み、設定がない場合と無効な値を区別せず空値に戻す。
-/// @param[in] parameters 材質原本またはスロット上書きのパラメーター。
-template<class ParameterMap>
-std::optional<float> ReadLeafWindStrength(const ParameterMap& parameters)
-{
-    const auto found = parameters.find(LEAF_WIND_STRENGTH);
-    if (found == parameters.end() || found->second.size() != 1) {
-        return std::nullopt;
-    }
-    const float strength = static_cast<float>(found->second.front());
-    if (!std::isfinite(strength)) {
-        return std::nullopt;
-    }
-    return strength;
-}
-
-/// @brief 同じ材質原本の風強度を形状抽出とコールバック後の境界確認で共有する。
-/// @param[in] source 読み取り中の有効な材質スナップショット。
-float GetDefaultLeafWindStrength(const asset::MaterialAsset::AuthoringSnapshotPtr& source)
-{
-    using Snapshot = asset::MaterialAsset::AuthoringSnapshotPtr;
-    struct CachedStrength {
-        std::weak_ptr<Snapshot::element_type> owner; ///< 元スナップショットの所有者識別。原本を延命しない。
-        float value = 0.0f; ///< 元材質の風強度。
-    };
-    constexpr size_t CACHE_CAPACITY = 257;
-    static thread_local std::array<CachedStrength, CACHE_CAPACITY> cache;
-    auto& entry = cache[std::hash<Snapshot>{}(source) % cache.size()];
-    if (!entry.owner.owner_before(source) && !source.owner_before(entry.owner)) {
-        return entry.value;
-    }
-
-    // 原本がホットリロードされれば同じハンドルでも所有者が変わる。
-    const auto& data = source->Data();
-    const auto strength = data.integerParams.contains(LEAF_WIND_STRENGTH)
-        ? ReadLeafWindStrength(data.integerParams) : ReadLeafWindStrength(data.params);
-    entry = {source, strength.value_or(0.0f)};
-    return entry.value;
-}
-
-} // namespace
-
 float ComputeLeafWindBoundsPadding(const GameObject& go, size_t slotCount)
 {
-    const auto* component = const_cast<GameObject&>(go).GetComponent<MaterialComponent>();
+    auto* component = const_cast<GameObject&>(go).GetComponent<MaterialComponent>();
     if (!component) {
         return 0.0f;
     }
-    // ここではコールバックを呼ばないので、材質の値は借用で足りる。共有参照の数を物体ごとに増減させない。
-    static const asset::MaterialAsset::AuthoringSnapshotPtr NO_SOURCE;
+
+    // 強さはスロットの描画状態と一緒に覚えてある。全部の物体について毎フレーム呼ぶので、材質の設定はここでは読まない。
     float maximumStrength = 0.0f;
     for (size_t index = 0; index < slotCount; ++index) {
-        const auto& slot = component->SlotAt(index);
-        const auto* material = asset::AssetManager::Get<asset::MaterialAsset>(slot.GetMaterialAsset());
-        const auto& source = material ? material->BorrowAuthoring() : NO_SOURCE;
-        const auto& values = slot.Authoring();
-        bool known = source || (values.materialPath.empty() && !values.materialAsset.IsValid());
-        float strength = source ? GetDefaultLeafWindStrength(source) : 0.0f;
-        // 車両材質や Editor の上書きは、そのフレームに公開された値で既定値を置き換える。
-        const auto apply = [&](const auto& parameters) {
-            if (!parameters.empty()) {
-                if (const auto value = ReadLeafWindStrength(parameters)) {
-                    strength = *value;
-                    known = true;
-                }
-            }
-        };
-        apply(values.presentationParamDefaults);
-        apply(values.paramOverrides);
-        apply(values.integerParamOverrides);
-        if (!known) {
+        const auto strength = material_detail::CurrentSlotState(component->SlotAt(index)).leafWindStrength;
+        if (!strength) {
             return -1.0f;
         }
-        maximumStrength = (std::max)(maximumStrength, strength);
+        maximumStrength = (std::max)(maximumStrength, *strength);
     }
+
     // |gust| ≤ 1、|flutter| ≤ 0.5 なので局所の葉の変位は 2 × strength 未満。シェーダーの変形後にワールドスケールを掛ける。
     /// @see Assets/Shaders/Rendering/LeafWind.hlsli の FbzzLeafWind の変位。
     /// @see https://learn.microsoft.com/en-us/windows/win32/direct3dhlsl/dx-graphics-hlsl-sin HLSL の正弦関数の値域。

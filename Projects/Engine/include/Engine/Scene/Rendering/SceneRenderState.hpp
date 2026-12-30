@@ -27,6 +27,15 @@ namespace fbzz::scene {
 /// @note Scene の移動代入はこの状態を引き継がない。
 class SceneRenderState {
 public:
+    /// @brief 材質の同期段が全件を確かめたときの、入力の変更番号。
+    struct MaterialSyncRecord {
+        uint64_t references = 0; ///< 読み込みを待つスロットが生まれた番号 (MaterialSlot::WaitingReferenceRevision)。
+        uint64_t components = 0; ///< MaterialComponent の所属集合の変更番号。
+        uint64_t activity = 0; ///< 個体の表示状態の変更番号 (GetStaticShadowRevision)。
+        uint64_t hierarchy = 0; ///< 親子関係の変更番号。
+        bool leftInactive = false; ///< 非アクティブな個体に、読み込みを待つスロットが残ったか。
+    };
+
     /// @brief 既定の状態で作る。
     SceneRenderState() = default;
     /// @brief コピーは禁止する。所有物が一意でなくなるため。
@@ -63,6 +72,9 @@ public:
     /// @brief 静的な影の境界に使った個体の姿勢が変わったことを知らせて版を進める。
     void NotifyShadowPoseChanged() { m_shadowPoseRevision.fetch_add(1, std::memory_order_relaxed); }
 
+    /// @brief 材質の同期段が、最後に全件を確かめ終えたときの記録。アクティブな個体に待つスロットが残っていれば空。
+    [[nodiscard]] std::optional<MaterialSyncRecord>& CompletedMaterialSync() { return m_completedMaterialSync; }
+
     /// @brief 当たり判定の表示が、前のフレームから使い回す線。
     /// @note 描画パスは作り直されることがあるので、Scene の側に置く。
     [[nodiscard]] physics::ColliderDebugGeometryCache& ColliderLines() { return m_colliderLines; }
@@ -73,6 +85,7 @@ private:
 
     std::map<std::string, CustomPostProcessSlots> m_runtimeCustomPostProcessParameters; ///< 効果名ごとの上書き値。空のスロットはプロファイルの値を使う。
     physics::ColliderDebugGeometryCache m_colliderLines; ///< 三角形メッシュと地形の、当たり判定の線。最後に表示したときの分だけを持つ。
+    std::optional<MaterialSyncRecord> m_completedMaterialSync; ///< 材質の同期段が、最後に全件を確かめ終えたときの記録。
     std::atomic<uint64_t> m_staticShadowRevision{0}; ///< 静的な影の候補の採用に影響する個体の状態の変更番号。
     std::atomic<uint64_t> m_shadowPoseRevision{0}; ///< 静的な影の境界に使った個体の、ワールド姿勢の変更番号。
 };
