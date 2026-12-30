@@ -13,6 +13,7 @@
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Input/Input.hpp>
+#include <Core/Profiler/FrameTimeSummary.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Core/Profiler/Profiler.hpp>
 #include <Engine/Scene/Hierarchy/SceneUtils.hpp>
@@ -211,46 +212,15 @@ void StandaloneApp::OnRender()
         ImGui::Text("FPS: %.1f  (%.2f ms)", fps, dt * 1000.0f);
         ImGui::Separator();
 
-        const auto& records = profiler::Profiler::GetLastFrameRecords();
-        double totalMs = 0.0;
-        for (const auto& r : records) {
-            totalMs += r.elapsedMs;
-        }
-        ImGui::Text("Total: %.3f ms", totalMs);
+        const auto summary = profiler::SummarizeFrameTime(profiler::Profiler::GetSnapshot());
+        ImGui::Text("Total: %.3f ms", summary.totalMs);
         ImGui::Spacing();
 
-        // カテゴリ別集計
-        struct CatSum {
-            const char* name;
-            double ms;
-        };
-        CatSum cats[] = {
-            { "Input",   0.0 }, { "Scene",  0.0 }, { "Physics", 0.0 },
-            { "Render",  0.0 }, { "Memory", 0.0 }, { "Other",   0.0 },
-        };
-        for (const auto& r : records) {
-            auto add = [&](int idx) { cats[idx].ms += r.elapsedMs; };
-            std::string_view n = r.name;
-            if (n.find("Input") != std::string_view::npos) {
-                add(0);
-            } else if (n.find("Script") != std::string_view::npos ||
-                     n.find("Transform") != std::string_view::npos ||
-                     n.find("Animator") != std::string_view::npos) {
-                add(1);
-            } else if (n.find("Physics") != std::string_view::npos) {
-                add(2);
-            } else if (n.find("Render") != std::string_view::npos ||
-                     n.find("Renderer") != std::string_view::npos) {
-                add(3);
-            } else if (n.find("Memory") != std::string_view::npos) {
-                add(4);
-            } else {
-                add(5);
-            }
-        }
-        for (const auto& c : cats) {
-            if (c.ms > 0.0) {
-                ImGui::Text("  %-10s %.3f ms", c.name, c.ms);
+        // カテゴリ別の内訳。時間の無い分類は出さない。
+        for (size_t index = 0; index < profiler::FRAME_TIME_CATEGORY_COUNT; ++index) {
+            const auto category = static_cast<profiler::FrameTimeCategory>(index);
+            if (summary.Of(category) > 0.0) {
+                ImGui::Text("  %-10s %.3f ms", profiler::FrameTimeCategoryName(category), summary.Of(category));
             }
         }
 

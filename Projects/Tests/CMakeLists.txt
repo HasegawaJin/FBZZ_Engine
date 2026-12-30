@@ -136,6 +136,7 @@ fbzz_add_test_suite(CoreAuto
         Core/Auto/Memory/MemoryDebugTests.cpp
         Core/Auto/Memory/MemorySystemTests.cpp
         Core/Auto/Logger/LoggerTests.cpp
+        Core/Auto/Profiler/FrameTimeSummaryTests.cpp
         Core/Auto/Profiler/ProfilerTests.cpp
         Core/Auto/Profiler/ProfileRecorderTests.cpp
         Core/Auto/Util/FileSystemTests.cpp
