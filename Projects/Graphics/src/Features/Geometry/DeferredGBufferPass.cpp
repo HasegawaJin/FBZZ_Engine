@@ -199,6 +199,7 @@ void BindGBufferObjectInputs(const GeometryDrawParts& parts, const MeshEntry& en
         dc.constantBuffers[cb::POSTPROC] = MeshletWindFrame(parts.visibility.core);
     }
     dc.constantBuffers[cb::ADVANCED_GRAPHICS] = parts.view.advancedGraphicsCB;
+    dc.constantBuffers[cb::LIGHT] = parts.visibility.core.Owner<CommonRenderResources>().lightCB;
     // 材質のテクスチャ (色・法線など) をスロットへ結び付ける。
     const auto& material = entry.item->material;
     for (size_t i = 0; i < material.textures.size(); ++i) {

@@ -104,6 +104,8 @@ Target2 の alpha は整数部に Hybrid マーカー (0、1、2)、小数部に
 
 `DeferredLighting` は Target2 を t3 で読み、直接光・環境光・影・AO・カスケード表示色の計算後に一度だけ加算する。t3 の意味はこのパスでは解決済みの発光であり、GBuffer を書く材質パスでは emissive texture である。HDR のまま Bloom と Composite へ渡す。発光面が周囲を照らす GI は別機能で、今回の保持だけでは生成しない。
 
+GBuffer パスは、メッシュと配置物のどちらの描画にも、光の定数 (b3) を渡す。標準の `GBuffer.hlsl` は読まない。ゲームが `GBuffer.hlsl` を置き換えて、窓に映る景色のように面から出る光を自分で計算するとき、太陽の明るさに合わせるために使う。
+
 確保・RenderGraph の記述・ビューの availability は `GBUFFER_COLOR_COUNT` に揃える。追加費用は内部解像度で 8 bytes/pixel、1920×1080 で約 15.8 MiB/view。将来の異種 MRT format / SurfaceInputs 整理による圧縮は別段で実測し、HDR 発光を albedo の範囲へクランプして節約しない。
 
 実 GPU の `DeferredEmissionTest` では線形 HDR 値、発光テクスチャ、手前の不透明面による上書き、alpha clip、発光なしを読み戻して確認した。テクスチャの期待値は現行 `Color.hlsli` の gamma 2.2 近似に合わせており、厳密な sRGB transfer function への変更は今回含めない。static / instanced / skinned、地形、Fiber の GBuffer 変種も実際のシェーダーをコンパイルして確認した。

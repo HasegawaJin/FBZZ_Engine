@@ -30,6 +30,7 @@
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Graphics/Frame/Constants/AdvancedGraphicsConstantsCB.hpp>
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
+#include <Graphics/Frame/Constants/LightConstantsCB.hpp>
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
 #include <objbase.h>
@@ -105,6 +106,9 @@ protected:
         m_viewRes.advancedGraphicsCB=resources.Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
         r::AdvancedGraphicsCB advanced{};
         resources.Update(m_viewRes.advancedGraphicsCB, &advanced, sizeof(advanced));
+        // 本番の GBuffer のパスは、配置物を描く前に光の定数を書く。書いていない定数を渡した描画は捨てられる。
+        const r::LightConstantsCB light{};
+        resources.Update(resources.Lifetime().AcquireOwnedSystem<r::CommonRenderResources>().lightCB, &light, sizeof(light));
         resources.Lifetime().AcquireOwnedSystem<r::DeferredResources>().gbufferShader=resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/GBuffer.hlsl");
         resources.Lifetime().AcquireOwnedSystem<r::ShadowResources>().shadowShader=resources.Shaders().Load("Assets/Shaders/Pipeline/Shadow/ShadowMap.hlsl");
         m_copy=resources.Shaders().Load("Assets/Shaders/PostProcess/Color/CopyColor.hlsl");

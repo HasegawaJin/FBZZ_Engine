@@ -243,6 +243,7 @@ DrawCall InstanceSetSubmitter::MakeBaseDraw(const SetDraw& set,const RenderInsta
         }
         m_resources.Update(cache.material, material.gbufferParams.data(), material.gbufferParams.size());
         draw.constantBuffers[cb::MATERIAL] = cache.material;
+        draw.constantBuffers[cb::LIGHT] = core.Owner<CommonRenderResources>().lightCB;
     }
     // 常駐データを読んで描くシェーダー。
     draw.shader = cache.shaders[ResidentShaderSlot(pass, material)];
