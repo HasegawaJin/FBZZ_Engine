@@ -162,6 +162,7 @@ fbzz_add_test_suite(CoreAuto
     LINKS
         FBZZTestKitEngine
         FBZZPhysics   # @note SchedulerExecutionTests がコンポーネント型として参照する
+        dbghelp       # @note CrashHandlerFatalTests がレポートの場所を PDB で読み直す
 )
 
 # @note --- Physics ----------------------------------------------------------------
@@ -556,6 +557,7 @@ fbzz_add_test_suite(EditorAuto
         Editor/Auto/Tools/ControlPoints/TargetPointReferenceOperatorTests.cpp
     Editor/Auto/BuildPipeline/BuildSettingsOutputPathTests.cpp
     Editor/Auto/BuildPipeline/PackageBuildTests.cpp
+    Editor/Auto/BuildPipeline/SymbolArchiveTests.cpp
     Editor/Auto/Play/StandalonePlaySessionTests.cpp
     Editor/Auto/Diagnostics/SpatialDebugVisualizationTests.cpp
     Editor/Auto/Ai/Bus/BusContractParityTests.cpp
@@ -649,9 +651,11 @@ fbzz_add_test_suite(EditorAuto
 )
 
 # @note 構造化配布の事前検査用に本番と同じランチャーをテスト実行ファイルの隣に配置する。
+# @note PDB は SymbolArchiveTests が EXE との照合に使う。
 add_dependencies(FBZZTestsEditorAuto FBZZPackageLauncher)
 add_custom_command(TARGET FBZZTestsEditorAuto POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:FBZZPackageLauncher>" "$<TARGET_FILE_DIR:FBZZTestsEditorAuto>"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:FBZZPackageLauncher>"
+        "$<TARGET_PDB_FILE:FBZZPackageLauncher>" "$<TARGET_FILE_DIR:FBZZTestsEditorAuto>"
     VERBATIM)
 
 # @note Editor の一部の道具はヘッダごと src/ に置かれている (公開 API ではないため)。

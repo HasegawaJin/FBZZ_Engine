@@ -7,6 +7,7 @@
 #include <Editor/BuildPipeline/BuildPipeline.hpp>
 #include <Editor/BuildPipeline/PackagePaths.hpp>
 #include <Editor/BuildPipeline/PackageReport.hpp>
+#include <Editor/BuildPipeline/SymbolArchive.hpp>
 #include <Editor/BuildPipeline/ToolchainLocator.hpp>
 #include "BuildPipeline/PackagedAssets.hpp"
 #include "Script/Managed/ManagedScriptMetadata.hpp"
@@ -540,7 +541,7 @@ void BuildPipeline::Tick()
 
     static constexpr const char* kStepNames[] = {
         "Compile", "PrepareTempDir", "CompileManaged", "CopyExecutable", "ApplyIcon", "CopyDlls",
-        "EnumerateFiles", "CopyFiles", "CopyProjectFiles", "WriteManifest", "CommitOutput", "Done"
+        "EnumerateFiles", "CopyFiles", "CopyProjectFiles", "WriteManifest", "ArchiveSymbols", "CommitOutput", "Done"
     };
     const int stepIdx = static_cast<int>(m_step);
     if (stepIdx >= 0 && stepIdx < static_cast<int>(std::size(kStepNames)))
@@ -1200,6 +1201,41 @@ bool BuildPipeline::ExecuteStep()
             return false;
         }
         m_progress = 0.96f;
+        return true;
+    }
+
+    case Step::ArchiveSymbols: {
+        m_status = "Archiving symbols...";
+        // 開発用の配布は作り直す回数が多く、PDB もビルド先に残っているので保管しない。
+        if (m_settings.developmentBuild) {
+            return true;
+        }
+
+        // アイコンを焼いた後の実物を残す。ダンプには読み込んだ exe の大きさが記録され、焼く前の exe とは合わない。
+        const std::filesystem::path exeDir = m_exeSrcPath.parent_path();
+        std::vector<SymbolSource> sources{ { paths.runtime, exeDir } };
+        if (structured) {
+            sources.push_back({ paths.entry, PackagePaths::LauncherTemplate().parent_path() });
+        }
+        // 他社の DLL は PDB が手に入らないので、自分でビルドした部品だけを選ぶ。
+        for (const std::filesystem::path& file : util::dir_util::ListFiles(binary)) {
+            const std::string name = LowerUtf8(file.filename());
+            const bool builtHere = name == "imgui.dll" || (name.starts_with("fbzz") && name.ends_with(".dll"));
+            if (builtHere) {
+                sources.push_back({ file, exeDir });
+            }
+        }
+
+        // 足りないまま配ると、配った後のクラッシュで初めて気付く。そのときには同じ PDB を作り直せない。
+        const auto store = util::path_util::FromUtf8(m_projectRoot) / L"Saved" / L"Symbols";
+        std::string symbolReason;
+        if (!ArchivePackageSymbols(sources, store, symbolReason)) {
+            SetFailed(symbolReason);
+            return false;
+        }
+        FBZZ_LOG_INFO("BuildPipeline: archived symbols of %zu modules in %s",
+                      sources.size(), util::path_util::ToUtf8(store).c_str());
+        m_progress = 0.97f;
         return true;
     }
 

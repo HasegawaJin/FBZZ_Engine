@@ -305,6 +305,13 @@ if(FBZZ_COVERAGE)
     fbzz_link_coverage_runtime(FBZZMath FBZZPhysics FBZZFluid FBZZCore FBZZEngine)
 endif()
 
+# @note 配布に入る部品だけ Release でも PDB を作る。Editor とテストは配らないので、普段のビルド時間を増やさない。
+# @see Docs/design/crash-report.md
+include("${CMAKE_SOURCE_DIR}/CMake/SDK/FBZZSymbols.cmake")
+get_property(FBZZ_SYMBOL_ENGINE_MODULES GLOBAL PROPERTY FBZZ_ENGINE_MODULES)
+fbzz_enable_release_symbols(FBZZMath FBZZPhysics FBZZFluid FBZZCore FBZZGraphics FBZZEngine ImGui
+    FBZZPackageLauncher SandboxStandalone ${FBZZ_SYMBOL_ENGINE_MODULES})
+
 # @note Release LTO is opt-in; explicit environment selection supports the AgentBuild configure entry point.
 # @see https://cmake.org/cmake/help/latest/prop_tgt/INTERPROCEDURAL_OPTIMIZATION.html
 option(FBZZ_RELEASE_LTO "Enable interprocedural optimization for native Release runtime modules" OFF)

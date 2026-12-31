@@ -96,6 +96,8 @@ PCH 起因が疑われるリンクエラーが出たときも、まずこれで�
 FBZZ の共有ライブラリは API マクロでシンボルを明示的にエクスポートする。MSVC が生成する
 既定の PCH 参照を維持し、リンク時に静的ライブラリから型情報を取り込む。
 Development は /Z7 で各オブジェクトにデバッグ情報を埋め込み、/DEBUG:FULL で PDB を生成する。
+Release で同じことをするのは、配布に入る部品だけ。Editor とテストは作らず、リンクを軽いまま保つ
+([対象と理由](../design/crash-report.md#5-配布版のダンプを関数名で読む))。
 [MSVC の PCH 参照](https://learn.microsoft.com/cpp/build/reference/yl-inject-pch-reference-for-debug-library)
 
 ### 重いサードパーティをヘッダーに載せない

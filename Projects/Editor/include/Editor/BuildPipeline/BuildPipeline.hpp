@@ -87,6 +87,8 @@ private:
         CopyProjectFiles,
         /// @note game.manifest.toml を生成する
         WriteManifest,
+        /// @note 配布版と同じビルドの PDB をプロジェクトの Saved/Symbols に残す
+        ArchiveSymbols,
         /// @note 旧版の退避と新しい出力への切り替え
         CommitOutput,
         Done,

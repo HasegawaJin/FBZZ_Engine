@@ -52,12 +52,50 @@ GPU が応答しなくなったときの原因 (止まったパス・資源の�
 - `reported` の印が無いレポートがあれば、件数と最新の 1 行 (例外コードと場所) をダイアログで出し、«はい» でそのフォルダを開く。答えがどちらでも印を付ける
 - `--batch` で起動したときはダイアログを出さない (CI が人のクリックを待って止まるため)。Logger に WARN を出すだけにして、印は付けない
 
-## 5. やらないこと (今は)
+## 5. 配布版のダンプを関数名で読む
+
+ダンプに入るのはアドレスだけで、関数名とソースの行は、**配ったものと同じビルドの PDB** が無いと出ない。
+同じソースからビルドし直した PDB は署名が違い、使えない。そのため PDB は配布版を作るたびに手元へ残す。
+
+### PDB を作る
+
+- 配布に入る部品 (`FBZZ*.dll`、`imgui.dll`、起動用の `FBZZPackageLauncher.exe`、ゲームの exe) は Release でも PDB を作る。設定は [FBZZSymbols.cmake](../../CMake/SDK/FBZZSymbols.cmake) の 1 か所にあり、ゲーム側は `fbzz_stage_runtime` を呼ぶだけで同じ設定になる
+- 実行時の速さは変わらない。PDB を作る前と後で配布に入る 8 つの DLL と exe を比べると、命令の違いは番地のずれと、標準ライブラリの短い関数 1 つだけだった (2026-12-31)
+- Editor とテストは配らないので、Release では作らない。普段のビルドを遅くしないため
+- PDB は SDK の `bin/Release` に DLL と並べて置き、ゲームのビルドで exe の隣へ写る
+
+### 手元に残す
+
+配布版を作ると、Editor が最後に照合と保管を行う ([SymbolArchive](../../Projects/Editor/include/Editor/BuildPipeline/SymbolArchive.hpp))。
+
+```
+<Project>/Saved/Symbols/
+  FBZZEngine.pdb/<GUID と世代>/FBZZEngine.pdb
+  FBZZEngine.dll/<リンク時刻と大きさ>/FBZZEngine.dll
+```
+
+- 置き方は [SymStore の形](https://learn.microsoft.com/en-us/windows/win32/debug/using-symstore)と同じ。版が増えても前の PDB は消えず、変わっていない部品は二重に持たない。1 版で約 180 MB (2026-12-31、エンジンの部品が全部入れ替わった場合)
+- PDB が無い、または別のビルドのものなら、配布版の作成を**失敗**にする。配った後では作り直せないため
+- 配布物には PDB を入れない。開発用の配布 (Development) は作り直す回数が多く、PDB がビルド先に残るので保管しない
+- `Saved/` は Git の対象外で、控えはこの PC にしか無い。公開した版のぶんは、別のディスクにも写しておく
+
+### 開き方
+
+1. 受け取った `crash.dmp` を Visual Studio で開く
+2. 「ツール > オプション > デバッグ > シンボル」に `<Project>/Saved/Symbols` を足す
+3. 「ネイティブのみでデバッグ」を押すと、落ちた行とスタックが出る
+
+- WinDbg では `.sympath+ srv*<Project>/Saved/Symbols` の後に `.reload` を打つ
+- `report.txt` の `FBZZEngine.dll+0x…` だけでも、同じ PDB から関数名と行を引ける
+- 中身が同じ関数は、リンカーが 1 つにまとめる (`/OPT:ICF`)。短い関数では、まとめられた別の関数の名前が出ることがある
+- assimp や dxcompiler など他社の DLL は PDB を持っていないので、公開名とオフセットまでになる
+
+## 6. やらないこと (今は)
 
 - クラッシュ時のダイアログやアップロード: 別プロセスのレポーター (Crashpad や UE の CrashReportClient のような形) が要る。配布先が増えてから
-- シンボルサーバー: 今は配布物と同じビルドの `.pdb` を手元に残して開く
+- PDB を配るサーバー: 1 人で開くので、手元のフォルダーで足りる。§5 の置き方はサーバーと同じなので、必要になればそのまま置ける
 
-## 6. 致命経路の自動検証
+## 7. 致命経路の自動検証
 
 ログ保持の件数・順序・UTF-8 の境界は内部の `CrashLogTail` を直接検証する。
 この単体テストではコンソール出力やミニダンプ生成を行わない。
@@ -74,6 +112,9 @@ Install が登録したコールバックへ `GetExceptionInformation()` を渡�
 終了処理を対象とし、OS が未処理例外を自動配送することの検証とは区別する。
 abort・purecall・不正引数は通常の Trigger から CRT の登録済みハンドラーを通す。
 例外名とアクセス種別の網羅は合成レコードでも検証する。
+
+PDB の検証は 2 つに分ける。`CrashHandlerFatalTests` は、落ちた場所のオフセットから関数名とソースの行を引けることを見る。
+`SymbolArchiveTests` は、保管の置き方と、PDB が無い・別のビルドのときに失敗することを見る。
 
 C0 計測では `--cover_children` が必要。親の成功だけでは子が通った行は集計されない。
 分母を減らすための除外は追加しない。

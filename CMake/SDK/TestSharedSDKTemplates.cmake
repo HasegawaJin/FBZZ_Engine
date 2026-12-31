@@ -211,7 +211,7 @@ foreach(FIXTURE_PATH
         "share/fbzz/managed/ManagedStarter/global.json" "share/fbzz/managed/ManagedStarter/AGENTS.md"
         "share/fbzz/managed/ManagedStarter/.vscode/launch.json"
         "cmake/FBZZ/FBZZConfig.cmake" "cmake/FBZZ/FBZZConfigVersion.cmake" "cmake/FBZZ/build.config.in"
-        "cmake/FBZZ/FBZZRuntime.cmake" "cmake/FBZZ/StageFBZZEngineAssets.cmake"
+        "cmake/FBZZ/FBZZRuntime.cmake" "cmake/FBZZ/FBZZSymbols.cmake" "cmake/FBZZ/StageFBZZEngineAssets.cmake"
         "cmake/FBZZ/FBZZAgilitySDK.cmake" "cmake/FBZZ/StageAgilitySDK.cmake" "cmake/FBZZ/AgilitySDKExports.cpp.in"
         "include/Engine/Scene/ManagedBridgeAbi.hpp" "include/Engine/Scene/ManagedBridgeContract.inl"
         "include/Engine/Api.hpp" "include/Engine/Standalone.hpp"
@@ -235,11 +235,13 @@ set(FIXTURE_TARGETS "")
 foreach(FIXTURE_LIBRARY Math Physics Fluid Engine Core Graphics)
     file(WRITE "${FIXTURE_SDK}/lib/${FIXTURE_CONFIG}/FBZZ${FIXTURE_LIBRARY}.lib" "")
     file(WRITE "${FIXTURE_SDK}/bin/${FIXTURE_CONFIG}/FBZZ${FIXTURE_LIBRARY}.dll" "installed ${FIXTURE_LIBRARY}\n")
+    file(WRITE "${FIXTURE_SDK}/bin/${FIXTURE_CONFIG}/FBZZ${FIXTURE_LIBRARY}.pdb" "symbols ${FIXTURE_LIBRARY}\n")
     file(WRITE "${FIXTURE_EDITOR}/FBZZ${FIXTURE_LIBRARY}.dll" "old source Editor ${FIXTURE_LIBRARY}\n")
     string(APPEND FIXTURE_TARGETS "FBZZ::${FIXTURE_LIBRARY}\n")
 endforeach()
 file(WRITE "${FIXTURE_SDK}/lib/${FIXTURE_CONFIG}/imgui.lib" "")
 file(WRITE "${FIXTURE_SDK}/bin/${FIXTURE_CONFIG}/imgui.dll" "installed imgui\n")
+file(WRITE "${FIXTURE_SDK}/bin/${FIXTURE_CONFIG}/imgui.pdb" "symbols imgui\n")
 file(WRITE "${FIXTURE_EDITOR}/imgui.dll" "old source Editor imgui\n")
 string(APPEND FIXTURE_TARGETS "FBZZ::ImGui\nFBZZ::TomlPlusPlus\n")
 file(WRITE "${FIXTURE_SDK}/cmake/FBZZ/FBZZTargets.cmake" "${FIXTURE_TARGETS}")
@@ -283,6 +285,7 @@ foreach(FIXTURE_DLL assimp-vc145-mtd.dll assimp-vc145-mt.dll WinPixEventRuntime.
 endforeach()
 file(WRITE "${FIXTURE_EDITOR}/FBZZEditor.exe" "")
 file(WRITE "${FIXTURE_EDITOR}/FBZZPackageLauncher.exe" "package launcher fixture\n")
+file(WRITE "${FIXTURE_EDITOR}/FBZZPackageLauncher.pdb" "package launcher symbols\n")
 set(FIXTURE_LICENSE_SOURCE "${SOURCE_ROOT}/ThirdParty/WinPixEventRuntime")
 file(MAKE_DIRECTORY "${FIXTURE_SDK}/share/fbzz/licenses/WinPixEventRuntime")
 foreach(FIXTURE_NOTICE LICENSE VERSION ThirdPartyNotices.txt)
@@ -461,6 +464,9 @@ foreach(MISSING_PATH
         "Tools/AgentBuild.ps1"
         "Projects/Managed/global.json"
         "tools/${FIXTURE_CONFIG}/Editor/FBZZPackageLauncher.exe"
+        "tools/${FIXTURE_CONFIG}/Editor/FBZZPackageLauncher.pdb"
+        "bin/${FIXTURE_CONFIG}/FBZZEngine.pdb"
+        "bin/${FIXTURE_CONFIG}/imgui.pdb"
         "bin/${FIXTURE_CONFIG}/WinPixEventRuntime.dll"
         "tools/${FIXTURE_CONFIG}/Editor/WinPixEventRuntime.dll"
         "share/fbzz/licenses/WinPixEventRuntime/LICENSE"

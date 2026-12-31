@@ -77,6 +77,7 @@ endif()
 # @note The canonical Editor layout and package contract apply equally to SDKs without DX12.
 foreach(FBZZ_CONTRACT_FILE CMake/FBZZAgilitySDK.cmake CMake/StageAgilitySDK.cmake CMake/AgilitySDKExports.cpp.in
         CMake/SDK/fbzz-sdk.toml.in CMake/SDK/FBZZConfig.cmake.in CMake/SDK/FBZZRuntime.cmake
+        CMake/SDK/FBZZSymbols.cmake
         CMake/SDK/StageFBZZEngineAssets.cmake CMake/SDK/PruneFBZZSDKAssets.cmake
         CMake/SDK/StageFBZZSDK.cmake CMake/SDK/ValidateFBZZSDK.cmake)
     file(SHA256 "${CMAKE_SOURCE_DIR}/${FBZZ_CONTRACT_FILE}" FBZZ_CONTRACT_HASH)
@@ -109,6 +110,11 @@ install(TARGETS FBZZMath FBZZPhysics FBZZFluid FBZZCore FBZZGraphics FBZZEngine 
     ARCHIVE DESTINATION "lib/$<CONFIG>"
     INCLUDES DESTINATION "include"
 )
+# @note 配布したゲームのダンプを読むため、DLL と同じビルドの PDB を隣に置く。
+# @note ゲームの配布処理は DLL だけを選んでコピーするので、PDB は配布物に入らない。
+foreach(FBZZ_SYMBOL_TARGET FBZZMath FBZZPhysics FBZZFluid FBZZCore FBZZGraphics FBZZEngine ImGui)
+    install(FILES "$<TARGET_PDB_FILE:${FBZZ_SYMBOL_TARGET}>" DESTINATION "bin/$<CONFIG>")
+endforeach()
 install(EXPORT FBZZTargets
     FILE FBZZTargets.cmake
     NAMESPACE FBZZ::
@@ -163,6 +169,7 @@ install(FILES
     "${FBZZ_SDK_GENERATED_DIR}/FBZZConfig.cmake"
     "${FBZZ_SDK_GENERATED_DIR}/FBZZConfigVersion.cmake"
     "${CMAKE_SOURCE_DIR}/CMake/SDK/FBZZRuntime.cmake"
+    "${CMAKE_SOURCE_DIR}/CMake/SDK/FBZZSymbols.cmake"
     "${CMAKE_SOURCE_DIR}/CMake/SDK/StageFBZZEngineAssets.cmake"
     "${CMAKE_SOURCE_DIR}/CMake/build.config.in"
     DESTINATION "cmake/FBZZ"

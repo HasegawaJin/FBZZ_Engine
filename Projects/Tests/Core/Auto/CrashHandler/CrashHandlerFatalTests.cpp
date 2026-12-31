@@ -12,7 +12,10 @@
 
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
+#include <DbgHelp.h>
 
+#include <bit>
+#include <filesystem>
 #include <fstream>
 #include <memory>
 #include <sstream>
@@ -48,6 +51,62 @@ std::string ReadReport(const std::filesystem::path& path)
     return text.str();
 }
 
+/// @brief レポートの «モジュール+オフセット» を PDB で読み直した結果。
+struct ResolvedCrashLocation {
+    bool hasPdb = false;          ///< 公開関数の名前ではなく、署名が一致した PDB から読めたか。
+    std::string function;         ///< 落ちた関数の修飾名。
+    std::filesystem::path source; ///< 落ちた行を含むソースファイル。
+};
+
+/// @brief report.txt の `at <モジュール>+0x<オフセット>` を、配布後の調査と同じく PDB だけを頼りに読む。
+/// @param[in] report report.txt の全文。
+/// @param[in] moduleName 落ちたモジュールのファイル名。呼び出し側のプロセスにも読み込まれていること。
+/// @return 読めなかった項目は初期値のまま。
+/// @see https://learn.microsoft.com/en-us/windows/win32/debug/retrieving-symbol-information-by-address Retrieving Symbol Information by Address
+ResolvedCrashLocation ResolveCrashLocation(const std::string& report, const std::string& moduleName)
+{
+    ResolvedCrashLocation location;
+    const std::string marker = moduleName + "+0x";
+    const auto found = report.find(marker);
+    wchar_t modulePath[MAX_PATH]{};
+    const HMODULE module = GetModuleHandleA(moduleName.c_str());
+    if (found == std::string::npos || !module || GetModuleFileNameW(module, modulePath, MAX_PATH) == 0) {
+        return location;
+    }
+    const DWORD64 offset = std::stoull(report.substr(found + marker.size()), nullptr, 16);
+
+    // 自分のプロセスのシンボルハンドラーと混ざらないよう、専用の識別子で開く。
+    int sessionTag = 0;
+    const HANDLE session = &sessionTag;
+    constexpr DWORD64 IMAGE_BASE = 0x10000000;
+    SymSetOptions(SYMOPT_UNDNAME | SYMOPT_LOAD_LINES | SYMOPT_FAIL_CRITICAL_ERRORS);
+    if (!SymInitializeW(session, nullptr, FALSE)) {
+        return location;
+    }
+    if (SymLoadModuleExW(session, nullptr, modulePath, nullptr, IMAGE_BASE, 0, nullptr, 0) != 0) {
+        IMAGEHLP_MODULEW64 loaded{};
+        loaded.SizeOfStruct = sizeof(loaded);
+        location.hasPdb = SymGetModuleInfoW64(session, IMAGE_BASE, &loaded) && loaded.SymType == SymPdb;
+
+        alignas(SYMBOL_INFO) char storage[sizeof(SYMBOL_INFO) + MAX_SYM_NAME]{};
+        auto* symbol = std::bit_cast<SYMBOL_INFO*>(&storage[0]);
+        symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
+        symbol->MaxNameLen = MAX_SYM_NAME;
+        if (SymFromAddr(session, IMAGE_BASE + offset, nullptr, symbol)) {
+            location.function = symbol->Name;
+        }
+
+        DWORD column = 0;
+        IMAGEHLP_LINEW64 line{};
+        line.SizeOfStruct = sizeof(line);
+        if (SymGetLineFromAddrW64(session, IMAGE_BASE + offset, &column, &line)) {
+            location.source = line.FileName;
+        }
+    }
+    SymCleanup(session);
+    return location;
+}
+
 } /// @note namespace
 
 class CrashHandlerFatalTest : public testkit::EngineFixture {
@@ -55,7 +114,7 @@ protected:
     /// @note 子は同じ TEST_F だけを再実行する。TempDir は親だけが所有し、子の強制終了後も回収する。
     template<class Crash>
     void VerifyCrash(Crash crash, DWORD expectedExit, const char* expectedReason,
-                     const char* expectedDetail = nullptr)
+                     const char* expectedDetail = nullptr, std::string* reportText = nullptr)
     {
         const std::wstring commandLine = GetCommandLineW();
         const auto argument = commandLine.find(CHILD_ROOT_ARGUMENT);
@@ -109,6 +168,9 @@ protected:
         ASSERT_EQ(reports.size(), 1u);
         EXPECT_NE(reports[0].summary.find(expectedReason), std::string::npos);
         const auto text = ReadReport(reports[0].directory / "report.txt");
+        if (reportText) {
+            *reportText = text;
+        }
         EXPECT_NE(text.find("app:     FatalChild"), std::string::npos);
         EXPECT_NE(text.find("dump:    crash.dmp"), std::string::npos);
         EXPECT_NE(text.find("[DEBUG] fatal-debug-tail"), std::string::npos);
@@ -138,6 +200,23 @@ TEST_F(CrashHandlerFatalTest, AccessViolationWritesTheFaultAddressAndTerminates)
         ASSERT_NE(filter, nullptr);
         TriggerSeh(core::CrashTrigger::AccessViolation, filter);
     }, EXCEPTION_ACCESS_VIOLATION, "EXCEPTION_ACCESS_VIOLATION", "detail:  write to 0x0000000000000000");
+}
+
+/// @brief The reported module offset resolves to a function and source file through the PDB of the same build.
+/// @note Release でも成り立つこと。CrashHandler::Trigger は公開関数なので、名前だけでは PDB が無くても読めてしまう。
+TEST_F(CrashHandlerFatalTest, ReportedOffsetResolvesToTheFunctionAndSourceThroughThePdb)
+{
+    std::string report;
+    VerifyCrash([] {
+        const auto filter = InstalledFilter();
+        ASSERT_NE(filter, nullptr);
+        TriggerSeh(core::CrashTrigger::AccessViolation, filter);
+    }, EXCEPTION_ACCESS_VIOLATION, "FBZZEngine.dll+0x", nullptr, &report);
+
+    const ResolvedCrashLocation location = ResolveCrashLocation(report, "FBZZEngine.dll");
+    EXPECT_TRUE(location.hasPdb);
+    EXPECT_NE(location.function.find("CrashHandler::Trigger"), std::string::npos) << location.function;
+    EXPECT_EQ(location.source.filename(), L"CrashHandler.cpp");
 }
 
 /// @brief Stack overflow writes a report with the reserved stack.

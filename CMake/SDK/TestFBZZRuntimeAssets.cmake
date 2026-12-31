@@ -26,6 +26,10 @@ file(WRITE "${ASSET_SOURCE}/CMakeLists.txt" "cmake_minimum_required(VERSION 3.25
     "set_target_properties(Standalone PROPERTIES RUNTIME_OUTPUT_DIRECTORY \"${ASSET_OUTPUT}\" RUNTIME_OUTPUT_DIRECTORY_RELEASE \"${ASSET_OUTPUT}\")\n"
     "fbzz_stage_runtime(Standalone)\n")
 set(GENERATOR_ARGUMENTS)
+set(MSVC_FIXTURE OFF)
+if(DEFINED TEST_GENERATOR AND TEST_GENERATOR MATCHES "Visual Studio")
+    set(MSVC_FIXTURE ON)
+endif()
 if(DEFINED TEST_GENERATOR AND NOT TEST_GENERATOR STREQUAL "")
     list(APPEND GENERATOR_ARGUMENTS -G "${TEST_GENERATOR}")
 endif()
@@ -51,6 +55,10 @@ function(BuildRuntimeAssetFixture)
 endfunction()
 
 BuildRuntimeAssetFixture()
+# @note 配布後のクラッシュを関数名で読めるよう、ゲーム側の指定なしで Release の EXE の隣に PDB を出す。
+if(MSVC_FIXTURE AND NOT EXISTS "${ASSET_OUTPUT}/Standalone.pdb")
+    message(FATAL_ERROR "Release game executable was linked without a PDB")
+endif()
 foreach(EXPECTED EngineAssets/Shaders/Shared.hlsl EngineAssets/Removed.mat EngineAssets/Removed.mat.meta EngineLicenses/Removed.txt runtime.txt)
     if(NOT EXISTS "${ASSET_OUTPUT}/${EXPECTED}")
         message(FATAL_ERROR "Initial runtime staging missed ${EXPECTED}")

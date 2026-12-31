@@ -32,6 +32,7 @@ set(REQUIRED_PATHS
     "cmake/FBZZ/FBZZConfig.cmake"
     "cmake/FBZZ/FBZZConfigVersion.cmake"
     "cmake/FBZZ/FBZZRuntime.cmake"
+    "cmake/FBZZ/FBZZSymbols.cmake"
     "cmake/FBZZ/StageFBZZEngineAssets.cmake"
     "cmake/FBZZ/FBZZTargets.cmake"
     "cmake/FBZZ/build.config.in"
@@ -76,6 +77,7 @@ set(REQUIRED_PATHS
     "bin/${CONFIG}/published.stamp"
     "tools/${CONFIG}/Editor/FBZZEditor.exe"
     "tools/${CONFIG}/Editor/FBZZPackageLauncher.exe"
+    "tools/${CONFIG}/Editor/FBZZPackageLauncher.pdb"
     "bin/${CONFIG}/nethost.dll"
     "bin/${CONFIG}/Managed/Fbzz.ScriptApi.dll"
     "bin/${CONFIG}/Managed/Fbzz.ScriptApi.xml"
@@ -122,6 +124,10 @@ else()
 endif()
 foreach(RUNTIME_DLL IN LISTS EDITOR_RUNTIME_DLLS)
     list(APPEND REQUIRED_PATHS "bin/${CONFIG}/${RUNTIME_DLL}" "tools/${CONFIG}/Editor/${RUNTIME_DLL}")
+endforeach()
+# @note PDB が無い SDK でゲームを配ると、配った後のクラッシュを関数名で読めない。
+foreach(SYMBOL_MODULE FBZZMath FBZZPhysics FBZZFluid FBZZEngine FBZZCore FBZZGraphics imgui)
+    list(APPEND REQUIRED_PATHS "bin/${CONFIG}/${SYMBOL_MODULE}.pdb")
 endforeach()
 if(DX12_ENABLED STREQUAL "true")
     foreach(PREFIX "bin/${CONFIG}" "tools/${CONFIG}/Editor")
