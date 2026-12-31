@@ -62,6 +62,6 @@ inline void FillUnderwaterConstants(PostProcCB& constants, const RenderUnderwate
     constants.underwaterHalfExtent[1] = water.halfExtent.y;
     constants.underwaterCosYaw = water.cosYaw;
     constants.underwaterSinYaw = water.sinYaw;
-    constants.underwaterLightSteps = water.lightSteps;
+    constants.underwaterLightSteps = static_cast<float>(water.lightSteps);
 }
 } // namespace fbzz::renderer

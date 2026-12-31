@@ -27,7 +27,7 @@ public:
     void Setup(PassBuilder&) const {}
     FBZZ_GRAPHICS_API void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
 };
-FBZZ_DECLARE_PASS_WITH(SkinningComputePass, FBZZ_GRAPHICS_API);
+FBZZ_DECLARE_PASS_WITH(SkinningComputePass, FBZZ_GRAPHICS_TEMPLATE_API);
 
 /// @brief グラフの外 (フレームの描画準備中) からスキニング要求を実行する。パスと同じ部品 (Inputs) を共通部分から作って実行する。
 /// @param[in] core このビューの共通部分 (記録・資源・資源操作・能力・スキニング要求の列とボーン行列列を読む)。

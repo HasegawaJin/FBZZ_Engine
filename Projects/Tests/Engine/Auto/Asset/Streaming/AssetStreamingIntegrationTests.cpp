@@ -185,9 +185,9 @@ public:
     std::unique_ptr<renderer::IConstantBuffer> CreateNativeConstantBuffer(size_t size) override {
         return materialPathFixture?std::make_unique<CpuPathMaterialBuffer>(size,materialUpload):nullptr;
     }
-    std::unique_ptr<renderer::IBuffer> CreateNativeVertexBuffer(const void*, size_t size, uint32_t stride) override
+    std::unique_ptr<renderer::IBuffer> CreateNativeVertexBuffer(const void*, size_t, uint32_t) override
     { return {}; }
-    std::unique_ptr<renderer::IBuffer> CreateNativeIndexBuffer(const void*, uint32_t count) override
+    std::unique_ptr<renderer::IBuffer> CreateNativeIndexBuffer(const void*, uint32_t) override
     { return {}; }
     std::unique_ptr<renderer::ITexture> CreateNativeTexture(const std::string&) override
     {
@@ -1315,12 +1315,12 @@ TEST_F(AssetStreamingIntegrationTest, ManagedMaterialNumericPagesValidateRealPro
     read.output = std::bit_cast<char*>(page.data());
     read.outputCapacity = 8;
     scene::ManagedBridgeReply reply;
-    EXPECT_EQ(services.ReadMaterialPacket(scene, caller, target, read, reply), scene::ManagedBridgeStatus::BUFFER_TOO_SMALL);
+    EXPECT_EQ(services.ReadMaterialPacket(scene, target, read, reply), scene::ManagedBridgeStatus::BUFFER_TOO_SMALL);
     EXPECT_EQ(reply.outputBytes, 8189u * 8u);
     EXPECT_EQ(page.front(), -77);
     EXPECT_EQ(page.back(), -77);
     read.outputCapacity = static_cast<uint32_t>(sizeof(page));
-    ASSERT_EQ(services.ReadMaterialPacket(scene, caller, target, read, reply), scene::ManagedBridgeStatus::OK);
+    ASSERT_EQ(services.ReadMaterialPacket(scene, target, read, reply), scene::ManagedBridgeStatus::OK);
     EXPECT_EQ(page.front(), 17);
     EXPECT_EQ(page.back(), 17);
     packet.clear();
@@ -1331,7 +1331,7 @@ TEST_F(AssetStreamingIntegrationTest, ManagedMaterialNumericPagesValidateRealPro
     read = request(31, true, packet);
     read.output = std::bit_cast<char*>(page.data());
     read.outputCapacity = static_cast<uint32_t>(sizeof(page));
-    ASSERT_EQ(services.ReadMaterialPacket(scene, caller, target, read, reply), scene::ManagedBridgeStatus::OK);
+    ASSERT_EQ(services.ReadMaterialPacket(scene, target, read, reply), scene::ManagedBridgeStatus::OK);
     EXPECT_EQ(page[814], UINT32_MAX);
     packet.clear();
     append(packet, token);

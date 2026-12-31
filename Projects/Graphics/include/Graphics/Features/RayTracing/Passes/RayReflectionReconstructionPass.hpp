@@ -33,6 +33,6 @@ private:
     bool m_spatial;  ///< 空間フィルターを使うか。
 };
 
-FBZZ_DECLARE_PASS_WITH(RayReflectionReconstructionPass, FBZZ_GRAPHICS_API);
+FBZZ_DECLARE_PASS_WITH(RayReflectionReconstructionPass, FBZZ_GRAPHICS_TEMPLATE_API);
 
 } // namespace fbzz::renderer

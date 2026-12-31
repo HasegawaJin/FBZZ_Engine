@@ -459,7 +459,6 @@ TEST_F(ManagedServicesRuntimeTest, RenderDisplayAndJointServicesReachTheirLiveNa
     Body(*m_owner);
     auto& joint = m_owner->AddComponent<scene::JointComponent>();
     joint.distance = 9.0f;
-    const auto type = joint.type;
     auto& linkA = m_scene.CreateGameObject("JointLinkA");
     Body(linkA);
     auto& linkB = m_scene.CreateGameObject("JointLinkB");

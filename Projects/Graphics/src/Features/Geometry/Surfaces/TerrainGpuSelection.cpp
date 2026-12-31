@@ -87,7 +87,7 @@ bool PrepareTerrainGpu(const ViewVisibility& visibility, const RenderTerrainInpu
     // 選択処理を実行する。deferred が渡されたときは、すぐ実行せずに、後で実行する呼び出しとして組み立てる。
     auto& service = TerrainGpuResources::Selection(visibility.core.Resources());
     if (deferred) {
-        return service.PrepareDispatch(visibility.core.Commands(), visibility.core.Info(), visibility.core.Resources(),
+        return service.PrepareDispatch(visibility.core.Info(), visibility.core.Resources(),
             {view, candidates, input.gpuIndexCount, input.gpuVertexCapacity}, *deferred, output);
     }
     return service.Prepare(visibility.core.Commands(), visibility.core.Info(), visibility.core.Resources(),

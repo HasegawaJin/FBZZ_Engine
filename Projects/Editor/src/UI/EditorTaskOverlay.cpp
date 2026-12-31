@@ -22,16 +22,14 @@ void EditorTaskOverlay::Begin(const char* taskName)
 {
     s_active   = true;
     s_needOpen = true;
-    std::strncpy(s_taskName, taskName ? taskName : "", sizeof(s_taskName) - 1);
-    s_taskName[sizeof(s_taskName) - 1] = '\0';
+    std::snprintf(s_taskName, sizeof(s_taskName), "%s", taskName ? taskName : "");
     s_status[0] = '\0';
     s_progress  = -1.0f;
 }
 
 void EditorTaskOverlay::SetStatus(const char* status)
 {
-    std::strncpy(s_status, status ? status : "", sizeof(s_status) - 1);
-    s_status[sizeof(s_status) - 1] = '\0';
+    std::snprintf(s_status, sizeof(s_status), "%s", status ? status : "");
 }
 
 void EditorTaskOverlay::SetProgress(float progress)

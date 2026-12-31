@@ -264,21 +264,21 @@ void InstanceResources::UpdateWindFrame(ResourceManager& resources, float time)
     resources.Update(windFrame,&constants,sizeof(constants));
 }
 
-ResourceHandle<ShaderTag> InstanceResources::ForwardShader(ResourceManager& resources, const RenderMaterial& material)
+ResourceHandle<ShaderTag> InstanceResources::ForwardShader(ResourceManager& resources, const RenderMaterial& sourceMaterial)
 {
     // Forward 描画で使う常駐シェーダーを返す。標準の材質は共通のもの、カスタムシェーダーの材質は、シェーダーのファイル名の拡張子の前に ".Resident" を足した専用のファイルを読み込んで使う。使えなければ空のハンドル。
-    if (material.shaderCapabilities.SupportsGBuffer()) {
+    if (sourceMaterial.shaderCapabilities.SupportsGBuffer()) {
         return shaders[RESIDENT_FORWARD_SHADER];
     }
-    if (!material.shaderCapabilities.SupportsResidentForward()
-        || !IsOpaqueBlend(material.capabilities.blend)) {
+    if (!sourceMaterial.shaderCapabilities.SupportsResidentForward()
+        || !IsOpaqueBlend(sourceMaterial.capabilities.blend)) {
         return {};
     }
-    const auto* source = resources.Get(material.shader);
+    const auto* source = resources.Get(sourceMaterial.shader);
     if (!source || !source->GetPath().ends_with(".hlsl")) {
         return {};
     }
-    const std::array key{material.shader.id, material.shader.gen};
+    const std::array key{sourceMaterial.shader.id, sourceMaterial.shader.gen};
     const auto [entry, inserted] = customForwardShaders.try_emplace(key);
     if (inserted) {
         std::string path = source->GetPath();

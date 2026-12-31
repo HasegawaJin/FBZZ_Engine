@@ -312,14 +312,14 @@ bool GpuGeometrySelection::Prepare(IRenderContext& commands, const IRendererInfo
     // 準備 (PrepareDispatch) と実行 (TryDispatch) のどちらかが失敗したら false を返し、out は変えない。
     ComputeCall compute;
     GpuGeometryDispatch prepared;
-    if (!PrepareDispatch(commands, info, resources, input, compute, prepared) || !commands.TryDispatch(compute, resources)) {
+    if (!PrepareDispatch(info, resources, input, compute, prepared) || !commands.TryDispatch(compute, resources)) {
         return false;
     }
     out = prepared;
     return true;
 }
 
-bool GpuGeometrySelection::PrepareDispatch(IRenderContext& commands, const IRendererInfo& info, ResourceManager& resources,
+bool GpuGeometrySelection::PrepareDispatch(const IRendererInfo& info, ResourceManager& resources,
     const GpuGeometrySelectionInput& input, ComputeCall& compute, GpuGeometryDispatch& out)
 {
     const auto& [view, candidates, indexCapacityElements, vertexCapacityElements] = input;

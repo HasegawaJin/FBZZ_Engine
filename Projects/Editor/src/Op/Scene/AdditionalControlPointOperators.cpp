@@ -1139,7 +1139,6 @@ OpResult EditRow(OpContext& context, Domain domain, const OpArgs& args,
             if (found == rows.end()) {
                 return false;
             }
-            const std::size_t index = static_cast<std::size_t>(found - rows.begin());
             if (opId == "control_points.bind") {
                 scene::GameObject* target = nullptr;
                 const std::string guid = args.GetString("target");

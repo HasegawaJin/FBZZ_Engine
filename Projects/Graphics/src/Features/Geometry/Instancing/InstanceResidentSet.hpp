@@ -184,7 +184,7 @@ struct InstanceResources final : IGpuResourceOwner {
     /// @param[in,out] resources シェーダーの読み込み先。
     /// @param[in] material 描く材質。
     /// @return 常駐描画に使うシェーダー。使えなければ無効なハンドル。
-    [[nodiscard]] ResourceHandle<ShaderTag> ForwardShader(ResourceManager& resources, const RenderMaterial& material);
+    [[nodiscard]] ResourceHandle<ShaderTag> ForwardShader(ResourceManager& resources, const RenderMaterial& sourceMaterial);
 
     /// @brief 描画入力に合わせて配置元の常駐データを更新し、変更のあった行だけ GPU へ送る。
     /// @param[in,out] resources 常駐バッファーの確保・更新先。

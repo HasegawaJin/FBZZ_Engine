@@ -1020,7 +1020,7 @@ TEST_F(WaterFarRenderPassTest, PersistentHorizonPlanKeepsFreshTimeAndSurvivesSam
     backend.watchedVertices = water.patchVertexBuffer;
     for (uint32_t mask = 0; mask < water.patchIndexBuffers.size(); ++mask) {
         std::vector<uint32_t> indices;
-        ASSERT_TRUE(renderer::BuildSurfacePatchIndices(4, mask, indices));
+        ASSERT_TRUE(renderer::BuildSurfacePatchIndices(4, static_cast<uint8_t>(mask), indices));
         water.patchIndexBuffers[mask] = resources.Buffers().CreateIndex(indices.data(), static_cast<uint32_t>(indices.size()));
         water.patchIndexCounts[mask] = static_cast<uint32_t>(indices.size());
     }
@@ -1158,7 +1158,7 @@ TEST_F(WaterFarRenderPassTest, AuxiliaryPassesPinTheirWaterInputsAcrossSnapshotR
         viewTargets.waterMedium.tileResolution = 32;
         viewTargets.waterMedium.bodyCount = 2;
         const std::array<math::Vector4, 5> rows{};
-        viewTargets.waterMedium.table = resources.Buffers().CreateStructured(rows.data(), rows.size(), sizeof(math::Vector4));
+        viewTargets.waterMedium.table = resources.Buffers().CreateStructured(rows.data(), static_cast<uint32_t>(rows.size()), sizeof(math::Vector4));
         outlineMask.selectionMaskPso = resources.Pipelines().Create({renderer::RasterizerMode::SOLID,
             renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
         ASSERT_TRUE(viewTargets.waterMedium.table.IsValid() && outlineMask.selectionMaskPso.IsValid());
@@ -2056,8 +2056,6 @@ TEST_F(WaterFarRenderPassTest, RiverHandoffUsesTheOceanOnlyWhenItsViewDrawsIt)
     renderer::Camera camera;
     renderer::RenderSettings settings;
     renderer::RenderViewResources viewTargets;
-    auto& colorCopy = viewTargets.waterSceneColorRT;
-    auto& depthCopy = viewTargets.waterSceneDepthRT;
     const std::array<renderer::WaterVertex, 4> vertices{};
     const std::array<uint32_t, 6> indices{0, 2, 1, 1, 2, 3};
     renderer::RenderWaterPatch patch;
@@ -2121,8 +2119,6 @@ TEST_F(WaterFarRenderPassTest, OccludedRiverPatchesSkipSubmissionAndKeepDisplace
     camera.m_far = 100;
     renderer::RenderSettings settings;
     renderer::RenderViewResources viewTargets;
-    auto& colorCopy = viewTargets.waterSceneColorRT;
-    auto& depthCopy = viewTargets.waterSceneDepthRT;
     auto scene = std::make_shared<renderer::RenderInputs>();
     renderer::RenderWaterInput water;
     water.aabbMin = {-1, 0, 10};
@@ -2192,8 +2188,6 @@ TEST_F(WaterFarRenderPassTest, AdaptiveOceanAndHorizonPatchesUseOcclusionAndReap
     renderer::RenderSettings settings;
     settings.geometry.drawMode = renderer::GeometryDrawMode::CPU;
     renderer::RenderViewResources viewTargets;
-    auto& colorCopy = viewTargets.waterSceneColorRT;
-    auto& depthCopy = viewTargets.waterSceneDepthRT;
     auto scene = std::make_shared<renderer::RenderInputs>();
     renderer::RenderWaterInput water;
     water.aabbMin = {-1, 0, 10};
@@ -2210,7 +2204,7 @@ TEST_F(WaterFarRenderPassTest, AdaptiveOceanAndHorizonPatchesUseOcclusionAndReap
     backend.watchedVertices = water.patchVertexBuffer;
     for (uint32_t mask = 0; mask < water.patchIndexBuffers.size(); ++mask) {
         std::vector<uint32_t> indices;
-        ASSERT_TRUE(renderer::BuildSurfacePatchIndices(4, mask, indices));
+        ASSERT_TRUE(renderer::BuildSurfacePatchIndices(4, static_cast<uint8_t>(mask), indices));
         water.patchIndexBuffers[mask] = resources.Buffers().CreateIndex(indices.data(), uint32_t(indices.size()));
         water.patchIndexCounts[mask] = uint32_t(indices.size());
     }
@@ -2279,8 +2273,6 @@ TEST_F(WaterFarRenderPassTest, GpuCandidatesOutsideTheCpuViewDoNotIncreaseOcclus
     renderer::RenderSettings settings;
     settings.geometry.drawMode = renderer::GeometryDrawMode::GPU_INDIRECT;
     renderer::RenderViewResources viewTargets;
-    auto& colorCopy = viewTargets.waterSceneColorRT;
-    auto& depthCopy = viewTargets.waterSceneDepthRT;
     auto scene=std::make_shared<renderer::RenderInputs>();
     renderer::RenderWaterInput water;
     water.aabbMin = {-1, 0, 20};
@@ -2343,8 +2335,6 @@ TEST_F(WaterFarRenderPassTest, RejectedWaterCullDrawKeepsTheOriginalDrawAndFollo
     renderer::RenderSettings settings;
     settings.geometry.drawMode = renderer::GeometryDrawMode::GPU_INDIRECT;
     renderer::RenderViewResources viewTargets;
-    auto& colorCopy = viewTargets.waterSceneColorRT;
-    auto& depthCopy = viewTargets.waterSceneDepthRT;
     auto scene = std::make_shared<renderer::RenderInputs>();
     renderer::RenderWaterInput water;
     water.aabbMin = {-1, 0, 4};

@@ -5,6 +5,7 @@
 #include "AnimationWorkTrace.hpp"
 #include <Core/Util/FileIO.hpp>
 #include <Core/Logger/Logger.hpp>
+#include <Core/Util/EnvironmentVariable.hpp>
 #include <Graphics/RHI/Diagnostics/GpuProfiler.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -38,7 +39,7 @@ std::string ReadAnimationTraceEnv(const char* name)
     const std::unique_ptr<char, decltype(&std::free)> value(raw, &std::free);
     return value.get();
 #else
-    const char* value = std::getenv(name);
+    const char* value = util::ReadEnvironmentVariable(name);
     return value ? value : "";
 #endif
 }

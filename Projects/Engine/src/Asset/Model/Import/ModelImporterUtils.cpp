@@ -159,15 +159,11 @@ std::vector<uint32_t> ImportIndices(const aiMesh* mesh)
     return indices;
 }
 
-std::unique_ptr<renderer::Material> ImportMaterial(const aiScene* scene,
-                                                    const aiMesh* mesh,
-                                                    renderer::ResourceManager& resources)
+std::unique_ptr<renderer::Material> ImportMaterial()
 {
-    auto mat = std::make_unique<renderer::Material>();
     // paramData はシェーダー確定後に SyncMaterialSlotPrepared が初期化するため、ここでは設定しない。
     //       assimp の diffuse color は MaterialComponent 経由で設定する必要がある。
-    (void)resources;
-    return mat;
+    return std::make_unique<renderer::Material>();
 }
 
 /// @name ノード階層

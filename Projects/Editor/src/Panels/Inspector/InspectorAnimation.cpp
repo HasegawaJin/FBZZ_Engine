@@ -780,7 +780,6 @@ void DrawAnimationInspectors(scene::GameObject* go, EditorContext& ctx, std::any
                         char buf[256];
                         const float resolveW = ImGui::CalcTextSize(LOCT("Resolve")).x
                                              + ImGui::GetStyle().FramePadding.x * 2.0f;
-                        const float dotW     = ImGui::GetFrameHeight();
 
                         auto DrawObjectField = [&](const char* label,
                                                    const char* idStr,

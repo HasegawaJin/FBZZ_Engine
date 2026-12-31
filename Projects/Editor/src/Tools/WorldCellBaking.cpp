@@ -864,10 +864,12 @@ OpResult BakeWorldCells(OpContext& context, const OpArgs& args)
             auto& component = *object["InstancedMeshComponent"].as_table();
             component.insert_or_assign("maxDistance", s.maxDistance);
             const auto* original = s.actor["InstancedMeshComponent"].as_table();
-            if (original) for (const auto* key : {"lodBlend", "shadowLod", "vegetationCellBudget", "vegetationDrawDetailPerCell",
-                "vegetationNearDetailPerCell", "vegetationShadowDetailPerCell"}) {
-                if (const auto* value = original->get(key)) {
-                    component.insert_or_assign(key, *value);
+            if (original) {
+                for (const auto* settingName : {"lodBlend", "shadowLod", "vegetationCellBudget", "vegetationDrawDetailPerCell",
+                    "vegetationNearDetailPerCell", "vegetationShadowDetailPerCell"}) {
+                    if (const auto* value = original->get(settingName)) {
+                        component.insert_or_assign(settingName, *value);
+                    }
                 }
             }
             object.insert_or_assign("WorldHlodSourceComponent",toml::table{{"includeHlod",s.hlod}});

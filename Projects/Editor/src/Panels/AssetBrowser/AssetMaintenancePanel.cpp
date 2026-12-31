@@ -47,8 +47,12 @@ std::string MetaWriteText(const std::string& assetPath)
     const auto sysTp = std::chrono::time_point_cast<std::chrono::system_clock::duration>(
         ft - std::filesystem::file_time_type::clock::now() + std::chrono::system_clock::now());
     const std::time_t t = std::chrono::system_clock::to_time_t(sysTp);
+    std::tm local{};
+    if (localtime_s(&local, &t) != 0) {
+        return "-";
+    }
     char buf[32];
-    std::strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M", std::localtime(&t));
+    std::strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M", &local);
     return buf;
 }
 

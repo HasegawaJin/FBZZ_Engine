@@ -818,8 +818,8 @@ struct ManagedScriptRuntime::Impl::ScopedCall : NativeCall {
     /// @brief READ_ASSET の flags=1: データアセットを読み、続きの読み取りに使うトークンを発行する。
     int32_t OpenAssetRead()
     {
-        auto& calls = impl.calls;
-        if (request->integer || request->index || request->reserved0 || request->reserved1 || calls.assetReadIdsExhausted || calls.assetReads.size() >= 32) {
+        auto& callScope = impl.calls;
+        if (request->integer || request->index || request->reserved0 || request->reserved1 || callScope.assetReadIdsExhausted || callScope.assetReads.size() >= 32) {
             return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
         std::string json;
@@ -827,15 +827,15 @@ struct ManagedScriptRuntime::Impl::ScopedCall : NativeCall {
         if (status != ManagedBridgeStatus::OK) {
             return Finish(status);
         }
-        const uint64_t token = calls.nextAssetRead;
+        const uint64_t token = callScope.nextAssetRead;
         if (token == UINT64_MAX) {
-            calls.assetReadIdsExhausted = true;
+            callScope.assetReadIdsExhausted = true;
         } else {
-            ++calls.nextAssetRead;
+            ++callScope.nextAssetRead;
         }
         reply->integer = std::bit_cast<int64_t>(token);
         reply->generation = json.size();
-        calls.assetReads.emplace(token, ManagedCallScope::AssetRead{scope, scene.GetRenderSceneGeneration(), adapter.m_objectId, std::move(json)});
+        callScope.assetReads.emplace(token, ManagedCallScope::AssetRead{scope, scene.GetRenderSceneGeneration(), adapter.m_objectId, std::move(json)});
         return Finish(ManagedBridgeStatus::OK);
     }
 
@@ -1150,7 +1150,7 @@ struct ManagedScriptRuntime::Impl::ScopedCall : NativeCall {
             return Finish(inputStatus);
         }
         if (request->op == ManagedBridgeOp::SERVICE_MATERIAL && request->index == MATERIAL_READ_PACKET_INDEX) {
-            return Finish(impl.bridges.servicesBridge.ReadMaterialPacket(scene, adapter, *target, *request, *reply));
+            return Finish(impl.bridges.servicesBridge.ReadMaterialPacket(scene, *target, *request, *reply));
         }
 
         // 入力の形式を検査して、関連オブジェクトを解決する。
@@ -1852,20 +1852,20 @@ struct ManagedScriptRuntime::Impl::ScopedCall : NativeCall {
         if (request->flags || request->index || request->inputBytes) {
             return Finish(ManagedBridgeStatus::INVALID_ARGUMENT);
         }
-        std::vector<uint64_t> instances;
+        std::vector<uint64_t> instanceIds;
         if (auto* component = target->GetComponent<ScriptComponent>()) {
             for (auto& entry : component->scripts) {
                 if (const ManagedScriptAdapter* item = ConnectScriptEntry(entry)) {
-                    instances.push_back(item->InstanceId());
+                    instanceIds.push_back(item->InstanceId());
                 }
             }
         }
         std::string bytes;
-        managed_detail::Append(bytes, static_cast<uint32_t>(instances.size()));
-        for (uint64_t instance : instances) {
-            managed_detail::Append(bytes, instance);
+        managed_detail::Append(bytes, static_cast<uint32_t>(instanceIds.size()));
+        for (uint64_t instanceId : instanceIds) {
+            managed_detail::Append(bytes, instanceId);
         }
-        reply->index = static_cast<uint32_t>(instances.size());
+        reply->index = static_cast<uint32_t>(instanceIds.size());
         return Output(bytes);
     }
 

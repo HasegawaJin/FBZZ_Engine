@@ -211,6 +211,24 @@
             "problemMatcher": "$msCompile"
         },
 
+        // @note メモリの破壊 (範囲外・解放後の読み書き) を見つける検査つきのテスト
+        // @note 普段の成果物と混ざらないよう build/AddressSanitizer へ出す。構成は Development の 1 つだけ。
+        {
+            "label": "CMake: Build Tests (AddressSanitizer)",
+            "type": "shell",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${workspaceFolder}\\Tools\\VcBuild.ps1\" build asan asan --target FBZZTestsMathAuto --target FBZZTestsCoreAuto --target FBZZTestsPhysicsAuto --target FBZZTestsFluidAuto --target FBZZTestsEngineAuto --target FBZZTestsEditorAuto --target FBZZTestsGraphicsAuto",
+            "group": "build",
+            "problemMatcher": "$msCompile"
+        },
+        {
+            "label": "Tests: Run (AddressSanitizer)",
+            "type": "shell",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${workspaceFolder}\\Tools\\VcBuild.ps1\" test asan",
+            "group": "test",
+            "dependsOn": "CMake: Build Tests (AddressSanitizer)",
+            "problemMatcher": []
+        },
+
         // @note スイート単位のビルドと実行
         // @note ${input:testSuite} は 1 回のタスク実行で 1 度だけ聞かれ、ビルドと実行へ同じ値が渡る。
         {

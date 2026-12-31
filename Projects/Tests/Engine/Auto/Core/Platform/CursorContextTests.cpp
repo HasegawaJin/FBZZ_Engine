@@ -24,7 +24,7 @@ TEST_F(CursorContextTest, RequestsShapeAndSuppressionStayInsideTheirOwnContext)
         EXPECT_EQ(core::Cursor::GetRequestCount(), 1U);
         core::Cursor::ClearRequests();
         // 抑止したまま積む。抑止を解くと OS への拘束 (Application のウィンドウ) に触れるため、Application の無いテストでは解かない。
-        core::Cursor::Push(core::CursorPolicy{core::CursorLockMode::Confined, true});
+        (void)core::Cursor::Push(core::CursorPolicy{core::CursorLockMode::Confined, true});
     }
     {
         core::cursor_detail::ScopedCursorContext scope(second);

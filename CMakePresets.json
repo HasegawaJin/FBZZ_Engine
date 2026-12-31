@@ -14,6 +14,17 @@
             }
         },
         {
+            "name": "asan",
+            "displayName": "AddressSanitizer (x64)",
+            "description": "メモリの破壊を見つける検査つきのビルド。自動テスト専用で、配布や SDK の公開には使わない。",
+            "inherits": "vs2026",
+            "binaryDir": "${sourceDir}/build/AddressSanitizer",
+            "cacheVariables": {
+                "FBZZ_ENABLE_SOURCE_REBUILD": "OFF",
+                "FBZZ_ASAN": "ON"
+            }
+        },
+        {
             "name": "coverage",
             "displayName": "Coverage (clang-cl + llvm-cov)",
             "description": "分岐 (C1) / 条件・MC/DC (C2 以上) カバレッジ計測専用。通常の開発ビルドには使わない。",
@@ -46,6 +57,11 @@
         {
             "name": "development",
             "configurePreset": "vs2026",
+            "configuration": "Development"
+        },
+        {
+            "name": "asan",
+            "configurePreset": "asan",
             "configuration": "Development"
         },
         {

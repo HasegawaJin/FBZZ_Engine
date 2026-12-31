@@ -44,7 +44,7 @@ private:
     std::string m_name; ///< パス名 ("BuildRayBLAS<形状の番号>")。
     Ids m_ids; ///< 申告する資源の ID。
 };
-FBZZ_DECLARE_PASS_WITH(RayBlasBuildPass, FBZZ_GRAPHICS_API);
+FBZZ_DECLARE_PASS_WITH(RayBlasBuildPass, FBZZ_GRAPHICS_TEMPLATE_API);
 
 /// @brief TLAS (最上位の加速構造) を構築するパス。すべての BLAS を読み、ビューが TRACE_READ で読む TLAS を書く。
 /// @note RenderPassWith で書いたパス。申告がパス自身の引数 (資源の ID) で決まるので Plan を持たない。
@@ -71,6 +71,6 @@ private:
     GraphAccelId m_topLevel; ///< 構築する TLAS。
     std::vector<GraphAccelId> m_bottomLevels; ///< 構築が読む BLAS。
 };
-FBZZ_DECLARE_PASS_WITH(RayTlasBuildPass, FBZZ_GRAPHICS_API);
+FBZZ_DECLARE_PASS_WITH(RayTlasBuildPass, FBZZ_GRAPHICS_TEMPLATE_API);
 
 } // namespace fbzz::renderer

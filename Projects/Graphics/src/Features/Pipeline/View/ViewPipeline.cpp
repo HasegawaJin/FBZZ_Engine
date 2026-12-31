@@ -76,7 +76,7 @@ void BuildViewPipeline(RenderPipeline& pipeline, RenderViewInputs& passCtx,
 
     // ポストプロセスと提示の段。アップスケールが必要なら、ポストプロセスの出力は内部解像度の中継先に書き、あとで拡大する。
     const GraphTargetId chainOutput = upscaleActive ? resname::UPSCALE_SRC : resname::OUTPUT;
-    AddPostProcessPasses(pipeline, passCtx, viewTargets, options, extensions, {chainOutput, taaPhaseHistoryRegistered});
+    AddPostProcessPasses(pipeline, passCtx, options, extensions, {chainOutput, taaPhaseHistoryRegistered});
     AddPresentationPasses(pipeline, passCtx, viewTargets, shared, extensions, chainOutput);
 }
 

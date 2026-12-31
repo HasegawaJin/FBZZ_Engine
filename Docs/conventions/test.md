@@ -482,6 +482,7 @@ EXPECT_EQ(sum.load(), 5050);
 | Tests: Build & Run RayTracing (Debug) | RayTracing の GPU / Engine スイートをビルドし、順に実行 |
 | CMake: Build Tests (Debug) | CPU スイート + Manual + ベンチをビルド。実 GPU の Graphics / RayTracing は含まない |
 | Tests: Run (Debug) | CTest の CPU スイート全件。GPU / Manual / Bench は含まない |
+| Tests: Run (AddressSanitizer) | 範囲外・解放後の読み書きを見つける検査つきで、CPU スイート全件をビルドして実行する |
 | Tests: Coverage (Debug) | 行 (C0) カバレッジを計測して HTML / バッジ / lcov を出す |
 | Coverage: Branch + MC/DC (clang-cl) | 分岐 (C1) / 条件・MC/DC (C2) カバレッジを計測する |
 | Bench: Build & Run (Debug) | ビジュアル検証ベンチ |
@@ -776,3 +777,48 @@ RayTracing / RayTracingEngine はこの列挙にも含めない。
 > これを直さないと Coverage Gutters も ReportGenerator もソースを開けず、
 > **色が付かない / 行が空欄の HTML になる**。CI（ランナーのユーザー名は `runneradmin`）
 > との突き合わせも同じ理由で壊れる。
+
+## 14. メモリの破壊を見つける検査
+
+確保した範囲の外や、解放した後のメモリを読み書きした瞬間に止め、その場所を報告する
+[AddressSanitizer](https://learn.microsoft.com/en-us/cpp/sanitizers/asan) を、自動テストだけで使う。
+普段のビルドでは、壊れたメモリは離れた場所で後から落ちるか、落ちないまま値だけがおかしくなる。
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File Tools/AgentBuild.ps1 build FBZZTestsPhysicsAuto -Preset asan
+powershell -NoProfile -ExecutionPolicy Bypass -File Tools/AgentBuild.ps1 test -Filter 'GJKTest' -Preset asan
+```
+
+VS Code では **Tests: Run (AddressSanitizer)** が全スイートのビルドと実行をまとめて行う。
+`-Filter` を省くと全件を 8 並列で走らせる（2026-12-31 に 6751 件で約 8 分。後半はナビメッシュの 6 件だけを待つ）。
+
+検査が見つけると、そのテストは落ち、`ERROR: AddressSanitizer:` の後に種類（`heap-use-after-free` など）、
+読み書きした場所、解放した場所、確保した場所の順で呼び出し履歴が出る。エンジンのコードが最初に出てくる行から読む。
+
+**使う場面**
+
+- 生のポインター・`span`・自作の確保器・スレッドをまたぐ寿命を変えたとき
+- 普段のテストで、たまにだけ落ちる・値が化けるとき
+
+**普段のビルドと違う所**
+
+- ビルド先は `build/AddressSanitizer`、構成は Development（最適化あり・`assert` あり）の 1 つだけ。
+  検査つきの DLL はゲームで使えないので、`build/VisualStudio` と本物の SDK には混ぜない
+- 標準ライブラリの範囲チェックも有効にしている。`v[i]` や空の `optional` の間違いは、
+  「0 番地への書き込み」として、呼び出し元の行と一緒に報告される
+- `Build` と `Managed` ラベルのテストは走らせない。C++ のメモリを使わないので、普段の構成で確かめる
+
+**見つからないもの**
+
+- Windows・ドライバー・ビルド済みライブラリの中だけで起きる破壊や競合
+- `thread_local` の変数と、自作の確保器が 1 つの大きな領域を切り分けた中でのはみ出し
+- `reserve` しただけの場所を `data()` や反復子で触る間違い（反復子は Debug のテストが見つける）
+
+**誤報だった例**
+
+- 小さい構造体をローカル変数に入れて返すと、最適化が詰め物（値の無い隙間）だけを変数の寿命の後で写し、
+  `stack-use-after-scope` になることがある。読んだ場所が詰め物なら誤報なので、変数を経由せず
+  `return { ... };` と書いて避ける。検査そのものは切らない
+
+`Projects/Tests/Core/Auto/Memory/AddressSanitizerTests.cpp` は、わざとメモリを壊して «見つかること» を確かめる。
+検査が外れたビルドは «何も見つからない» ので、壊れていないのと区別が付かないため。設定は `CMake/FBZZAddressSanitizer.cmake` にある。

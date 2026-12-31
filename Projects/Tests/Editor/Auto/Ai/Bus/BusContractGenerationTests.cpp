@@ -5,6 +5,7 @@
 /// @note    型を足して契約ファイルを更新し忘れると、MCP は新しい型を知らないまま古い一覧で動く。生成物をリポジトリへ置き、古くなったらこのテストが落ちる。
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Editor/EditorFixture.hpp>
+#include <Core/Util/EnvironmentVariable.hpp>
 
 #include <Editor/Ai/Bus/BusContractGenerator.hpp>
 #include <Editor/Ai/Bus/EditorBusDispatcher.hpp>
@@ -45,7 +46,7 @@ TEST_F(BusContractGenerationTest, CheckedInRegistryMatchesTheHandlerTable)
     const std::string generated = editor::ai::GenerateBusRegistryTypeScript(dispatcher.DescribeTypes());
     const std::filesystem::path file = std::filesystem::path(FBZZ_SOURCE_DIR) / GENERATED_CONTRACT_PATH;
 
-    if (std::getenv(UPDATE_ENVIRONMENT_VARIABLE) != nullptr) {
+    if (util::ReadEnvironmentVariable(UPDATE_ENVIRONMENT_VARIABLE) != nullptr) {
         std::ofstream output(file, std::ios::binary | std::ios::trunc);
         ASSERT_TRUE(static_cast<bool>(output)) << file.generic_string();
         output << generated;

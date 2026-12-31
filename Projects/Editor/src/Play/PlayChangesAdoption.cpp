@@ -613,9 +613,9 @@ bool NoIncomingSavedReferences(Scene& scene, const Draft& draft, std::string& re
             for (const auto& guid : generated) if (value->get().find(guid) != std::string::npos)
                 return Fail(reason, "INCOMING_REFERENCE: " + owner + "/" + path + " contains adopted owner " + guid + "; clear that outside reference before Undo.");
         } else if (const auto* table = node.as_table()) {
-            for (const auto& [key, value] : *table) {
+            for (const auto& [key, childNode] : *table) {
                 const std::string child = path.empty() ? std::string(key.str()) : path + "." + std::string(key.str());
-                if (!self(self, value, owner, child)) {
+                if (!self(self, childNode, owner, child)) {
                     return false;
                 }
             }

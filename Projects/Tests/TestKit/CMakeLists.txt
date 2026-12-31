@@ -38,3 +38,4 @@ add_library(FBZZTestKitEditor STATIC
 )
 target_link_libraries(FBZZTestKitEditor PUBLIC FBZZTestKitEngine FBZZEditor)
 set_target_properties(FBZZTestKitEditor PROPERTIES OUTPUT_NAME "FBZZTestKitEditor" FOLDER "Tests")
+fbzz_enable_warnings(FBZZTestKit FBZZTestKitPhysics FBZZTestKitEngine FBZZTestKitEditor)

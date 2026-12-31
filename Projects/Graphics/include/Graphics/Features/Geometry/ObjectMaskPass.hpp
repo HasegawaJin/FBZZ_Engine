@@ -36,5 +36,5 @@ private:
     int m_loggedResolved = -1; ///< 最後にログへ出した解決済みグループ数。
     int m_loggedDraws = -1; ///< 最後にログへ出した描画メッシュ数。
 };
-FBZZ_DECLARE_PASS_WITH(ObjectMaskPass, FBZZ_GRAPHICS_API);
+FBZZ_DECLARE_PASS_WITH(ObjectMaskPass, FBZZ_GRAPHICS_TEMPLATE_API);
 }

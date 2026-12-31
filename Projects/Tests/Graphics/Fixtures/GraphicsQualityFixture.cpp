@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-09
 #include "GraphicsQualityFixture.hpp"
+#include <Core/Util/EnvironmentVariable.hpp>
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
 #include <objbase.h>
@@ -276,7 +277,7 @@ void GraphicsQualityShaderTest::SetUp()
         m_taa = m_resources->Shaders().Load((root / "PostProcess/AntiAliasing/TAA.hlsl").generic_string());
         auto resolveFile = root / "PostProcess/Reflections/SSRResolve.hlsl";
         // 検出力の確認は一時コピーだけを壊す。本番アセットと他のビルドの入力を変更しない。
-        if (const char* mutation = std::getenv("FBZZ_GRAPHICS_QUALITY_MUTATION");
+        if (const char* mutation = util::ReadEnvironmentVariable("FBZZ_GRAPHICS_QUALITY_MUTATION");
             mutation && std::string_view(mutation) == "ssr-alpha") {
             std::ifstream input(resolveFile, std::ios::binary);
             ASSERT_TRUE(input);

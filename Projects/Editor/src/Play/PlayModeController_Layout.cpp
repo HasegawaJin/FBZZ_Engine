@@ -90,7 +90,7 @@ void PlayModeController::BuildViewportLayout(uint32_t dockId)
     const ImGuiID root = static_cast<ImGuiID>(dockId);
     ImGui::DockBuilderRemoveNode(root);
     ImGui::DockBuilderAddNode(
-        root, ImGuiDockNodeFlags_DockSpace | ImGuiDockNodeFlags_PassthruCentralNode);
+        root, static_cast<ImGuiDockNodeFlags>(ImGuiDockNodeFlags_DockSpace) | ImGuiDockNodeFlags_PassthruCentralNode);
     ImGui::DockBuilderSetNodeSize(root, ImGui::GetMainViewport()->WorkSize);
     ImGui::DockBuilderDockWindow("Game", root);
     ImGui::DockBuilderFinish(root);

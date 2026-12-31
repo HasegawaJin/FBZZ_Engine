@@ -81,8 +81,9 @@ void ReadFloatParam(const toml::table& table, const char* key, MaterialAssetAuth
     if (const auto value = table[key].value<double>()) {
         asset.params[key] = { static_cast<float>(*value) };
     }
-    else if (const auto value = table[key].value<int64_t>())
-        asset.params[key] = { static_cast<float>(*value) };
+    else if (const auto integer = table[key].value<int64_t>()) {
+        asset.params[key] = { static_cast<float>(*integer) };
+    }
 }
 
 void ReadFloatArrayParam(const toml::table& table, const char* key, MaterialAssetAuthoring& asset)
@@ -98,8 +99,9 @@ void ReadFloatArrayParam(const toml::table& table, const char* key, MaterialAsse
         if (const auto value = node.value<double>()) {
             values.push_back(static_cast<float>(*value));
         }
-        else if (const auto value = node.value<int64_t>())
-            values.push_back(static_cast<float>(*value));
+        else if (const auto integer = node.value<int64_t>()) {
+            values.push_back(static_cast<float>(*integer));
+        }
     }
     if (!values.empty()) {
         asset.params[key] = std::move(values);

@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-21
 #include "RenderSceneMaterialDemand.hpp"
+#include <Core/Util/EnvironmentVariable.hpp>
 
 #include <Engine/Scene/Components/Lighting/LightProbeVolumeComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
@@ -33,13 +34,13 @@ struct MaterialDemandTraceConfig {
     uint64_t requestedSamples = 240;
     MaterialDemandTraceConfig()
     {
-        if (const char* value = std::getenv("FBZZ_MATERIAL_DEMAND_TRACE_OUTPUT")) {
+        if (const char* value = util::ReadEnvironmentVariable("FBZZ_MATERIAL_DEMAND_TRACE_OUTPUT")) {
             path = value;
         }
-        if (const char* value = std::getenv("FBZZ_MATERIAL_DEMAND_TRACE_WARMUP")) {
+        if (const char* value = util::ReadEnvironmentVariable("FBZZ_MATERIAL_DEMAND_TRACE_WARMUP")) {
             warmup = static_cast<uint32_t>((std::min)(std::strtoul(value, nullptr, 10), 100000ul));
         }
-        if (const char* value = std::getenv("FBZZ_MATERIAL_DEMAND_TRACE_SAMPLES")) {
+        if (const char* value = util::ReadEnvironmentVariable("FBZZ_MATERIAL_DEMAND_TRACE_SAMPLES")) {
             const auto requested = std::strtoul(value, nullptr, 10);
             requestedSamples = requested > 0 ? requested : 240;
             samples = static_cast<uint32_t>((std::min)(requestedSamples, uint64_t{512}));

@@ -1251,8 +1251,7 @@ void SceneHierarchyPanel::HandlePanelRequests(EditorContext& ctx)
     }
 
     m_renamingId = ctx.selectedEntities[0];
-    std::strncpy(m_renameBuffer, go->name.c_str(), sizeof(m_renameBuffer) - 1);
-    m_renameBuffer[sizeof(m_renameBuffer) - 1] = '\0';
+    std::snprintf(m_renameBuffer, sizeof(m_renameBuffer), "%s", go->name.c_str());
     m_renameFocusPending = true;
 }
 

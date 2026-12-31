@@ -28,6 +28,7 @@
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #include <Core/Util/FileIO.hpp>
+#include <Core/Util/EnvironmentVariable.hpp>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -128,7 +129,7 @@ TEST_F(DX12RecordingTest, MeshBuffersKeepInitialDataResidentUntilFirstUpdate)
     D3D12_FEATURE_DATA_D3D12_OPTIONS16 options{};
     const bool supported = SUCCEEDED(device->CheckFeatureSupport(
         D3D12_FEATURE_D3D12_OPTIONS16, &options, sizeof(options))) && options.GPUUploadHeapSupported;
-    const auto* setting = std::getenv("FBZZ_DX12_GPU_UPLOAD");
+    const auto* setting = util::ReadEnvironmentVariable("FBZZ_DX12_GPU_UPLOAD");
     const bool enabled = !setting || std::strcmp(setting, "0") != 0;
     const auto expectedHeap = supported && enabled ? D3D12_HEAP_TYPE_GPU_UPLOAD : D3D12_HEAP_TYPE_DEFAULT;
 

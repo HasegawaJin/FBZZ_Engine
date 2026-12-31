@@ -8,6 +8,7 @@
 #include <TestKit/Support/TempDir.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #include <Core/Profiler/Profiler.hpp>
+#include <Core/Util/EnvironmentVariable.hpp>
 #include <Graphics/Features/Geometry/Lighting/ShadowPass.hpp>
 #include <Graphics/Frame/Passes/ViewCore.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
@@ -798,7 +799,7 @@ protected:
     bool SaveBenchmark(const std::vector<MeshletBenchmarkResult>& results)
     {
         const auto repository = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT).parent_path().parent_path();
-        const char* configuredPath = std::getenv("FBZZ_MESHLET_BENCHMARK_REPORT");
+        const char* configuredPath = util::ReadEnvironmentVariable("FBZZ_MESHLET_BENCHMARK_REPORT");
         const auto path = configuredPath && configuredPath[0] != '\0'
             ? std::filesystem::path(configuredPath) : repository / "Scratch/MeshletGeometryBenchmark.json";
         std::error_code error;

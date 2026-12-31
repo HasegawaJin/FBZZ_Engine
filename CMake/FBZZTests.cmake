@@ -21,6 +21,10 @@ set(FBZZ_TEST_OUTPUT_DIR "${CMAKE_BINARY_DIR}/Binaries/$<CONFIG>/Tests")
 # @note 値の根拠: 自動テストは 1 件あたり数 ms で終わる設計 (sleep 禁止・固定刻み)。
 # @note Debug の CI で負荷が乗っても 2 桁 ms には収まるため、30 秒は «明らかに異常» の線。
 set(FBZZ_TEST_TIMEOUT 30 CACHE STRING "1 テストあたりの制限時間 [秒]")
+if(FBZZ_ASAN)
+    # @note メモリの検査つきでは、ナビメッシュの生成のように 10 倍以上かかるケースがある。
+    set(FBZZ_TEST_TIMEOUT 900)
+endif()
 
 # @note テスト成果物の出力先を構成ごとに固定する。
 # @note ルートの CMakeLists が CMAKE_RUNTIME_OUTPUT_DIRECTORY_<CONFIG> を
@@ -60,6 +64,7 @@ function(fbzz_stage_test_runtime TARGET)
         COMMAND_EXPAND_LISTS
         VERBATIM
     )
+    fbzz_stage_asan_runtime(${TARGET})
 endfunction()
 
 # @note fbzz_add_test_suite(<Suite> SOURCES <...> [LINKS <...>] [LABELS <...>] [MANUAL|OPT_IN])
@@ -91,6 +96,7 @@ function(fbzz_add_test_suite SUITE)
     add_executable(${exeTarget} "${FBZZ_TESTKIT_MAIN_SOURCE}")
     target_link_libraries(${exeTarget} PRIVATE ${objTarget})
     set_target_properties(${exeTarget} PROPERTIES FOLDER "Tests")
+    fbzz_enable_warnings(${objTarget} ${exeTarget})
     fbzz_set_test_output_dir(${exeTarget})
     fbzz_stage_test_runtime(${exeTarget})
 

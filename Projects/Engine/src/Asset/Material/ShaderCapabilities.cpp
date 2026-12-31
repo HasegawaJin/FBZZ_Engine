@@ -241,7 +241,7 @@ renderer::ShaderCapabilities ResolveShaderCapabilities(std::string_view shaderRe
     }
     // 入力が存在しない場合も変換順を保つ。ネイティブのメタデータパスが空なら、まだ変換していないことだけを表す。
     if (prepared.nativeMetaPath.empty()) {
-        prepared.nativeMetaPath = std::filesystem::u8path(prepared.metaPath);
+        prepared.nativeMetaPath = util::path_util::FromUtf8(prepared.metaPath);
     }
     std::error_code error;
     // 更新日時と共有違反は標準ライブラリの扱いに従う。変換済み参照のキャッシュにはファイルシステムの結果を入れない。

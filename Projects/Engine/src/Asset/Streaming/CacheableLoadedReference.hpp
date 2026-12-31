@@ -5,6 +5,7 @@
 #pragma once
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/AssetManager.hpp>
+#include <Core/Util/EnvironmentVariable.hpp>
 #include <cctype>
 #include <cstdlib>
 #include <string>
@@ -19,7 +20,7 @@ inline bool IsCacheableLoadedReference(const std::string& reference, std::string
 {
     // 起動時だけ選べるポーリングは、索引通知のないファイル駆動型ホストと同一バイナリでの計測に使う。
     static const bool polling = [] {
-        const auto* mode = std::getenv("FBZZ_LOADED_REFERENCE_MODE");
+        const auto* mode = util::ReadEnvironmentVariable("FBZZ_LOADED_REFERENCE_MODE");
         return mode && std::string_view(mode) == "poll";
     }();
     if (polling) {

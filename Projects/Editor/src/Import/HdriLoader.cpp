@@ -8,7 +8,12 @@
 /// @note miniz (zlib) は CMakeLists.txt で C ソースとして別コンパイルする。miniz.c の C tentative
 ///       definition を C++ 翻訳単位から #include すると MSVC C2086 (再定義) になるため。
 #define TINYEXR_IMPLEMENTATION
+/// @note C4702 (届かないコード) は最適化の段で出るので、/external:W0 では消えない。外部のヘッダーの中だけ切る。
+/// @see https://learn.microsoft.com/cpp/preprocessor/warning 関数の開始位置での指定が、その関数の C4700 番台に効く。
+#pragma warning(push)
+#pragma warning(disable : 4702)
 #include <tinyexr.h>
+#pragma warning(pop)
 
 #include <Editor/Import/HdriLoader.hpp>
 #include <Core/Logger/Logger.hpp>

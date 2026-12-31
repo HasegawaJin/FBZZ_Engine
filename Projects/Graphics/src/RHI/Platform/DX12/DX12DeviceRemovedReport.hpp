@@ -74,7 +74,7 @@ public:
     RecordSource& operator=(const RecordSource&) = delete;
 
 private:
-    friend std::vector<std::string> DescribeSources(ID3D12Device* device);
+    friend FBZZ_GRAPHICS_API std::vector<std::string> DescribeSources(ID3D12Device* device);
 
     const IUnknown* m_device = nullptr; ///< 同じデバイスかを見分ける印。中身は使わない。
     Describe m_describe; ///< 報告のときに呼ぶ関数。

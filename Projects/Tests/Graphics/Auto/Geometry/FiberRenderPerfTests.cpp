@@ -7,6 +7,7 @@
 #include "../../Fixtures/EmptyOwnerFixture.hpp"
 #include <Core/Logger/ILogSink.hpp>
 #include <Core/Util/StringUtils.hpp>
+#include <Core/Util/EnvironmentVariable.hpp>
 #include <Graphics/Features/Geometry/Surfaces/FiberRenderPass.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Frame/Culling/OcclusionCuller.hpp>
@@ -51,7 +52,7 @@ using Clock = std::chrono::steady_clock;
 constexpr uint32_t WIDTH = 1920, HEIGHT = 1080;
 std::filesystem::path FiberShaderRoot()
 {
-    const char* configured = std::getenv("FBZZ_FIBER_BENCH_SHADER_ROOT");
+    const char* configured = util::ReadEnvironmentVariable("FBZZ_FIBER_BENCH_SHADER_ROOT");
     return configured && configured[0] ? std::filesystem::path(configured) : std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
 }
 std::filesystem::path ResolveFiberShader(const std::filesystem::path& requested)
@@ -70,7 +71,7 @@ double Percentile(std::vector<double> values, double fraction)
 }
 uint32_t Setting(const char* name, uint32_t fallback, uint32_t minimum, uint32_t maximum)
 {
-    const char* configured = std::getenv(name);
+    const char* configured = util::ReadEnvironmentVariable(name);
     return configured ? std::clamp(static_cast<uint32_t>(std::strtoul(configured, nullptr, 10)), minimum, maximum) : fallback;
 }
 struct FiberCase {
@@ -451,7 +452,7 @@ protected:
     }
     void SaveQaTarget(const std::string& name, r::ResourceHandle<r::RenderTargetTag> target)
     {
-        const char* configured = std::getenv("FBZZ_FIBER_QA_OUTPUT");
+        const char* configured = util::ReadEnvironmentVariable("FBZZ_FIBER_QA_OUTPUT");
         if (!configured || !configured[0]) {
             return;
         }
@@ -471,7 +472,7 @@ protected:
     void SaveQaMetrics(const std::string& name, const std::map<std::string, double>& metrics)
     {
         for (const auto& [key, value] : metrics) RecordProperty(name + "_" + key, std::to_string(value));
-        const char* configured = std::getenv("FBZZ_FIBER_QA_OUTPUT");
+        const char* configured = util::ReadEnvironmentVariable("FBZZ_FIBER_QA_OUTPUT");
         if (!configured || !configured[0]) {
             return;
         }
@@ -1232,7 +1233,7 @@ TEST_F(FiberRenderPerfTest, BladeAppearanceWithoutInstancingCapabilityKeepsLegac
 /// @brief Measures resident blade pages with native profiler.
 TEST_F(FiberRenderPerfTest, DISABLED_MeasuresResidentBladePagesWithNativeProfiler)
 {
-    const char* configured = std::getenv("FBZZ_FIBER_BENCH_REPORT");
+    const char* configured = util::ReadEnvironmentVariable("FBZZ_FIBER_BENCH_REPORT");
     const auto report = configured && configured[0] ? std::filesystem::path(configured)
         : std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT).parent_path().parent_path() / "Scratch/FiberBenchmark.json";
     std::error_code error;

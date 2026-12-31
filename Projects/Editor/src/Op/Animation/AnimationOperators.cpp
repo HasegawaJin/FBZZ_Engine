@@ -279,7 +279,7 @@ void RegisterAssetOperators(OperatorRegistry& registry)
     op.params = { pathParam };
 
     // 保存対象が 1 つも無いときに「押せるのに何も起きない」を作らない。
-    op.poll = [](const OpContext& context, const OpArgs& args) {
+    op.poll = [](const OpContext&, const OpArgs& args) {
         const std::string path = args.GetString("path");
         // path を指定した AI 呼び出しは、そのアセットだけを可否判定する。別アセットが dirty
         // なら対象外の path も available になると、dry-run と実行結果の意味がずれる。

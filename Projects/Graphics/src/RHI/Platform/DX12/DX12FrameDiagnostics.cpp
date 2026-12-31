@@ -6,6 +6,7 @@
 
 #include "Commands/DX12UploadArena.hpp"
 #include <Core/Logger/Logger.hpp>
+#include <Core/Util/EnvironmentVariable.hpp>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -19,10 +20,10 @@ void DX12FrameDiagnostics::Configure()
     // 開発中に性能や挙動を調べるためのスイッチで、通常は何も設定しなくてよい。
     // 既定では診断出力を無効にする。
     bindingDiagnostics = false;
-    if (const char* diagnostic = std::getenv("FBZZ_DX12_BINDLESS_INDICES_DIAGNOSTICS")) {
+    if (const char* diagnostic = util::ReadEnvironmentVariable("FBZZ_DX12_BINDLESS_INDICES_DIAGNOSTICS")) {
         bindingDiagnostics = std::strcmp(diagnostic, "1") == 0;
     }
-    if (const char* barriers = std::getenv("FBZZ_DX12_BARRIER_DIAGNOSTICS")) {
+    if (const char* barriers = util::ReadEnvironmentVariable("FBZZ_DX12_BARRIER_DIAGNOSTICS")) {
         barrierDiagnostics = std::strcmp(barriers, "1") == 0;
     }
 }

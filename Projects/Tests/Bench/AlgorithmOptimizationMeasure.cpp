@@ -81,6 +81,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
 #include <Graphics/Frame/Resources/ResourceNames.hpp>
@@ -999,7 +1000,7 @@ Result LandscapeCase(LandscapePass pass, const std::string& scenario, uint32_t c
         }
         const int draws = shadow ? ctxOutputs.stats.shadowDrawCalls : ctxOutputs.stats.drawCalls;
         const int triangles = shadow ? ctxOutputs.stats.shadowTriangleCount : ctxOutputs.stats.triangleCount;
-        result.valid = result.valid && draws > 0 && triangles > 0 && (shadow || grass || ctxOutputs.stats.totalObjects == count);
+        result.valid = result.valid && draws > 0 && triangles > 0 && (shadow || grass || std::cmp_equal(ctxOutputs.stats.totalObjects, count));
         result.recorded += draws;
         result.candidates += triangles;
         for (const int stat : {draws, triangles, ctxOutputs.stats.totalObjects, ctxOutputs.stats.frustumCulled, ctxOutputs.stats.distanceCulled})

@@ -1188,9 +1188,7 @@ void ViewportPanel::OnRenderContent(EditorContext& ctx)
             const bool shiftHeld = ImGui::IsKeyDown(ImGuiKey_LeftShift)
                                 || ImGui::IsKeyDown(ImGuiKey_RightShift);
             // Alt + 数字は軸ビュー (view.axis_*) が取る。ここで拾うと、視点を切り替える
-        // つもりの Alt+1 がブックマーク 1 へ飛んでしまう。
-            const bool altHeld = ImGui::IsKeyDown(ImGuiKey_LeftAlt)
-                              || ImGui::IsKeyDown(ImGuiKey_RightAlt);
+            // つもりの Alt+1 がブックマーク 1 へ飛んでしまう。
             for (int i = 0; i < 9 && !altHeld; ++i) {
                 if (!ImGui::IsKeyPressed(kNumKeys[i])) {
                     continue;

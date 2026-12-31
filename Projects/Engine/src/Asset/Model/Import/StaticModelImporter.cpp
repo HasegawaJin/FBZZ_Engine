@@ -45,7 +45,7 @@ std::unique_ptr<Model> ImportStaticModel(const aiScene* scene,
         mesh->PublishCpuGeometry();
 
         model->meshes.push_back(std::move(mesh));
-        model->materials.push_back(ImportMaterial(scene, src, resources));
+        model->materials.push_back(ImportMaterial());
     }
 
     // aiProcess_PreTransformVertices で階層は既に「ルート 1 個に全メッシュ」へ潰れており、

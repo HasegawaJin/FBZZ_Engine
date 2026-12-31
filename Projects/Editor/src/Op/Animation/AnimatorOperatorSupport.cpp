@@ -78,7 +78,8 @@ GraphView ViewGraph(scene::AnimatorComponent& animator, const std::string& layer
 {
     GraphView view;
     if (!FindGraph(animator, layerName, view)) {
-        FindGraph(animator, std::string{}, view);
+        // 既定のグラフも無ければ、空の view をそのまま返す。
+        (void)FindGraph(animator, std::string{}, view);
     }
     return view;
 }

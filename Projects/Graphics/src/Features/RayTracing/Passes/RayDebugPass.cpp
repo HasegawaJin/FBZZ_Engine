@@ -124,7 +124,7 @@ void RayDebugCopyPass::Setup(PassBuilder& builder) const
 void RayDebugCopyPass::Run(PassResources& resources, const Inputs& in, RenderPassOutputs&)
 {
     in.core.Commands().SetRenderTarget(resources.Target(m_output), in.core.Resources());
-    in.core.Commands().SetViewport(0, 0, static_cast<float>(in.layout.width), static_cast<float>(in.layout.height));
+    in.core.Commands().SetViewport(0, 0, in.layout.width, in.layout.height);
     DrawCall draw;
     draw.shader = m_shader;
     draw.pipelineState = m_state;

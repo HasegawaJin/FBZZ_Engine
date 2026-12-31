@@ -89,7 +89,7 @@ public:
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const Plan& plan) const;
     FBZZ_GRAPHICS_API void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
 };
-FBZZ_DECLARE_PASS_WITH(GTAOPass, FBZZ_GRAPHICS_API);
+FBZZ_DECLARE_PASS_WITH(GTAOPass, FBZZ_GRAPHICS_TEMPLATE_API);
 
 /// @brief コンタクトシャドウ — スクリーンスペースで小物直下の接触影を高精度に生成する。
 /// @note RenderPassWith で書いたパス。読む部品は Plan (計画) と Inputs (記録) の宣言に並ぶものだけ。
@@ -116,7 +116,7 @@ public:
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const Plan& plan) const;
     FBZZ_GRAPHICS_API void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
 };
-FBZZ_DECLARE_PASS_WITH(ContactShadowsPass, FBZZ_GRAPHICS_API);
+FBZZ_DECLARE_PASS_WITH(ContactShadowsPass, FBZZ_GRAPHICS_TEMPLATE_API);
 
 /// @brief SSAO — GBuffer の法線と深度から、周囲の光が届きにくい場所を暗くする (スクリーンスペース AO)。
 class SSAOPass final : public RenderPassWith<SSAOPass> {
@@ -140,7 +140,7 @@ public:
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const Plan& plan) const;
     FBZZ_GRAPHICS_API void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
 };
-FBZZ_DECLARE_PASS_WITH(SSAOPass, FBZZ_GRAPHICS_API);
+FBZZ_DECLARE_PASS_WITH(SSAOPass, FBZZ_GRAPHICS_TEMPLATE_API);
 
 /// @brief 計算の呼び出しへ結び付けた資源に合う、SSR のシェーダーを選ぶ。
 /// @param[in] post シェーダーのハンドルの持ち主。
@@ -177,7 +177,7 @@ public:
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const Plan& plan) const;
     FBZZ_GRAPHICS_API void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
 };
-FBZZ_DECLARE_PASS_WITH(SSRPass, FBZZ_GRAPHICS_API);
+FBZZ_DECLARE_PASS_WITH(SSRPass, FBZZ_GRAPHICS_TEMPLATE_API);
 
 /// @brief SSR の結果を HDR へ足す。不透明 HDR の環境鏡面だけを SSR 差分で置き換え、透明合成と Bloom より前に実行する。
 /// @note SSR の計算と合成をまとめる構成 (ssrQueueComposite) のときは登録されても実行されない。
@@ -200,7 +200,7 @@ public:
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const Plan& plan) const;
     FBZZ_GRAPHICS_API void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
 };
-FBZZ_DECLARE_PASS_WITH(SSRResolvePass, FBZZ_GRAPHICS_API);
+FBZZ_DECLARE_PASS_WITH(SSRResolvePass, FBZZ_GRAPHICS_TEMPLATE_API);
 
 /// @brief 体積雲 — 3D の密度をレイマーチして、立体的な雲を HDR へ重ねる。
 /// @note 雲が無効なときは Run が何もしない。Plan を持たず毎フレーム Setup が呼ばれる。
@@ -220,7 +220,7 @@ public:
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder) const;
     FBZZ_GRAPHICS_API void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
 };
-FBZZ_DECLARE_PASS_WITH(VolumetricCloudPass, FBZZ_GRAPHICS_API);
+FBZZ_DECLARE_PASS_WITH(VolumetricCloudPass, FBZZ_GRAPHICS_TEMPLATE_API);
 
 /// @note 512x512 の BRDF 積分テーブルを 1 度だけ焼く。
 /// @note 出力は論理リソースではない外部 ComputeTexture。書き先を申告できない以上
@@ -239,7 +239,7 @@ public:
     bool AllowCulling() const override { return false; }
     FBZZ_GRAPHICS_API void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
 };
-FBZZ_DECLARE_PASS_WITH(IBLBrdfBakePass, FBZZ_GRAPHICS_API);
+FBZZ_DECLARE_PASS_WITH(IBLBrdfBakePass, FBZZ_GRAPHICS_TEMPLATE_API);
 
 /// @brief 体積光 — レイマーチで体積光 (ゴッドレイ・光柱) を生成する。空気中の光は HDR へ加算し、水中の光は Composite が使う。
 /// @note RenderPassWith で書いたパス。有効かどうかは水の媒質・シーンの水域・水中の状態に依り、申告はグラフの資源の登録簿に依るので、
@@ -269,7 +269,7 @@ public:
     FBZZ_GRAPHICS_API bool IsEnabled(const Inputs& in) const;
     FBZZ_GRAPHICS_API void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
 };
-FBZZ_DECLARE_PASS_WITH(VolumetricLightPass, FBZZ_GRAPHICS_API);
+FBZZ_DECLARE_PASS_WITH(VolumetricLightPass, FBZZ_GRAPHICS_TEMPLATE_API);
 
 /// @note フロクセル霧。
 /// @note 出力はボリュームテクスチャなので書き先を申告できない。Particle が同じフレームの
@@ -295,7 +295,7 @@ public:
     bool AllowCulling() const override { return false; }
     FBZZ_GRAPHICS_API void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
 };
-FBZZ_DECLARE_PASS_WITH(FroxelFogPass, FBZZ_GRAPHICS_API);
+FBZZ_DECLARE_PASS_WITH(FroxelFogPass, FBZZ_GRAPHICS_TEMPLATE_API);
 
 /// @note HDR を読むだけで書かない。出力は StructuredBuffer (Composite が t29 で読む) で
 /// @note グラフの論理リソースに乗らないため、FroxelFog と同じ理由でカリングを禁止する。
@@ -321,7 +321,7 @@ public:
     bool AllowCulling() const override { return false; }
     FBZZ_GRAPHICS_API void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
 };
-FBZZ_DECLARE_PASS_WITH(AutoExposurePass, FBZZ_GRAPHICS_API);
+FBZZ_DECLARE_PASS_WITH(AutoExposurePass, FBZZ_GRAPHICS_TEMPLATE_API);
 
 /// @note bloomHalf を光源抽出の作業バッファとして上書きするので、Bloom より前に走る前提。
 class LensFlarePass final : public RenderPassWith<LensFlarePass> {
@@ -345,7 +345,7 @@ public:
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const Plan& plan) const;
     FBZZ_GRAPHICS_API void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
 };
-FBZZ_DECLARE_PASS_WITH(LensFlarePass, FBZZ_GRAPHICS_API);
+FBZZ_DECLARE_PASS_WITH(LensFlarePass, FBZZ_GRAPHICS_TEMPLATE_API);
 
 /// @brief Bloom — HDR の明るい部分をミップ連鎖でぼかし、広いにじみの画像を作る。
 /// @note 設定 (postProcess.bloom.enabled) が無効なときは、パスを登録する側がグラフへ載せない。
@@ -365,7 +365,7 @@ public:
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder) const;
     FBZZ_GRAPHICS_API void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
 };
-FBZZ_DECLARE_PASS_WITH(BloomPass, FBZZ_GRAPHICS_API);
+FBZZ_DECLARE_PASS_WITH(BloomPass, FBZZ_GRAPHICS_TEMPLATE_API);
 
 } // namespace fbzz::renderer
 

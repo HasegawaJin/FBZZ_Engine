@@ -467,11 +467,11 @@ void AssetBrowserPanel::OnRenderContent(EditorContext& ctx)
         // 画面外だと描かれず SetScrollHereY を呼ぶ機会がない。可視インデックス列から行番号を割り出し、
         // ビューの中央へ来るようスクロール量を直接指定する。
         if (!m_scrollToPath.empty()) {
-            for (size_t visible = 0; visible < visIndices.size(); ++visible) {
-                if (entries[visIndices[visible]].path != m_scrollToPath) {
+            for (size_t visibleIndex = 0; visibleIndex < visIndices.size(); ++visibleIndex) {
+                if (entries[visIndices[visibleIndex]].path != m_scrollToPath) {
                     continue;
                 }
-                const float targetY = static_cast<float>(visible / static_cast<size_t>(cols)) * rowH;
+                const float targetY = static_cast<float>(visibleIndex / static_cast<size_t>(cols)) * rowH;
                 const float centered = targetY - (ImGui::GetContentRegionAvail().y - rowH) * 0.5f;
                 ImGui::SetScrollY(std::max(0.0f, centered));
                 break;
@@ -1021,8 +1021,9 @@ const AssetBrowserPanel::ListMetadata& AssetBrowserPanel::ListMetadataFor(const 
             modified - std::filesystem::file_time_type::clock::now() + std::chrono::system_clock::now());
         const std::time_t time = std::chrono::system_clock::to_time_t(systemTime);
         char label[32]{};
-        if (const auto* local = std::localtime(&time)) {
-            std::strftime(label, sizeof(label), "%Y-%m-%d %H:%M", local);
+        std::tm local{};
+        if (localtime_s(&local, &time) == 0) {
+            std::strftime(label, sizeof(label), "%Y-%m-%d %H:%M", &local);
         }
         metadata.modifiedLabel = label;
     }
@@ -1135,11 +1136,11 @@ void AssetBrowserPanel::DrawListView(EditorContext& ctx, const std::string& filt
     // SetScrollHereY を呼ぶ機会が来ない。
     int scrollToRow = -1;
     if (!m_scrollToPath.empty()) {
-        for (size_t visible = 0; visible < visIndices.size(); ++visible) {
-            if (entries[visIndices[visible]].path != m_scrollToPath) {
+        for (size_t visibleIndex = 0; visibleIndex < visIndices.size(); ++visibleIndex) {
+            if (entries[visIndices[visibleIndex]].path != m_scrollToPath) {
                 continue;
             }
-            scrollToRow = static_cast<int>(visible);
+            scrollToRow = static_cast<int>(visibleIndex);
             break;
         }
         m_scrollToPath.clear();
@@ -1235,14 +1236,14 @@ void AssetBrowserPanel::DrawListView(EditorContext& ctx, const std::string& filt
                 ImGui::TextDisabled("\xe2\x94\x94");
                 ImGui::SameLine();
             }
-            const ImVec4 col = ResolveEntryColor(e, ctx);
+            const ImVec4 entryColor = ResolveEntryColor(e, ctx);
             ImVec4 folderTint;
             const bool tintedFolder = e.isDir && TryGetFolderColor(ctx, e.path, folderTint);
             if (DrawOriginalTypeIcon(ImGui::GetCursorScreenPos(), ImGui::GetTextLineHeight(), e,
                                      tintedFolder ? &folderTint : nullptr)) {
                 ImGui::Dummy({ ImGui::GetTextLineHeight(), ImGui::GetTextLineHeight() });
             } else {
-                ImGui::TextColored(col, "%s", e.isDir ? "[D]" : EntryLabel(e));
+                ImGui::TextColored(entryColor, "%s", e.isDir ? "[D]" : EntryLabel(e));
             }
             ImGui::SameLine();
             ImGui::TextUnformatted(e.name.c_str());

@@ -578,7 +578,7 @@ void ManagedServicesBridge::EndCall(uint64_t call)
     m_impl->renderTransfers.EndCall(call);
     m_impl->assetServices.EndCall(call);
 }
-ManagedBridgeStatus ManagedServicesBridge::ReadMaterialPacket(Scene& scene, Script& caller, GameObject& target,
+ManagedBridgeStatus ManagedServicesBridge::ReadMaterialPacket(Scene& scene, GameObject& target,
     const ManagedBridgeRequest& request, ManagedBridgeReply& reply)
 {
     const ManagedServiceBindingScope binding(m_impl->view, scene, target);

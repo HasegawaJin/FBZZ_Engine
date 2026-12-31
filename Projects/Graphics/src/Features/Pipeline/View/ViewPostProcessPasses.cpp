@@ -92,7 +92,7 @@ GraphTargetId AddCustomLdrPasses(RenderPipeline& pipeline, const std::vector<Cus
 
 } // namespace
 
-void AddPostProcessPasses(RenderPipeline& pipeline, const RenderViewInputs& context, RenderViewResources& view,
+void AddPostProcessPasses(RenderPipeline& pipeline, const RenderViewInputs& context,
     const ViewPipelineOptions& options, const ViewPipelineExtensions& extensions,
     const PostProcessChainTarget& chain)
 {

@@ -135,7 +135,7 @@ void PublishParticleRenderResources(ParticleEmitter& emitter, renderer::Resource
 }
 
 void ApplyParticleDrawBudget(ParticleEmitter& emitter, bool budgetLimited, int& remainingBudget,
-    const RenderViewInputs& context, renderer::RenderPassOutputs& out, renderer::RenderParticleInput& input)
+    renderer::RenderPassOutputs& out, renderer::RenderParticleInput& input)
 {
     const std::size_t availableCount = input.gpu
         ? static_cast<std::size_t>((std::max)(input.settings.maxParticles, 0))
@@ -265,7 +265,7 @@ void CollectParticleInputs(const RenderViewInputs& context, renderer::RenderPass
             emitter->runtime.visibleParticleCount = 0;
             continue;
         }
-        ApplyParticleDrawBudget(*emitter, budgetLimited, remainingBudget, context, out, input);
+        ApplyParticleDrawBudget(*emitter, budgetLimited, remainingBudget, out, input);
         const bool hasWork = isGpuMode
             ? PrepareGpuParticleInput(ownerObject, *emitter, emitterDeltaTime, flowFields, context, input)
             : PrepareCpuParticleInput(*emitter, transform, context, input);

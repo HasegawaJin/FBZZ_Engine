@@ -156,7 +156,7 @@ public:
         for (const auto& part : requested) {
             std::wstring name = part.wstring();
             std::transform(name.begin(), name.end(), name.begin(),
-                [](wchar_t value) { return static_cast<wchar_t>(std::towlower(value)); });
+                [](wchar_t character) { return static_cast<wchar_t>(std::towlower(character)); });
             if (!shaderRelative && name == L"shaders") {
                 shaderRelative = true;
                 continue;

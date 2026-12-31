@@ -62,6 +62,6 @@ private:
     std::array<bool, 2> m_probeVisibility{};  ///< ライトプローブ可視性テクスチャが使えるか (内側・外側の順)。
 };
 
-FBZZ_DECLARE_PASS_WITH(RayReflectionPass, FBZZ_GRAPHICS_API);
+FBZZ_DECLARE_PASS_WITH(RayReflectionPass, FBZZ_GRAPHICS_TEMPLATE_API);
 
 } // namespace fbzz::renderer

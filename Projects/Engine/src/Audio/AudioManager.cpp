@@ -30,6 +30,10 @@ namespace fbzz::audio
 {
 namespace {
 
+/// @note 列挙子は符号付きの値で宣言されているが、IMFSourceReader の関数は DWORD で受け取る。
+/// @see https://learn.microsoft.com/en-us/windows/win32/api/mfreadwrite/ne-mfreadwrite-mf_source_reader_constants MF_SOURCE_READER_CONSTANTS enumeration
+constexpr DWORD FIRST_AUDIO_STREAM = static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM); ///< 最初の音声ストリーム。
+
 /// @note 生成クリップの合計サイズ上限。超えても警告だけで生成は続ける。
 /// @note 止めると「音が急に鳴らなくなる」という原因の追いにくい形で現れる。
 constexpr size_t kGeneratedBudgetBytes = 32u * 1024u * 1024u;
@@ -826,13 +830,13 @@ bool AudioManager::LoadWithMediaFoundation(const std::string& path,
     MFCreateMediaType(&pcmType);
     pcmType->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
     pcmType->SetGUID(MF_MT_SUBTYPE,    MFAudioFormat_PCM);
-    hr = reader->SetCurrentMediaType(MF_SOURCE_READER_FIRST_AUDIO_STREAM, nullptr, pcmType.Get());
+    hr = reader->SetCurrentMediaType(FIRST_AUDIO_STREAM, nullptr, pcmType.Get());
     if (FAILED(hr)) {
         return false;
     }
 
     Microsoft::WRL::ComPtr<IMFMediaType> outputType;
-    hr = reader->GetCurrentMediaType(MF_SOURCE_READER_FIRST_AUDIO_STREAM, &outputType);
+    hr = reader->GetCurrentMediaType(FIRST_AUDIO_STREAM, &outputType);
     if (FAILED(hr)) {
         return false;
     }
@@ -849,7 +853,7 @@ bool AudioManager::LoadWithMediaFoundation(const std::string& path,
         DWORD flags = 0;
         Microsoft::WRL::ComPtr<IMFSample> sample;
         hr = reader->ReadSample(
-            MF_SOURCE_READER_FIRST_AUDIO_STREAM, 0,
+            FIRST_AUDIO_STREAM, 0,
             nullptr, &flags, nullptr, &sample);
         if (FAILED(hr)) {
             break;

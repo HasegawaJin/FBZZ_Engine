@@ -28,6 +28,12 @@ int main(int argc, char** argv)
         ownsConsole = fbzz::testkit::EnsureConsole();
     }
 
+#if defined(__SANITIZE_ADDRESS__)
+    // GoogleTest が SEH 例外を先に受け止めると、メモリ破壊の検査が不正なアクセスの場所と呼び出し履歴を報告できない。検査つきのビルドでは検査に任せる。
+    /// @see https://google.github.io/googletest/advanced.html Disabling Catching Test-Thrown Exceptions
+    GTEST_FLAG_SET(catch_exceptions, false);
+#endif
+
     // InitGoogleMock は内部で InitGoogleTest も呼ぶ。--gtest_* / --gmock_* の両方が効く。
     ::testing::InitGoogleMock(&argc, argv);
 

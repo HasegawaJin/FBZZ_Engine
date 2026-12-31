@@ -604,7 +604,6 @@ GraphInteraction GraphCanvas::Draw(const GraphView& view, const Config& config)
         const ImVec2 bottomRight{ m_canvasOrigin.x + groupPanning.x + logicalMax.x * m_zoom,
                                   m_canvasOrigin.y + groupPanning.y + logicalMax.y * m_zoom };
         const float width = (std::max)(bottomRight.x - topLeft.x, 16.0f);
-        const float height = (std::max)(bottomRight.y - topLeft.y, 48.0f);
 
         ImGui::PushID(group.id);
         ImGui::SetCursorScreenPos(topLeft);

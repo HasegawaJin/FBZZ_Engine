@@ -426,12 +426,12 @@ int Run()
             return startupFailure;
         }
         if (!args.batchScenario.empty()) {
-            editor::EditorApp::BatchOptions batch;
-            batch.scenarioPath = args.batchScenario;
-            batch.reportPath = args.batchReport;
-            batch.playtest.updateBaselines = args.updateBaselines;
-            batch.playtest.skipImages = args.skipImages;
-            editorApp.ConfigureBatch(std::move(batch));
+            editor::EditorApp::BatchOptions batchOptions;
+            batchOptions.scenarioPath = args.batchScenario;
+            batchOptions.reportPath = args.batchReport;
+            batchOptions.playtest.updateBaselines = args.updateBaselines;
+            batchOptions.playtest.skipImages = args.skipImages;
+            editorApp.ConfigureBatch(std::move(batchOptions));
         }
         if (!args.movieSettings.empty() && !editorApp.ConfigureMovieExport(args.movieSettings)) {
             return startupFailure;

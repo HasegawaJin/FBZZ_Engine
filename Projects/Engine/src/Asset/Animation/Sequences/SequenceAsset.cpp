@@ -268,8 +268,9 @@ void FinishKeys(std::vector<Key>& keys)
         if constexpr (std::is_same_v<Key, FloatKey>) {
             return !std::isfinite(key.value) || !std::isfinite(key.inTangent)
                 || !std::isfinite(key.outTangent);
+        } else {
+            return false;
         }
-        return false;
     });
     std::stable_sort(keys.begin(), keys.end(),
                      [](const Key& a, const Key& b) { return a.time < b.time; });

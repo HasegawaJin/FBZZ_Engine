@@ -129,7 +129,7 @@ public:
 
     /// @brief 入力のアップロードを記録し、選択用のコンピュート要求を compute へ構築する。|/// @note 呼び出し側は出力を使って描く前に compute を提出すること。
     /// @return 要求を準備できたときだけ true で out を更新する。ネイティブ側が Dispatch を拒否した場合は直接描画へ戻すこと。
-    [[nodiscard]] FBZZ_GRAPHICS_API bool PrepareDispatch(IRenderContext& commands, const IRendererInfo& info, ResourceManager& resources,
+    [[nodiscard]] FBZZ_GRAPHICS_API bool PrepareDispatch(const IRendererInfo& info, ResourceManager& resources,
         const GpuGeometrySelectionInput& input, ComputeCall& compute, GpuGeometryDispatch& out);
 
     /// @brief service が保持する GPU buffer pool を解放する。

@@ -250,10 +250,10 @@ public:
         CommitSetter(edit);
     }
     /// @brief スロットを描画するかを設定する。
-    /// @param[in] visible false なら描画しない。
-    void SetVisible(bool visible)
+    /// @param[in] isVisible false なら描画しない。
+    void SetVisible(bool isVisible)
     {
-        this->visible = visible;
+        visible = isVisible;
     }
 
     /// @brief 演出用コンポーネントの既定のマテリアル値を設定する。ユーザーが上書き済みの項目は保つ。
@@ -402,8 +402,8 @@ public:
     /// @brief コンポーネントが有効か返す。
     [[nodiscard]] bool IsEnabled() const { return enabled; }
     /// @brief コンポーネントの有効・無効を設定する。
-    /// @param[in] enabled 有効にするなら true。
-    void SetEnabled(bool enabled) { this->enabled = enabled; }
+    /// @param[in] isEnabled 有効にするなら true。
+    void SetEnabled(bool isEnabled) { enabled = isEnabled; }
     /// @brief スロット数 (基本の 1 つと追加分) を返す。
     [[nodiscard]] size_t SlotCount() const { return 1u + extraSlots.size(); }
     /// @brief 添字のスロットを返す。0 は自身で、1 以上は追加スロット。

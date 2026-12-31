@@ -165,6 +165,11 @@ fbzz_add_test_suite(CoreAuto
         dbghelp       # @note CrashHandlerFatalTests がレポートの場所を PDB で読み直す
 )
 
+# @note 検査つきのビルドだけが、わざとメモリを壊して «見つかること» を確かめる。
+if(FBZZ_ASAN)
+    target_sources(FBZZTestsCoreAutoObj PRIVATE Core/Auto/Memory/AddressSanitizerTests.cpp)
+endif()
+
 # @note --- Physics ----------------------------------------------------------------
 # @note ログ末尾と開発者モードの起動引数解析は Engine の内部契約を参照する。
 target_include_directories(FBZZTestsCoreAutoObj PRIVATE "${CMAKE_SOURCE_DIR}/Projects/Engine/src")
@@ -729,6 +734,8 @@ fbzz_stage_test_runtime(FBZZAlgorithmOptimizationBench)
 
 # @note Explicit CPU-only target; production APIs are identical in baseline and candidate builds, with no CTest registration.
 add_executable(FBZZScenePreparationBench EXCLUDE_FROM_ALL Bench/ScenePreparationMeasure.cpp)
+# @note 計測する Editor の内部ヘッダーが、Editor/src からの相対パスで互いを読む。
+target_include_directories(FBZZScenePreparationBench PRIVATE "${CMAKE_SOURCE_DIR}/Projects/Editor/src")
 target_link_libraries(FBZZScenePreparationBench PRIVATE FBZZEditor FBZZEngine)
 target_compile_definitions(FBZZScenePreparationBench PRIVATE FBZZ_SCENE_PREPARATION_CONFIG="$<CONFIG>")
 set_target_properties(FBZZScenePreparationBench PROPERTIES FOLDER "Tests")
@@ -748,6 +755,9 @@ target_link_libraries(FBZZStaticMeshReuseBench PRIVATE FBZZEngine)
 set_target_properties(FBZZStaticMeshReuseBench PROPERTIES FOLDER "Tests")
 fbzz_set_test_output_dir(FBZZStaticMeshReuseBench)
 fbzz_stage_test_runtime(FBZZStaticMeshReuseBench)
+
+fbzz_enable_warnings(FBZZStandaloneBoundarySmoke FBZZTestBench FBZZPhysicsBroadPhaseBench FBZZRenderSynchronizationBench
+    FBZZAlgorithmOptimizationBench FBZZScenePreparationBench FBZZMaterialVisibilityBench FBZZStaticMeshReuseBench)
 
 # @note --- 手動テスト -------------------------------------------------------------
 # @note Window / Cursor は OS の状態を書き換えるため CTest に登録しない。
@@ -928,5 +938,8 @@ if(FBZZ_DXC_RUNTIME_DIRECTORY)
 endif()
 
 # @note gtest_discover_tests が登録した後に、実測で 30 秒を超える統合ケースだけの上限を適用する。
-set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES
-    "${CMAKE_CURRENT_SOURCE_DIR}/CMake/IntegrationTimeouts.cmake")
+# @note 検査つきのビルドは 10 倍以上かかるケースがあるので、この上限を使わず、FBZZTests.cmake の 900 秒に任せる。
+if(NOT FBZZ_ASAN)
+    set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES
+        "${CMAKE_CURRENT_SOURCE_DIR}/CMake/IntegrationTimeouts.cmake")
+endif()

@@ -275,8 +275,8 @@ bool FbxMetaSerializer::LoadOptions(const std::string& fbxAbsPath, FbxImportOpti
     // 保存形式に依存せず FBXImport へ設定値を渡す。
     if (auto value = (*model)["unit_scale_multiplier"].value<float>()) {
         outOptions.unitScaleMultiplier = *value;
-    } else if (auto value = (*model)["unit_scale_multiplier"].value<double>()) {
-        outOptions.unitScaleMultiplier = static_cast<float>(*value);
+    } else if (auto doubleValue = (*model)["unit_scale_multiplier"].value<double>()) {
+        outOptions.unitScaleMultiplier = static_cast<float>(*doubleValue);
     }
     if (auto value = (*model)["generate_normals"].value<bool>()) {
         outOptions.generateNormals = *value;

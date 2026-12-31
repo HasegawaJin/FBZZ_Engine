@@ -69,12 +69,12 @@ void RemoveAssetReferenceHints(toml::node& node)
             }
         }
     } else if (auto* table = node.as_table()) {
-        for (auto& [key, value] : *table) {
-            RemoveAssetReferenceHints(value);
+        for (auto& [key, child] : *table) {
+            RemoveAssetReferenceHints(child);
         }
     } else if (auto* array = node.as_array()) {
-        for (auto& value : *array) {
-            RemoveAssetReferenceHints(value);
+        for (auto& child : *array) {
+            RemoveAssetReferenceHints(child);
         }
     }
 }

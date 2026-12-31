@@ -43,12 +43,10 @@ fluid::FluidSource MakeSource(fluid::FluidSourceShape shape, const math::Vector3
     return source;
 }
 
+/// @note ローカル変数を経由して返すと、MSVC の最適化が構造体の詰め物だけを変数の寿命の後で写し、メモリの検査が誤報を出す。
 FluidSelection Select(FluidSelectionKind kind, int index)
 {
-    FluidSelection selection;
-    selection.kind = kind;
-    selection.index = index;
-    return selection;
+    return { .kind = kind, .index = index };
 }
 
 const FluidPartHandle* FindHandle(const std::vector<FluidPartHandle>& handles, FluidSelectionKind list, int index,

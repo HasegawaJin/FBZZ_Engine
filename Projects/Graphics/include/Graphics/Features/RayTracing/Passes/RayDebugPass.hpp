@@ -57,7 +57,7 @@ private:
     bool m_incomplete = false;  ///< シーンが不完全か。
 };
 
-FBZZ_DECLARE_PASS_WITH(RayDebugPass, FBZZ_GRAPHICS_API);
+FBZZ_DECLARE_PASS_WITH(RayDebugPass, FBZZ_GRAPHICS_TEMPLATE_API);
 
 /// @brief 診断の結果を LDR の出力へ重ねるコピーのパス。
 /// @note RenderPassWith で書いたパス。Setup が自身のメンバー (出力名) を読むので、Plan を持たず計画は省かない。
@@ -79,5 +79,5 @@ private:
     ResourceHandle<ShaderTag> m_shader;  ///< 合成用シェーダー。
     ResourceHandle<PipelineStateTag> m_state;  ///< 合成用パイプライン状態。
 };
-FBZZ_DECLARE_PASS_WITH(RayDebugCopyPass, FBZZ_GRAPHICS_API);
+FBZZ_DECLARE_PASS_WITH(RayDebugCopyPass, FBZZ_GRAPHICS_TEMPLATE_API);
 } // namespace fbzz::renderer

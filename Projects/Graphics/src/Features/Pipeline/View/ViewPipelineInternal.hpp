@@ -81,7 +81,7 @@ void AddPresentationPasses(RenderPipeline& pipeline, RenderViewInputs& context, 
 void AddCustomHdrPasses(RenderPipeline& pipeline, std::string_view prefix, const std::vector<uint32_t>& indices);
 
 /// @brief ポストプロセスの段 (速度・TAA・ブルーム・合成・FXAA・選択の輪郭・カスタム効果) を登録する。
-void AddPostProcessPasses(RenderPipeline& pipeline, const RenderViewInputs& context, RenderViewResources& view,
+void AddPostProcessPasses(RenderPipeline& pipeline, const RenderViewInputs& context,
     const ViewPipelineOptions& options, const ViewPipelineExtensions& extensions,
     const PostProcessChainTarget& chain);
 

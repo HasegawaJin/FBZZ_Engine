@@ -37,7 +37,7 @@ private:
     void ClearHistory(BuildConsole& console);
 
     /// @note 状態 (ビルド中 / 件数) と履歴・操作ボタンの 1 行。
-    void DrawHeader(EditorContext& ctx, BuildConsole& console, const BuildRecord* rec);
+    void DrawHeader(BuildConsole& console, const BuildRecord* rec);
     /// @note 表示中レコードの診断を一覧へ流し込む。レコードか件数が変わったときだけ作り直す。
     void SyncDiagnostics(const BuildRecord* rec);
     /// @note 診断と生ログの境界。ドラッグで m_splitRatio を動かす。

@@ -9,7 +9,7 @@
 namespace fbzz::editor {
 
 struct EditorContext;
-struct OpArgs;
+class OpArgs;
 struct OpContext;
 struct OpResult;
 }

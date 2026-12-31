@@ -289,7 +289,7 @@ std::unique_ptr<Model> ImportSkinnedModel(const aiScene* scene,
         mesh->PublishCpuGeometry();
 
         model->meshes.push_back(std::move(mesh));
-        model->materials.push_back(ImportMaterial(scene, src, resources));
+        model->materials.push_back(ImportMaterial());
     }
 
     // どのノードがどの submesh を描くかの対応表。Skeleton::nodes は変形の材料の全ノードで

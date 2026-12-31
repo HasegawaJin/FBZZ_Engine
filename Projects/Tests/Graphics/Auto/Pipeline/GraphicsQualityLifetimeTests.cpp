@@ -27,6 +27,7 @@
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Core/Util/FileIO.hpp>
+#include <Core/Util/EnvironmentVariable.hpp>
 #include <cstring>
 #include <Graphics/RHI/Resources/Buffers/IBuffer.hpp>
 #include <Graphics/RHI/Resources/Buffers/IConstantBuffer.hpp>
@@ -940,7 +941,7 @@ TEST_F(GraphicsQualityShaderTest, MovingCutoutVelocityPreservesTextureAndMateria
     auto& velocityRes = fbzz::renderer_test::AcquireEmptyOwner<r::VelocityResources>(*m_resources);
     velocityRes.velocityShader = m_resources->Shaders().Load("Assets/Shaders/Motion/Velocity.hlsl");
     // 検出力の確認だけは旧シェーダーを注入し、本番アセットを書き換えない。
-    if (const char* mutation = std::getenv("FBZZ_GRAPHICS_QUALITY_MUTATION");
+    if (const char* mutation = util::ReadEnvironmentVariable("FBZZ_GRAPHICS_QUALITY_MUTATION");
         mutation && std::string_view(mutation) == "velocity-alpha")
         velocityRes.velocityAlphaShader = velocityRes.velocityShader;
     r::RenderSettings settings;
@@ -1025,7 +1026,7 @@ TEST_F(GraphicsQualityShaderTest, MotionBlurRemovesRasterJitterAndPreservesCamer
     r::RenderViewResources view;
     view.advancedGraphicsCB = m_advanced;
     // ジッター補正を除いた一時コピーで、静止画の回帰検出を確認できるようにする。
-    if (const char* mutation = std::getenv("FBZZ_GRAPHICS_QUALITY_MUTATION");
+    if (const char* mutation = util::ReadEnvironmentVariable("FBZZ_GRAPHICS_QUALITY_MUTATION");
         mutation && std::string_view(mutation) == "motion-jitter") {
         std::ifstream input(std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT) / "PostProcess/Motion/MotionBlur.cs.hlsl");
         ASSERT_TRUE(input);

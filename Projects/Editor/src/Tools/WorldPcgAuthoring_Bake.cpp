@@ -227,14 +227,14 @@ OpResult BakePcg(OpContext& context, const OpArgs& args, std::span<const scene::
         if (plan.terrainRefresh) {
             totalPlacements += placements.size();
             if (owned && wanted != desired.end()) {
-                const auto old = owned->asset->instances.Snapshot();
+                const auto previousInstances = owned->asset->instances.Snapshot();
                 std::unordered_map<uint32_t, std::size_t> order;
-                for (std::size_t index = 0; index < old->placements.size(); ++index) {
-                    order.emplace(old->placements[index].id, index);
+                for (std::size_t index = 0; index < previousInstances->placements.size(); ++index) {
+                    order.emplace(previousInstances->placements[index].id, index);
                 }
                 const auto rank = [&](uint32_t id) {
                     const auto found = order.find(id);
-                    return found == order.end() ? old->placements.size() : found->second;
+                    return found == order.end() ? previousInstances->placements.size() : found->second;
                 };
                 std::stable_sort(placements.begin(), placements.end(),
                     [&](const auto& a, const auto& b) { return rank(a.id) < rank(b.id); });

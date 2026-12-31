@@ -4,6 +4,7 @@
 /// @date    2026-11-04
 #include <TestKit/TestKit.hpp>
 #include <Core/Util/Fnv1a.hpp>
+#include <Core/Util/EnvironmentVariable.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
 #include <Engine/Asset/AssetManager.hpp>
@@ -297,7 +298,7 @@ protected:
 
     void SaveMeasurements()
     {
-        const char* configured = std::getenv("FBZZ_TERRAIN_FIBER_BENCH_OUTPUT");
+        const char* configured = util::ReadEnvironmentVariable("FBZZ_TERRAIN_FIBER_BENCH_OUTPUT");
         if (!configured || !configured[0]) {
             return;
         }

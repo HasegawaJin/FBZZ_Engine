@@ -216,11 +216,11 @@ struct CharacterControllerComponent {
 
     /// @note 質量やインパルス単位を意識せず、目標の上向き速度 (m/s) でジャンプする。
     /// @note 既存の Jump() は爆発など任意方向の物理インパルス用として残す。
-    void JumpAtVelocity(physics::RigidBody* rb, float verticalSpeed)
+    void JumpAtVelocity(physics::RigidBody* rb, float jumpSpeed)
     {
         const float currentVerticalSpeed = rb ? rb->GetVelocity().y : 0.0f;
         const float mass = rb ? rb->GetMass() : 0.0f;
-        Jump(rb, math::Vector3::UP * ((verticalSpeed - currentVerticalSpeed) * mass));
+        Jump(rb, math::Vector3::UP * ((jumpSpeed - currentVerticalSpeed) * mass));
     }
 
     /// @note 接地モードを明示的に切り替える。Automatic に戻すと通常の接触判定へ復帰する。

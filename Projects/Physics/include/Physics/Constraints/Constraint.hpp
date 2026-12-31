@@ -32,11 +32,11 @@ namespace fbzz::physics
         /// @brief 積分前に力ベースの拘束力を剛体へ加える。
         /// @param[in] dt 時間刻み [s]。
         /// @note バネのような力ベース制約は積分前に ApplyForce() で処理する。
-        virtual void ApplyForce(float dt) {}
+        virtual void ApplyForce(float /*dt*/) {}
         /// @brief 積分後に位置ベースの拘束で剛体の位置と姿勢を補正する。
         /// @param[in] dt 時間刻み [s]。
         /// @note ロープやヒンジのような位置ベース制約は積分後に SolvePosition() で補正する。
-        virtual void SolvePosition(float dt) {}
+        virtual void SolvePosition(float /*dt*/) {}
         /// @brief 拘束の種別を返す。
         /// @return 派生クラスが表す ConstraintType。
         virtual ConstraintType GetType() const = 0;

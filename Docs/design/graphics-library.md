@@ -499,7 +499,7 @@ public:
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const Plan& plan) const;
     FBZZ_GRAPHICS_API void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
 };
-FBZZ_DECLARE_PASS_WITH(ContactShadowsPass, FBZZ_GRAPHICS_API);
+FBZZ_DECLARE_PASS_WITH(ContactShadowsPass, FBZZ_GRAPHICS_TEMPLATE_API);
 
 // .cpp
 bool ContactShadowsPass::IsEnabled(const Plan& plan) const { return plan.contactShadow.enabled; }

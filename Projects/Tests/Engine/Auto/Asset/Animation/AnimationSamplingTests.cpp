@@ -9,6 +9,8 @@
 #include <TestKit/TestKit.hpp>
 #include "Scene/Systems/Animation/AnimationWorkTrace.hpp"
 #include <TestKit/Engine/EngineFixture.hpp>
+#include <Core/Util/EnvironmentVariable.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #include <Engine/Asset/Animation/Clips/AnimationSampling.hpp>
 
@@ -411,7 +413,7 @@ std::string ActorTraceTestEnv(const char* name)
     const std::unique_ptr<char, decltype(&std::free)> owned(raw, &std::free);
     return owned.get();
 #else
-    const char* value = std::getenv(name);
+    const char* value = util::ReadEnvironmentVariable(name);
     return value ? value : "";
 #endif
 }
@@ -495,7 +497,7 @@ TEST_F(AnimationSamplingTest, ActorCollectorIntegrationPreservesFirstAndSecondHe
     }
     if(collectorOn) {
         const auto output=ActorTraceTestEnv("FBZZ_ANIMATION_ACTOR_TRACE_OUTPUT");
-        std::ifstream input(std::filesystem::u8path(output + ".actor.csv"));
+        std::ifstream input(util::path_util::FromUtf8(output + ".actor.csv"));
         ASSERT_TRUE(input.good());
         std::string line;
         ASSERT_TRUE(static_cast<bool>(std::getline(input, line)));

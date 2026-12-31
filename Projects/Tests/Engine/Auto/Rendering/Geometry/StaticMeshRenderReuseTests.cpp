@@ -665,7 +665,9 @@ TEST_F(StaticMeshRenderReuseTest, ExtractsExactlyTheActiveObjectsWhenParentsInte
             }
         }
         std::vector<uint32_t> actual;
-        for (const auto& object : Extract(frame).Objects()) {
+        // 範囲 for の中で Extract を直接呼ぶと、Objects の持ち主が 1 周目の前に消える。
+        const auto extracted = Extract(frame);
+        for (const auto& object : extracted.Objects()) {
             actual.push_back(object.sourceIndex);
         }
         EXPECT_EQ(actual, expected) << frame;

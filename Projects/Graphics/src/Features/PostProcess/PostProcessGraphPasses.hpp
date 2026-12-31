@@ -40,7 +40,7 @@ public:
 private:
     bool m_readsVelocity; ///< このビューに速度バッファを書くパスが登録されるか。
 };
-FBZZ_DECLARE_PASS_WITH(MotionBlurPass, FBZZ_GRAPHICS_API);
+FBZZ_DECLARE_PASS_WITH(MotionBlurPass, FBZZ_GRAPHICS_TEMPLATE_API);
 
 /// @brief 最終画面の合成 — HDR をトーンマップし、ブルーム・フォグ・色調整・水中表現などを 1 回の全画面描画で仕上げる。
 /// @note RenderPassWith で書いたパス。出力の論理名をコンストラクターの引数に持ち、申告 (Setup) がシーンの水域・登録簿・水中の状態も読むので、
@@ -79,12 +79,12 @@ public:
 private:
     GraphTargetId m_output; ///< 合成後のカラーを書き込む描画先。
 };
-FBZZ_DECLARE_PASS_WITH(CompositePass, FBZZ_GRAPHICS_API);
+FBZZ_DECLARE_PASS_WITH(CompositePass, FBZZ_GRAPHICS_TEMPLATE_API);
 
 /// @brief TAA — 毎フレーム小さくずらして描いた画像を、過去の履歴と混ぜて輪郭のちらつきを抑える。
 /// @note RenderPassWith で書いたパス。速度バッファ・位相履歴をグラフが持つかをコンストラクターの引数に持つので、Plan を持たず (計画は省かれず) 毎フレーム Setup が呼ばれる。
 /// @note ビューごとの TAA の履歴は Inputs の `RenderViewResources& view` から読み書きする (パスは別に借用を持たない)。
-class FBZZ_GRAPHICS_API TaaPass final : public RenderPassWith<TaaPass> {
+class TaaPass final : public RenderPassWith<TaaPass> {
 public:
     /// @brief 申告 (Setup) と記録 (Run) が読む部品。
     struct Inputs {
@@ -109,14 +109,14 @@ public:
         : m_readsVelocity(readsVelocity), m_phaseHistoryRegistered(phaseHistoryRegistered) {}
 
     std::string_view Name() const override { return "TAA"; }
-    void Setup(PassBuilder& builder, const Inputs& in) const;
-    void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
+    FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const Inputs& in) const;
+    FBZZ_GRAPHICS_API void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
 
 private:
     bool m_readsVelocity; ///< このビューに速度バッファを書くパスが登録されるか。
     bool m_phaseHistoryRegistered; ///< 全位相分のカラー履歴を依存関係として使えるか。
 };
-FBZZ_DECLARE_PASS_WITH(TaaPass, FBZZ_GRAPHICS_API);
+FBZZ_DECLARE_PASS_WITH(TaaPass, FBZZ_GRAPHICS_TEMPLATE_API);
 
 /// @brief 内部解像度で仕上がったチェーンの出力を、出力先の実寸へ拡大 (または縮小) して写す。
 /// @note 等倍のフレームでは登録されない (チェーンが出力先へ直接書き終えている)。Plan を持たず毎フレーム Setup が呼ばれる。
@@ -134,7 +134,7 @@ public:
     void Setup(PassBuilder& builder) const;
     void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
 };
-FBZZ_DECLARE_PASS_WITH(UpscalePass, FBZZ_GRAPHICS_API);
+FBZZ_DECLARE_PASS_WITH(UpscalePass, FBZZ_GRAPHICS_TEMPLATE_API);
 
 /// @brief LDR の最新画像を FXAA または等倍コピーでチェーンの終端へ書く。
 class PostProcessOutputPass final : public RenderPassWith<PostProcessOutputPass> {
@@ -164,7 +164,7 @@ private:
     GraphTargetId m_output; ///< 書き込み先。
     Filter m_filter; ///< 転写に使うフィルター。
 };
-FBZZ_DECLARE_PASS_WITH(PostProcessOutputPass, FBZZ_GRAPHICS_API);
+FBZZ_DECLARE_PASS_WITH(PostProcessOutputPass, FBZZ_GRAPHICS_TEMPLATE_API);
 
 /// @brief ユーザーシェーダーの効果 (カスタムポストプロセス) のパスが読む部品。HDR の段と LDR の段で共通。
 /// @note C# の Render.SetCustomPostProcessParameter の上書きは、設定の節 (postProcess.customEffects の parameters) に合成済みで届く。パスは節を読むだけ。
@@ -195,7 +195,7 @@ private:
     std::string m_name; ///< パス名。
     uint32_t m_effectIndex; ///< 描く効果の添字。
 };
-FBZZ_DECLARE_PASS_WITH(CustomHdrPass, FBZZ_GRAPHICS_API);
+FBZZ_DECLARE_PASS_WITH(CustomHdrPass, FBZZ_GRAPHICS_TEMPLATE_API);
 
 /// @brief LDR の段 (トーンマップ後のチェーン) のユーザーシェーダーの効果 1 つ。直前の結果を読んで新しい画像を作り、後段の入力として公開する。
 /// @note Plan を持たない。申告がパス自身の引数 (読む・書く論理名) と設定の節を読み、効果の有効・無効で同じ名前のパスの出力先が変わりうるため、計画は省かない。
@@ -229,7 +229,7 @@ private:
     GraphTargetId m_output; ///< 書く色。
     uint32_t m_outputSlot; ///< 作業用の番号。作業用の数以上ならチェーンの出力先。
 };
-FBZZ_DECLARE_PASS_WITH(CustomPostProcessPass, FBZZ_GRAPHICS_API);
+FBZZ_DECLARE_PASS_WITH(CustomPostProcessPass, FBZZ_GRAPHICS_TEMPLATE_API);
 
 /// @brief エディターで選択された物の輪郭を、選択マスクから描いて LDR のチェーンへ合成する。
 /// @note Plan を持たない。申告がパス自身の引数 (読む・書く論理名) を読み、TAA・カスタム効果・FXAA の有無で、同じ位置・同じ名前のまま読む先と書く先が変わる。
@@ -259,6 +259,6 @@ private:
     GraphTargetId m_input; ///< 読む色。
     GraphTargetId m_output; ///< 書く色。
 };
-FBZZ_DECLARE_PASS_WITH(SelectionOutlinePass, FBZZ_GRAPHICS_API);
+FBZZ_DECLARE_PASS_WITH(SelectionOutlinePass, FBZZ_GRAPHICS_TEMPLATE_API);
 
 } // namespace fbzz::renderer

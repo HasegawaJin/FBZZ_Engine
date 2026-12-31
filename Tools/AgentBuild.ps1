@@ -62,11 +62,12 @@ $env:VSLANG = '1033'
 $env:DOTNET_CLI_UI_LANGUAGE = 'en'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 
-# @note CMakePresets.json の build preset に対応する。configure は 3 構成で共有する。
+# @note CMakePresets.json の build preset に対応する。asan 以外の 3 構成は configure を共有する。
 $BuildConfigurations = @{
     'development' = 'Development'
     'debug'       = 'Debug'
     'release'     = 'Release'
+    'asan'        = 'Development'
 }
 
 function Write-Line([string] $text) { [Console]::Out.WriteLine($text) }
@@ -126,8 +127,11 @@ function Resolve-Preset {
 }
 
 $PresetKey = Resolve-Preset
-$BinaryDirectory = Join-Path $RepositoryRoot 'build/VisualStudio'
 $Configuration = $BuildConfigurations[$PresetKey]
+# @note asan はメモリ破壊の検査つき。普段の成果物や SDK へ検査つきの DLL が混ざらないよう、ビルド先ごと分ける。
+$UsesAddressSanitizer = $PresetKey -eq 'asan'
+$ConfigurePreset = if ($UsesAddressSanitizer) { 'asan' } else { 'vs2026' }
+$BinaryDirectory = Join-Path $RepositoryRoot $(if ($UsesAddressSanitizer) { 'build/AddressSanitizer' } else { 'build/VisualStudio' })
 
 # @note consumer の指定は既存キャッシュの検査だけで受理し、Engine の自動 configure へ流さない。
 $UsesBuildDirectory = $PSBoundParameters.ContainsKey('BuildDirectory')
@@ -379,7 +383,7 @@ function Invoke-Logged([string] $exe, [string[]] $arguments) {
 
 function Invoke-Configure {
     Write-Line "[AgentBuild] configure preset=$PresetKey"
-    return (Invoke-Logged 'cmake' @('--preset', 'vs2026'))
+    return (Invoke-Logged 'cmake' @('--preset', $ConfigurePreset))
 }
 
 # @brief 収集した診断と HINT を出し、最後に RESULT 行を 1 行出す。
@@ -597,7 +601,11 @@ function Invoke-Build {
 
 function Invoke-Test {
     $arguments = New-Object System.Collections.Generic.List[string]
-    $arguments.AddRange([string[]]@('--test-dir', $BinaryDirectory, '-C', $Configuration, '--output-on-failure', '--timeout', '60', '--no-tests=error'))
+    # @note 検査つきのナビメッシュの生成は 1 件で数分かかる (Release は 20 秒)。上限を延ばし、テストごとに別プロセスなので並列で走らせる。
+    $timeoutSeconds = if ($UsesAddressSanitizer) { '900' } else { '60' }
+    $arguments.AddRange([string[]]@('--test-dir', $BinaryDirectory, '-C', $Configuration, '--output-on-failure', '--timeout', $timeoutSeconds, '--no-tests=error'))
+    # @note ビルド道具と C# の検査は C++ のメモリを使わない。普段の構成で確かめるので、検査つきでは繰り返さない。
+    if ($UsesAddressSanitizer) { $arguments.AddRange([string[]]@('--parallel', '8', '--label-exclude', '^(Build|Managed)$')) }
     if (-not [string]::IsNullOrWhiteSpace($Filter)) { $arguments.AddRange([string[]]@('-R', $Filter)) }
     Write-Line "[AgentBuild] ctest config=$Configuration filter=$Filter"
     $code = Invoke-Logged 'ctest' $arguments.ToArray()

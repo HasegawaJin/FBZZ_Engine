@@ -26,6 +26,10 @@ namespace fbzz::scene {
 namespace {
 using Microsoft::WRL::ComPtr;
 using VideoClock = std::chrono::steady_clock;
+/// @note 列挙子は符号付きの値で宣言されているが、IMFSourceReader の関数は DWORD で受け取る。
+/// @see https://learn.microsoft.com/en-us/windows/win32/api/mfreadwrite/ne-mfreadwrite-mf_source_reader_constants MF_SOURCE_READER_CONSTANTS enumeration
+constexpr DWORD ALL_STREAMS = static_cast<DWORD>(MF_SOURCE_READER_ALL_STREAMS); ///< すべてのストリーム。
+constexpr DWORD FIRST_VIDEO_STREAM = static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM); ///< 最初の映像ストリーム。
 constexpr int64_t MEDIA_TICKS_PER_SECOND = 10'000'000;
 constexpr size_t MAX_DECODED_FRAMES = 3;
 constexpr UINT32 MAX_DIMENSION = 4096;
@@ -83,7 +87,7 @@ bool ReadUIVideoFormat(IMFSourceReader& reader, UIVideoFormat& format)
 {
     ComPtr<IMFMediaType> type;
     GUID subtype{};
-    if (FAILED(reader.GetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM, &type))
+    if (FAILED(reader.GetCurrentMediaType(FIRST_VIDEO_STREAM, &type))
         || FAILED(type->GetGUID(MF_MT_SUBTYPE, &subtype))
         || subtype != MFVideoFormat_RGB32
         || FAILED(MFGetAttributeSize(type.Get(), MF_MT_FRAME_SIZE, &format.width, &format.height))) {
@@ -118,16 +122,15 @@ bool OpenUIVideo(const std::filesystem::path& path, IMFSourceReader** result, UI
     ComPtr<IMFAttributes> attributes;
     ComPtr<IMFSourceReader> reader;
     ComPtr<IMFMediaType> type;
-    constexpr DWORD VIDEO = MF_SOURCE_READER_FIRST_VIDEO_STREAM;
     if (FAILED(MFCreateAttributes(&attributes, 1))
         || FAILED(attributes->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE))
         || FAILED(MFCreateSourceReaderFromURL(path.c_str(), attributes.Get(), &reader))
-        || FAILED(reader->SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS, FALSE))
-        || FAILED(reader->SetStreamSelection(VIDEO, TRUE))
+        || FAILED(reader->SetStreamSelection(ALL_STREAMS, FALSE))
+        || FAILED(reader->SetStreamSelection(FIRST_VIDEO_STREAM, TRUE))
         || FAILED(MFCreateMediaType(&type))
         || FAILED(type->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video))
         || FAILED(type->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32))
-        || FAILED(reader->SetCurrentMediaType(VIDEO, nullptr, type.Get()))
+        || FAILED(reader->SetCurrentMediaType(FIRST_VIDEO_STREAM, nullptr, type.Get()))
         || !ReadUIVideoFormat(*reader.Get(), format)) {
         return false;
     }
@@ -304,7 +307,6 @@ private:
             return false;
         }
 
-        constexpr DWORD VIDEO = MF_SOURCE_READER_FIRST_VIDEO_STREAM;
         int64_t loopStart = 0;
         int64_t loopEnd = 0;
         int64_t firstTimestamp = 0;
@@ -336,7 +338,7 @@ private:
             // 同期モードの ReadSample を、別スレッドから途中で打ち切る手段は無い (Flush も同期の読み取りの完了を待つ)。そのため、停止の早さは「1 回の ReadSample が戻るまで」が下限になる。
             // 代わりに、戻った直後に停止要求を確かめ、重い画素変換 (ReadUIVideoPixels) とキューへの積み込みを省いて、すぐ抜ける。
             // @see https://learn.microsoft.com/en-us/windows/win32/api/mfreadwrite/nf-mfreadwrite-imfsourcereader-flush IMFSourceReader::Flush
-            if (FAILED(reader->ReadSample(VIDEO, 0, nullptr, &flags, &timestamp, &sample))
+            if (FAILED(reader->ReadSample(FIRST_VIDEO_STREAM, 0, nullptr, &flags, &timestamp, &sample))
                 || (flags & MF_SOURCE_READERF_ERROR)) {
                 return false;
             }

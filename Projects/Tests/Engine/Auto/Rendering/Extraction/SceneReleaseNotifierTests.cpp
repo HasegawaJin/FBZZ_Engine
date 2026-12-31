@@ -132,10 +132,10 @@ TEST_F(SceneReleaseNotifierTest, SceneNoticeRemovesOnlyThatGenerationFromEveryMa
     renderer::ResourceManager first(device), second(otherDevice);
     auto& firstOwner = first.Lifetime().AcquireOwnedSystem<RecordingOwner>();
     auto& secondOwner = second.Lifetime().AcquireOwnedSystem<RecordingOwner>();
-    firstOwner.Acquire(1);
-    firstOwner.Acquire(2);
-    secondOwner.Acquire(1);
-    secondOwner.Acquire(2);
+    (void)firstOwner.Acquire(1);
+    (void)firstOwner.Acquire(2);
+    (void)secondOwner.Acquire(1);
+    (void)secondOwner.Acquire(2);
     ASSERT_EQ(firstOwner.EntryCount(), 2u);
     scene::SceneReleaseNotifier::NotifySceneReleased(1);
     EXPECT_EQ(firstOwner.Find(1), nullptr);
@@ -153,8 +153,8 @@ TEST_F(SceneReleaseNotifierTest, ReleasedSceneGenerationsReturnTheirGpuResources
     testkit::ResourceTrackingRenderer device;
     renderer::ResourceManager resources(device);
     auto& owner = resources.Lifetime().AcquireOwnedSystem<CountingOwner>();
-    owner.Acquire(5);
-    owner.Acquire(6);
+    (void)owner.Acquire(5);
+    (void)owner.Acquire(6);
     scene::SceneReleaseNotifier::NotifySceneReleased(5);
     EXPECT_EQ(g_totalReleases, 1);
     scene::SceneReleaseNotifier::NotifySceneReleased(5);
@@ -184,12 +184,12 @@ TEST_F(SceneReleaseNotifierTest, ResetReturnsEveryEntryAndTheOwnerBuildsFreshEnt
     testkit::ResourceTrackingRenderer device;
     renderer::ResourceManager resources(device);
     auto& owner = resources.Lifetime().AcquireOwnedSystem<CountingOwner>();
-    owner.Acquire(1);
-    owner.Acquire(2);
+    (void)owner.Acquire(1);
+    (void)owner.Acquire(2);
     resources.Lifetime().Reset();
     EXPECT_EQ(g_totalReleases, 2);
     EXPECT_EQ(owner.EntryCount(), 0u);
-    owner.Acquire(1);
+    (void)owner.Acquire(1);
     EXPECT_EQ(owner.EntryCount(), 1u);
     scene::SceneReleaseNotifier::NotifySceneReleased(1);
     EXPECT_EQ(g_totalReleases, 3);
@@ -204,7 +204,7 @@ TEST_F(SceneReleaseNotifierTest, DestroyingAManagerUnsubscribesItsOwnersAndRetur
     {
         renderer::ResourceManager resources(device);
         auto& owner = resources.Lifetime().AcquireOwnedSystem<CountingOwner>();
-        owner.Acquire(1);
+        (void)owner.Acquire(1);
         EXPECT_EQ(scene::SceneReleaseNotifier::SubscriberCount(), baseline + 1);
     }
     EXPECT_EQ(scene::SceneReleaseNotifier::SubscriberCount(), baseline);

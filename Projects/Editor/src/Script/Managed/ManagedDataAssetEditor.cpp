@@ -1170,17 +1170,17 @@ void DrawValue(EditorContext& context, DataAssetInspectorState& view, const std:
                     if (!absolute.is_absolute()) {
                         absolute = util::path_util::FromUtf8(context.projectRoot) / absolute;
                     }
-                    const std::string path = util::path_util::ToUtf8(absolute);
+                    const std::string selectedPath = util::path_util::ToUtf8(absolute);
                     if (kind == "materialAssetRef") {
-                        accepted = asset::AssetManager::Load<asset::MaterialAsset>(path).IsValid();
+                        accepted = asset::AssetManager::Load<asset::MaterialAsset>(selectedPath).IsValid();
                     } else if (kind == "textureAssetRef") {
-                        accepted = asset::AssetManager::Load<asset::TextureAsset>(path).IsValid();
+                        accepted = asset::AssetManager::Load<asset::TextureAsset>(selectedPath).IsValid();
                     } else if (kind == "modelAssetRef") {
-                        accepted = asset::AssetManager::Load<asset::ModelAsset>(path).IsValid();
+                        accepted = asset::AssetManager::Load<asset::ModelAsset>(selectedPath).IsValid();
                     } else {
                         std::string bytes, type, json;
                         OpData selectedSchema;
-                        accepted = util::file_io::ReadText(path, bytes) && SourceJson(bytes, type, json) && TypeSchema(type, selectedSchema) && Text(selectedSchema, "displayName") == Text(schema, "targetType");
+                        accepted = util::file_io::ReadText(selectedPath, bytes) && SourceJson(bytes, type, json) && TypeSchema(type, selectedSchema) && Text(selectedSchema, "displayName") == Text(schema, "targetType");
                     }
                     if (accepted) {
                         const auto guid = asset::AssetDatabase::GuidFromPath(path);
@@ -1301,16 +1301,16 @@ bool DrawManagedDataAssetInspector(EditorContext& context, const std::string& in
         if (!saved || !saved->IsBool() || !saved->AsBool()) {
             continue;
         }
-        const auto path = ManagedSettingChildPath("", Text(field, "name"));
-        const auto* page = Page(view, path, 0, 1);
+        const auto fieldPath = ManagedSettingChildPath("", Text(field, "name"));
+        const auto* page = Page(view, fieldPath, 0, 1);
         const auto* value = page ? page->Find("value") : nullptr;
         const auto* schema = field.Find("value");
         if (value && schema) {
-            DrawValue(context, view, path, Text(field, "label"), *schema, *value);
+            DrawValue(context, view, fieldPath, Text(field, "label"), *schema, *value);
         } else if (page && schema) {
             OpData deferred = OpData::MakeObject();
-            deferred.Set("$deferred", path);
-            DrawValue(context, view, path, Text(field, "label"), *schema, deferred);
+            deferred.Set("$deferred", fieldPath);
+            DrawValue(context, view, fieldPath, Text(field, "label"), *schema, deferred);
         }
     }
     if (!view.m_pendingPatches.empty()) {

@@ -32,5 +32,5 @@ public:
     bool AllowCulling() const override { return false; }
     FBZZ_GRAPHICS_API void Run(PassResources& resources, const Inputs& in, RenderPassOutputs& out);
 };
-FBZZ_DECLARE_PASS_WITH(ClusterLightCullPass, FBZZ_GRAPHICS_API);
+FBZZ_DECLARE_PASS_WITH(ClusterLightCullPass, FBZZ_GRAPHICS_TEMPLATE_API);
 }

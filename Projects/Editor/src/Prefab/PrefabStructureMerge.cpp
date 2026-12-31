@@ -298,8 +298,8 @@ void ValidateRemovedReferences(const toml::node& node, const std::set<std::strin
             Conflict(result, owner, path, "A retained property references an object removed by the merge");
         }
     } else if (const auto* table = node.as_table()) {
-        for (const auto& [key, value] : *table) {
-            ValidateRemovedReferences(value, known, merged, owner, path + "." + std::string(key.str()), result);
+        for (const auto& [key, child] : *table) {
+            ValidateRemovedReferences(child, known, merged, owner, path + "." + std::string(key.str()), result);
         }
     } else if (const auto* array = node.as_array()) {
         for (std::size_t index = 0; index < array->size(); ++index) {

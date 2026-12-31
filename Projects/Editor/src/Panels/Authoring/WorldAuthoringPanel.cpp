@@ -97,7 +97,7 @@ bool DrawRulePresentation(EditorContext& context, scene::WorldPcgRule& rule)
     } else {
         for (std::size_t index = 0; index < rule.lodHeights.size(); ++index) {
             ImGui::PushID(static_cast<int>(index));
-            changed |= property::InputFloat("LOD screen height", &rule.lodHeights[index], 0, 0, "%.4f");
+            changed |= property::InputFloat("LOD screen height", &rule.lodHeights[index], 0.0f, 0.0f, "%.4f");
             ImGui::PopID();
         }
         ImGui::BeginDisabled(rule.lodHeights.size() >= 4);

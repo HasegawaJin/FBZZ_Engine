@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-01
 #include <Graphics/Features/RayTracing/Scene/RayEnvironment.hpp>
+#include <Core/Util/StringUtils.hpp>
 #include <Graphics/Features/RayTracing/RayRenderPayloads.hpp>
 #include <Graphics/Frame/View/Camera.hpp>
 #include <Graphics/Frame/View/Lighting/RenderEnvironment.hpp>
@@ -37,7 +38,7 @@ bool IsValidRadiance(const std::array<float, 4>& value)
 /// DDS のキューブマップを読み込み、HDR の線形キューブ (6 面・正方形) かを確かめる。
 bool LoadHdrCube(const std::string& source, DirectX::TexMetadata& metadata, DirectX::ScratchImage& image)
 {
-    const auto path = std::filesystem::u8path(source).wstring();
+    const std::wstring path = util::StringUtils::ToWide(source);
     if (FAILED(DirectX::LoadFromDDSFile(path.c_str(), DirectX::DDS_FLAGS_NONE, &metadata, image))
         || !metadata.IsCubemap() || metadata.arraySize != 6 || metadata.width != metadata.height
         || metadata.width == 0 || DirectX::IsSRGB(metadata.format)) {

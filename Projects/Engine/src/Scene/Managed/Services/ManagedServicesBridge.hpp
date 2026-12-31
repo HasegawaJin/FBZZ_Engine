@@ -71,7 +71,7 @@ public:
     FBZZ_ENGINE_API void RetireGeneration(uint64_t generation);
     /// @note 同期 callback 終了時に未 commit の受信値だけを廃棄する。
     FBZZ_ENGINE_API void EndCall(uint64_t call);
-    FBZZ_ENGINE_API ManagedBridgeStatus ReadMaterialPacket(Scene& scene, Script& caller, GameObject& target,
+    FBZZ_ENGINE_API ManagedBridgeStatus ReadMaterialPacket(Scene& scene, GameObject& target,
         const ManagedBridgeRequest& request, ManagedBridgeReply& reply);
     FBZZ_ENGINE_API ManagedBridgeStatus RunJointPacket(const ManagedJointPacketCall& packet, ManagedServiceResult& result);
 private:

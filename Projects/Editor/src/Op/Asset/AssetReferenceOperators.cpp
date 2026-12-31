@@ -268,8 +268,13 @@ void RegisterAssetReferenceOperators(OperatorRegistry& registry)
                 value.required = false;
                 value.defaultValue = key == "maxFiles" ? 4 : key == "limit" ? 100 : 0;
                 value.hasRange = true;
-                value.minValue = key == "offset" ? 0 : 1;
-                value.maxValue = key == "maxFiles" ? 32 : key == "limit" ? 100 : 1000000;
+                value.minValue = key == "offset" ? 0.0f : 1.0f;
+                value.maxValue = 1000000.0f;
+                if (key == "maxFiles") {
+                    value.maxValue = 32.0f;
+                } else if (key == "limit") {
+                    value.maxValue = 100.0f;
+                }
                 op.params.push_back(std::move(value));
             }
         }

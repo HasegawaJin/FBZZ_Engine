@@ -130,7 +130,7 @@ std::string ResolveTerrainInput(const EditorContext& context, const std::string&
     }
     const auto projectPath = ToProjectAssetDiskPath(context.projectRoot, path);
     std::error_code error;
-    if (!projectPath.empty() && std::filesystem::is_regular_file(std::filesystem::u8path(projectPath), error)) {
+    if (!projectPath.empty() && std::filesystem::is_regular_file(util::path_util::FromUtf8(projectPath), error)) {
         return projectPath;
     }
     // SDKの共有素材も通常のアセット解決規則で読み、編集結果はプロジェクト側へ保存する。

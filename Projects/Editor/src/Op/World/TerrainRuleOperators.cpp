@@ -415,7 +415,7 @@ OpResult ValidateTerrainRelief(OpContext& context, const OpArgs& args)
             const double difference = center > highest ? (center - highest) * heightScale
                 : center < lowest ? (center - lowest) * heightScale : 0.0;
             if (std::abs(difference) >= minRelief) {
-                const auto position = report.HasRoom() ? worldPoint(x, z, static_cast<float>(center)) : math::Vector3{};
+                const auto position = report.HasRoom() ? worldPoint(static_cast<float>(x), static_cast<float>(z), static_cast<float>(center)) : math::Vector3{};
                 report.Add(difference > 0.0 ? "ISOLATED_SPIKE" : "ISOLATED_PIT", position, "differenceMeters", difference);
             }
         }

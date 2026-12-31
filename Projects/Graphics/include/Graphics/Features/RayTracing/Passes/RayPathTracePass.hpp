@@ -32,6 +32,6 @@ private:
     ResourceHandle<ShaderTag> m_shader;  ///< パストレースのシェーダー。
 };
 
-FBZZ_DECLARE_PASS_WITH(RayPathTracePass, FBZZ_GRAPHICS_API);
+FBZZ_DECLARE_PASS_WITH(RayPathTracePass, FBZZ_GRAPHICS_TEMPLATE_API);
 
 } // namespace fbzz::renderer

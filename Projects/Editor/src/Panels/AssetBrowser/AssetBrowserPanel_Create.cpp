@@ -23,6 +23,7 @@
 #include <Engine/Asset/Fluid/Import/VectorFieldFile.hpp>
 #include <Engine/Audio/Synthesis/Synth.hpp>
 #include <Engine/AI/BehaviorTreeAsset.hpp>
+#include <cstdio>
 #include <filesystem>
 #include <Core/Util/DirectoryUtil.hpp>
 #include <Core/Util/FileIO.hpp>
@@ -92,8 +93,7 @@ void AssetBrowserPanel::BeginRenameForPath(const std::string& path, EditorContex
         }
     }
 
-    std::strncpy(m_renameBuffer, stem.c_str(), sizeof(m_renameBuffer) - 1);
-    m_renameBuffer[sizeof(m_renameBuffer) - 1] = '\0';
+    std::snprintf(m_renameBuffer, sizeof(m_renameBuffer), "%s", stem.c_str());
     m_renameNeedFocus = true;
 }
 

@@ -5,6 +5,7 @@
 #include "Asset/References/AssetReferenceScan.hpp"
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/References/GuidRefCodec.hpp>
+#include <Engine/Core/Concurrency/TaskSystem.hpp>
 #include <Core/Util/FileIO.hpp>
 #include <Core/Util/PathUtil.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
@@ -23,6 +24,9 @@ protected:
     void SetUp() override
     {
         EngineFixture::SetUp();
+        // ワーカーを畳んだ後の Submit は、呼んだスレッドでその場で走る。読み込みの進み方を Advance の回数だけで決める。
+        TaskSystem::Init(1);
+        TaskSystem::Shutdown();
         ASSERT_TRUE(m_temp.IsValid());
         std::error_code error;
         std::filesystem::create_directories(m_temp.Path() / "Assets", error);

@@ -14,6 +14,13 @@
 #include <wrl/client.h>
 
 namespace fbzz::audio {
+namespace {
+/// @note 列挙子は符号付きの値で宣言されているが、IMFSourceReader の関数は DWORD で受け取る。
+/// @see https://learn.microsoft.com/en-us/windows/win32/api/mfreadwrite/ne-mfreadwrite-mf_source_reader_constants MF_SOURCE_READER_CONSTANTS enumeration
+constexpr DWORD ALL_STREAMS = static_cast<DWORD>(MF_SOURCE_READER_ALL_STREAMS); ///< すべてのストリーム。
+constexpr DWORD FIRST_AUDIO_STREAM = static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM); ///< 最初の音声ストリーム。
+} // namespace
+
 struct AudioStreamReader::Impl {
     Microsoft::WRL::ComPtr<IMFSourceReader> reader; ///< Media Foundation のソースリーダー。
     WaveFormat format{};
@@ -36,19 +43,19 @@ bool AudioStreamReader::Open(const std::string& path)
     if (FAILED(MFCreateSourceReaderFromURL(wide.c_str(), nullptr, &state.reader))) {
         return false;
     }
-    if (FAILED(state.reader->SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS, FALSE))
-        || FAILED(state.reader->SetStreamSelection(MF_SOURCE_READER_FIRST_AUDIO_STREAM, TRUE))) {
+    if (FAILED(state.reader->SetStreamSelection(ALL_STREAMS, FALSE))
+        || FAILED(state.reader->SetStreamSelection(FIRST_AUDIO_STREAM, TRUE))) {
         return false;
     }
     Microsoft::WRL::ComPtr<IMFMediaType> type;
     if (FAILED(MFCreateMediaType(&type))
         || FAILED(type->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio))
         || FAILED(type->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_PCM))
-        || FAILED(state.reader->SetCurrentMediaType(MF_SOURCE_READER_FIRST_AUDIO_STREAM, nullptr, type.Get()))) {
+        || FAILED(state.reader->SetCurrentMediaType(FIRST_AUDIO_STREAM, nullptr, type.Get()))) {
         return false;
     }
     type.Reset();
-    if (FAILED(state.reader->GetCurrentMediaType(MF_SOURCE_READER_FIRST_AUDIO_STREAM, &type))) {
+    if (FAILED(state.reader->GetCurrentMediaType(FIRST_AUDIO_STREAM, &type))) {
         return false;
     }
     UINT32 channels = 0, bits = 0, rate = 0;
@@ -87,7 +94,7 @@ bool AudioStreamReader::Read(std::vector<uint8_t>& pcm)
         Microsoft::WRL::ComPtr<IMFSample> sample;
         DWORD flags = 0;
         /// @see https://learn.microsoft.com/en-us/windows/win32/medfound/processing-media-data-with-the-source-reader ReadSample と終端フラグ。
-        if (FAILED(state.reader->ReadSample(MF_SOURCE_READER_FIRST_AUDIO_STREAM, 0, nullptr, &flags, nullptr, &sample))) {
+        if (FAILED(state.reader->ReadSample(FIRST_AUDIO_STREAM, 0, nullptr, &flags, nullptr, &sample))) {
             return false;
         }
         if (flags & (MF_SOURCE_READERF_ERROR | MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED)) {

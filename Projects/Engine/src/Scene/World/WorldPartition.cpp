@@ -620,8 +620,8 @@ struct WorldPartitionRuntime::Impl {
         } else {
             std::error_code error;
             const auto assets = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::path_util::FromUtf8(projectRoot)), error);
-            const auto source = util::path_util::FromUtf8(cell.pendingPath).parent_path();
-            const auto resolved = std::filesystem::weakly_canonical(source / util::path_util::FromUtf8(reference), error);
+            const auto cellDirectory = util::path_util::FromUtf8(cell.pendingPath).parent_path();
+            const auto resolved = std::filesystem::weakly_canonical(cellDirectory / util::path_util::FromUtf8(reference), error);
             if (error || !Inside(assets, resolved)) {
                 Fail(cell, "Terrain reference escapes project Assets");
                 return false;
@@ -638,12 +638,12 @@ struct WorldPartitionRuntime::Impl {
     bool ResolveTerrainPaths(Cell& cell, const Completion& input, std::vector<std::pair<size_t, std::string>>& paths)
     {
         paths.reserve(input.terrainReferences.size());
-        for (const auto& [index, reference] : input.terrainReferences) {
+        for (const auto& [objectIndex, reference] : input.terrainReferences) {
             std::string path;
             if (!ResolveTerrainReference(cell, reference, path)) {
                 return false;
             }
-            paths.emplace_back(index, std::move(path));
+            paths.emplace_back(objectIndex, std::move(path));
         }
         return true;
     }
@@ -1074,14 +1074,14 @@ struct WorldPartitionRuntime::Impl {
         uint32_t preparing = 0; ///< 読み込み中または取得待ちのセルの数。
     };
     /// 更新中・リセット中の再入、別の所有者による Scene の使用、マニフェストと設定の不正を拒否する。
-    bool CheckConfigurable(const WorldPartitionRuntime* self, const Scene& scene, const WorldPartitionManifest& manifestIn,
+    bool CheckConfigurable(const WorldPartitionRuntime* self, const Scene& target, const WorldPartitionManifest& manifestIn,
         const WorldPartitionSettings& settingsIn, std::string& error) const
     {
         if (inUpdate || inReset) {
             error = "A partition cannot be reconfigured during its publication or retirement callbacks";
             return false;
         }
-        if (const auto found = Owners().find(&scene); found != Owners().end() && found->second != self) {
+        if (const auto found = Owners().find(&target); found != Owners().end() && found->second != self) {
             error = "Another runtime already owns this Scene partition";
             return false;
         }
@@ -1152,8 +1152,8 @@ struct WorldPartitionRuntime::Impl {
         }
         if (!sources.empty()) {
             for (const auto& object : target.GameObjects()) {
-                if (const auto source = sources.find(object.instanceId); source != sources.end() && !source->second.IsValid()) {
-                    source->second = object.GetID();
+                if (const auto found = sources.find(object.instanceId); found != sources.end() && !found->second.IsValid()) {
+                    found->second = object.GetID();
                 }
             }
         }

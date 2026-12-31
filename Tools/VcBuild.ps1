@@ -6,7 +6,7 @@
 # @note tasks.json に VS のパスを書かない。VS の場所を知るのは VsEnvironment.ps1 経由のこの入口だけにする。
 # @note .bat にしない。cmd.exe はバイトオフセットで seek するため、マルチバイトのコメントで構文が壊れる。
 
-# @note configure <preset> (vs2026 または coverage)
+# @note configure <preset> (vs2026・asan・coverage)
 # @note build <preset> <buildPreset> [追加の cmake 引数...]
 # @note test <preset> [追加の ctest 引数...]
 # @note run <preset> <exe 名> [追加の実行時引数...]
@@ -45,6 +45,7 @@ $PresetLayout = @{
     'debug'       = @{ Configure = 'vs2026'; BinaryDir = 'build/VisualStudio'; Configuration = 'Debug' }
     'release'     = @{ Configure = 'vs2026'; BinaryDir = 'build/VisualStudio'; Configuration = 'Release' }
     'development' = @{ Configure = 'vs2026'; BinaryDir = 'build/VisualStudio'; Configuration = 'Development' }
+    'asan'        = @{ Configure = 'asan'; BinaryDir = 'build/AddressSanitizer'; Configuration = 'Development' }
     'coverage'    = @{ Configure = 'coverage'; BinaryDir = 'build/Coverage'; Configuration = 'Debug' }
 }
 
@@ -139,7 +140,7 @@ switch ($Verb) {
                 break
             }
         }
-        if ($PresetKey -ne 'coverage' -and -not $hasExplicitTarget) {
+        if ($PresetKey -notin @('asan', 'coverage') -and -not $hasExplicitTarget) {
             & cmake --build --preset $BuildPreset --parallel $jobs --target FBZZSDK
         }
         exit $LASTEXITCODE
@@ -149,6 +150,9 @@ switch ($Verb) {
         # @note 手動テスト (Window / Cursor) は CTest 未登録なのでここでは走らない。
         # @note --timeout は再 configure していない古いツリー (TIMEOUT プロパティ無し) でも終わらないテストを止めるため。
         # @note --no-tests=error はフィルタの打ち間違いで 0 件のとき全部成功に見せないため。
+        # @note asan は C++ のスイートだけを走らせる。ビルド道具と C# の検査は C++ のメモリを使わないので、普段の構成に任せる。
+        # @note 検査つきは 1 件ごとの起動が重い。テストごとに別プロセスなので、並列で走らせる。
+        if ($PresetKey -eq 'asan') { $CMakeArguments = @('--parallel', '8', '--label-exclude', '^(Build|Managed)$') + $CMakeArguments }
         & ctest --test-dir $BinaryDirectory -C $Configuration --output-on-failure `
             --timeout 30 --no-tests=error @CMakeArguments
         exit $LASTEXITCODE

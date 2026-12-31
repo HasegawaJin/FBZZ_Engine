@@ -48,7 +48,6 @@ void InstanceSetSubmitter::Submit(const RenderInstanceInput& input,InstanceSourc
 {
     // 配置物 1 セットの描画を送る関数。GPU カリングの結果があればそれを使い、無ければ CPU で見える配置を選ぶ。そのあと、部品ごとに描画命令を作って送る。
     const ViewVisibility& visibility = m_parts.visibility;
-    const ViewCore& core = visibility.core;
     const InstancePassPlan& plan = m_plan;
     const bool countStatistics = m_countStatistics;
     const auto pass = plan.pass;
@@ -282,8 +281,6 @@ void InstanceSetSubmitter::BindForwardInputs(DrawCall& draw,const RenderInstance
 
 bool InstanceSetSubmitter::BindInstancing(const SetDraw& set,const RenderInstancePart& part,uint32_t partIndex,DrawCall& draw) const
 {
-    const ViewVisibility& visibility = m_parts.visibility;
-    const ViewCore& core = visibility.core;
     const auto* selection = set.selection;
     const bool gpu = selection != nullptr;
     // インスタンス描画ができるか。GPU 側の配置のバッファーとシェーダーがそろい、CPU で選んだときは、見える配置の番号のバッファーもあること。

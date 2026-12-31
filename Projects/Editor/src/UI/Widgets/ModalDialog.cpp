@@ -7,6 +7,7 @@
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <imgui.h>
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <utility>
 
@@ -37,7 +38,7 @@ void ModalDialog::OpenInput(const std::string& title,
     s_state.isInput        = true;
     s_state.inputNeedsFocus = true;
     s_state.pending        = true;
-    std::strncpy(s_state.inputBuf, hint.c_str(), sizeof(s_state.inputBuf) - 1);
+    std::snprintf(s_state.inputBuf, sizeof(s_state.inputBuf), "%s", hint.c_str());
 }
 
 void ModalDialog::OpenUnsavedChanges(const std::string& title,

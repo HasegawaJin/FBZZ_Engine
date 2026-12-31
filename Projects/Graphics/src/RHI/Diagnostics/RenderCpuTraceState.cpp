@@ -6,6 +6,7 @@
 
 #include <Core/Util/FileIO.hpp>
 #include <Core/Util/Fnv1a.hpp>
+#include <Core/Util/EnvironmentVariable.hpp>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -277,7 +278,7 @@ std::string Environment(const char* name)
     std::free(value);
     return result;
 #else
-    const auto* value = std::getenv(name);
+    const auto* value = util::ReadEnvironmentVariable(name);
     return value ? value : "";
 #endif
 }

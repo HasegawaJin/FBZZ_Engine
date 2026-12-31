@@ -62,7 +62,7 @@ std::filesystem::path ResolvePreviewShader(const std::filesystem::path& requeste
         return std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT) / path.substr(SHADER_PREFIX.size());
     }
     if (path.starts_with("guid:")) {
-        return std::filesystem::u8path(asset::AssetManager::ResolveAssetPath(path));
+        return util::path_util::FromUtf8(asset::AssetManager::ResolveAssetPath(path));
     }
     return requested;
 }

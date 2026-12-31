@@ -35,7 +35,7 @@ private:
     ResourceHandle<ShaderTag> m_shader; ///< 色を写すシェーダー。
     ResourceHandle<PipelineStateTag> m_pipelineState; ///< 全画面描画のパイプライン状態。
 };
-FBZZ_DECLARE_PASS_WITH(RayPathColorPass, FBZZ_GRAPHICS_API);
+FBZZ_DECLARE_PASS_WITH(RayPathColorPass, FBZZ_GRAPHICS_TEMPLATE_API);
 
 /// @brief 一次ヒットの深度で試験し、パストレースの色で HDR の該当画素だけを上書きするパス。
 /// @note 深度試験は一部の画素だけを上書きするので、RayPathColorPass のクリアと転写を先に済ませる (HDR を読み書きで申告して順序を保つ)。
@@ -61,6 +61,6 @@ private:
     ResourceHandle<ShaderTag> m_shader; ///< 解決のシェーダー。
     ResourceHandle<PipelineStateTag> m_pipelineState; ///< 解決のパイプライン状態。
 };
-FBZZ_DECLARE_PASS_WITH(RayPathResolvePass, FBZZ_GRAPHICS_API);
+FBZZ_DECLARE_PASS_WITH(RayPathResolvePass, FBZZ_GRAPHICS_TEMPLATE_API);
 
 } // namespace fbzz::renderer

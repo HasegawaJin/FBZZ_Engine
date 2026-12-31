@@ -508,7 +508,7 @@ struct FluidGpuLiquidSolver::Impl {
     renderer::ResourceEpoch epoch; ///< 資源を作成した時点の ResourceManager の世代。
 
     bool LoadKernels(renderer::ResourceManager& resources, std::string& outError);
-    bool CreateParticleBuffers(renderer::ResourceManager& resources, const fluid::FluidRecipe& recipe, std::string& outError);
+    bool CreateParticleBuffers(renderer::ResourceManager& resources, const fluid::FluidRecipe& newRecipe, std::string& outError);
     bool CreateConstantBuffers(renderer::ResourceManager& resources, std::string& outError);
 
     [[nodiscard]] bool Owned(const renderer::ResourceManager& resources) const
@@ -749,12 +749,12 @@ bool FluidGpuLiquidSolver::Impl::LoadKernels(renderer::ResourceManager& resource
 }
 
 /// @brief 湧かせ方から粒子数を決め、粒子・予測位置・ラグランジュ乗数・並べ替えの GPU バッファを作る。
-bool FluidGpuLiquidSolver::Impl::CreateParticleBuffers(renderer::ResourceManager& resources, const fluid::FluidRecipe& recipe,
+bool FluidGpuLiquidSolver::Impl::CreateParticleBuffers(renderer::ResourceManager& resources, const fluid::FluidRecipe& newRecipe,
                                                        std::string& outError)
 {
     // 粒子の枠と湧かせ方はレシピで決まるので、同じ大きさでも作り直す。
     ReleaseBuffers(resources);
-    std::vector<GpuLiquidSpawn> spawns = BuildGpuLiquidEmission(recipe, kMaxParticles);
+    std::vector<GpuLiquidSpawn> spawns = BuildGpuLiquidEmission(newRecipe, kMaxParticles);
     if (spawns.empty()) {
         GpuLiquidSpawn never{};
         never.positionTime[3] = kNeverSpawn;

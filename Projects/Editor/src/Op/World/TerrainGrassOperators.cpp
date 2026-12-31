@@ -14,6 +14,7 @@
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Graphics/RHI/Geometry/FiberGeometry.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -316,7 +317,7 @@ void RegisterTerrainGrassOperators(OperatorRegistry& registry)
         const auto material = args.GetString("material", "Assets/Terrain/Alpine/GrassCards.mat");
         auto disk = ToProjectAssetDiskPath(context.ctx.projectRoot, material);
         std::error_code pathError;
-        if (disk.empty() || !std::filesystem::is_regular_file(std::filesystem::u8path(disk), pathError)) {
+        if (disk.empty() || !std::filesystem::is_regular_file(util::path_util::FromUtf8(disk), pathError)) {
             disk = asset::AssetManager::ResolveAssetPath(material);
         }
         asset::MaterialAssetAuthoring materialValues;

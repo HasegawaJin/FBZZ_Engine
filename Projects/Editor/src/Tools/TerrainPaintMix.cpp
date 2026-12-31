@@ -152,11 +152,11 @@ bool LoadTerrainPaintMix(const std::string& path, TerrainPaintMix& out)
         }
         candidate.feather=*fade;
         for (const auto& ref : *excluded) {
-            const auto text = ref.value<std::string>();
-            if (!text) {
+            const auto materialPath = ref.value<std::string>();
+            if (!materialPath) {
                 return false;
             }
-            candidate.excludedMaterials.push_back(*text);
+            candidate.excludedMaterials.push_back(*materialPath);
         }
     }
     for (const auto& item : *sources) {

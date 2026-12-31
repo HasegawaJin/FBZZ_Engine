@@ -1043,8 +1043,8 @@ void ManagedSettingsReflector::Draw()
     }
     CloseInactiveDraftSessions(m_draft->registryKey, m_draft->projectRoot);
     if (!m_draft->staleDrafts.empty()) {
-        const std::string title = LOCT("Unapplied drafts (") + std::to_string(m_draft->staleDrafts.size()) + ")###managed_stale_drafts";
-        if (ImGui::TreeNode(title.c_str())) {
+        const std::string sectionTitle = LOCT("Unapplied drafts (") + std::to_string(m_draft->staleDrafts.size()) + ")###managed_stale_drafts";
+        if (ImGui::TreeNode(sectionTitle.c_str())) {
         for (const auto& stale : m_draft->staleDrafts) {
             if (!stale) {
                 continue;

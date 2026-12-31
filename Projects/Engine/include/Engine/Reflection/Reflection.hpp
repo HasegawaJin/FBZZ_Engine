@@ -276,7 +276,11 @@ struct IReflector {
     virtual void Field(const char* name, math::Quaternion& v) = 0;
 
     /// @note 参照型。デフォルト実装は非対応 Reflector へのフォールバック。
-    virtual void Field(const char* name, EntityID& v) {}
+    virtual void Field(const char* name, EntityID& v)
+    {
+        (void)name;
+        (void)v;
+    }
     /// @brief エンティティ参照のフィールドを読み書きする。GUID があれば ObjectReferenceField へ渡す。
     /// @param[in] name 保存キー。
     /// @param[in,out] v 参照。
@@ -300,7 +304,11 @@ struct IReflector {
     /// @note Inspector の ImGuiReflector だけがアセットスロット UI を上書きする。
     virtual void Field(const char* name, DataAssetRef& v) { Field(name, v.path); }
     /// @note キー名ドロップダウン。
-    virtual void Field(const char* name, input::KeyCode& v) {}
+    virtual void Field(const char* name, input::KeyCode& v)
+    {
+        (void)name;
+        (void)v;
+    }
     /// @brief Script 用型付き Asset 参照。Serializer は GUID と path、Inspector は型フィルター付き slot を扱う。
     virtual void AssetField(const char* name,
                             ScriptAssetReference& v,
@@ -513,18 +521,32 @@ struct IReflector {
     /// @name 付加情報付き
     /// @note デフォルトは Field へフォールバックする。
     /// @{
-    virtual void FloatRange(const char* name, float& v, float min, float max)  { Field(name, v); }
+    virtual void FloatRange(const char* name, float& v, float min, float max)
+    {
+        (void)min;
+        (void)max;
+        Field(name, v);
+    }
     /// @brief 範囲つきの int を読み書きする。既定は Field と同じ。
     /// @param[in] name 保存キー。
     /// @param[in,out] v 値。
     /// @param[in] min 下限。
     /// @param[in] max 上限。
-    virtual void IntRange(const char* name, int& v, int min, int max)          { Field(name, v); }
+    virtual void IntRange(const char* name, int& v, int min, int max)
+    {
+        (void)min;
+        (void)max;
+        Field(name, v);
+    }
     /// @brief ラベルで選ぶ列挙値を読み書きする。既定は int の Field と同じ。
     /// @param[in] name 保存キー。
     /// @param[in,out] v 選択中の添字。
     /// @param[in] labels 選択肢のラベル。
-    virtual void Enum(const char* name, int& v, std::span<const char* const> labels) { Field(name, v); }
+    virtual void Enum(const char* name, int& v, std::span<const char* const> labels)
+    {
+        (void)labels;
+        Field(name, v);
+    }
     /// @brief 型付きオブジェクト参照スロット。typeName が非空ならその Script 型を持つ GameObject だけを受け付ける (Inspector のドロップ型チェック用)。
     /// @note 型指定はUIだけに使い、永続GUIDは通常参照と同じ経路で保持する。
     virtual void RefField(const char* name, EntityRef& v, const char* typeName)
@@ -533,10 +555,10 @@ struct IReflector {
         Field(name, v);
     }
     /// @brief 直前に描画したフィールドへ説明ツールチップを付ける (Inspector のみ表示、シリアライズ非対象)。
-    virtual void Tooltip(const char* text) {}
+    virtual void Tooltip(const char* text) { (void)text; }
     /// @brief 折りたたみ可能な見出しを出す。Inspector だけが描く。
     /// @param[in] label 見出し。
-    virtual void Group(const char* label) {}
+    virtual void Group(const char* label) { (void)label; }
     /// @brief 折りたたまない区切り見出し。Inspector だけが描き、保存には影響しない。
     virtual void Section(const char* label) { (void)label; }
     /// @brief 直前の項目群への補足文。Inspector だけが描き、保存には影響しない。
@@ -557,15 +579,27 @@ struct IReflector {
     /// @brief 文字列の読み取り専用項目を表示する。Inspector だけが描く。
     /// @param[in] name 表示名。
     /// @param[in] v 表示する値。
-    virtual void Readonly(const char* name, const std::string& v) {}
+    virtual void Readonly(const char* name, const std::string& v)
+    {
+        (void)name;
+        (void)v;
+    }
     /// @brief float の読み取り専用項目を表示する。Inspector だけが描く。
     /// @param[in] name 表示名。
     /// @param[in] v 表示する値。
-    virtual void Readonly(const char* name, float v)  {}
+    virtual void Readonly(const char* name, float v)
+    {
+        (void)name;
+        (void)v;
+    }
     /// @brief int の読み取り専用項目を表示する。Inspector だけが描く。
     /// @param[in] name 表示名。
     /// @param[in] v 表示する値。
-    virtual void Readonly(const char* name, int v)    {}
+    virtual void Readonly(const char* name, int v)
+    {
+        (void)name;
+        (void)v;
+    }
     /// @}
 
     /// @name 入れ子オブジェクト / 構造体配列

@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-16
 #include <Core/Profiler/FrameTimeline.hpp>
+#include <Core/Util/EnvironmentVariable.hpp>
 #include "FrameTimelineCapture.hpp"
 #include <algorithm>
 #include <array>
@@ -298,7 +299,7 @@ void EndFineSpan(Capture& capture, uint64_t ticket, uint64_t value, uint64_t qpc
 size_t EventLimitFromEnvironment()
 {
     // 環境変数からイベント数の上限を読む。範囲外・数字以外の入力は、既定値へ戻す (巨大な確保を防ぐ)。呼ばれるスレッド: InitializeFromEnvironment を呼ぶスレッド (coldMutex の中)。
-    const char* text = std::getenv("FBZZ_FRAME_TIMELINE_MAX_EVENTS");
+    const char* text = util::ReadEnvironmentVariable("FBZZ_FRAME_TIMELINE_MAX_EVENTS");
     if (!text || !*text) {
         return DEFAULT_EVENTS;
     }
@@ -331,7 +332,7 @@ void InitializeFromEnvironment()
         return;
     }
     state.initialized = true;
-    const char* output = std::getenv("FBZZ_FRAME_TIMELINE_OUTPUT");
+    const char* output = util::ReadEnvironmentVariable("FBZZ_FRAME_TIMELINE_OUTPUT");
     if (output && *output) {
         state.output = output;
     }

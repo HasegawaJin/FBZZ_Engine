@@ -9,6 +9,7 @@
 #include <TestKit/Support/TempDir.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Logger/ILogSink.hpp>
+#include <Core/Util/EnvironmentVariable.hpp>
 #include <Graphics/Features/Pipeline/Geometry/MeshletDrawResources.hpp>
 #include <Graphics/Features/Geometry/Instancing/InstanceRenderPasses.hpp>
 #include <Graphics/Features/Geometry/CullStatsRollback.hpp>
@@ -1937,9 +1938,9 @@ TEST_F(InstancedMeshTest, DISABLED_MeasureTenThousandInstancesWithNativeProfiler
     m_camera.m_aspect = 1920.0f / 1080;
     m_camera.m_orthoHeight = 14;
     uint32_t count=10000;
-    const char* configured=std::getenv("FBZZ_INSTANCE_BENCH_COUNT");
+    const char* configured=util::ReadEnvironmentVariable("FBZZ_INSTANCE_BENCH_COUNT");
     if (!configured) {
-        configured = std::getenv("FBZZ_VEGETATION_BENCH_COUNT");
+        configured = util::ReadEnvironmentVariable("FBZZ_VEGETATION_BENCH_COUNT");
     }
     if (configured) {
         count = static_cast<uint32_t>(std::strtoul(configured, nullptr, 10));
@@ -2021,9 +2022,9 @@ TEST_F(InstancedMeshTest, DISABLED_MeasureTenThousandInstancesWithNativeProfiler
         ASSERT_GE(result.gpu.size(), measured / 2);
         results.push_back(std::move(result));
     }
-    const char* configuredReport=std::getenv("FBZZ_INSTANCE_BENCH_REPORT");
+    const char* configuredReport=util::ReadEnvironmentVariable("FBZZ_INSTANCE_BENCH_REPORT");
     if (!configuredReport) {
-        configuredReport = std::getenv("FBZZ_VEGETATION_BENCH_REPORT");
+        configuredReport = util::ReadEnvironmentVariable("FBZZ_VEGETATION_BENCH_REPORT");
     }
     const auto path=configuredReport && configuredReport[0] ? std::filesystem::path(configuredReport)
         : std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT).parent_path().parent_path()/"Scratch/InstancedMeshBenchmark.json";

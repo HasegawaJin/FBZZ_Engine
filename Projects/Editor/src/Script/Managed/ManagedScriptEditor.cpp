@@ -227,7 +227,7 @@ static bool ComputeManagedSourceFingerprintImpl(const std::filesystem::path& pro
             if (line.size() < 3 || line[1] != '|' || (line[0] != 'F' && line[0] != 'P' && line[0] != 'D' && line[0] != 'R')) {
                 return false;
             }
-            const std::filesystem::path path = std::filesystem::u8path(line.substr(2));
+            const std::filesystem::path path = util::path_util::FromUtf8(line.substr(2));
             if (!path.is_absolute()) {
                 return false;
             }
@@ -938,7 +938,7 @@ void ManagedScriptEditor::Init(const std::filesystem::path& projectRoot, const s
             ownedPath.pop_back();
         }
         if (!ownedPath.empty()) {
-            m_ownedGenerations.push_back(std::filesystem::u8path(ownedPath));
+            m_ownedGenerations.push_back(util::path_util::FromUtf8(ownedPath));
         }
     }
     std::string metadataDiagnostic;

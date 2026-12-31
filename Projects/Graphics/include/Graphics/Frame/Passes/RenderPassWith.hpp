@@ -193,13 +193,13 @@ public:
 
 /// @brief パスのクラス定義の直後 (ヘッダー) に書く。別の翻訳単位が `RenderPassWith<PassClass>` の本体を作らず、本体の .cpp のものを使う。
 /// @param[in] PassClass `RenderPassWith<PassClass>` を継承したパスのクラス名。
-/// @param[in] ApiMacro 他のモジュールへ公開するときの dllexport / dllimport の指定 (例: FBZZ_GRAPHICS_API)。
+/// @param[in] ApiMacro 他のモジュールへ公開するときの、宣言用の指定 (例: FBZZ_GRAPHICS_TEMPLATE_API)。
 /// @note パスを作る側 (`AddPass<PassClass>()`) が部品の型のヘッダーを読まずに済む。部品の型が .cpp の中だけにある場合もこれで書ける。
 /// @see https://en.cppreference.com/w/cpp/language/class_template#Explicit_instantiation Explicit instantiation (extern template)
 #define FBZZ_DECLARE_PASS_WITH(PassClass, ApiMacro) extern template class ApiMacro ::fbzz::renderer::RenderPassWith<PassClass>
 
 /// @brief パスの本体の .cpp に、部品の型の include がそろった後で書く。`RenderPassWith<PassClass>` の Setup・IsEnabled・Execute をここで作る。
 /// @param[in] PassClass `RenderPassWith<PassClass>` を継承したパスのクラス名。
-/// @param[in] ApiMacro FBZZ_DECLARE_PASS_WITH と同じ指定。
+/// @param[in] ApiMacro 他のモジュールへ公開するときの、本体用の指定 (例: FBZZ_GRAPHICS_API)。
 #define FBZZ_DEFINE_PASS_WITH(PassClass, ApiMacro) template class ApiMacro ::fbzz::renderer::RenderPassWith<PassClass>
 

@@ -33,6 +33,12 @@ fbzz_use_unity_build(FBZZEditor EXCLUDE
 set_target_properties(FBZZEditor PROPERTIES
     OUTPUT_NAME "FBZZEditor"
 )
+if(FBZZ_ASAN)
+    # @note 検査つきの .obj に型情報まで埋め込むと、FBZZEditor.lib が .lib の上限 4 GB を超えて LNK1248 になる。
+    # @note 型情報を 1 つの PDB にまとめる形へ変え、.lib を小さくする。
+    # @see https://learn.microsoft.com/en-us/cpp/build/reference/z7-zi-zi-debug-information-format /Z7・/Zi
+    set_target_properties(FBZZEditor PROPERTIES MSVC_DEBUG_INFORMATION_FORMAT ProgramDatabase)
+endif()
 
 set(EDITOR_DIRECTXTEX_INCLUDE "${CMAKE_CURRENT_SOURCE_DIR}/../../ThirdParty/DirectXTex/include")
 set(EDITOR_DIRECTXTEX_LIB_DEBUG   "${CMAKE_CURRENT_SOURCE_DIR}/../../ThirdParty/DirectXTex/lib/x64/Debug/DirectXTex.lib")

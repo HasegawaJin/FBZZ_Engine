@@ -103,8 +103,8 @@ void DrawValue(const OpData& value, int depth = 0) {
             ImGui::TextDisabled(LOCT("Large value / can be checked on a page"));
         } else if (const auto* reference = value.Find("$go")) {
             widgets::TextWrapped(LOCT("Reference: %s"), reference->AsString().c_str());
-        } else if (const auto* reference = value.Find("$component")) {
-            widgets::TextWrapped(LOCT("Component reference: %s"), Text(*reference, "ownerGuid").c_str());
+        } else if (const auto* componentReference = value.Find("$component")) {
+            widgets::TextWrapped(LOCT("Component reference: %s"), Text(*componentReference, "ownerGuid").c_str());
         } else for (const auto& [name, item] : value.AsObject()) {
             ImGui::TextUnformatted(name.c_str());
             ImGui::SameLine();

@@ -128,7 +128,7 @@ void BuildOutputPanel::SyncDiagnostics(const BuildRecord* rec)
     m_diagCount = rec->diagnostics.size();
 }
 
-void BuildOutputPanel::DrawHeader(EditorContext& ctx, BuildConsole& console, const BuildRecord* rec)
+void BuildOutputPanel::DrawHeader(BuildConsole& console, const BuildRecord* rec)
 {
     const ImGuiStyle& st = ImGui::GetStyle();
     const float       sp = st.ItemSpacing.x;
@@ -390,7 +390,7 @@ void BuildOutputPanel::OnRenderContent(EditorContext& ctx)
         return;
     }
 
-    DrawHeader(ctx, *console, SelectedRecord(*console));
+    DrawHeader(*console, SelectedRecord(*console));
     const BuildRecord* rec = SelectedRecord(*console);
     ImGui::Separator();
 

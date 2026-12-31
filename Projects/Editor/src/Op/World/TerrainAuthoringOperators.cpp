@@ -283,7 +283,7 @@ void RegisterTerrainAuthoringOperators(OperatorRegistry& registry)
         const char* materialPaths[] = {"Assets/Terrain/Alpine/Grass.mat", "Assets/Terrain/Alpine/Rock.mat", "Assets/Terrain/Alpine/Snow.mat"};
         for (const char* material : materialPaths) {
             std::error_code error;
-            if (!std::filesystem::is_regular_file(std::filesystem::u8path(ResolveTerrainInput(context.ctx, material)), error)) {
+            if (!std::filesystem::is_regular_file(util::path_util::FromUtf8(ResolveTerrainInput(context.ctx, material)), error)) {
                 return OpResult::Err("MISSING_ASSETS", "Publish an SDK that contains the Alpine assets, or copy Assets/Terrain/Alpine into the project.");
             }
         }

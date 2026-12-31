@@ -74,6 +74,12 @@ include("${CMAKE_SOURCE_DIR}/CMake/FBZZUnity.cmake")
 # @note clang-cl + llvm-cov の計装は coverage preset だけが ON。対象の指定はターゲットが揃うファイル末尾で行う。
 include("${CMAKE_SOURCE_DIR}/CMake/FBZZCoverage.cmake")
 
+# @note fbzz_enable_warnings() の対象は、ターゲットが揃うファイル末尾で指定する。テストは FBZZTests.cmake が指定する。
+include("${CMAKE_SOURCE_DIR}/CMake/FBZZWarnings.cmake")
+
+# @note メモリ破壊の検査は asan preset だけが ON。全ターゲットへ付けるため、add_subdirectory より前に include する。
+include("${CMAKE_SOURCE_DIR}/CMake/FBZZAddressSanitizer.cmake")
+
 set(FBZZ_RUNTIME_BUILD_EXE_DEBUG "${CMAKE_RUNTIME_OUTPUT_DIRECTORY_DEBUG}/Sandbox/SandboxStandalone.exe")
 set(FBZZ_RUNTIME_BUILD_EXE_RELEASE "${CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE}/Sandbox/SandboxStandalone.exe")
 set(FBZZ_RUNTIME_BUILD_EXE_DEVELOPMENT "${CMAKE_RUNTIME_OUTPUT_DIRECTORY_DEVELOPMENT}/Sandbox/SandboxStandalone.exe")
@@ -304,6 +310,10 @@ if(FBZZ_COVERAGE)
     fbzz_instrument_for_coverage(FBZZMath FBZZPhysics FBZZFluid FBZZCore FBZZEnginePlatform)
     fbzz_link_coverage_runtime(FBZZMath FBZZPhysics FBZZFluid FBZZCore FBZZEngine)
 endif()
+
+get_property(FBZZ_WARNED_ENGINE_MODULES GLOBAL PROPERTY FBZZ_ENGINE_MODULES)
+fbzz_enable_warnings(FBZZMath FBZZPhysics FBZZFluid FBZZCore FBZZGraphics FBZZEngine ${FBZZ_WARNED_ENGINE_MODULES}
+    FBZZEditor FBZZEditorLauncher FBZZPackageLauncher Sandbox SandboxStandalone)
 
 # @note 配布に入る部品だけ Release でも PDB を作る。Editor とテストは配らないので、普段のビルド時間を増やさない。
 # @see Docs/design/crash-report.md

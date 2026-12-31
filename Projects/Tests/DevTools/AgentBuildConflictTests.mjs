@@ -1,10 +1,10 @@
 /// @file    AgentBuildConflictTests.mjs
-/// @brief   AgentBuild の競合判定が、出力を取り合うビルドだけを待つことを確認する。
+/// @brief   AgentBuild の競合判定が、出力を取り合うビルドだけを待つことと、検査つきのビルドが出力を分けることを確認する。
 /// @author  Hasegawa Jin
 /// @date    2026-12-23
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -37,8 +37,12 @@ function dotnet {
     $global:LASTEXITCODE = 0
 }
 function cmake {
-    [System.IO.File]::WriteAllText($env:FBZZ_TEST_CMAKE_STARTED, '')
+    [System.IO.File]::AppendAllText($env:FBZZ_TEST_CMAKE_STARTED, ($args -join ' ') + "\`n")
     while (-not [System.IO.File]::Exists($env:FBZZ_TEST_CMAKE_RELEASE)) { Start-Sleep -Milliseconds 50 }
+    $global:LASTEXITCODE = 0
+}
+function ctest {
+    [Console]::Out.WriteLine('CTEST ' + ($args -join ' '))
     $global:LASTEXITCODE = 0
 }
 `;
@@ -79,9 +83,9 @@ function CreateBuildFixture(context, { installedSdk }) {
     writeFileSync(prelude, PRELUDE);
     const started = path.join(root, 'cmake-started');
     const release = path.join(root, 'cmake-release');
-    const Command = (args, processes, cimFails) => ({
+    const Command = (args, processes, cimFails, preset = 'release') => ({
         arguments: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command',
-            `. '${prelude}'; & '${script}' ${args.map((argument) => `'${argument}'`).join(' ')} -Preset release; exit $LASTEXITCODE`],
+            `. '${prelude}'; & '${script}' ${args.map((argument) => `'${argument}'`).join(' ')} -Preset ${preset}; exit $LASTEXITCODE`],
         options: {
             encoding: 'utf8',
             env: { ...process.env, FBZZ_TEST_PROCESSES: JSON.stringify(processes), FBZZ_TEST_CIM_FAILS: cimFails ? '1' : '',
@@ -92,11 +96,17 @@ function CreateBuildFixture(context, { installedSdk }) {
         engine,
         game,
         engineProject,
-        run(args, processes = [], { cimFails = false } = {}) {
-            const command = Command(args, processes, cimFails);
+        run(args, processes = [], { cimFails = false, preset = 'release' } = {}) {
+            const command = Command(args, processes, cimFails, preset);
             const result = spawnSync(POWERSHELL, command.arguments, command.options);
             assert.ifError(result.error);
             return { status: result.status, output: result.stdout + result.stderr };
+        },
+        /** @note cmake を待たせずに 1 回ビルドし、cmake へ渡った引数を呼ばれた順に返す。 */
+        cmakeCallsOf(args, preset) {
+            writeFileSync(release, '');
+            AssertBuilt(this.run(args, [], { preset }));
+            return readFileSync(started, 'utf8').trim().split('\n').map((line) => line.replaceAll('\\', '/'));
         },
         /** @note C++ のビルドを始め、共有の入口を持ったまま止める。戻り値を呼ぶと最後まで進める。 */
         async holdNativeBuild() {
@@ -195,4 +205,28 @@ test('engine projects and native builds still refuse to overlap', (context) => {
     AssertBusy(fixture.run(['managed-test'], NATIVE_BUILD));
     AssertBusy(fixture.run(['build', 'FBZZEngine'], NATIVE_BUILD));
     AssertBusy(fixture.run(['build', 'FBZZEngine'], [Process('dotnet.exe', `dotnet build ${fixture.game}`)]));
+});
+
+/// @brief メモリ破壊の検査つきビルドは専用のビルド先だけを使い、普段の成果物へ検査つきの DLL を混ぜない。
+test('asan preset configures and builds in its own tree', (context) => {
+    const fixture = CreateBuildFixture(context, { installedSdk: false });
+    const calls = fixture.cmakeCallsOf(['build', 'FBZZTestsCoreAuto'], 'asan');
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0], '--preset asan');
+    assert.match(calls[1], /^--build \S+\/build\/AddressSanitizer --config Development /);
+});
+
+/// @brief 検査つきのテストは専用のビルド先で走り、C++ のメモリを使わないビルド道具と C# の検査を繰り返さない。
+test('asan preset tests only the native suites in its own tree', (context) => {
+    const fixture = CreateBuildFixture(context, { installedSdk: false });
+    const CTestCall = (preset) => {
+        const result = fixture.run(['test'], [], { preset });
+        AssertBuilt(result);
+        return result.output.replaceAll('\\', '/');
+    };
+    assert.match(CTestCall('asan'),
+        /CTEST --test-dir \S+\/build\/AddressSanitizer -C Development .*--label-exclude \^\(Build\|Managed\)\$/);
+    const ordinary = CTestCall('release');
+    assert.match(ordinary, /CTEST --test-dir \S+\/build\/VisualStudio -C Release /);
+    assert.doesNotMatch(ordinary, /--label-exclude/);
 });

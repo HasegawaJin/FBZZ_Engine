@@ -40,9 +40,7 @@ FBZZ_ENGINE_API bool  HasSkinning(const aiScene* scene);
 /// @note 静的・スキンメッシュ両パスで使用する頂点 / インデックス / マテリアル変換。
 FBZZ_ENGINE_API renderer::Vertex              ImportVertex(const aiMesh* mesh, uint32_t i, float unitScale);
 FBZZ_ENGINE_API std::vector<uint32_t>         ImportIndices(const aiMesh* mesh);
-FBZZ_ENGINE_API std::unique_ptr<renderer::Material> ImportMaterial(const aiScene* scene,
-                                                    const aiMesh* mesh,
-                                                    renderer::ResourceManager& resources);
+FBZZ_ENGINE_API std::unique_ptr<renderer::Material> ImportMaterial();
 
 /// @brief aiNode を再帰的に辿り Model::nodes / rootNodeIndex を構築する。
 /// @note aiNode::mMeshes をそのまま ModelNode::meshIndices へ写すため、DCC 上で 1 個だった
